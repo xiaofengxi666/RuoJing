@@ -251,8 +251,15 @@ async def dsl_explain(ctx: ToolContext, args: DslExplainArgs):
 async def dsl_check(ctx: ToolContext, _: DslCheckArgs):
     engine = _engine(ctx)
     storage = ctx.services.storage
-    before = storage.source_revision(ctx.project_id) if source_context_enabled(ctx) else None
-    return dsl_tool_result(await engine.check(storage.game_dir(ctx.project_id)), context=ctx, source_revision=before)
+    pid = ctx.project_id
+    revision = storage.game_revision(pid)
+    before = storage.source_revision(pid) if source_context_enabled(ctx) else None
+    checks = ctx.state.setdefault("engine_checks", {})
+    checks.pop("check", None)
+    result = await engine.check(storage.game_dir(pid))
+    if result.ok and result.action == "check" and storage.game_revision(pid) == revision:
+        checks["check"] = {**result.public(), "revision": revision}
+    return dsl_tool_result(result, context=ctx, source_revision=before)
 
 
 @registry.register("dsl_outline", "DSL 结构大纲：声明、处理器，以及 .rj 数值属性和状态初值的当前值（如 prop speed = 6、state lives: int = 3）；"

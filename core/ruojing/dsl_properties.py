@@ -27,7 +27,7 @@ def read_sources(storage, pid):
     return sources
 
 
-async def _compiler(engine, root, command, sources, **arguments):
+async def run_source_command(engine, root, command, sources, **arguments):
     cmd = engine.compiler_cmd()
     if not cmd:
         raise PropertyError("未找到 Node 或 DSL 编译器", "DSL_COMPILER_MISSING")
@@ -48,7 +48,7 @@ async def property_values(engine, storage, pid):
     with storage._lock:
         revision = storage.source_revision(pid)
         sources = read_sources(storage, pid)
-    result = await _compiler(engine, storage.game_dir(pid), "properties", sources)
+    result = await run_source_command(engine, storage.game_dir(pid), "properties", sources)
     if storage.source_revision(pid) != revision:
         raise FileConflictError("读取 DSL 属性期间源码已改变，请重新读取")
     return result["properties"]
@@ -88,7 +88,7 @@ async def plan_edits(engine, storage, pid, edits, source_revision=None):
 
 async def plan_source_edits(engine, root, sources, edits, natives=()):
     """Compile edits against these exact bytes, including isolated search candidates."""
-    result = await _compiler(engine, root, "plan-edit", sources, natives=natives, edits=edits)
+    result = await run_source_command(engine, root, "plan-edit", sources, natives=natives, edits=edits)
     try:
         files = result["files"]
         names = [item["path"] for item in files]

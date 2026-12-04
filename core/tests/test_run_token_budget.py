@@ -207,6 +207,32 @@ def test_inflight_after_crash_and_missing_usage_keep_allowance(tmp_path):
     asyncio.run(main())
 
 
+def test_weighted_snapshot_classifies_cache_writes(tmp_path):
+    async def chat(*args, **kwargs):
+        return ChatResult(content="done", usage={
+            "prompt_tokens": 100,
+            "completion_tokens": 10,
+            "prompt_tokens_details": {"cached_tokens": 20, "cache_creation_input_tokens": 30},
+        })
+
+    async def main():
+        pricing = dict(currency="CNY", input=2, cache_read=1, cache_write=4, output=6)
+        budget = RunTokenBudget(tmp_path, 1000, cost_weighted=True, reference_price=pricing)
+        await budget.chat(SimpleNamespace(chat=chat), [], identity="cached", max_tokens=20, accounting=pricing)
+
+        snapshot = budget.snapshot()
+        uncached = snapshot["uncached_input_tokens"]
+        assert uncached == 50
+        hit, written = snapshot["cached_input_tokens"], snapshot["cache_creation_tokens"]
+        assert (hit, written) == (20, 30)
+        classified_input = budget.usage()["prompt_tokens"] - snapshot["unclassified_input_tokens"]
+        assert hit + written + uncached == classified_input == 100
+        reported_charge = uncached + hit // 2 + written * 2 + snapshot["output_tokens"] * 3
+        assert reported_charge == snapshot["used"] == 150
+
+    asyncio.run(main())
+
+
 def test_corrupt_ledger_fails_closed(tmp_path):
     budget = RunTokenBudget(tmp_path, 1000)
     data = json.loads(budget.path.read_text("utf-8"))

@@ -10,16 +10,22 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Path as PathParam, Request
+from fastapi import APIRouter, HTTPException, Path as PathParam, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, SecretStr, ValidationError, WrapValidator, field_validator
 
-from .community_api import _path, _post, _post_id, _read, _release_root
+from . import player_telemetry as telemetry
+from .community_api import _path, _post, _post_id, _read, _release_root, player_data_lock
 
 router = APIRouter(prefix="/community/play", tags=["community-players"])
 PLAYER_WEB = Path(__file__).with_name("player_web")
 Slot = Annotated[str, PathParam(pattern=r"^[A-Za-z0-9_-]{1,40}$")]
 RoomCode = Annotated[str, PathParam(pattern=r"^[a-f0-9]{10}$")]
+TelemetryWindow = Annotated[
+    int | None,
+    Query(ge=1, le=telemetry.MAX_RETENTION_DAYS, description="汇总窗口天数，默认采用服务端保留期。查询最多覆盖已保留的数据。"),
+]
 SESSION_SECONDS = 30 * 24 * 60 * 60
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS players (
@@ -84,21 +90,26 @@ class CreateRoom(PlayerInput):
 
 
 @contextmanager
-def database(request, post_id, *, write=False):
-    post = _post(_read(_path(request)), _post_id(post_id))
-    if not post.get("releases"):
-        raise HTTPException(404, "作品尚无公开版本")
-    # The directory belongs to the published post. Withdrawal removes its database
-    # along with its releases, and a subsequent publication gets a new post ID.
-    path = _release_root(request) / post_id / "players.sqlite3"
-    with closing(sqlite3.connect(path, timeout=5)) as db:
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA foreign_keys=ON")
-        if not db.execute("PRAGMA user_version").fetchone()[0]:
-            db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + "\nPRAGMA user_version=1;\nCOMMIT;")
-        with db:
-            db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-            yield db
+def database(request, post_id, *, write=False, project_id=None):
+    post_id = _post_id(post_id)
+    # Withdrawal waits until SQLite closes the file so it can delete it on Windows.
+    with player_data_lock(request, post_id):
+        post = _post(_read(_path(request)), post_id)
+        if project_id is not None and post["project_id"] != project_id:
+            raise HTTPException(404, "此项目没有该发布作品")
+        if not post.get("releases"):
+            raise HTTPException(404, "作品尚无公开版本")
+        path = _release_root(request) / post_id / "players.sqlite3"
+        with closing(sqlite3.connect(path, timeout=5)) as db:
+            db.row_factory = sqlite3.Row
+            db.execute("PRAGMA foreign_keys=ON")
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version < 2:
+                schema = (SCHEMA if version == 0 else "") + telemetry.SCHEMA
+                db.executescript("BEGIN IMMEDIATE;\n" + schema + "\nPRAGMA user_version=2;\nCOMMIT;")
+            with db:
+                db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+                yield db
 
 
 def password_hash(body, salt):
@@ -138,6 +149,49 @@ def player_host():
 @router.get("/sdk/player.css")
 def player_css():
     return FileResponse(PLAYER_WEB / "player.css", media_type="text/css")
+
+
+def _validate_telemetry_body(value, handler):
+    try:
+        return handler(value)
+    except ValidationError:
+        # Omit rejected input, which can contain identifiers or non-finite numbers.
+        raise RequestValidationError([{
+            "loc": ("body",), "type": "value_error", "msg": "匿名统计事件无效，请确认已同意且仅提交允许的字段",
+        }]) from None
+
+
+def _telemetry_retention_days():
+    try:
+        return telemetry.retention_policy_days()
+    except ValueError as error:
+        raise HTTPException(500, str(error)) from None
+
+
+@router.post("/{post_id}/player/telemetry", status_code=202)
+def record_telemetry(post_id: str, body: Annotated[telemetry.TelemetryEvent, WrapValidator(_validate_telemetry_body)],
+                     request: Request) -> dict[str, bool]:
+    days = _telemetry_retention_days()
+    with database(request, post_id, write=True) as db:
+        now = int(time.time())
+        telemetry.prune_expired(db, now, days)
+        telemetry.insert_event(db, body, now)
+    return {"accepted": True}
+
+
+def read_telemetry_summary(request: Request, post_id: str, retention_days: int | None, *,
+                           project_id: str | None = None) -> telemetry.TelemetrySummary:
+    policy = _telemetry_retention_days()
+    with database(request, post_id, write=True, project_id=project_id) as db:
+        now = int(time.time())
+        telemetry.prune_expired(db, now, policy)
+        window = policy if retention_days is None else min(retention_days, policy)
+        return telemetry.summarize(db, post_id, now, window)
+
+
+@router.get("/{post_id}/player/telemetry/summary")
+def get_telemetry_summary(post_id: str, request: Request, retention_days: TelemetryWindow = None) -> telemetry.TelemetrySummary:
+    return read_telemetry_summary(request, post_id, retention_days)
 
 
 @router.post("/{post_id}/player/register", status_code=201)

@@ -1628,6 +1628,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{pid}/canvas/contract": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Contract State */
+        get: operations["contract_state_api_projects__pid__canvas_contract_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}/canvas/contract/compile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Compile Game Contract */
+        post: operations["compile_game_contract_api_projects__pid__canvas_contract_compile_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{pid}/canvas/design-package": {
         parameters: {
             query?: never;
@@ -1639,6 +1673,24 @@ export interface paths {
         put?: never;
         /** Design Package */
         post: operations["design_package_api_projects__pid__canvas_design_package_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}/canvas/drift": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Drift State */
+        get: operations["drift_state_api_projects__pid__canvas_drift_get"];
+        put?: never;
+        /** Run Drift */
+        post: operations["run_drift_api_projects__pid__canvas_drift_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1659,6 +1711,23 @@ export interface paths {
          * @description AI returns a validated editable draft. Adoption and canvas saving stay explicit.
          */
         post: operations["compose_effect_api_projects__pid__canvas_effects_compose_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}/canvas/entity-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Entity Map */
+        get: operations["get_entity_map_api_projects__pid__canvas_entity_map_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1841,6 +1910,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{pid}/canvas/telemetry/{post_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Canvas Telemetry */
+        get: operations["get_canvas_telemetry_api_projects__pid__canvas_telemetry__post_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{pid}/canvas/validate": {
         parameters: {
             query?: never;
@@ -1852,6 +1938,41 @@ export interface paths {
         put?: never;
         /** Validate Document */
         post: operations["validate_document_api_projects__pid__canvas_validate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}/canvas/variants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Variant State */
+        get: operations["variant_state_api_projects__pid__canvas_variants_get"];
+        put?: never;
+        /** Run Variants */
+        post: operations["run_variants_api_projects__pid__canvas_variants_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}/canvas/variants/{report_id}/apply/{variant_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply Canvas Variant */
+        post: operations["apply_canvas_variant_api_projects__pid__canvas_variants__report_id__apply__variant_id__post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4500,6 +4621,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/community/play/{post_id}/player/telemetry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Telemetry */
+        post: operations["record_telemetry_community_play__post_id__player_telemetry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/community/play/{post_id}/player/telemetry/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Telemetry Summary */
+        get: operations["get_telemetry_summary_community_play__post_id__player_telemetry_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/community/play/{post_id}/releases/{release_id}": {
         parameters: {
             query?: never;
@@ -5068,6 +5223,19 @@ export interface components {
             version?: 1;
             viewport?: components["schemas"]["Viewport"] | null;
         };
+        /** CanvasEntityMap */
+        CanvasEntityMap: {
+            /** By Node */
+            by_node: {
+                [key: string]: string[];
+            };
+            /** Engine */
+            engine: string;
+            /** Entities */
+            entities: components["schemas"]["EntityTraceEntry"][];
+            /** Source Revision */
+            source_revision: string;
+        };
         /**
          * CanvasPreset
          * @description 插件提供的画布节点模板；只声明能力与默认数据，不执行插件代码。
@@ -5165,6 +5333,11 @@ export interface components {
         CommentIn: {
             /** Content */
             content: string;
+        };
+        /** CompiledContract */
+        CompiledContract: {
+            contract: components["schemas"]["GameContract"];
+            evaluation: components["schemas"]["ContractEvaluation"];
         };
         /** CompileIn */
         CompileIn: {
@@ -5303,6 +5476,74 @@ export interface components {
             project_id?: string | null;
             /** Prompt */
             prompt: string;
+        };
+        /** ContractEvaluation */
+        ContractEvaluation: {
+            /** Contract Hash */
+            contract_hash: string;
+            /** Deliverable */
+            deliverable: boolean;
+            /** Red Queue */
+            red_queue: components["schemas"]["RedQueueGroup"][];
+            /** Source Revision */
+            source_revision: string;
+            /** Statuses */
+            statuses: components["schemas"]["ContractItemStatus"][];
+        };
+        /** ContractItem */
+        ContractItem: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "ending" | "mechanic" | "hard_fail" | "tuning" | "experience" | "visual";
+            /** Description */
+            description: string;
+            /** Expected */
+            expected?: {
+                [key: string]: unknown;
+            } | null;
+            /** Id */
+            id: string;
+            /** Owner Role */
+            owner_role: string;
+            /**
+             * Required
+             * @default true
+             */
+            required?: boolean;
+            /** Source Node Ids */
+            source_node_ids: string[];
+            /** Target */
+            target?: string | null;
+            /** Title */
+            title: string;
+            /**
+             * Verification
+             * @enum {string}
+             */
+            verification: "state_assertion" | "bot_stats" | "visual_rubric" | "human_review";
+        };
+        /** ContractItemStatus */
+        ContractItemStatus: {
+            /** Detail */
+            detail: string;
+            /** Evidence Source */
+            evidence_source: ("canvas-drift.json" | "canvas-experience.json") | null;
+            /** Item Id */
+            item_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "passed" | "failed" | "unverified" | "stale";
+        };
+        /** ContractState */
+        ContractState: {
+            contract: components["schemas"]["GameContract"] | null;
+            evaluation: components["schemas"]["ContractEvaluation"] | null;
+            /** Source Revision */
+            source_revision: string;
         };
         /** CoverChoice */
         CoverChoice: {
@@ -5529,6 +5770,107 @@ export interface components {
             /** Expected Version */
             expected_version: number;
         };
+        /** DriftItem */
+        DriftItem: {
+            /** Designed */
+            designed: number | string;
+            /** Field */
+            field: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "numeric_drift" | "ending_reachability";
+            /** Node Id */
+            node_id: string | null;
+            /** Node Title */
+            node_title: string;
+            /** Observed */
+            observed: components["schemas"]["DriftRange"] | number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "drifted" | "unreachable" | "unchanged" | "aligned";
+            /** Summary */
+            summary: string;
+        };
+        /** DriftRange */
+        DriftRange: {
+            /** Max */
+            max: number;
+            /** Min */
+            min: number;
+        };
+        /** DriftReport */
+        DriftReport: {
+            /** Id */
+            id: string;
+            /** Items */
+            items: components["schemas"]["DriftItem"][];
+            /** Observed Endings */
+            observed_endings: {
+                [key: string]: number;
+            };
+            /** Observed Entity Properties */
+            observed_entity_properties: {
+                [key: string]: components["schemas"]["DriftRange"];
+            };
+            /** Observed States */
+            observed_states: {
+                [key: string]: components["schemas"]["DriftRange"];
+            };
+            persona: components["schemas"]["ExperiencePersona"] | null;
+            /** Runs */
+            runs: number;
+            /** Seconds */
+            seconds: number;
+            /** Seed */
+            seed: number;
+            /** Source Revision */
+            source_revision: string;
+            summary: components["schemas"]["DriftSummary"];
+            /** Total Episodes */
+            total_episodes: number;
+        };
+        /** DriftRunIn */
+        DriftRunIn: {
+            /** Expected Source Revision */
+            expected_source_revision: string;
+            persona?: components["schemas"]["ExperiencePersona"] | null;
+            /**
+             * Runs
+             * @default 6
+             */
+            runs?: number;
+            /**
+             * Seconds
+             * @default 30
+             */
+            seconds?: number;
+            /**
+             * Seed
+             * @default 1
+             */
+            seed?: number;
+        };
+        /** DriftState */
+        DriftState: {
+            report: components["schemas"]["DriftReport"] | null;
+            /** Source Revision */
+            source_revision: string;
+        };
+        /** DriftSummary */
+        DriftSummary: {
+            /** Aligned Count */
+            aligned_count: number;
+            /** Drifted Count */
+            drifted_count: number;
+            /** Unchanged Count */
+            unchanged_count: number;
+            /** Unreachable Count */
+            unreachable_count: number;
+        };
         /** DslBinding */
         DslBinding: {
             /** Expected */
@@ -5564,6 +5906,17 @@ export interface components {
             target: string;
             /** Value */
             value: number;
+        };
+        /** DurationStats */
+        DurationStats: {
+            /** Avg Seconds */
+            avg_seconds: number | null;
+            /** Count */
+            count: number;
+            /** P50 Seconds */
+            p50_seconds: number | null;
+            /** P90 Seconds */
+            p90_seconds: number | null;
         };
         /** Edge */
         Edge: {
@@ -5783,6 +6136,15 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** EntityTraceEntry */
+        EntityTraceEntry: {
+            /** Entity Type */
+            entity_type: string;
+            /** Node Ids */
+            node_ids: string[];
+            /** Sources */
+            sources: components["schemas"]["SourceLocation"][];
+        };
         /** EvaluationInput */
         EvaluationInput: {
             /** Expected Version */
@@ -5932,6 +6294,7 @@ export interface components {
              * @enum {string}
              */
             loss_event?: "lose" | "death";
+            persona?: components["schemas"]["ExperiencePersona"] | null;
             /** Points */
             points: components["schemas"]["ExperiencePoint"][];
             /** Reward State */
@@ -5955,6 +6318,31 @@ export interface components {
             step: number;
             /** Target */
             target: string;
+        };
+        /** ExperiencePersona */
+        ExperiencePersona: {
+            /**
+             * Explore Rate
+             * @default 0
+             */
+            explore_rate?: number;
+            /**
+             * First Screen Only
+             * @default false
+             */
+            first_screen_only?: boolean;
+            /**
+             * Mistake Rate
+             * @default 0
+             */
+            mistake_rate?: number;
+            /** Preset */
+            preset?: ("novice" | "casual" | "skilled" | "explorer") | null;
+            /**
+             * Reaction Delay Ms
+             * @default 0
+             */
+            reaction_delay_ms?: number;
         };
         /** ExperiencePoint */
         ExperiencePoint: {
@@ -6315,6 +6703,23 @@ export interface components {
             /** Version */
             version: string;
         };
+        /** GameContract */
+        GameContract: {
+            /** Contract Hash */
+            contract_hash: string;
+            /** Engine */
+            engine: string;
+            /** Items */
+            items: components["schemas"]["ContractItem"][];
+            /** Source Revision */
+            source_revision: string;
+            /**
+             * Version
+             * @default 1
+             * @constant
+             */
+            version?: 1;
+        };
         /** GenerateIn */
         GenerateIn: {
             /** Acknowledge Job Id */
@@ -6338,6 +6743,15 @@ export interface components {
              * @default true
              */
             model3d?: boolean;
+        };
+        /** HeatmapCell */
+        HeatmapCell: {
+            /** Count */
+            count: number;
+            /** Grid X */
+            grid_x: number;
+            /** Grid Y */
+            grid_y: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -7483,6 +7897,29 @@ export interface components {
             /** Project Id */
             project_id?: string | null;
         };
+        /** RedQueueGroup */
+        RedQueueGroup: {
+            /** Assigned Role */
+            assigned_role: string;
+            /** Instructions */
+            instructions: string;
+            /** Items */
+            items: components["schemas"]["RedQueueItem"][];
+            /** Original Roles */
+            original_roles: string[];
+        };
+        /** RedQueueItem */
+        RedQueueItem: {
+            /** Item Id */
+            item_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "failed" | "unverified" | "stale";
+            /** Summary */
+            summary: string;
+        };
         /** RegressionIn */
         RegressionIn: {
             /** Expected Revision */
@@ -7694,10 +8131,20 @@ export interface components {
         RuleSuite: {
             /** Criterion Id */
             criterion_id?: string | null;
+            /**
+             * Environment
+             * @description 使用 RJ-Env v1，断言读取完整观测对象
+             */
+            environment?: "rj-env" | null;
             /** Routes */
             routes: components["schemas"]["RuleRoute"][];
             /** Seed */
             seed: number;
+            /**
+             * Step Seconds
+             * @description RJ-Env 的固定步长，默认 1/60 秒
+             */
+            step_seconds?: number | null;
         };
         /** RunInput */
         RunInput: {
@@ -8149,6 +8596,17 @@ export interface components {
              */
             use_enabled?: boolean;
         };
+        /** SourceLocation */
+        SourceLocation: {
+            /** Column */
+            column: number;
+            /** File */
+            file: string;
+            /** Line */
+            line: number;
+            /** Symbol */
+            symbol: string;
+        };
         /** SourcePatch */
         SourcePatch: {
             /** App Id */
@@ -8175,6 +8633,19 @@ export interface components {
              * @description 要朗读的台词或旁白
              */
             text: string;
+        };
+        /** StageFunnelItem */
+        StageFunnelItem: {
+            /** Deaths */
+            deaths: number;
+            /** Exit Rate */
+            exit_rate: number;
+            /** Exited */
+            exited: number;
+            /** Reached */
+            reached: number;
+            /** Stage */
+            stage: string;
         };
         /** StageResult */
         StageResult: {
@@ -8378,6 +8849,59 @@ export interface components {
             /** Role */
             role: string;
         };
+        /** TelemetryContractSuggestion */
+        TelemetryContractSuggestion: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "experience" | "tuning";
+            /** Suggested Criterion Description */
+            suggested_criterion_description: string;
+            /** Summary */
+            summary: string;
+            /** Title */
+            title: string;
+        };
+        /** TelemetryEvent */
+        TelemetryEvent: {
+            /**
+             * Consent
+             * @constant
+             */
+            consent: true;
+            /** Duration Seconds */
+            duration_seconds?: number | null;
+            /**
+             * Event Type
+             * @enum {string}
+             */
+            event_type: "stage_reach" | "stage_exit" | "death" | "session_end";
+            /** Outcome */
+            outcome?: ("win" | "lose" | "quit") | null;
+            /** Stage */
+            stage?: string | null;
+            /** X */
+            x?: number | null;
+            /** Y */
+            y?: number | null;
+        };
+        /** TelemetrySummary */
+        TelemetrySummary: {
+            /** Contract Suggestions */
+            contract_suggestions: components["schemas"]["TelemetryContractSuggestion"][];
+            /** Death Heatmap */
+            death_heatmap: components["schemas"]["HeatmapCell"][];
+            /** Funnel */
+            funnel: components["schemas"]["StageFunnelItem"][];
+            /** Post Id */
+            post_id: string;
+            /** Retention Days */
+            retention_days: number;
+            session_duration: components["schemas"]["DurationStats"];
+            /** Total Events */
+            total_events: number;
+        };
         /** TemplateCreate */
         TemplateCreate: {
             /** Customizations */
@@ -8502,6 +9026,94 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** VariantApplyIn */
+        VariantApplyIn: {
+            /** Expected Source Revision */
+            expected_source_revision: string;
+        };
+        /** VariantApplyResult */
+        VariantApplyResult: {
+            /** Applied Files */
+            applied_files: string[];
+            /** New Revision */
+            new_revision: string;
+            /** Previous Revision */
+            previous_revision: string;
+        };
+        /** VariantCompareIn */
+        VariantCompareIn: {
+            /** Expected Source Revision */
+            expected_source_revision: string;
+            goal: components["schemas"]["ExperienceGoal"];
+            /** Variants */
+            variants: components["schemas"]["VariantSpec"][];
+        };
+        /** VariantComparisonReport */
+        VariantComparisonReport: {
+            baseline: components["schemas"]["ExperienceSample"];
+            /** Baseline Endings */
+            baseline_endings: {
+                [key: string]: number;
+            } | null;
+            goal: components["schemas"]["ExperienceGoal"];
+            /** Id */
+            id: string;
+            /** Recommended Variant Id */
+            recommended_variant_id: string | null;
+            /** Source Revision */
+            source_revision: string;
+            /** Variants */
+            variants: components["schemas"]["VariantResult"][];
+        };
+        /** VariantResult */
+        VariantResult: {
+            /** Candidate Revision */
+            candidate_revision: string;
+            /** Changed Files */
+            changed_files: string[];
+            /** Distance Delta */
+            distance_delta: number | null;
+            /** Endings */
+            endings: {
+                [key: string]: number;
+            } | null;
+            /** Files */
+            files: {
+                [key: string]: string;
+            };
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            sample: components["schemas"]["ExperienceSample"];
+            /**
+             * Summary
+             * @default
+             */
+            summary?: string;
+        };
+        /** VariantSpec */
+        VariantSpec: {
+            /** Files */
+            files: {
+                [key: string]: string;
+            };
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /**
+             * Summary
+             * @default
+             */
+            summary?: string;
+        };
+        /** VariantState */
+        VariantState: {
+            report: components["schemas"]["VariantComparisonReport"] | null;
+            /** Source Revision */
+            source_revision: string;
         };
         /** VerificationIn */
         VerificationIn: {
@@ -12304,6 +12916,68 @@ export interface operations {
             };
         };
     };
+    contract_state_api_projects__pid__canvas_contract_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compile_game_contract_api_projects__pid__canvas_contract_compile_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompiledContract"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     design_package_api_projects__pid__canvas_design_package_post: {
         parameters: {
             query?: never;
@@ -12339,6 +13013,72 @@ export interface operations {
             };
         };
     };
+    drift_state_api_projects__pid__canvas_drift_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriftState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_drift_api_projects__pid__canvas_drift_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DriftRunIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriftReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     compose_effect_api_projects__pid__canvas_effects_compose_post: {
         parameters: {
             query?: never;
@@ -12361,6 +13101,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_entity_map_api_projects__pid__canvas_entity_map_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanvasEntityMap"];
                 };
             };
             /** @description Validation Error */
@@ -12808,6 +13579,41 @@ export interface operations {
             };
         };
     };
+    get_canvas_telemetry_api_projects__pid__canvas_telemetry__post_id__get: {
+        parameters: {
+            query?: {
+                /** @description 汇总窗口天数，默认采用服务端保留期。查询最多覆盖已保留的数据。 */
+                retention_days?: number | null;
+            };
+            header?: never;
+            path: {
+                pid: string;
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelemetrySummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     validate_document_api_projects__pid__canvas_validate_post: {
         parameters: {
             query?: never;
@@ -12830,6 +13636,109 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    variant_state_api_projects__pid__canvas_variants_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VariantState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_variants_api_projects__pid__canvas_variants_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VariantCompareIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VariantComparisonReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_canvas_variant_api_projects__pid__canvas_variants__report_id__apply__variant_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                report_id: string;
+                variant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VariantApplyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VariantApplyResult"];
                 };
             };
             /** @description Validation Error */
@@ -18747,6 +19656,77 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_telemetry_community_play__post_id__player_telemetry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TelemetryEvent"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_telemetry_summary_community_play__post_id__player_telemetry_summary_get: {
+        parameters: {
+            query?: {
+                /** @description 汇总窗口天数，默认采用服务端保留期。查询最多覆盖已保留的数据。 */
+                retention_days?: number | null;
+            };
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelemetrySummary"];
+                };
             };
             /** @description Validation Error */
             422: {

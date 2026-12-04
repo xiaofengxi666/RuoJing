@@ -10,6 +10,7 @@ from ipaddress import ip_address
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
+from weakref import WeakValueDictionary
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
@@ -33,6 +34,7 @@ MAX_RELEASE_BYTES = 512 * 1024 * 1024
 POST_ID = re.compile(r"^post_[a-f0-9]{12}$")
 RELEASE_ID = re.compile(r"^rel_[a-f0-9]{12}$")
 _lock = threading.Lock()
+_player_data_locks = WeakValueDictionary()
 
 
 def _clean_tags(value):
@@ -107,6 +109,12 @@ def _path(request: Request) -> Path:
 
 def _release_root(request: Request) -> Path:
     return request.app.state.services.settings.path.parent / "community_releases"
+
+
+def player_data_lock(request: Request, post_id: str):
+    key = _release_root(request) / post_id
+    with _lock:
+        return _player_data_locks.setdefault(key, threading.Lock())
 
 
 def _public_base(request: Request) -> str:
@@ -362,14 +370,15 @@ def download_player_release(post_id: str, release_id: str, request: Request):
 
 @router.delete("/posts/{post_id}", status_code=204)
 def unpublish(post_id: str, request: Request):
+    post_id = _post_id(post_id)
     path = _path(request)
-    with _lock:
-        data = _read(path)
-        _post(data, post_id)
-        data["posts"] = [post for post in data["posts"] if post["id"] != post_id]
-        data["comments"] = [comment for comment in data["comments"] if comment["post_id"] != post_id]
-        _write_json(path, data)
-    if POST_ID.fullmatch(post_id):
+    with player_data_lock(request, post_id):
+        with _lock:
+            data = _read(path)
+            _post(data, post_id)
+            data["posts"] = [post for post in data["posts"] if post["id"] != post_id]
+            data["comments"] = [comment for comment in data["comments"] if comment["post_id"] != post_id]
+            _write_json(path, data)
         shutil.rmtree(_release_root(request) / post_id, ignore_errors=True)
 
 

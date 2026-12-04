@@ -1182,6 +1182,45 @@
         "title": "CanvasDoc",
         "type": "object"
       },
+      "CanvasEntityMap": {
+        "additionalProperties": false,
+        "properties": {
+          "by_node": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "By Node",
+            "type": "object"
+          },
+          "engine": {
+            "title": "Engine",
+            "type": "string"
+          },
+          "entities": {
+            "items": {
+              "$ref": "#/components/schemas/EntityTraceEntry"
+            },
+            "title": "Entities",
+            "type": "array"
+          },
+          "source_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Source Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_revision",
+          "engine",
+          "entities",
+          "by_node"
+        ],
+        "title": "CanvasEntityMap",
+        "type": "object"
+      },
       "CanvasPreset": {
         "additionalProperties": false,
         "description": "插件提供的画布节点模板；只声明能力与默认数据，不执行插件代码。",
@@ -1516,6 +1555,23 @@
         "title": "CompileIn",
         "type": "object"
       },
+      "CompiledContract": {
+        "additionalProperties": false,
+        "properties": {
+          "contract": {
+            "$ref": "#/components/schemas/GameContract"
+          },
+          "evaluation": {
+            "$ref": "#/components/schemas/ContractEvaluation"
+          }
+        },
+        "required": [
+          "contract",
+          "evaluation"
+        ],
+        "title": "CompiledContract",
+        "type": "object"
+      },
       "ComponentFile": {
         "additionalProperties": false,
         "properties": {
@@ -1817,6 +1873,222 @@
           "prompt"
         ],
         "title": "ContextPreview",
+        "type": "object"
+      },
+      "ContractEvaluation": {
+        "additionalProperties": false,
+        "properties": {
+          "contract_hash": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Contract Hash",
+            "type": "string"
+          },
+          "deliverable": {
+            "title": "Deliverable",
+            "type": "boolean"
+          },
+          "red_queue": {
+            "items": {
+              "$ref": "#/components/schemas/RedQueueGroup"
+            },
+            "title": "Red Queue",
+            "type": "array"
+          },
+          "source_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Source Revision",
+            "type": "string"
+          },
+          "statuses": {
+            "items": {
+              "$ref": "#/components/schemas/ContractItemStatus"
+            },
+            "title": "Statuses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "source_revision",
+          "contract_hash",
+          "deliverable",
+          "statuses",
+          "red_queue"
+        ],
+        "title": "ContractEvaluation",
+        "type": "object"
+      },
+      "ContractItem": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "enum": [
+              "ending",
+              "mechanic",
+              "hard_fail",
+              "tuning",
+              "experience",
+              "visual"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected"
+          },
+          "id": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "owner_role": {
+            "title": "Owner Role",
+            "type": "string"
+          },
+          "required": {
+            "default": true,
+            "title": "Required",
+            "type": "boolean"
+          },
+          "source_node_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Node Ids",
+            "type": "array"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "verification": {
+            "enum": [
+              "state_assertion",
+              "bot_stats",
+              "visual_rubric",
+              "human_review"
+            ],
+            "title": "Verification",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "category",
+          "title",
+          "description",
+          "verification",
+          "owner_role",
+          "source_node_ids"
+        ],
+        "title": "ContractItem",
+        "type": "object"
+      },
+      "ContractItemStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "evidence_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "canvas-drift.json",
+                  "canvas-experience.json"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Source"
+          },
+          "item_id": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "failed",
+              "unverified",
+              "stale"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "status",
+          "evidence_source",
+          "detail"
+        ],
+        "title": "ContractItemStatus",
+        "type": "object"
+      },
+      "ContractState": {
+        "additionalProperties": false,
+        "properties": {
+          "contract": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GameContract"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evaluation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContractEvaluation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Source Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_revision",
+          "contract",
+          "evaluation"
+        ],
+        "title": "ContractState",
         "type": "object"
       },
       "CoverChoice": {
@@ -2389,6 +2661,299 @@
         "title": "DraftVersion",
         "type": "object"
       },
+      "DriftItem": {
+        "additionalProperties": false,
+        "properties": {
+          "designed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Designed"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "numeric_drift",
+              "ending_reachability"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Id"
+          },
+          "node_title": {
+            "title": "Node Title",
+            "type": "string"
+          },
+          "observed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DriftRange"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Observed"
+          },
+          "status": {
+            "enum": [
+              "drifted",
+              "unreachable",
+              "unchanged",
+              "aligned"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id",
+          "node_title",
+          "field",
+          "kind",
+          "status",
+          "designed",
+          "observed",
+          "summary"
+        ],
+        "title": "DriftItem",
+        "type": "object"
+      },
+      "DriftRange": {
+        "additionalProperties": false,
+        "properties": {
+          "max": {
+            "title": "Max",
+            "type": "number"
+          },
+          "min": {
+            "title": "Min",
+            "type": "number"
+          }
+        },
+        "required": [
+          "min",
+          "max"
+        ],
+        "title": "DriftRange",
+        "type": "object"
+      },
+      "DriftReport": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DriftItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "observed_endings": {
+            "additionalProperties": {
+              "exclusiveMinimum": 0.0,
+              "type": "integer"
+            },
+            "title": "Observed Endings",
+            "type": "object"
+          },
+          "observed_entity_properties": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DriftRange"
+            },
+            "title": "Observed Entity Properties",
+            "type": "object"
+          },
+          "observed_states": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DriftRange"
+            },
+            "title": "Observed States",
+            "type": "object"
+          },
+          "persona": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExperiencePersona"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          },
+          "source_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Source Revision",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/DriftSummary"
+          },
+          "total_episodes": {
+            "exclusiveMinimum": 0.0,
+            "title": "Total Episodes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "source_revision",
+          "runs",
+          "seconds",
+          "seed",
+          "persona",
+          "total_episodes",
+          "observed_states",
+          "observed_entity_properties",
+          "observed_endings",
+          "items",
+          "summary"
+        ],
+        "title": "DriftReport",
+        "type": "object"
+      },
+      "DriftRunIn": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_source_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Source Revision",
+            "type": "string"
+          },
+          "persona": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExperiencePersona"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runs": {
+            "default": 6,
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Runs",
+            "type": "integer"
+          },
+          "seconds": {
+            "default": 30,
+            "exclusiveMinimum": 0.0,
+            "maximum": 120.0,
+            "title": "Seconds",
+            "type": "number"
+          },
+          "seed": {
+            "default": 1,
+            "maximum": 4294967295.0,
+            "minimum": 1.0,
+            "title": "Seed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_source_revision"
+        ],
+        "title": "DriftRunIn",
+        "type": "object"
+      },
+      "DriftState": {
+        "additionalProperties": false,
+        "properties": {
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DriftReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Source Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_revision",
+          "report"
+        ],
+        "title": "DriftState",
+        "type": "object"
+      },
+      "DriftSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "aligned_count": {
+            "minimum": 0.0,
+            "title": "Aligned Count",
+            "type": "integer"
+          },
+          "drifted_count": {
+            "minimum": 0.0,
+            "title": "Drifted Count",
+            "type": "integer"
+          },
+          "unchanged_count": {
+            "minimum": 0.0,
+            "title": "Unchanged Count",
+            "type": "integer"
+          },
+          "unreachable_count": {
+            "minimum": 0.0,
+            "title": "Unreachable Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "drifted_count",
+          "unreachable_count",
+          "unchanged_count",
+          "aligned_count"
+        ],
+        "title": "DriftSummary",
+        "type": "object"
+      },
       "DslBinding": {
         "additionalProperties": false,
         "properties": {
@@ -2494,6 +3059,56 @@
           "value"
         ],
         "title": "DslChangeIn",
+        "type": "object"
+      },
+      "DurationStats": {
+        "additionalProperties": false,
+        "properties": {
+          "avg_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Seconds"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "p50_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P50 Seconds"
+          },
+          "p90_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P90 Seconds"
+          }
+        },
+        "required": [
+          "count",
+          "avg_seconds",
+          "p50_seconds",
+          "p90_seconds"
+        ],
+        "title": "DurationStats",
         "type": "object"
       },
       "Edge": {
@@ -2914,6 +3529,36 @@
         "title": "EffectPreset",
         "type": "object"
       },
+      "EntityTraceEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "entity_type": {
+            "title": "Entity Type",
+            "type": "string"
+          },
+          "node_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Node Ids",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceLocation"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entity_type",
+          "node_ids",
+          "sources"
+        ],
+        "title": "EntityTraceEntry",
+        "type": "object"
+      },
       "EvaluationInput": {
         "additionalProperties": false,
         "properties": {
@@ -3211,6 +3856,16 @@
             "title": "Loss Event",
             "type": "string"
           },
+          "persona": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExperiencePersona"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "points": {
             "items": {
               "$ref": "#/components/schemas/ExperiencePoint"
@@ -3290,6 +3945,56 @@
           "step"
         ],
         "title": "ExperienceGrid",
+        "type": "object"
+      },
+      "ExperiencePersona": {
+        "additionalProperties": false,
+        "properties": {
+          "explore_rate": {
+            "default": 0.0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Explore Rate",
+            "type": "number"
+          },
+          "first_screen_only": {
+            "default": false,
+            "title": "First Screen Only",
+            "type": "boolean"
+          },
+          "mistake_rate": {
+            "default": 0.0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Mistake Rate",
+            "type": "number"
+          },
+          "preset": {
+            "anyOf": [
+              {
+                "enum": [
+                  "novice",
+                  "casual",
+                  "skilled",
+                  "explorer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset"
+          },
+          "reaction_delay_ms": {
+            "default": 0,
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Reaction Delay Ms",
+            "type": "integer"
+          }
+        },
+        "title": "ExperiencePersona",
         "type": "object"
       },
       "ExperiencePoint": {
@@ -4307,6 +5012,46 @@
         "title": "GameComponent",
         "type": "object"
       },
+      "GameContract": {
+        "additionalProperties": false,
+        "properties": {
+          "contract_hash": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Contract Hash",
+            "type": "string"
+          },
+          "engine": {
+            "title": "Engine",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ContractItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "source_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Source Revision",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "contract_hash",
+          "source_revision",
+          "engine",
+          "items"
+        ],
+        "title": "GameContract",
+        "type": "object"
+      },
       "GenerateIn": {
         "additionalProperties": false,
         "properties": {
@@ -4379,6 +5124,30 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HeatmapCell": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "grid_x": {
+            "title": "Grid X",
+            "type": "integer"
+          },
+          "grid_y": {
+            "title": "Grid Y",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "grid_x",
+          "grid_y",
+          "count"
+        ],
+        "title": "HeatmapCell",
         "type": "object"
       },
       "ImageIn": {
@@ -7431,6 +8200,71 @@
         "title": "RecommendEffectsIn",
         "type": "object"
       },
+      "RedQueueGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "assigned_role": {
+            "title": "Assigned Role",
+            "type": "string"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RedQueueItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "original_roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Original Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "assigned_role",
+          "original_roles",
+          "items",
+          "instructions"
+        ],
+        "title": "RedQueueGroup",
+        "type": "object"
+      },
+      "RedQueueItem": {
+        "additionalProperties": false,
+        "properties": {
+          "item_id": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "failed",
+              "unverified",
+              "stale"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "status",
+          "summary"
+        ],
+        "title": "RedQueueItem",
+        "type": "object"
+      },
       "RegressionIn": {
         "additionalProperties": false,
         "properties": {
@@ -8035,6 +8869,19 @@
             ],
             "title": "Criterion Id"
           },
+          "environment": {
+            "anyOf": [
+              {
+                "const": "rj-env",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "使用 RJ-Env v1，断言读取完整观测对象",
+            "title": "Environment"
+          },
           "routes": {
             "items": {
               "$ref": "#/components/schemas/RuleRoute"
@@ -8049,6 +8896,20 @@
             "minimum": 0.0,
             "title": "Seed",
             "type": "integer"
+          },
+          "step_seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "RJ-Env 的固定步长，默认 1/60 秒",
+            "title": "Step Seconds"
           }
         },
         "required": [
@@ -9034,6 +9895,37 @@
         "title": "SourceInput",
         "type": "object"
       },
+      "SourceLocation": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "minimum": 1.0,
+            "title": "Column",
+            "type": "integer"
+          },
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "line": {
+            "minimum": 1.0,
+            "title": "Line",
+            "type": "integer"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "line",
+          "column",
+          "symbol"
+        ],
+        "title": "SourceLocation",
+        "type": "object"
+      },
       "SourcePatch": {
         "additionalProperties": false,
         "properties": {
@@ -9154,6 +10046,40 @@
           "text"
         ],
         "title": "SpeechInput",
+        "type": "object"
+      },
+      "StageFunnelItem": {
+        "additionalProperties": false,
+        "properties": {
+          "deaths": {
+            "title": "Deaths",
+            "type": "integer"
+          },
+          "exit_rate": {
+            "title": "Exit Rate",
+            "type": "number"
+          },
+          "exited": {
+            "title": "Exited",
+            "type": "integer"
+          },
+          "reached": {
+            "title": "Reached",
+            "type": "integer"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "reached",
+          "exited",
+          "deaths",
+          "exit_rate"
+        ],
+        "title": "StageFunnelItem",
         "type": "object"
       },
       "StageResult": {
@@ -9841,6 +10767,186 @@
         "title": "TeamMember",
         "type": "object"
       },
+      "TelemetryContractSuggestion": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "enum": [
+              "experience",
+              "tuning"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "suggested_criterion_description": {
+            "title": "Suggested Criterion Description",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "title",
+          "summary",
+          "suggested_criterion_description"
+        ],
+        "title": "TelemetryContractSuggestion",
+        "type": "object"
+      },
+      "TelemetryEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "consent": {
+            "const": true,
+            "title": "Consent",
+            "type": "boolean"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "maximum": 7200.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "event_type": {
+            "enum": [
+              "stage_reach",
+              "stage_exit",
+              "death",
+              "session_end"
+            ],
+            "title": "Event Type",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "win",
+                  "lose",
+                  "quit"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "maxLength": 48,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_\\u4e00-\\u9fff-]{1,48}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          },
+          "x": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991.0,
+                "minimum": -9007199254740991.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "X"
+          },
+          "y": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991.0,
+                "minimum": -9007199254740991.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Y"
+          }
+        },
+        "required": [
+          "consent",
+          "event_type"
+        ],
+        "title": "TelemetryEvent",
+        "type": "object"
+      },
+      "TelemetrySummary": {
+        "additionalProperties": false,
+        "properties": {
+          "contract_suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/TelemetryContractSuggestion"
+            },
+            "title": "Contract Suggestions",
+            "type": "array"
+          },
+          "death_heatmap": {
+            "items": {
+              "$ref": "#/components/schemas/HeatmapCell"
+            },
+            "title": "Death Heatmap",
+            "type": "array"
+          },
+          "funnel": {
+            "items": {
+              "$ref": "#/components/schemas/StageFunnelItem"
+            },
+            "title": "Funnel",
+            "type": "array"
+          },
+          "post_id": {
+            "title": "Post Id",
+            "type": "string"
+          },
+          "retention_days": {
+            "title": "Retention Days",
+            "type": "integer"
+          },
+          "session_duration": {
+            "$ref": "#/components/schemas/DurationStats"
+          },
+          "total_events": {
+            "title": "Total Events",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "post_id",
+          "retention_days",
+          "total_events",
+          "funnel",
+          "death_heatmap",
+          "session_duration",
+          "contract_suggestions"
+        ],
+        "title": "TelemetrySummary",
+        "type": "object"
+      },
       "TemplateCreate": {
         "additionalProperties": false,
         "properties": {
@@ -10229,6 +11335,308 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VariantApplyIn": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_source_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Source Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_source_revision"
+        ],
+        "title": "VariantApplyIn",
+        "type": "object"
+      },
+      "VariantApplyResult": {
+        "additionalProperties": false,
+        "properties": {
+          "applied_files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Applied Files",
+            "type": "array"
+          },
+          "new_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "New Revision",
+            "type": "string"
+          },
+          "previous_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Previous Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "applied_files",
+          "previous_revision",
+          "new_revision"
+        ],
+        "title": "VariantApplyResult",
+        "type": "object"
+      },
+      "VariantCompareIn": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_source_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Source Revision",
+            "type": "string"
+          },
+          "goal": {
+            "$ref": "#/components/schemas/ExperienceGoal"
+          },
+          "variants": {
+            "items": {
+              "$ref": "#/components/schemas/VariantSpec"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Variants",
+            "type": "array"
+          }
+        },
+        "required": [
+          "expected_source_revision",
+          "goal",
+          "variants"
+        ],
+        "title": "VariantCompareIn",
+        "type": "object"
+      },
+      "VariantComparisonReport": {
+        "additionalProperties": false,
+        "properties": {
+          "baseline": {
+            "$ref": "#/components/schemas/ExperienceSample"
+          },
+          "baseline_endings": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "exclusiveMinimum": 0.0,
+                  "type": "integer"
+                },
+                "propertyNames": {
+                  "minLength": 1
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Endings"
+          },
+          "goal": {
+            "$ref": "#/components/schemas/ExperienceGoal"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "recommended_variant_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9_-]{0,39}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Variant Id"
+          },
+          "source_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Source Revision",
+            "type": "string"
+          },
+          "variants": {
+            "items": {
+              "$ref": "#/components/schemas/VariantResult"
+            },
+            "title": "Variants",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "source_revision",
+          "goal",
+          "baseline",
+          "baseline_endings",
+          "variants",
+          "recommended_variant_id"
+        ],
+        "title": "VariantComparisonReport",
+        "type": "object"
+      },
+      "VariantResult": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Candidate Revision",
+            "type": "string"
+          },
+          "changed_files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed Files",
+            "type": "array"
+          },
+          "distance_delta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance Delta"
+          },
+          "endings": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "exclusiveMinimum": 0.0,
+                  "type": "integer"
+                },
+                "propertyNames": {
+                  "minLength": 1
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endings"
+          },
+          "files": {
+            "additionalProperties": {
+              "maxLength": 100000,
+              "type": "string"
+            },
+            "maxProperties": 6,
+            "minProperties": 1,
+            "propertyNames": {
+              "maxLength": 2000,
+              "minLength": 1
+            },
+            "title": "Files",
+            "type": "object"
+          },
+          "id": {
+            "pattern": "^[a-z][a-z0-9_-]{0,39}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "sample": {
+            "$ref": "#/components/schemas/ExperienceSample"
+          },
+          "summary": {
+            "default": "",
+            "maxLength": 400,
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "files",
+          "sample",
+          "endings",
+          "changed_files",
+          "candidate_revision",
+          "distance_delta"
+        ],
+        "title": "VariantResult",
+        "type": "object"
+      },
+      "VariantSpec": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "additionalProperties": {
+              "maxLength": 100000,
+              "type": "string"
+            },
+            "maxProperties": 6,
+            "minProperties": 1,
+            "propertyNames": {
+              "maxLength": 2000,
+              "minLength": 1
+            },
+            "title": "Files",
+            "type": "object"
+          },
+          "id": {
+            "pattern": "^[a-z][a-z0-9_-]{0,39}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "summary": {
+            "default": "",
+            "maxLength": 400,
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "files"
+        ],
+        "title": "VariantSpec",
+        "type": "object"
+      },
+      "VariantState": {
+        "additionalProperties": false,
+        "properties": {
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VariantComparisonReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Source Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_revision",
+          "report"
+        ],
+        "title": "VariantState",
         "type": "object"
       },
       "VerificationIn": {
@@ -14160,6 +15568,76 @@
         }
       }
     },
+    "/api/projects/{pid}/canvas/contract": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractState"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/canvas/contract/compile": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompiledContract"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{pid}/canvas/design-package": {
       "post": {
         "parameters": [
@@ -14203,6 +15681,84 @@
         }
       }
     },
+    "/api/projects/{pid}/canvas/drift": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriftState"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriftRunIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriftReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{pid}/canvas/effects/compose": {
       "post": {
         "parameters": [
@@ -14231,6 +15787,41 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/canvas/entity-map": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanvasEntityMap"
+                }
               }
             }
           },
@@ -14803,6 +16394,70 @@
         }
       }
     },
+    "/api/projects/{pid}/canvas/telemetry/{post_id}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "title": "Post Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "汇总窗口天数，默认采用服务端保留期。查询最多覆盖已保留的数据。",
+            "in": "query",
+            "name": "retention_days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 90,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "汇总窗口天数，默认采用服务端保留期。查询最多覆盖已保留的数据。",
+              "title": "Retention Days"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetrySummary"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{pid}/canvas/validate": {
       "post": {
         "parameters": [
@@ -14831,6 +16486,147 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/canvas/variants": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariantState"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VariantCompareIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariantComparisonReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/canvas/variants/{report_id}/apply/{variant_id}": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "title": "Report Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "variant_id",
+            "required": true,
+            "schema": {
+              "title": "Variant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VariantApplyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariantApplyResult"
+                }
               }
             }
           },
@@ -23050,6 +24846,110 @@
         ],
         "responses": {
           "204": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/community/play/{post_id}/player/telemetry": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelemetryEvent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Record Telemetry Community Play  Post Id  Player Telemetry Post",
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/community/play/{post_id}/player/telemetry/summary": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "title": "Post Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "汇总窗口天数，默认采用服务端保留期。查询最多覆盖已保留的数据。",
+            "in": "query",
+            "name": "retention_days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 90,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "汇总窗口天数，默认采用服务端保留期。查询最多覆盖已保留的数据。",
+              "title": "Retention Days"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetrySummary"
+                }
+              }
+            }
+          },
           "422": {
             "content": {
               "application/json": {

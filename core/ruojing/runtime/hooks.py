@@ -170,12 +170,15 @@ async def remind(event, options):
 async def require_validation(event, options):
     if options.get("native_only") and not event.data.get("native"):
         return HookDecision()
+    validation_tool = event.data.get("validation_tool", "engine_validate")
+    if validation_tool is None:
+        return HookDecision()
     changed = event.data.get("changed_files", ())
     if options.get("source_only"):
         from pathlib import PurePosixPath
         changed = [path for path in changed if PurePosixPath(path).suffix.lower() not in {".md", ".txt", ".rst"}]
     if changed and not event.data.get("validation_current"):
-        return HookDecision("block", "本任务修改了工程，但缺少当前版本的 engine_validate 通过证据。请先校验并处理实际错误。")
+        return HookDecision("block", f"本任务修改了工程，但缺少当前版本的 {validation_tool} 通过证据。请先校验并处理实际错误。")
     return HookDecision()
 
 

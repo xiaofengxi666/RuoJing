@@ -678,7 +678,7 @@
   },
   {
     "function": {
-      "description": "在 QuickJS 中重放 src/rules.js，检查终值和两次完整轨迹哈希。criterion_id 可绑定 simulate 验收项。兼容旧版浏览器 __ruojingRules。",
+      "description": "在 QuickJS 中重放 src/rules.js，检查终值和两次完整轨迹哈希。environment=rj-env 可调用 createEnvironment 并断言观测字段。criterion_id 可绑定 simulate 验收项。兼容旧版浏览器 __ruojingRules。",
       "name": "check_game_rules",
       "parameters": {
         "additionalProperties": false,
@@ -694,6 +694,19 @@
               }
             ],
             "default": null
+          },
+          "environment": {
+            "anyOf": [
+              {
+                "const": "rj-env",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "使用 RJ-Env v1，断言读取完整观测对象"
           },
           "routes": {
             "items": {
@@ -800,6 +813,20 @@
             "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
+          },
+          "step_seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "RJ-Env 的固定步长，默认 1/60 秒"
           }
         },
         "required": [
@@ -3123,6 +3150,569 @@
         },
         "required": [
           "reference"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "离线排练 play_game 场景：按试玩的按键时序把步骤换算成逻辑 tick，在 QuickJS 中重放 src/rules.js，用多组计时扰动判断路线是否稳定，并可按步骤扫描时长。适合校准跳跃、按住时长等实时路线；不打开浏览器，不计入试玩次数，结果也不能当作试玩证据。",
+      "name": "rehearse_route",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "default": "auto",
+            "description": "传给 createState 的 config 来源；auto 优先 src/rules.json，没有时用 tuning.json 的 value",
+            "enum": [
+              "auto",
+              "tuning.json",
+              "src/rules.json",
+              "none"
+            ],
+            "type": "string"
+          },
+          "inputs": {
+            "additionalProperties": false,
+            "properties": {
+              "buttons": {
+                "additionalProperties": {
+                  "maxLength": 40,
+                  "minLength": 1,
+                  "pattern": "^[\\w-]+$",
+                  "type": "string"
+                },
+                "description": "手机触屏按钮选择器 → 动作字段；touch 按住期间为 true",
+                "maxProperties": 8,
+                "propertyNames": {
+                  "maxLength": 200,
+                  "minLength": 1
+                },
+                "type": "object"
+              },
+              "clicks": {
+                "additionalProperties": {
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "type": "object"
+                },
+                "description": "点击选择器 → 只在点击那一个 tick 发送的动作对象",
+                "maxProperties": 16,
+                "propertyNames": {
+                  "maxLength": 200,
+                  "minLength": 1
+                },
+                "type": "object"
+              },
+              "keys": {
+                "additionalProperties": {
+                  "maxLength": 40,
+                  "minLength": 1,
+                  "pattern": "^[\\w-]+$",
+                  "type": "string"
+                },
+                "description": "按住的键 → 动作字段，如 {\"ArrowRight\":\"right\",\"Space\":\"jump\"}；按住期间该字段为 true",
+                "maxProperties": 16,
+                "type": "object"
+              },
+              "start": {
+                "description": "开始或重开一局的选择器或键名；触发时以 seed 和 config 调用 createState",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "minItems": 1,
+                "type": "array"
+              },
+              "state_paths": {
+                "description": "断言路径 → 规则状态路径；__ruojingInspect 字段名与规则状态不同时填写",
+                "maxProperties": 24,
+                "patternProperties": {
+                  "^[\\w-]+(?:\\.[\\w-]+)*$": {
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "pattern": "^[\\w-]+(?:\\.[\\w-]+)*$",
+                    "type": "string"
+                  }
+                },
+                "propertyNames": {
+                  "maxLength": 120,
+                  "minLength": 1
+                },
+                "type": "object"
+              }
+            },
+            "required": [
+              "start"
+            ],
+            "type": "object"
+          },
+          "samples": {
+            "default": 8,
+            "description": "计时扰动样本数；第 0 个为中位时序",
+            "maximum": 16,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "scenario": {
+            "additionalProperties": false,
+            "properties": {
+              "device": {
+                "default": "desktop",
+                "enum": [
+                  "desktop",
+                  "mobile"
+                ],
+                "type": "string"
+              },
+              "entry": {
+                "default": "index.html",
+                "description": "相对工程根目录的 HTML 入口；可指定打包产物 standalone.html",
+                "maxLength": 240,
+                "minLength": 1,
+                "type": "string"
+              },
+              "height": {
+                "anyOf": [
+                  {
+                    "maximum": 1200,
+                    "minimum": 320,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "可选视口高度；默认桌面900、手机844"
+              },
+              "name": {
+                "maxLength": 120,
+                "minLength": 2,
+                "type": "string"
+              },
+              "seed": {
+                "anyOf": [
+                  {
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "可选随机种子，仅用于受控视觉回归；不保证动画或物理时序一致"
+              },
+              "standalone": {
+                "default": false,
+                "description": "只提供入口 HTML 文件，用于检查单文件产物是否仍依赖工程中的其他文件",
+                "type": "boolean"
+              },
+              "steps": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "action": {
+                      "enum": [
+                        "inspect",
+                        "click",
+                        "key",
+                        "touch",
+                        "wait"
+                      ],
+                      "type": "string"
+                    },
+                    "allow_blocked": {
+                      "default": false,
+                      "description": "仅负向输入检查：搭配 selector 与 state/unchanged 断言；目标不可交互时记录阻止原因，不派发输入，也不算实际操作成功",
+                      "type": "boolean"
+                    },
+                    "burst": {
+                      "default": false,
+                      "description": "本步操作后连续抓取四帧并生成拼图，每条路线至多一组",
+                      "type": "boolean"
+                    },
+                    "button": {
+                      "default": "left",
+                      "description": "click 使用的鼠标键；right 按住 duration_ms 后松开",
+                      "enum": [
+                        "left",
+                        "right"
+                      ],
+                      "type": "string"
+                    },
+                    "capture": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "duration_ms": {
+                      "default": 150,
+                      "maximum": 5000,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "end_x": {
+                      "anyOf": [
+                        {
+                          "maximum": 1920,
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null
+                    },
+                    "end_y": {
+                      "anyOf": [
+                        {
+                          "maximum": 1200,
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null
+                    },
+                    "expect": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "area": {
+                              "enum": [
+                                "start",
+                                "controls",
+                                "progress",
+                                "ending",
+                                "restart",
+                                "layout",
+                                "feedback"
+                              ],
+                              "type": "string"
+                            },
+                            "check_id": {
+                              "anyOf": [
+                                {
+                                  "pattern": "^[a-z][a-z0-9_]{0,39}$",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null,
+                              "description": "设计契约硬性失败条件引用的断言 ID"
+                            },
+                            "criterion_id": {
+                              "anyOf": [
+                                {
+                                  "pattern": "^[a-z][a-z0-9_]{0,39}$",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null,
+                              "description": "对应固定验收清单的 playtest 项 id"
+                            },
+                            "operator": {
+                              "default": "equals",
+                              "enum": [
+                                "equals",
+                                "not_equals",
+                                "greater_than",
+                                "less_than",
+                                "contains",
+                                "changed",
+                                "unchanged"
+                              ],
+                              "type": "string"
+                            },
+                            "path": {
+                              "default": "phase",
+                              "description": "state 的点分隔字段，如 phase、player.x；text 忽略此字段",
+                              "maxLength": 120,
+                              "type": "string"
+                            },
+                            "source": {
+                              "default": "state",
+                              "enum": [
+                                "state",
+                                "text"
+                              ],
+                              "type": "string"
+                            },
+                            "value": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            }
+                          },
+                          "required": [
+                            "area"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null
+                    },
+                    "hold": {
+                      "description": "key/click/wait 期间同时按住的键，键名同 key；先按下约 0.1 秒再执行本步，结束后松开。用于边移动边闪避、按住格挡时移动、Shift 冲刺",
+                      "items": {
+                        "type": "string"
+                      },
+                      "maxItems": 3,
+                      "type": "array"
+                    },
+                    "key": {
+                      "default": "Enter",
+                      "description": "ArrowLeft/Right/Up/Down、Space、Enter、Escape、ShiftLeft、KeyA 至 KeyZ 或 Digit0 至 Digit9",
+                      "maxLength": 30,
+                      "type": "string"
+                    },
+                    "label": {
+                      "maxLength": 120,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "purpose": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "core",
+                            "peak",
+                            "climax",
+                            "mute",
+                            "muted_core",
+                            "unmute"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "成品验收证据标签。core、peak、climax 是局内动作或状态，其他标签用于实测音频"
+                    },
+                    "selector": {
+                      "default": "",
+                      "description": "click/touch 定位唯一可交互的 CSS 匹配目标；多个可交互目标须进一步限定；Canvas 使用坐标",
+                      "maxLength": 200,
+                      "type": "string"
+                    },
+                    "selector_index": {
+                      "anyOf": [
+                        {
+                          "maximum": 99,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "多个可交互匹配时显式选择索引，从 0 开始；默认必须唯一。优先使用明确 id"
+                    },
+                    "x": {
+                      "default": 0,
+                      "maximum": 1920,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "y": {
+                      "default": 0,
+                      "maximum": 1200,
+                      "minimum": 0,
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "label"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 40,
+                "minItems": 1,
+                "type": "array"
+              },
+              "visual_setup": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "camera": {
+                        "description": "项目定义的固定镜头标识",
+                        "maxLength": 100,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "scene": {
+                        "description": "项目定义的场景标识",
+                        "maxLength": 100,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "state": {
+                        "description": "项目定义的状态预设，如菜单或受伤反馈",
+                        "maxLength": 100,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "time_ms": {
+                        "description": "项目模拟/动画时间点，毫秒",
+                        "maximum": 3600000,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "scene",
+                      "state",
+                      "camera",
+                      "time_ms"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "仅供支持 __ruojingVisualCheckpoint 的可控项目固定场景/状态/镜头/时点；需 seed，不可用作真实操作验收证据"
+              },
+              "width": {
+                "anyOf": [
+                  {
+                    "maximum": 1920,
+                    "minimum": 320,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "可选视口宽度；默认桌面1440、手机390"
+              }
+            },
+            "required": [
+              "name",
+              "steps"
+            ],
+            "type": "object"
+          },
+          "seed": {
+            "description": "游戏开局传给 createState 的种子，须与 main.js 一致",
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sweep": {
+            "description": "按步骤试多组时长，找出稳定通过的取值",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "step": {
+                  "description": "要试不同时长的步骤序号（从 0 开始）",
+                  "maximum": 39,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "values": {
+                  "description": "依次尝试的 duration_ms",
+                  "items": {
+                    "maximum": 5000,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "maxItems": 16,
+                  "minItems": 2,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "step",
+                "values"
+              ],
+              "type": "object"
+            },
+            "maxItems": 2,
+            "type": "array"
+          },
+          "tick_seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "规则模块未导出 DT 时填写每 tick 秒数"
+          },
+          "watch": {
+            "description": "每步额外显示的规则状态字段，如 player.x",
+            "items": {
+              "maxLength": 120,
+              "minLength": 1,
+              "pattern": "^[\\w-]+(?:\\.[\\w-]+)*$",
+              "type": "string"
+            },
+            "maxItems": 6,
+            "type": "array"
+          }
+        },
+        "required": [
+          "scenario",
+          "seed",
+          "inputs"
         ],
         "type": "object"
       }

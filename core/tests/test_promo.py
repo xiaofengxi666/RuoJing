@@ -195,7 +195,7 @@ def test_export_uses_selected_frame_from_real_playtest(project):
     revision = store.game_revision(pid)
     scenario = PlayScenario(name='试玩封面', steps=[
         PlayStep(action='click', selector='#start', label='进入游戏',
-                 expect=Expectation(area='start', path='phase', value='playing')),
+                 expect=Expectation(area='start', path='phase', value='run')),
     ])
     ctx = ToolContext(services, pid, role='playtester', verification_revision=revision)
     report, _ = client.portal.call(record_playtest, ctx, scenario)

@@ -35,7 +35,8 @@ def script(*, fail_once=False, fake_qa=False, severity="major"):
             if not done:
                 return reply("", call("read_file", path="settings.json"))
             if len(done) == 1:
-                return reply("", call("write_file", path="settings.json", content='{"speed":5,"restart":true}'))
+                return reply("", call("write_file", path="settings.json", content='{"speed":5,"restart":true}'),
+                             call("engine_validate"))
             return reply("速度已调整，重开配置已保留")
         if role.startswith("QA"):
             if fake_qa:

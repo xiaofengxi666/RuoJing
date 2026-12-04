@@ -341,10 +341,48 @@ def test_controlled_repair_loop_skips_the_read_after_a_failed_check(services, en
     role = harness.roles[context.role]
     system = Team(service)._system(role, created, {"harness": harness.to_dict()})
     agent = Agent(role, service.model, registry, context, system=system, max_steps=8)
-    asyncio.run(agent.run("修好诊断"))
+    result = asyncio.run(agent.run("修好诊断"))
+    assert result.status == "completed", result.text
+    checks = context.state["engine_checks"]
+    assert checks["check"]["revision"] == service.storage.game_revision(created["id"])
+    assert "validate" not in checks
     assert len(seen) == requests
     assert "x += speed * dt" in (game / "main.rj").read_text(encoding="utf-8")
     assert check_metrics(service.bus.history(context.run_id))["reads_before_repair"] == reads
+
+
+@pytest.mark.parametrize("full_validation", [False, True], ids=["stale-check", "full-validation"])
+def test_completion_hook_distinguishes_dsl_check_from_required_evidence(services, full_validation):
+    def script(messages, tools):
+        done = tool_results(messages)
+        if not done:
+            return reply("", call("write_file", path="extra.rj", content="// initial change"))
+        if len(done) == 1:
+            return reply("", call("dsl_check"))
+        if len(done) == 2 and not full_validation:
+            return reply("", call("write_file", path="later.rj", content="// change after the check"))
+        return reply("检查通过。")
+
+    svc = services(script)
+    created, ctx = project(svc, False)
+
+    async def check(game_dir):
+        return BuildResult(True, "check", "DSL 检查通过")
+
+    svc.engine_for(created).check = check
+    ctx.run_id = "run_validation"
+    ctx.task_id = "edit"
+    ctx.harness = svc.load_harness()
+    tools = {"write_file", "dsl_check"}
+    if full_validation:
+        tools.add("engine_validate")
+    ctx.tool_ceiling = frozenset(tools)
+    role = ctx.harness.roles[ctx.role]
+    result = asyncio.run(Agent(role, svc.model, registry, ctx, system=role.prompt).run("修改工程并检查"))
+
+    assert result.status == "incomplete" and result.termination_reason == "hook_blocked"
+    expected = "engine_validate" if full_validation else "dsl_check"
+    assert f"当前版本的 {expected} 通过证据" in result.text
 
 
 def test_real_compiler_positions_line_up_with_the_attached_source(services):

@@ -31,6 +31,24 @@ PARAM_LABELS = {
 INITIAL_STATS = {"hp", "health", "stamina", "lives", "ammo"}
 
 
+def anchor_pattern(anchor: str) -> re.Pattern:
+    """Use identifier boundaries so speed: 420 cannot match maxspeed: 4200."""
+    head = r"(?<![\w$])" if re.match(r"[\w$]", anchor) else ""
+    tail = r"(?![\w.])" if re.search(r"[\w$]$", anchor) else ""
+    return re.compile(head + re.escape(anchor) + tail)
+
+
+def anchor_location(text: str, anchor: str) -> tuple[int, int] | None:
+    """Return the editor position of a unique anchor in newline-normalized source."""
+    matches = anchor_pattern(anchor).finditer(text)
+    match = next(matches, None)
+    if match is None or next(matches, None) is not None:
+        return None
+    offset = match.start()
+    start = text.rfind("\n", 0, offset) + 1
+    return text.count("\n", 0, offset) + 1, len(text[start:offset].encode("utf-16-le")) // 2 + 1
+
+
 def _table_name(name):
     return TABLE_NAMES.get(name.replace("_", "").lower())
 

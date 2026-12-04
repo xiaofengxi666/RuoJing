@@ -12,7 +12,62 @@ import type { Ir } from "./ir.ts";
 import { decodeMap, lookup } from "./sourcemap.ts";
 import type { DecodedMap } from "./sourcemap.ts";
 import { GameLoadError, withWebGame } from "./trace.ts";
+import { WEB_PERSPECTIVE, web2dExtents } from "./gen/web.ts";
 import { reduceBotRoute, replayBotRoute, type BotInput as Input, type BotRoute } from "./bot-replay.ts";
+
+type PersonaPreset = "novice" | "casual" | "skilled" | "explorer";
+
+export type BotPersona = {
+  preset?: PersonaPreset;
+  reactionDelayMs?: number;
+  mistakeRate?: number;
+  exploreRate?: number;
+  firstScreenOnly?: boolean;
+};
+
+type ResolvedBotPersona = Required<Omit<BotPersona, "preset">>;
+type PersonaNumber = "reactionDelayMs" | "mistakeRate" | "exploreRate";
+
+const BASE_PERSONA: ResolvedBotPersona = {
+  reactionDelayMs: 0, mistakeRate: 0, exploreRate: 0, firstScreenOnly: false,
+};
+const PERSONA_PRESETS: Record<PersonaPreset, ResolvedBotPersona> = {
+  novice: { reactionDelayMs: 300, mistakeRate: 0.18, exploreRate: 0.12, firstScreenOnly: true },
+  casual: { reactionDelayMs: 150, mistakeRate: 0.07, exploreRate: 0.10, firstScreenOnly: false },
+  skilled: { reactionDelayMs: 50, mistakeRate: 0, exploreRate: 0, firstScreenOnly: false },
+  explorer: { reactionDelayMs: 120, mistakeRate: 0.04, exploreRate: 0.45, firstScreenOnly: false },
+};
+
+export function resolveBotPersona(value: unknown): ResolvedBotPersona {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw Error("玩家画像须为对象");
+  const data = value as Record<string, unknown>;
+  for (const field of Object.keys(data)) {
+    if (field !== "preset" && !Object.hasOwn(BASE_PERSONA, field)) throw Error("未知画像字段 " + field);
+  }
+  const preset = data.preset;
+  if (preset !== undefined && (typeof preset !== "string" || !Object.hasOwn(PERSONA_PRESETS, preset))) {
+    throw Error("未知画像 preset，可选 novice、casual、skilled、explorer");
+  }
+  const base = preset === undefined ? BASE_PERSONA : PERSONA_PRESETS[preset as PersonaPreset];
+  const number = (field: PersonaNumber, max: number): number => {
+    const current = data[field];
+    if (current === undefined) return base[field];
+    if (typeof current !== "number" || !Number.isFinite(current) || current < 0 || current > max) {
+      throw Error(field + " 须为 0 到 " + max + " 之间的有限数字");
+    }
+    return current;
+  };
+  const firstScreenOnly = data.firstScreenOnly;
+  if (firstScreenOnly !== undefined && typeof firstScreenOnly !== "boolean") {
+    throw Error("firstScreenOnly 须为布尔值");
+  }
+  return {
+    reactionDelayMs: number("reactionDelayMs", 2000),
+    mistakeRate: number("mistakeRate", 1),
+    exploreRate: number("exploreRate", 1),
+    firstScreenOnly: firstScreenOnly ?? base.firstScreenOnly,
+  };
+}
 
 export type BotOptions = {
   runs?: number;         // 随机种子个数；每个种子三种策略各玩一局
@@ -21,7 +76,8 @@ export type BotOptions = {
   seed?: number;
   budgetMs?: number;     // 总耗时上限，超出后停止开新局并标记 truncated
   maxGrowth?: number;    // 存活实体比开局多出的上限，超出即报 RJD5005 并结束该局
-  experience?: { strategy: StrategyName; rewardState: string };
+  persona?: BotPersona;   // 批量试玩中三种策略共用的画像；体验测量可为所选策略单独覆盖
+  experience?: { strategy: StrategyName; rewardState: string; persona?: BotPersona };
   reproduce?: boolean;
 };
 export type StrategyName = "idle" | "random" | "seek";
@@ -40,6 +96,8 @@ export type BotReport = {
   /** 数值状态在所有对局里出现过的范围，用来判断玩法有没有推进（如得分从未增加）。 */
   states: Record<string, { min: number; max: number }>;
   entityProperties: Record<string, { min: number; max: number }>;
+  /** Exact terminal result keys from the played episodes, excluding restarts and probes. */
+  endings: Record<string, number>;
   /** Elapsed simulation time for wins and losses only, excluding post-game probes. */
   settledSeconds: number[];
   /** seek 策略据源码推断的角色：读取输入的实体、要去碰的目标、要躲开的危险。 */
@@ -80,18 +138,20 @@ function botFrame(state: Observation): Snap {
 /** files 须是同一份 ir 编译出的 Web 生成物（含 src/main.js.map，用于把异常位置映射回源码）。 */
 export async function runBots(ir: Ir, files: Iterable<[string, string | Uint8Array]>, options: BotOptions = {}): Promise<BotReport> {
   const o = { ...BOT_DEFAULTS, ...options };
+  const { persona: requestedPersona = o.persona } = o.experience ?? {};
+  const persona = requestedPersona === undefined ? undefined : resolveBotPersona(requestedPersona);
   const entries = [...files];
   const map = gameMap(entries);
   const roles = inferRoles(ir);
   const findings = new Findings();
   const report: BotReport = {
     ok: true, diagnostics: [], states: Object.create(null), entityProperties: Object.create(null),
-    settledSeconds: [], frames: 0, truncated: false,
+    endings: Object.create(null), settledSeconds: [], frames: 0, truncated: false,
     strategies: Object.fromEntries(STRATEGIES.map(s => [s, { runs: 0, win: 0, lose: 0, unfinished: 0, crashed: 0 }])) as BotReport["strategies"],
     roles: { player: [...roles.players].sort(), goals: [...roles.goals].sort(), hazards: [...roles.hazards].sort() },
   };
   if (o.experience) report.episodes = [];
-  await play(entries, ir, roles, o, map, findings, report);
+  await play(entries, ir, roles, o, map, findings, report, persona);
   report.diagnostics = findings.list;
   report.ok = !report.diagnostics.some(d => d.severity === "error");
   if (findings.reproduction) {
@@ -123,7 +183,7 @@ export async function replayBotCrash(files: [string, string | Uint8Array][], rou
 }
 
 async function play(files: [string, string | Uint8Array][], ir: Ir, roles: Roles, o: typeof BOT_DEFAULTS & Pick<BotOptions, "experience" | "reproduce">,
-  map: DecodedMap | undefined, findings: Findings, report: BotReport): Promise<void> {
+  map: DecodedMap | undefined, findings: Findings, report: BotReport, persona?: ResolvedBotPersona): Promise<void> {
   const dt = 1 / o.hz, maxFrames = Math.max(1, Math.round(o.seconds * o.hz));
   const deadline = performance.now() + o.budgetMs;
   const endsOrRestarts = closure(ir, body => callsAny(body, ["restart", "end"]));
@@ -142,7 +202,8 @@ async function play(files: [string, string | Uint8Array][], ir: Ir, roles: Roles
       if (performance.now() >= deadline) { report.truncated = true; return; }
       const stats = report.strategies[strategy];
       stats.runs++;
-      const policy = makePolicy(strategy, ir.dimension, roles, clickable, mix(gameSeed, index + 1));
+      const rng = mulberry32(mix(gameSeed, index + 1));
+      const policy = makePolicy(strategy, ir.dimension, roles, clickable, rng);
       const inputs: BotRoute["inputs"] | undefined = o.reproduce && !findings.reproduction ? [] : undefined;
       // 只保留基线快照的摘要；大量实体、多帧的对局也只占每帧固定大小的空间。
       const compareFrame = (snap: Snap, frame: number) => {
@@ -162,6 +223,13 @@ async function play(files: [string, string | Uint8Array][], ir: Ir, roles: Roles
           if (!sim || env?.version !== 1) throw Error("生成物缺少 RJ-Env v1 试玩接口");
           let observation = env.observe();
           const opening = botFrame(observation);
+          let decide = policy;
+          if (persona) {
+            const view = persona.firstScreenOnly && strategy === "seek"
+              ? firstScreenVisibility(ir, opening, page.innerWidth as number, page.innerHeight as number)
+              : undefined;
+            decide = personaPolicy(policy, persona, strategy, roles, rng, o.hz, view);
+          }
           const rewardKey = o.experience?.rewardState;
           const initialReward = rewardKey === undefined ? undefined : opening.S[rewardKey];
           if (rewardKey !== undefined && (typeof initialReward !== "number" || !Number.isFinite(initialReward))) {
@@ -188,7 +256,7 @@ async function play(files: [string, string | Uint8Array][], ir: Ir, roles: Roles
           let attempted = false;
           while (snap.phase !== "over" && frame < maxFrames) {
             if (performance.now() >= deadline) { report.truncated = true; break; }
-            const input = policy(snap, ++frame);
+            const input = decide(snap, ++frame);
             if (inputs && Object.keys(input).length) inputs.push({ frame, input });
             if (strategy === "seek" && Object.keys(input).length) attempted = true;
             try {
@@ -223,6 +291,7 @@ async function play(files: [string, string | Uint8Array][], ir: Ir, roles: Roles
               else allSeekStalled = false;
             }
           } else {
+            if (snap.result) report.endings[snap.result] = (report.endings[snap.result] ?? 0) + 1;
             report.settledSeconds.push(round(frame * dt));
             if (snap.result === "win") {
               stats.win++;
@@ -355,11 +424,75 @@ function observe(snap: Snap, frame: number, strategy: StrategyName, seed: number
 
 // ---------- 输入策略 ----------
 
-function makePolicy(strategy: StrategyName, dimension: "2d" | "3d", roles: Roles, clickable: number[], seed: number): Policy {
-  const rng = mulberry32(seed);
+function makePolicy(strategy: StrategyName, dimension: "2d" | "3d", roles: Roles, clickable: number[], rng: () => number): Policy {
   if (strategy === "idle") return () => ({});
   if (strategy === "random") return randomPolicy(rng, clickable);
   return seekPolicy(rng, dimension, roles);
+}
+
+function personaPolicy(policy: Policy, persona: ResolvedBotPersona, strategy: StrategyName, roles: Roles, rng: () => number,
+  hz: number, visible?: (position: number[]) => boolean): Policy {
+  const delayFrames = Math.round(persona.reactionDelayMs * hz / 1000);
+  const pending: Input[] = [];
+  return (snap, frame) => {
+    const seen = visible ? { ...snap, E: snap.E.filter(e => roles.players.has(e.type) || visible(e.p)) } : snap;
+    let input = policy(seen, frame);
+    if (strategy === "seek" && persona.exploreRate > 0 && rng() < persona.exploreRate) {
+      const angle = rng() * 2 * Math.PI;
+      input = { ...input, move: [Math.cos(angle), Math.sin(angle)] };
+    }
+    if (delayFrames > 0) {
+      pending.push(input);
+      if (pending.length <= delayFrames) return {};
+      input = pending.shift()!;
+    }
+    if (persona.mistakeRate > 0 && rng() < persona.mistakeRate) {
+      const choice = rng();
+      if (choice < 1 / 3) return {};
+      const key = choice < 2 / 3 ? "jump" : "action";
+      return { press: [key], down: [key] };
+    }
+    return input;
+  };
+}
+
+/** Freeze the renderer's opening view; only the policy's perception uses this geometry. */
+function firstScreenVisibility(ir: Ir, opening: Snap, width: number, height: number): (position: number[]) => boolean {
+  if (ir.dimension === "2d") {
+    const [extentX, extentY] = web2dExtents(ir);
+    const scale = Math.min(width / (2 * extentX), height / (2 * extentY));
+    const halfWidth = width / (2 * scale), halfHeight = height / (2 * scale);
+    return ([x, y]) => Math.abs(x!) <= halfWidth && Math.abs(y!) <= halfHeight;
+  }
+  const camera = ir.camera;
+  let eye: number[], target: number[], fov = WEB_PERSPECTIVE.fov;
+  if (camera.mode === "fixed") {
+    eye = camera.at;
+    target = camera.look;
+    fov = camera.fov || fov;
+  } else {
+    const follow = opening.E.find(e => e.type === camera.target) ?? opening.E[0];
+    const [x, y, z] = follow?.p ?? [0, 0, 0];
+    eye = follow ? [x!, y! + camera.height, z! + camera.distance] : [0, 0, 0];
+    target = follow ? [x!, y! + 1, z!] : [0, 0, -1];
+  }
+  const dx = target[0]! - eye[0]!, dy = target[1]! - eye[1]!;
+  // Match the Web camera's stable orientation for a vertical look direction.
+  const dz = dx === 0 && target[2] === eye[2] ? -0.0001 * Math.abs(dy || 1) : target[2]! - eye[2]!;
+  const length = Math.hypot(dx, dy, dz);
+  const fx = dx / length, fy = dy / length, fz = dz / length;
+  const horizontal = Math.hypot(fx, fz);
+  const rx = -fz / horizontal, rz = fx / horizontal;
+  const ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
+  const tangent = Math.abs(Math.tan(fov * Math.PI / 360)), aspect = width / height;
+  return point => {
+    const x = point[0]! - eye[0]!, y = point[1]! - eye[1]!, z = point[2]! - eye[2]!;
+    const depth = x * fx + y * fy + z * fz;
+    const halfHeight = depth * tangent;
+    return depth >= WEB_PERSPECTIVE.near && depth <= WEB_PERSPECTIVE.far
+      && Math.abs(x * rx + z * rz) <= halfHeight * aspect
+      && Math.abs(x * ux + y * uy + z * uz) <= halfHeight;
+  };
 }
 
 /** 分段随机：每段 15–45 帧保持一个方向，段首可能按跳跃/动作、点按屏幕或点界面按钮。 */

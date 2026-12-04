@@ -51,13 +51,21 @@ Web 项目顶部「发布作品」检查当前工程，再选择独立试玩版�
 
 桌面端默认链接仅在本机可用。对外分享时，让 Core 持续运行，将域名上的 `/community/play/` 路径及其子路径通过 HTTPS 代理到 Core，并把 `RUOJING_COMMUNITY_PUBLIC_URL` 设为玩家能访问的根地址，例如 `https://games.example.com`。代理需转发玩家请求的方法、正文和 Authorization 头。创作接口继续在内网访问。更新或迁移服务时保留数据目录里的 `community.json` 和 `community_releases/`，其中 `{post_id}/players.sqlite3` 位于对应作品的发布目录内。[Core 部署与访问边界](creator-security.md)
 
-托管作品页的「玩家中心」提供注册和登录。账号按作品隔离。玩家会话令牌由分享页持有，游戏在隔离的 iframe 中通过 SDK 请求当前作品的玩家操作。下面的游戏示例在玩家解锁关卡时保存最高进度。两台设备同时写入时，它会读取最新进度，合并后再尝试一次。
+托管作品页的「玩家中心」提供注册和登录。账号按作品隔离。玩家会话令牌由分享页持有，游戏在隔离的 iframe 中通过 SDK 请求当前作品的玩家操作。游戏可在社区分享路径下加载 SDK，独立部署时仍可继续游玩。下面的游戏示例在玩家解锁关卡时保存最高进度。两台设备同时写入时，它会读取最新进度，合并后再尝试一次。
 
 ```html
-<script src="/community/play/sdk/player.js"></script>
 <script>
+  const playerSdk = new Promise(resolve => {
+    if (!location.pathname.startsWith("/community/play/")) return resolve(null)
+    const script = document.createElement("script")
+    script.src = "/community/play/sdk/player.js"
+    script.onload = () => resolve(window.RuoJingPlayer)
+    script.onerror = () => resolve(null)
+    document.head.append(script)
+  })
+
   async function saveUnlockedLevel(level) {
-    const player = window.RuoJingPlayer
+    const player = await playerSdk
     if (!player?.hosted || !(await player.me())) return
     for (let attempt = 0; attempt < 2; attempt++) {
       const { data, revision } = await player.saves.get("progress")
@@ -80,6 +88,14 @@ Web 项目顶部「发布作品」检查当前工程，再选择独立试玩版�
 | 同步状态 | 成员用 `rooms.current()` 轮询 `{code, capacity, members, revision, data}`，用 `rooms.update(code, data, revision)` 写入最多 64 KiB 的共享 JSON。加入、离开和写入都会推进版本。收到 409 后应重读房间，按游戏规则决定是否重做这步操作。 |
 
 轮询适合轮流行动、房间准备等低频同步。游戏自行定义回合规则和计分逻辑，Core 负责成员资格、版本检查和持久化。更新同一作品的版本或重启 Core 后，账号、存档、成绩和房间可继续使用。撤下作品会使所有版本的分享链接和玩家 API 失效，并删除该作品的玩家数据。
+
+### 发布后匿名统计
+
+玩家可以在托管页的「玩家中心」勾选「同意发送匿名统计」。同意默认关闭，按作品保存在当前浏览器，取消勾选后停止后续上报。游戏也可调用 `await telemetry.setConsent(true)` 请求托管页显示确认框，或调用 `await telemetry.setConsent(false)` 撤回。`await telemetry.getConsent()` 返回当前浏览器的同意状态。
+
+游戏在对应的玩法事件发生时调用 `window.RuoJingPlayer.telemetry.record(event)`。`event_type` 可为 `stage_reach`、`stage_exit`、`death` 或 `session_end`。`stage` 使用游戏预先定义的短标识，例如 `level2_boss`。死亡事件可附带成对的 `x`、`y`，服务端将位置折算为 64 × 64 游戏坐标单位的网格。`stage_exit` 和 `session_end` 可附带 `duration_seconds`，可选的 `outcome` 为 `win`、`lose` 或 `quit`。统计调用失败时，游戏可继续按原流程运行。
+
+部署者可用 `RUOJING_TELEMETRY_RETENTION_DAYS` 配置保留期，默认 30 天，允许 1–90 天。采集与汇总前会清理过期事件。`GET /community/play/{post_id}/player/telemetry/summary` 提供聚合统计，创作端可用 `GET /api/projects/{pid}/canvas/telemetry/{post_id}` 获取本项目作品的同一份报告。`retention_days` 查询参数可缩短汇总窗口。退出率按退出事件数除以到达事件数计算。单局时长有至少两条测量时提供均值及线性插值的 P50、P90。
 
 独立发布 ZIP 和下载的玩家包提供静态文件。游戏如需同时支持静态部署，可用 `window.RuoJingPlayer?.hosted` 判断玩家服务是否可用，未载入 SDK 时也能继续单机游玩。账号、云存档、房间和排行榜通过 Core 托管的分享页使用。
 

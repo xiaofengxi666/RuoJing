@@ -1,0 +1,22 @@
+.entity-trace-toggle[aria-pressed="true"] {
+  background: var(--info-soft);
+  color: var(--info);
+}
+
+.entity-trace {
+  flex: none;
+  min-width: 0;
+  max-height: min(160px, 24vh);
+  overflow: auto;
+  padding: 6px 10px;
+  border-block-end: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.entity-trace p { margin: 0; }
+.entity-trace strong { color: var(--text); }
+.entity-trace-links { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.entity-trace-links button { max-width: 100%; text-align: start; }

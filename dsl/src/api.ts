@@ -82,6 +82,16 @@ export function numericLiteral(init: Expr) {
   return { literal, signed, value: signed && init.op === "-" ? -literal.value : literal.value };
 }
 
+export function entityLocations(inputs: CompileInput[], parser = parseSource) {
+  const diagnostics: Diagnostic[] = [];
+  return inputs.flatMap(({ path, source }) => parser(source, path, diagnostics).decls.flatMap(declaration => {
+    if ((declaration.kind !== "entity" && declaration.kind !== "prefab") || !declaration.name) return [];
+    const { file, line, col } = declaration.pos;
+    return [{ file, line, column: col, symbol: declaration.name,
+      tags: declaration.items.flatMap(item => item.kind === "tag" ? [item.name] : []) }];
+  }));
+}
+
 // 大纲：dsl_outline 工具用——只列结构与处理器，不返回实现，省去读全文的 token。
 // .rj 里的数值字面量属性和状态初值带上当前值（dsl_edit_property 的 expected 不必再读全文）；
 // 表达式、非数值和 .rj.ts 的属性与状态标 [文本编辑]，不猜值；没写初值（取类型默认值）的状态不标值。

@@ -8,7 +8,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_serializer, model_validator
 
 from . import dsl_properties
 from .runtime.rollout import RunLease
@@ -17,6 +17,13 @@ from .storage import FileConflictError, _write_json, new_id
 from .web_rules import RULE_CONFIG, read_rule_file, read_rules, run_rule_worker
 
 DSL_STRATEGIES = ("idle", "random", "seek")
+_PERSONA_PRESETS = {
+    "novice": dict(reaction_delay_ms=300, mistake_rate=0.18, explore_rate=0.12, first_screen_only=True),
+    "casual": dict(reaction_delay_ms=150, mistake_rate=0.07, explore_rate=0.10, first_screen_only=False),
+    "skilled": dict(reaction_delay_ms=50, mistake_rate=0, explore_rate=0, first_screen_only=False),
+    "explorer": dict(reaction_delay_ms=120, mistake_rate=0.04, explore_rate=0.45, first_screen_only=False),
+}
+_RULE_PERSONA_UNSUPPORTED = "Web 规则游戏暂不支持玩家画像，请使用脚本定义的试玩策略"
 
 
 class ExperienceModel(BaseModel):
@@ -41,6 +48,27 @@ class ExperiencePoint(ExperienceModel):
         return self
 
 
+class ExperiencePersona(ExperienceModel):
+    preset: Literal["novice", "casual", "skilled", "explorer"] | None = None
+    reaction_delay_ms: int = Field(default=0, ge=0, le=2000)
+    mistake_rate: float = Field(default=0.0, ge=0, le=1)
+    explore_rate: float = Field(default=0.0, ge=0, le=1)
+    first_screen_only: bool = False
+
+    def dsl_options(self) -> dict[str, int | float | bool]:
+        return dict(reactionDelayMs=self.reaction_delay_ms, mistakeRate=self.mistake_rate,
+                    exploreRate=self.explore_rate, firstScreenOnly=self.first_screen_only)
+
+    @model_validator(mode="before")
+    @classmethod
+    def resolve_preset(cls, data):
+        if isinstance(data, dict):
+            preset = data.get("preset")
+            if isinstance(preset, str) and preset in _PERSONA_PRESETS:
+                return {**_PERSONA_PRESETS[preset], **data}
+        return data
+
+
 class ExperienceGoal(ExperienceModel):
     # DSL 工程使用内置的 idle/random/seek；Web 规则游戏使用 playtests/bots.js 导出的 profiles。
     strategy: str = Field(pattern=r"^[A-Za-z_][A-Za-z0-9_-]{0,39}$")
@@ -49,6 +77,7 @@ class ExperienceGoal(ExperienceModel):
     points: list[ExperiencePoint] = Field(min_length=1, max_length=12)
     seeds: int = Field(ge=1, le=20)
     first_seed: int = Field(default=1, ge=1, le=4294967295)
+    persona: ExperiencePersona | None = None
 
     @model_validator(mode="after")
     def ordered(self):
@@ -57,6 +86,13 @@ class ExperienceGoal(ExperienceModel):
         if self.first_seed + 2 * self.seeds - 1 > 4294967295:
             raise ValueError("搜索及复验种子范围超出 uint32")
         return self
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler):
+        data = handler(self)
+        if self.persona is None:
+            data.pop("persona", None)
+        return data
 
 
 class ExperienceGrid(ExperienceModel):
@@ -168,6 +204,8 @@ def _save(storage, pid, state):
 
 def save_goal(storage, pid, goal):
     with (closing(RunLease(storage.project_dir(pid) / "runtime" / "canvas-experience")), storage._lock):
+        if goal.persona is not None and is_rules(storage, pid):
+            raise ValueError(_RULE_PERSONA_UNSUPPORTED)
         _save(storage, pid, SavedExperience(goal=goal, report=saved(storage, pid).report))
     return goal
 
@@ -193,9 +231,18 @@ def evaluate(goal, first_seed, episodes):
 
 
 async def sample(engine, root, goal, first_seed):
+    measured, _ = await sample_with_result(engine, root, goal, first_seed)
+    return measured
+
+
+async def sample_with_result(engine, root, goal, first_seed):
+    """Use the same episode validation and curve for consumers that also need the bot report."""
     horizon = max(1, math.ceil(goal.points[-1].seconds * 60 - 1e-9)) / 60
-    result = await engine.bots(root, seeds=goal.seeds, first_seed=first_seed, seconds=horizon,
-                               reward_state=goal.reward_state, strategy=goal.strategy)
+    options = dict(seeds=goal.seeds, first_seed=first_seed, seconds=horizon,
+                   reward_state=goal.reward_state, strategy=goal.strategy)
+    if goal.persona is not None:
+        options["persona"] = goal.persona.dsl_options()
+    result = await engine.bots(root, **options)
     detail = result.log
     if result.ok and not result.details.get("bots", {}).get("skipped"):
         try:
@@ -206,11 +253,11 @@ async def sample(engine, root, goal, first_seed):
                     and all("firstDeath" in entry for entry in raw)
                     and all(e.elapsed <= horizon + 1e-9 and (e.outcome != "unfinished" or e.elapsed >= horizon - 1e-9)
                             and all(t is None or t <= e.elapsed for t in (e.firstReward, e.firstDeath)) for e in episodes)):
-                return evaluate(goal, first_seed, episodes)
+                return evaluate(goal, first_seed, episodes), result
             detail = "试玩提前结束或对局不完整"
         except (ValidationError, KeyError, TypeError):
             detail = "缺少有效的逐局事件，请核对 DSL 编译器版本"
-    return ExperienceSample(status="unverified", first_seed=first_seed, detail=detail[:1500])
+    return ExperienceSample(status="unverified", first_seed=first_seed, detail=detail[:1500]), result
 
 
 async def run(storage, engine, pid, body):
@@ -351,6 +398,8 @@ async def _rule_cases(goal, inputs, candidates, first_seed):
 
 async def run_rules(storage, pid, body):
     goal, grid, revision = body.goal, body.parameter, body.expected_source_revision
+    if goal.persona is not None:
+        raise ValueError(_RULE_PERSONA_UNSUPPORTED)
     with closing(RunLease(storage.project_dir(pid) / "runtime" / "canvas-experience")):
         with storage._lock:
             require_revision(storage, pid, revision)

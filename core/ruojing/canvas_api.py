@@ -23,21 +23,27 @@ from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from . import canvas_balance, canvas_experience, dsl_properties
+from . import canvas_balance, canvas_drift, canvas_experience, canvas_variants, dsl_properties, game_contract
 from .canvas_balance import BalanceIn, CanvasBalanceReport
+from .canvas_drift import DriftReport, DriftRunIn, DriftState
 from .canvas_experience import ExperienceGoal, ExperienceReport, ExperienceRunIn, ExperienceState
+from .canvas_trace import CanvasEntityMap, build_entity_map
+from .canvas_variants import VariantApplyIn, VariantApplyResult, VariantCompareIn, VariantComparisonReport, VariantState
 from .canvas_dsl import DslBinding, DslBindingQuery, DslChangeIn, property_item, property_nodes
 from .capabilities import engineer_for
+from .game_contract import CompiledContract, ContractState
 from .library import LibraryConflict, context_prompt
 from .llm import LLMError
 from .creator_model import ask_creator_model as _ask
 from .effects_api import compose_effect_draft
+from .player_api import TelemetryWindow, read_telemetry_summary
+from .player_telemetry import TelemetrySummary
 from .quality import Quality
 from .runtime.scheduler import PlanError, check_graph
 from .runtime.rollout import RecoveryRequired, RunLease
 from .storage import FileConflictError, PathError, _write_json, content_revision
 from .canvas_rules import refresh_rule, reference_errors, references, resolve_reference
-from .canvas_source import game_tables, parameter_label, script_tables
+from .canvas_source import anchor_pattern, game_tables, parameter_label, script_tables
 from .canvas_media import GENERATION_TYPES, GenerationData, ImageGenerationData, VideoGenerationData, ModelGenerationData
 from .pixel_effects import EffectOptions
 from .effect_composition import CUSTOM_EFFECT_ID, EffectComposition, EffectDraft
@@ -571,6 +577,8 @@ async def save_experience_goal(request: Request, pid: str, body: ExperienceGoal)
         return await asyncio.to_thread(canvas_experience.save_goal, storage, pid, body)
     except RecoveryRequired as error:
         raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
 
 
 @router.post("/experience")
@@ -582,8 +590,83 @@ async def measure_experience(request: Request, pid: str, body: ExperienceRunIn) 
         raise HTTPException(409, str(error)) from None
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
+
+
+@router.get("/drift")
+def drift_state(request: Request, pid: str) -> DriftState:
+    try:
+        return canvas_drift.latest(_storage(request, pid), pid)
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
+
+
+@router.post("/drift")
+async def run_drift(request: Request, pid: str, body: DriftRunIn) -> DriftReport:
+    storage = _storage(request, pid)
+    try:
+        return await canvas_drift.run(storage, request.app.state.services.engines["dsl"], pid, body,
+                                      read_canvas=_read, canvas_lock=_lock)
+    except (FileConflictError, RecoveryRequired) as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+
+
+@router.get("/contract")
+def contract_state(request: Request, pid: str) -> ContractState:
+    storage = _storage(request, pid)
+    try:
+        return game_contract.latest(storage, pid, available_roles=request.app.state.services.roles)
+    except ValidationError:
+        raise HTTPException(422, "已保存的契约格式无效，请重新编译") from None
+
+
+@router.post("/contract/compile")
+def compile_game_contract(request: Request, pid: str) -> CompiledContract:
+    storage = _storage(request, pid)
+    try:
+        contract = game_contract.compile_contract(storage, pid)
+        evaluation = game_contract.evaluate_contract(storage, pid, contract, available_roles=request.app.state.services.roles)
+        return CompiledContract(contract=contract, evaluation=evaluation)
+    except ValidationError as error:
+        raise HTTPException(422, f"无法编译画布契约。{error}") from None
+
+
+@router.get("/variants")
+def variant_state(request: Request, pid: str) -> VariantState:
+    try:
+        return canvas_variants.latest(_storage(request, pid), pid)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+
+
+@router.post("/variants")
+def run_variants(request: Request, pid: str, body: VariantCompareIn) -> VariantComparisonReport:
+    storage = _storage(request, pid)
+    try:
+        return canvas_variants.compare_variants(storage, request.app.state.services.engines["dsl"], pid, body)
+    except (FileConflictError, RecoveryRequired) as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+
+
+@router.post("/variants/{report_id}/apply/{variant_id}")
+async def apply_canvas_variant(request: Request, pid: str, report_id: str, variant_id: str,
+                               body: VariantApplyIn) -> VariantApplyResult:
+    storage = _storage(request, pid)
+    try:
+        result = await asyncio.to_thread(canvas_variants.apply_variant, storage, pid, report_id, variant_id,
+                                         body.expected_source_revision)
+    except (FileConflictError, RecoveryRequired) as error:
+        raise HTTPException(409, str(error)) from None
+    except KeyError as error:
+        raise HTTPException(404, str(error.args[0])) from None
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    for name in result.applied_files:
+        request.app.state.services.bus.publish("file.updated", pid, {"path": name})
+    return result
 
 
 def _read(storage, pid: str) -> tuple[dict | None, str | None]:
@@ -605,6 +688,22 @@ def _read(storage, pid: str) -> tuple[dict | None, str | None]:
 def get_canvas(request: Request, pid: str):
     doc, revision = _read(_storage(request, pid), pid)
     return {"doc": doc, "revision": revision}
+
+
+@router.get("/entity-map")
+async def get_entity_map(request: Request, pid: str) -> CanvasEntityMap:
+    try:
+        return await build_entity_map(_storage(request, pid), pid, dsl_engine=request.app.state.services.engines["dsl"])
+    except FileConflictError as error:
+        raise HTTPException(409, str(error)) from None
+    except (ValueError, OSError, TimeoutError) as error:
+        raise HTTPException(422, str(error)) from None
+
+
+@router.get("/telemetry/{post_id}")
+def get_canvas_telemetry(request: Request, pid: str, post_id: str, retention_days: TelemetryWindow = None) -> TelemetrySummary:
+    _storage(request, pid)
+    return read_telemetry_summary(request, post_id, retention_days, project_id=pid)
 
 
 def require_canvas_revision(request: Request, pid: str, expected: str | None):
@@ -1209,13 +1308,6 @@ async def run_canvas(request: Request, pid: str, body: CanvasRunIn | None = None
 
 
 # ---- 源码锚点 -------------------------------------------------------------------------------------
-def anchor_pattern(anchor: str) -> re.Pattern:
-    """锚点两端若是标识符字符，要求边界，避免 speed: 420 命中 maxspeed: 4200。"""
-    head = r"(?<![\w$])" if re.match(r"[\w$]", anchor) else ""
-    tail = r"(?![\w.])" if re.search(r"[\w$]$", anchor) else ""
-    return re.compile(head + re.escape(anchor) + tail)
-
-
 def literal_of(anchor: str, kind: str) -> re.Match | None:
     """锚点中最后一个对应类型的字面量（数字或布尔），也就是要被改写的那一个。"""
     matches = list((NUMBER if kind == "number" else BOOLEAN).finditer(anchor))

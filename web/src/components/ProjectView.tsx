@@ -34,6 +34,7 @@ import TeamPanel from './TeamPanel'
 import AssetsPanel from './AssetsPanel'
 import WorkspacePanel from './WorkspacePanel'
 import PlayPanel from './PlayPanel'
+import type { SourceLocation } from './RuntimeEntityTrace'
 import ProjectDetailsDialog from './ProjectDetailsDialog'
 import CommercePanel from './CommercePanel'
 import HistoryPanel from './HistoryPanel'
@@ -72,6 +73,9 @@ type Props = {
   initialDraft?: string
   onInitialDraftConsumed?: () => void
   onTab: (tab: Tab) => void
+  source?: SourceLocation
+  onOpenSource: (source: SourceLocation) => void
+  onOpenCanvasNode: (id: string) => void
   onPublishToCommunity: (projectId: string, scope: 'full' | 'trial') => void
   onForked: (p: Project) => void
   onProjectUpdated: (p: Project) => void
@@ -80,7 +84,8 @@ type Props = {
   onConfigure: (tab: DoctorSettings) => void
 }
 
-export default function ProjectView({ project, events, tab, chatFocused, onChatFocusChange, initialRunId, onChatSelected, onInitialRunConsumed, initialDraft, onInitialDraftConsumed, onTab, onPublishToCommunity, onProjectUpdated, onForked, onError, onDeleted, onConfigure }: Props) {
+export default function ProjectView({ project, events, tab, chatFocused, onChatFocusChange, initialRunId, onChatSelected, onInitialRunConsumed, initialDraft, onInitialDraftConsumed, onTab,
+  source, onOpenSource, onOpenCanvasNode, onPublishToCommunity, onProjectUpdated, onForked, onError, onDeleted, onConfigure }: Props) {
   const { engines } = useMeta()
   const notify = useToast()
   const { subscribe, connected } = events
@@ -352,8 +357,9 @@ export default function ProjectView({ project, events, tab, chatFocused, onChatF
             onOpenTab={onTab} draft={draft} iterationDraft={iterationDraft} onDraftConsumed={clearDraft}/>
         </>}
         {tab === 'assets' && <AssetsPanel project={project} subscribe={subscribe} />}
-        {tab === 'workspace' && <WorkspacePanel project={project} subscribe={subscribe} onBuilt={refreshProject} onPlay={() => onTab('play')} />}
-        {tab === 'play' && <PlayPanel project={project} active={active} versionSignal={`${latest?.id}:${latest?.status}:${versionTick}`} onRefresh={refreshProject} onOpenTab={onTab} onAskFix={askFix} onIterationDraft={nextIteration} />}
+        {tab === 'workspace' && <WorkspacePanel project={project} subscribe={subscribe} onBuilt={refreshProject} onPlay={() => onTab('play')} source={source} />}
+        {tab === 'play' && <PlayPanel project={project} active={active} versionSignal={`${latest?.id}:${latest?.status}:${versionTick}`} onRefresh={refreshProject} onOpenTab={onTab}
+          onAskFix={askFix} onIterationDraft={nextIteration} onOpenCanvasNode={onOpenCanvasNode} onOpenSource={onOpenSource} />}
         {tab === 'commerce' && <CommercePanel key={project.id} project={project} active={active} />}
         {tab === 'history' && <HistoryPanel key={project.id} project={project} subscribe={subscribe} onRestored={refreshProject} onForked={onForked} />}
         {tab === 'context' && <WorkspaceSettingsPanel key={project.id} project={project} subscribe={subscribe} onHistory={() => onTab('history')} onRuns={() => onTab('team')} onConfigure={onConfigure}/>}

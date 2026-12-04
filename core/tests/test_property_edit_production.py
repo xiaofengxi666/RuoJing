@@ -36,6 +36,8 @@ def scripted(messages, tools):
             head, _, _ = lines[index].partition('= ')
             edits.append(dict(old=lines[index], new=f'{head}= {value}'))
         return ChatResult(tool_calls=[ToolCall('call_1', 'edit_file', json.dumps(dict(path='main.rj', edits=edits), ensure_ascii=False))])
+    if len(done) == (1 if 'dsl_edit_property' in names else 2):
+        return ChatResult(tool_calls=[ToolCall('call_validate', 'engine_validate', '{}')])
     return ChatResult(content='已完成数值调整，未做浏览器验收。')
 
 

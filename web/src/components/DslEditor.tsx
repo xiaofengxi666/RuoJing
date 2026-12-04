@@ -5,6 +5,7 @@ import type * as Monaco from 'monaco-editor/editor/editor.api'
 import { api } from '../api'
 import { checkSources, formatSource } from '../../../dsl/src/editor.ts'
 import { completionItems, diagToMarker, markersForFile, monarchTokens } from '../dslLanguage.ts'
+import type { SourceLocation } from './RuntimeEntityTrace'
 
 type MonacoApi = typeof Monaco
 
@@ -21,9 +22,18 @@ type Props = {
   filePath: string
   projectId: string
   siblingPaths: string[]
+  position?: SourceLocation
 }
 
 let monacoReady: Promise<MonacoApi> | null = null
+
+function revealSource(editor: Monaco.editor.IStandaloneCodeEditor, source?: SourceLocation) {
+  const position = source && editor.getModel()?.validatePosition({ lineNumber: source.line, column: source.column })
+  if (!position) return
+  editor.setPosition(position)
+  editor.revealPositionInCenter(position)
+  editor.focus()
+}
 
 async function loadMonaco(): Promise<MonacoApi> {
   if (!monacoReady) {
@@ -163,6 +173,7 @@ const DslEditor = forwardRef<DslEditorHandle, Props>(function DslEditor(props, r
       })
       editorRef.current = editor
       modelRef.current = model
+      revealSource(editor, latest.current.position)
       const sub = model.onDidChangeContent(() => {
         latest.current.onChange(model.getValue())
         if (latest.current.language === 'ruojing-dsl') scheduleChecks()
@@ -192,6 +203,10 @@ const DslEditor = forwardRef<DslEditorHandle, Props>(function DslEditor(props, r
   useEffect(() => {
     editorRef.current?.updateOptions({ readOnly: props.readOnly })
   }, [props.readOnly])
+
+  useEffect(() => {
+    if (editorRef.current) revealSource(editorRef.current, props.position)
+  }, [props.position])
 
   return <div ref={host} className="file-editor-input dsl-monaco-host" aria-label={`编辑 ${props.filePath}`}/>
 })

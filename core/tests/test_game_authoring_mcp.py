@@ -67,7 +67,8 @@ def author(messages, tools):
                    for c in m["tool_calls"]) for m in messages):
             return reply("", call("write_file", path="src/rules.js", content=RULES),
                          call("write_file", path="index.html", content=HTML),
-                         call("write_file", path="src/main.js", content=MAIN))
+                         call("write_file", path="src/main.js", content=MAIN),
+                         call("engine_validate"))
         return reply("两关已接入。")
     if role.startswith("游戏体验"):
         if len(done) < 2:

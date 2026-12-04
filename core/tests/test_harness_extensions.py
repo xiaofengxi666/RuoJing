@@ -6,6 +6,7 @@ import json
 import pytest
 
 from conftest import call, reply, tool_results
+from ruojing.runtime.agent import Agent
 from ruojing.runtime.harness import HarnessSnapshot, canonical, export_default, load_harness
 from ruojing.runtime.hooks import EmptyOptions, HookDecision, HookRegistry, hooks
 from ruojing.runtime.peer_review import open_findings, review_scope, schedule_reviews
@@ -182,6 +183,25 @@ def test_completion_hook_requests_current_validation_without_extending_budget(se
     decisions = [event["data"]["action"] for event in svc.bus.history(run["id"])
                  if event["type"] == "harness.hook" and event["data"]["event"] == "before_finish"]
     assert decisions == ["block", "continue"]
+
+
+def test_completion_hook_respects_validator_whitelist(services):
+    def model(messages, tools):
+        if not tool_results(messages):
+            return reply("", call("write_file", path="src/addon.js", content="export const value = 1;"))
+        return reply("受控子任务已完成")
+
+    svc = services(model)
+    snapshot = extended(svc, rules=[dict(id="current-validation", event="before_finish", handler="require_validation",
+                                        roles=["web_engineer"])])
+    pid = svc.storage.create_project("restricted edit", "web", "2d")["id"]
+    ctx = ToolContext(svc, pid, role="web_engineer", run_id="run_restricted", task_id="edit",
+                      harness=snapshot, tool_ceiling=frozenset({"write_file"}))
+    role = snapshot.roles[ctx.role]
+    result = asyncio.run(Agent(role, svc.model, registry, ctx, system=role.prompt).run("新增一个模块"))
+
+    assert result.status == "completed", result.text
+    assert svc.storage.read_game_file(pid, "src/addon.js") == "export const value = 1;"
 
 
 def test_review_scheduling_is_idempotent_bounded_and_precedes_consumers(services):

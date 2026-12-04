@@ -41,6 +41,7 @@ import type { MenuEntry } from './CanvasMenus'
 import { NODE_GROUPS, NODE_ICONS, NodeCard, type CanvasNodeActions } from './CanvasNodes'
 import { PreviewFullView, PreviewPane, useGameWatch } from './CanvasPreview'
 import type { PreviewContext } from './CanvasPreview'
+import type { SourceLocation } from './RuntimeEntityTrace'
 import './canvas.css'
 import './canvas-creation.css'
 import { creationGraph, mediaNodeForAsset } from '../canvas-generation'
@@ -68,13 +69,15 @@ type Props = {
   projects: Project[]
   loaded: boolean
   initialPid: string | null
+  initialNode?: string
   onOpenProject: (pid: string, tab?: Tab, runId?: string) => void
+  onOpenSource: (pid: string, source: SourceLocation) => void
   onSelectProject: (pid: string) => void
   onProjectCreated: (project: Project) => void
 }
 
 /** 菜单「画布」：新建或选择项目，用节点编排创作与游戏规则。 */
-export default function CanvasPage({ projects, loaded, initialPid, onOpenProject, onSelectProject, onProjectCreated }: Props) {
+export default function CanvasPage({ projects, loaded, initialPid, initialNode, onOpenProject, onOpenSource, onSelectProject, onProjectCreated }: Props) {
   const [rememberedPid] = useState(() => localStorage.getItem(PROJECT_KEY))
   const project = projects.find(p => p.id === initialPid) ?? projects.find(p => p.id === rememberedPid) ?? projects[0] ?? null
   const [showNew, setShowNew] = useState(false)
@@ -153,7 +156,7 @@ export default function CanvasPage({ projects, loaded, initialPid, onOpenProject
           }}>打开本地草稿</button></div>
       ) : state && state.pid === project.id ? (
         <CanvasEditor key={project.id + ':' + reload} project={project} initial={state.doc} revision={state.revision}
-          onOpenProject={onOpenProject} />
+          initialNode={project.id === initialPid ? initialNode : undefined} onOpenProject={onOpenProject} onOpenSource={onOpenSource} />
       ) : (
         <div className="cv-loading"><LoaderCircle size={16} className="spin" />正在打开画布…</div>
       )}
@@ -192,7 +195,9 @@ type EditorProps = {
   project: Project
   initial: CanvasDoc
   revision: string | null
+  initialNode?: string
   onOpenProject: (pid: string, tab?: Tab, runId?: string) => void
+  onOpenSource: (pid: string, source: SourceLocation) => void
 }
 
 /** 画布同步时一并传给运行接口的执行设置。 */
@@ -209,7 +214,7 @@ type RunOptions = {
 }
 type SyncOptions = RunOptions & { extra: string }
 
-function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps) {
+function CanvasEditor({ project, initial, revision, initialNode, onOpenProject, onOpenSource }: EditorProps) {
   const toast = useToast()
   const { settings } = useMeta()
   const gameStarting = useRef(false)
@@ -482,6 +487,9 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
       }
     })
   }
+  useEffect(() => {
+    if (initialNode && docRef.current.nodes.some(node => node.id === initialNode)) locateNode(initialNode)
+  }, [initialNode])
   function removeNodes(ids: Set<string>) {
     ids = new Set(interactionNodes().filter(n => ids.has(n.id)).map(n => n.id))
     if (!ids.size) return
@@ -761,7 +769,8 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
           }
         } else if (!ids.has(id)) ids = new Set(members)
         setSelection(ids); setSelectedEdge(null)
-        if (ids.size === 1 && !additiveClick) setPanel(current => current === 'ai' && aiPinned ? current : 'inspect')
+        if (ids.size === 1 && !additiveClick) setPanel(current =>
+          (current === 'ai' && aiPinned) || (current === 'preview' && project.engine === 'dsl') ? current : 'inspect')
         if (!head || !ids.has(id) || target.closest('button, input')) return
       }
       e.preventDefault()
@@ -1561,8 +1570,15 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
 
   // --- 试玩工程台：与画布共用文档、撤销栈与运行监听 ---------------------------------------------------
   const openProjectPage = () => onOpenProject(project.id, project.engine === 'unreal' ? 'play' : project.engine === 'web' ? 'team' : 'workspace')
+  const openTraceSource = (source: SourceLocation) => onOpenSource(project.id, source)
+  const locateTraceNode = (id: string) => {
+    if (!docRef.current.nodes.some(node => node.id === id)) return
+    setGraphView('all')
+    locateNode(id, undefined, false)
+  }
   const stageContext: PreviewContext = {
     project, nodes: doc.nodes, pending, pendingTotal, dirtyOf, watch, busy: !!busy, canUndo, canRedo, undo, redo,
+    canvasRevision: saver.revision, openSource: openTraceSource,
     selected: selection.size === 1 ? byId.get([...selection][0]) ?? null : null,
     notice: notice?.text ?? null,
     dismissNotice: () => setNotice(null),
@@ -1973,6 +1989,8 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
           // 工程台打开时卸载侧栏试玩，避免同一个游戏跑两份（声音、性能、错误重复上报）。
           stageOpen ? null : (
             <PreviewPane project={project} watch={watch} pendingTotal={pendingTotal} busy={!!busy} wide={wide}
+              nodes={doc.nodes} selected={stageContext.selected} canvasRevision={saver.revision}
+              onLocateNode={locateTraceNode} onOpenSource={openTraceSource}
               onWide={() => resizeSide(wide ? SIDE_DEFAULT : SIDE_WIDE)} onSync={() => setSyncing(true)} onFix={fixFromPreview}
               onOpenProject={openProjectPage} onOpenStage={() => setStageOpen(true)} />
           )

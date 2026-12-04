@@ -22,6 +22,7 @@ import CapabilityPage, { type CapabilityKind, type CapabilitySection } from './c
 import type { DevelopmentKind } from './development'
 import type { EffectFamily } from './pixel-effects'
 import { continueCreation, creationRequestKey, readCreations, removeCreation, saveCreation, type CreationAttempt } from './creation-recovery'
+import type { SourceLocation } from './components/RuntimeEntityTrace'
 import './components/creation-recovery.css'
 
 const PixelEffectsPage = lazy(() => import('./components/PixelEffectsPage'))
@@ -38,12 +39,12 @@ export type View =
   | { kind: 'home'; team?: TeamProfile }
   | { kind: 'projects' }
   | { kind: CapabilityKind; section?: CapabilitySection }
-  | { kind: 'project'; tab: Tab; runId?: string; chatFocused?: boolean }
+  | { kind: 'project'; tab: Tab; runId?: string; chatFocused?: boolean; source?: SourceLocation }
   | { kind: 'settings'; tab?: SettingsTab }
   | { kind: 'updates' }
   | { kind: 'guide' }
   | { kind: 'community'; projectId?: string; scope?: 'full' | 'trial' }
-  | { kind: 'canvas' }
+  | { kind: 'canvas'; node?: { pid: string; id: string } }
   | { kind: 'components' }
   | { kind: 'effects'; category?: EffectFamily | 'arena' }
   | { kind: 'development'; resource?: DevelopmentKind }
@@ -278,6 +279,11 @@ export default function App() {
     setView((v) => ({ kind: 'project', tab: tab ?? (v.kind === 'project' ? v.tab : 'team'), runId }))
   }
 
+  const openSource = (pid: string, source: SourceLocation) => {
+    selectProject(pid)
+    setView({ kind: 'project', tab: 'workspace', source })
+  }
+
   const openTask = (pid: string, runId?: string) => openProject(pid, runId ? 'team' : 'context', runId)
 
   const updateProject = useCallback((p: Project) => {
@@ -479,7 +485,8 @@ export default function App() {
               <CommunityPage projects={projects} onOpenProject={openProject} initialProjectId={view.projectId} initialScope={view.scope} />
             ) : view.kind === 'canvas' ? (
               <Suspense fallback={<div className="page-loading muted">正在打开规则画布…</div>}>
-                <CanvasPage projects={projects} loaded={loaded} initialPid={selectedPid} onOpenProject={openProject} onSelectProject={selectProject} onProjectCreated={p => {
+                <CanvasPage projects={projects} loaded={loaded} initialPid={selectedPid} initialNode={view.node?.pid === selectedPid ? view.node?.id : undefined}
+                  onOpenProject={openProject} onOpenSource={openSource} onSelectProject={selectProject} onProjectCreated={p => {
                   setProjects(ps => [p, ...ps.filter(x => x.id !== p.id)])
                   selectProject(p.id)
                   notify(`已${p.source === 'existing' ? '打开' : '创建'}项目「${p.name}」，可以开始编排画布`)
@@ -518,6 +525,9 @@ export default function App() {
                   chatFocused={chatFocused}
                   onChatFocusChange={changeChatFocus}
                   initialRunId={view.runId}
+                  source={view.source}
+                  onOpenSource={source => openSource(project.id, source)}
+                  onOpenCanvasNode={id => setView({ kind: 'canvas', node: { pid: project.id, id } })}
                   onChatSelected={setSelectedChat}
                   onInitialRunConsumed={rid => setView(current => current.kind === 'project' && current.runId === rid
                     ? { ...current, runId: undefined } : current)}

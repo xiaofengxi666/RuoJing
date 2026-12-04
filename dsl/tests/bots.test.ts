@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { compileProject } from "../src/api.ts";
 import { inferRoles, runBots } from "../src/bots.ts";
-import type { BotOptions, BotReport } from "../src/bots.ts";
+import type { BotOptions, BotPersona, BotReport } from "../src/bots.ts";
 import { DEFAULT_SCRIPT, webTrace, withWebGame } from "../src/trace.ts";
 
 async function bots(source: string, options: BotOptions = {}): Promise<BotReport> {
@@ -42,9 +42,28 @@ test("a healthy game passes, the seek bot wins it and doing nothing does not", a
   assert.equal(report.strategies.idle.unfinished, 2);
   assert.deepEqual(report.states.score, { min: 0, max: 3 });
   assert.deepEqual(report.entityProperties["Player.speed"], { min: 4, max: 4 });
+  assert.deepEqual({ ...report.endings }, { win: 2 });
   assert.equal(report.settledSeconds.length, Object.values(report.strategies).reduce((n, s) => n + s.win + s.lose, 0));
   assert.ok(report.settledSeconds.every(value => value > 0 && value <= 12));
   assert.ok(report.strategies.seek.firstWinSeconds! > 0.5 && report.strategies.seek.firstWinSeconds! < 12);
+});
+
+test("endings count each terminal snapshot once and preserve the exact result key", async () => {
+  const result = compileProject([{ path: "main.rj", source: `game Ending 2d
+when time >= 0.1 { end(lose, "done") }` }]);
+  assert.ok(result.ok && result.ir, JSON.stringify(result.diagnostics));
+  const files = result.files.map(f => [f.path, f.content] as [string, string]);
+  const standard = await runBots(result.ir, files, { runs: 2, seconds: 0.5 });
+  assert.deepEqual({ ...standard.endings }, { lose: 6 });
+  assert.equal(standard.settledSeconds.length, 6);
+  assert.deepEqual({ ...(await runBots(result.ir, files, { runs: 2, seconds: 0.05 })).endings }, {});
+
+  // The language currently exposes win/lose, but the observer counts any runtime result key.
+  const custom = files.map(([path, code]): [string, string] => [path,
+    path === "src/main.js" ? code.replace("G.result = result", 'G.result = "__proto__"') : code]);
+  const report = await runBots(result.ir, custom, { runs: 2, seconds: 0.5 });
+  assert.deepEqual({ ...report.endings }, { ["__proto__"]: 6 });
+  assert.ok(Object.values(report.strategies).every(stats => stats.lose === 2));
 });
 
 test("reports are deterministic for the same options", async () => {
@@ -56,6 +75,143 @@ test("reports are deterministic for the same options", async () => {
   const batch = await bots(source, { seed: 7, runs: 2 });
   assert.deepEqual(batch.states.roll, { min: Math.min(a.states.roll!.min, b.states.roll!.min),
     max: Math.max(a.states.roll!.max, b.states.roll!.max) });
+});
+
+test("persona decisions and episode reports are deterministic for the same seed", async () => {
+  const options: BotOptions = {
+    seed: 17, runs: 2, seconds: 6,
+    experience: {
+      strategy: "seek", rewardState: "score",
+      persona: { reactionDelayMs: 150, mistakeRate: 0.21, exploreRate: 0.35, firstScreenOnly: true },
+    },
+  };
+  const first = await bots(COINS, options);
+  assert.equal(first.truncated, false);
+  assert.deepEqual(await bots(COINS, options), first);
+  assert.notDeepEqual(first, await bots(COINS, {
+    ...options, experience: { strategy: "seek", rewardState: "score" },
+  }));
+});
+
+test("novice and skilled personas have distinct outcomes in the same short course", async () => {
+  const source = COINS.replace("spawn Coin at (-4, -3)\nspawn Coin at (6, -5)\n", "")
+    .replace("when score >= 3", "when score >= 1");
+  const options = { seed: 17, runs: 2, seconds: 0.85 };
+  const novice = await bots(source, {
+    ...options, experience: { strategy: "seek", rewardState: "score", persona: { preset: "novice" } },
+  });
+  const skilled = await bots(source, {
+    ...options, experience: { strategy: "seek", rewardState: "score", persona: { preset: "skilled" } },
+  });
+
+  assert.deepEqual(novice.episodes!.map(e => [e.outcome, e.firstReward]), [["unfinished", null], ["unfinished", null]]);
+  assert.equal(skilled.strategies.seek.win, 2);
+  assert.ok(skilled.episodes!.every(e => e.firstReward !== null && e.firstReward < options.seconds));
+});
+
+test("persona reaction timing, mistakes and exploration affect inputs independently", async () => {
+  const source = [
+    "game Actions 2d",
+    "state score: int = 0",
+    "state reversed: int = 0",
+    "entity Player {",
+    '  on update { let x = input.axis2("move").x; if x > 0 { score += 1 } else if x < 0 { score += 1; reversed += 1 } }',
+    "  on collide(pickup: Coin) { destroy(pickup) }",
+    "}",
+    "entity Coin { collider sphere { radius 0.35 trigger } }",
+    "spawn Player at (0, 0)",
+    "spawn Coin at (3, 0)",
+  ].join("\n");
+  const withPersona = (persona: BotPersona) => bots(source, {
+    seed: 17, runs: 1, hz: 20, seconds: 1,
+    experience: { strategy: "seek", rewardState: "score", persona },
+  });
+  const delayed = await withPersona({ reactionDelayMs: 250 });
+  assert.equal(delayed.states.score!.max, 15);
+  assert.equal(delayed.episodes![0]!.firstReward, 0.3);
+  const mistaken = await withPersona({ mistakeRate: 1 });
+  assert.equal(mistaken.states.score!.max, 0);
+  const exploring = await withPersona({ exploreRate: 1 });
+  assert.ok(exploring.states.reversed!.max > 0);
+});
+
+test("omitting a persona preserves the full pre-persona seeded report", async () => {
+  const source = COINS.replace("state score: int = 0", "state score: int = 0\nstate movement: int = 0")
+    .replace('move(input.axis2("move") * speed)',
+      'let direction = input.axis2("move"); move(direction * speed); if direction.x > 0 { movement += 2 } else if direction.x < 0 { movement -= 1 }');
+  const report = await bots(source, { seed: 17, runs: 2, seconds: 6 });
+  assert.deepEqual(JSON.parse(JSON.stringify(report)), {
+    ok: true, diagnostics: [],
+    states: { score: { min: 0, max: 3 }, movement: { min: -44, max: 291 } },
+    entityProperties: { "Player.speed": { min: 4, max: 4 } },
+    endings: { win: 2 },
+    settledSeconds: [4.533, 4.533], frames: 1984, truncated: false,
+    strategies: {
+      idle: { runs: 2, win: 0, lose: 0, unfinished: 2, crashed: 0 },
+      random: { runs: 2, win: 0, lose: 0, unfinished: 2, crashed: 0 },
+      seek: { runs: 2, win: 2, lose: 0, unfinished: 0, crashed: 0, firstWinSeconds: 4.533 },
+    },
+    roles: { player: ["Player"], goals: ["Coin"], hazards: [] },
+  });
+});
+
+test("explicit zeroes and false override every corresponding persona preset field", async () => {
+  const options: BotOptions = { seed: 17, runs: 2, seconds: 6, experience: { strategy: "seek", rewardState: "score" } };
+  const overridden: BotOptions = {
+    ...options, experience: {
+      strategy: "seek", rewardState: "score",
+      persona: { preset: "novice", reactionDelayMs: 0, mistakeRate: 0, exploreRate: 0, firstScreenOnly: false },
+    },
+  };
+  assert.deepEqual(await bots(COINS, overridden), await bots(COINS, options));
+});
+
+for (const dimension of ["2d", "3d"]) {
+  test(dimension + " persona first-screen visibility stays at the opening camera", async () => {
+    const movedX = dimension === "2d" ? 28 : 11;
+    const farX = dimension === "2d" ? 30 : 12;
+    const source = [
+      "game FirstScreen " + dimension,
+      "state score: int = 0",
+      "state steering: float = -2",
+      "state farX: float = " + farX,
+      "entity Player {",
+      "  collider box { width 0.9 height 0.9 }",
+      '  on update { let direction = input.axis2("move"); steering = direction.x; self.position.x = ' + movedX + " }",
+      "  on collide(pickup: Coin) { score += 1; destroy(pickup) }",
+      "}",
+      "entity Coin { collider sphere { radius 0.35 trigger } }",
+      "spawn Player at (0, 0)",
+      "spawn Coin at (-5, 0)",
+      "spawn Coin at (farX, 0)",
+      dimension === "3d" ? "camera follow { target Player height 1 distance 10 }" : "",
+    ].join("\n");
+    const options: BotOptions = {
+      runs: 1, seconds: 2 / 60, seed: 17,
+      experience: { strategy: "seek", rewardState: "score" },
+    };
+    const full = await bots(source, options);
+    const limited = await bots(source, {
+      ...options, experience: { strategy: "seek", rewardState: "score", persona: { firstScreenOnly: true } },
+    });
+    assert.equal(full.states.steering!.max, 1);
+    assert.equal(limited.states.steering!.max, -1);
+  });
+}
+
+test("persona validation rejects invalid types, ranges, presets and unknown fields", async () => {
+  for (const [persona, field] of [
+    [{ reactionDelayMs: 2001 }, "reactionDelayMs"],
+    [{ mistakeRate: -0.1 }, "mistakeRate"],
+    [{ exploreRate: Infinity }, "exploreRate"],
+    [{ firstScreenOnly: "false" }, "firstScreenOnly"],
+    [{ preset: "expert" }, "preset"],
+    [{ mistakes: 1 }, "mistakes"],
+  ] as const) {
+    await assert.rejects(bots(COINS, {
+      experience: { strategy: "seek", rewardState: "score", persona },
+    } as BotOptions), new RegExp(field));
+  }
 });
 
 test("RJ-Env reset reproduces the seeded opening and timed input events", async () => {

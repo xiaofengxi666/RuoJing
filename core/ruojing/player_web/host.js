@@ -4,6 +4,11 @@
   if (!match || window !== window.top) return
   const base = '/community/play/' + match[1] + '/player'
   const sessionKey = 'ruojing.player.' + match[1]
+  const consentKey = 'ruojing.telemetry.consent.' + match[1]
+  const telemetryNotice = '同意后，此作品可上报阶段到达与退出、分格的死亡位置、单局时长和结局，用于匿名汇总。保留期默认 30 天，最多可配置为 90 天。可在玩家中心撤回同意。'
+  const telemetryFields = new Set(['consent', 'event_type', 'stage', 'x', 'y', 'duration_seconds', 'outcome'])
+  const telemetryTypes = new Set(['stage_reach', 'stage_exit', 'death', 'session_end'])
+  let localConsent = null
   let token = ''
   try { token = sessionStorage.getItem(sessionKey) || '' } catch { /* Private browser storage may be unavailable. */ }
   let account = null
@@ -20,13 +25,43 @@
     } catch { /* The open page can still keep its session in memory. */ }
   }
 
-  async function request(path, method = 'GET', body) {
+  function getTelemetryConsent() {
+    if (localConsent !== null) return localConsent
+    try { return localStorage.getItem(consentKey) === 'true' } catch { return false }
+  }
+
+  function setTelemetryConsent(granted) {
+    try {
+      if (granted) localStorage.setItem(consentKey, 'true')
+      else localStorage.removeItem(consentKey)
+      localConsent = null
+    } catch { localConsent = granted }
+    if (view) view.telemetryConsent.checked = granted
+    return granted
+  }
+
+  function recordTelemetry(event) {
+    if (event.consent !== true || !getTelemetryConsent()) {
+      throw Object.assign(new Error('请先同意匿名统计'), { status: 403 })
+    }
+    const stage = event.stage
+    if (Object.keys(event).some(key => !telemetryFields.has(key)) || !telemetryTypes.has(event.event_type) ||
+        (stage != null && (typeof stage !== 'string' || !/^[A-Za-z0-9_\u4e00-\u9fff-]{1,48}$/.test(stage))) ||
+        [event.x, event.y, event.duration_seconds].some(value => value != null && !Number.isFinite(value)) ||
+        (event.outcome != null && !['win', 'lose', 'quit'].includes(event.outcome))) {
+      throw Object.assign(new Error('匿名统计事件包含不受支持的字段或值'), { status: 422 })
+    }
+    return request('/telemetry', 'POST', event, { anonymous: true })
+  }
+
+  async function request(path, method = 'GET', body, { anonymous = false } = {}) {
     const headers = {}
-    const current = token
+    const current = anonymous ? '' : token
     if (current) headers.Authorization = 'Bearer ' + current
     if (body !== undefined) headers['Content-Type'] = 'application/json'
     const response = await fetch(base + path, {
       method, headers, credentials: 'omit', redirect: 'error', cache: 'no-store',
+      referrerPolicy: anonymous ? 'no-referrer' : undefined,
       body: body === undefined ? undefined : JSON.stringify(body),
     })
     if (response.status === 204) return null
@@ -36,7 +71,8 @@
         setToken('')
         setAccount(null)
       }
-      const message = typeof result.detail === 'string' ? result.detail : '请检查输入的名称、密码或游戏数据'
+      const fallback = anonymous ? '请检查匿名统计事件和同意状态' : '请检查输入的名称、密码或游戏数据'
+      const message = typeof result.detail === 'string' ? result.detail : fallback
       throw Object.assign(new Error(message), { status: response.status })
     }
     return result
@@ -61,6 +97,13 @@
       case 'rooms.join': return request('/rooms/' + key(args.code, true) + '/join', 'POST')
       case 'rooms.update': return request('/rooms/' + key(args.code, true), 'PUT', { data: args.data, expected_revision: args.expectedRevision })
       case 'rooms.leave': return request('/rooms/' + key(args.code, true) + '/membership', 'DELETE')
+      case 'telemetry.getConsent': return getTelemetryConsent()
+      case 'telemetry.setConsent':
+        if (args.granted === false) return setTelemetryConsent(false)
+        if (args.granted !== true) throw new TypeError('统计同意状态须为布尔值')
+        if (getTelemetryConsent()) return true
+        return window.confirm(telemetryNotice + '\n\n同意发送匿名统计？') && setTelemetryConsent(true)
+      case 'telemetry.record': return recordTelemetry(args)
       default: throw new Error('未知的玩家操作')
     }
   }
@@ -142,11 +185,22 @@
         <section><h2>排行榜</h2><form data-ui="boards" method="post">
           <label>榜单<input data-ui="board" value="main" maxlength="40" autocomplete="off"></label>
           <button>查看</button></form><ol data-ui="scores"></ol><p data-ui="empty">暂无成绩</p></section>
+        <section>
+          <label class="telemetry-opt-in"><input type="checkbox" data-ui="telemetryConsent" aria-describedby="player-telemetry-notice">同意发送匿名统计</label>
+          <p id="player-telemetry-notice">${telemetryNotice}</p>
+        </section>
         <p role="status" aria-live="polite" data-ui="status"></p>
       </div>`
     game.before(panel)
     view = Object.fromEntries([...panel.querySelectorAll('[data-ui]')].map(el => [el.dataset.ui, el]))
     setAccount(null)
+    view.telemetryConsent.checked = getTelemetryConsent()
+    view.telemetryConsent.onchange = event => {
+      if (event.isTrusted) setTelemetryConsent(view.telemetryConsent.checked)
+    }
+    window.addEventListener('storage', event => {
+      if (event.key === consentKey || event.key === null) view.telemetryConsent.checked = getTelemetryConsent()
+    })
     async function action(fn) {
       const buttons = [...panel.querySelectorAll('button')]
       buttons.forEach(button => { button.disabled = true })

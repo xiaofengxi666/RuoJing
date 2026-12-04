@@ -11,15 +11,19 @@ import type { Tab } from '../ui'
 import { fixRequest, MAX_ISSUES } from '../preview-issues'
 import { usePreviewIssues } from '../preview-frame'
 import { regressionSummary } from '../playtest-regression'
+import { RuntimeTraceDetails, RuntimeTraceToggle, useRuntimeEntityTrace, type SourceLocation } from './RuntimeEntityTrace'
 import './play-issues.css'
 
-type Props = { project: Project; active?: boolean; versionSignal?: string; onRefresh: () => void; onOpenTab: (tab: Tab) => void; onAskFix?: (text: string) => void; onIterationDraft?: (draft: IterationDraft) => void }
+type Props = { project: Project; active?: boolean; versionSignal?: string; onRefresh: () => void; onOpenTab: (tab: Tab) => void;
+  onOpenCanvasNode: (id: string) => void; onOpenSource: (source: SourceLocation) => void;
+  onAskFix?: (text: string) => void; onIterationDraft?: (draft: IterationDraft) => void }
 
-export default function PlayPanel({ project, active = false, versionSignal, onRefresh, onOpenTab, onAskFix, onIterationDraft }: Props) {
+export default function PlayPanel({ project, active = false, versionSignal, onRefresh, onOpenTab, onOpenCanvasNode, onOpenSource, onAskFix, onIterationDraft }: Props) {
   const [nonce, setNonce] = useState(0)
   const frame = useRef<HTMLIFrameElement>(null)
   const [src, setSrc] = useState('')
   const [previewRevision, setPreviewRevision] = useState('')
+  const [sourceRevision, setSourceRevision] = useState<string>()
   const [error, setError] = useState('')
   const [tuningOpen, setTuningOpen] = useState(false)
   const [gameTuning, setGameTuning] = useState<GameTuning | null>(null)
@@ -36,6 +40,10 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
   const [recordsOpen, setRecordsOpen] = useState(true)
   const [regressionOpen, setRegressionOpen] = useState(false)
   const [regression, setRegression] = useState<PlaytestRegression | null>(null)
+  const sep = visibleSrc.includes('?') ? '&' : '?'
+  const frameSrc = loadedNonce ? visibleSrc + sep + '_r=' + loadedNonce : visibleSrc
+  const trace = useRuntimeEntityTrace({ pid: project.id, frame, src: project.engine === 'dsl' ? frameSrc : '',
+    sourceRevision, sourceSignal: latestRevision })
   const supportsRegression = project.engine === 'web' || project.engine === 'dsl'
   const regressionLabel = regressionSummary(regression, latestRevision)
   const tuningOrigin = src ? new URL(src, window.location.href).origin : ''
@@ -57,7 +65,10 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
     if (project.preview_url && !active && (!src || nonce !== loadedNonce)) {
       setLoading(true)
       void api.preview(project.id, true).then(result => {
-        if (current) { setSrc(result.url); setPreviewRevision(result.revision ?? ''); setLatestRevision(result.revision ?? ''); setAccepted(!!result.accepted); setLoadedNonce(nonce) }
+        if (current) {
+          setSrc(result.url); setPreviewRevision(result.revision ?? ''); setSourceRevision(result.source_revision)
+          setLatestRevision(result.revision ?? ''); setAccepted(!!result.accepted); setLoadedNonce(nonce)
+        }
       }).catch(e => { if (current) setError(errMsg(e)) }).finally(() => { if (current) setLoading(false) })
     }
     return () => { current = false }
@@ -130,8 +141,6 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
     )
   }
 
-  const sep = visibleSrc.includes('?') ? '&' : '?'
-
   return (
     <div className="play-panel">
       <div className={'play-layout' + (recordsOpen ? '' : ' records-collapsed')}>
@@ -150,6 +159,7 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
             {supportsRegression && <button type="button" className="text-button" disabled={!!tuningPreview} onClick={() => setRegressionOpen(true)}>
               <ClipboardCheck size={13} /> 运行回归
             </button>}
+            {project.engine === 'dsl' && <RuntimeTraceToggle trace={trace} className="text-button">检视实体</RuntimeTraceToggle>}
             <button className="text-button" disabled={active || loading} onClick={() => { setTuningPreview(null); setNonce((n) => n + 1) }}>
               <RotateCw size={13} /> {loading ? '加载中…' : '重新加载'}
             </button>
@@ -205,12 +215,14 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
               </ol>}
             </div>
           )}
+          <RuntimeTraceDetails trace={trace} onLocateNode={onOpenCanvasNode} onOpenSource={onOpenSource} />
           <div className="play-stage">
             {visibleSrc ? <iframe
               ref={frame}
               key={tuningPreview?.url || loadedNonce}
               className="play-frame"
-              src={loadedNonce ? visibleSrc + sep + '_r=' + loadedNonce : visibleSrc}
+              src={frameSrc}
+              onLoad={trace.onLoad}
               title="试玩"
               sandbox="allow-scripts allow-same-origin allow-pointer-lock"
               referrerPolicy="no-referrer"

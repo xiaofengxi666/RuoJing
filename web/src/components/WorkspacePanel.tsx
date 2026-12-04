@@ -21,10 +21,11 @@ import { ResourceLink } from './Resource'
 import { useEvents, type Subscribe } from '../events'
 import { TERMINAL_TASK_STATUSES, type BuildAction, type BuildResult, type FileNode, type Project } from '../types'
 import FileEditor from './FileEditor'
+import type { SourceLocation } from './RuntimeEntityTrace'
 import BuildDiagnostics from './BuildDiagnostics'
 import { exportTargets, isLocalToolchain, verificationLabel } from '../toolchains'
 
-type Props = { project: Project; subscribe: Subscribe; onBuilt: () => void; onPlay: () => void }
+type Props = { project: Project; subscribe: Subscribe; onBuilt: () => void; onPlay: () => void; source?: SourceLocation }
 
 const BUILD_ACTIONS: { id: BuildAction; label: string; icon: typeof Play }[] = [
   { id: 'validate', label: '校验', icon: ShieldCheck },
@@ -39,12 +40,15 @@ function fmtSize(n?: number) {
   return `${(n / 1024 / 1024).toFixed(1)} MB`
 }
 
-export default function WorkspacePanel({ project, subscribe, onBuilt, onPlay }: Props) {
+export default function WorkspacePanel({ project, subscribe, onBuilt, onPlay, source }: Props) {
   const [tree, setTree] = useState<FileNode[]>([])
   const [treeError, setTreeError] = useState<string | null>(null)
   const [loadingTree, setLoadingTree] = useState(false)
-  const [openDirs, setOpenDirs] = useState<Set<string>>(new Set())
-  const [selected, setSelected] = useState<string | null>(null)
+  const [openDirs, setOpenDirs] = useState(() => {
+    const parts = source?.file.split('/') ?? []
+    return new Set(parts.slice(0, -1).map((_, index) => parts.slice(0, index + 1).join('/')))
+  })
+  const [selected, setSelected] = useState<string | null>(source?.file ?? null)
 
   const [building, setBuilding] = useState<BuildAction | null>(null)
   const [result, setResult] = useState<BuildResult | null>(null)
@@ -221,7 +225,8 @@ export default function WorkspacePanel({ project, subscribe, onBuilt, onPlay }: 
         </div>
         <div className="code-viewer">
           {selected ? (
-            <FileEditor key={selected} projectId={project.id} path={selected} dslPaths={dslPaths} onSaved={() => { loadTree(); onBuilt() }}/>
+            <FileEditor key={selected} projectId={project.id} path={selected} dslPaths={dslPaths}
+              position={source?.file === selected ? source : undefined} onSaved={() => { loadTree(); onBuilt() }}/>
           ) : (
             <div className="panel-empty">
               <Code2 size={30} />

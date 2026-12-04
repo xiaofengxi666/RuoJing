@@ -280,7 +280,7 @@ def test_real_mobile_cross_run_restart_regression_repair_and_art_only_change(ser
         if markup is not None and not done:
             return reply("", call("read_file", path="index.html"))
         if markup is not None and len(done) == 1:
-            return reply("", call("write_file", path="index.html", content=markup))
+            return reply("", call("write_file", path="index.html", content=markup), call("engine_validate"))
         return reply("已完成")
 
     svc = services(script)

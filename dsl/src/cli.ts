@@ -4,21 +4,23 @@
 //   node rjc outline <dir|file.rj ...>      只输出结构大纲（省 token）
 //   node rjc plan-edit                      stdin 读 {inputs, natives, edits}，返回数值属性的字节级编辑计划，不写文件
 //   node rjc properties                     stdin 读 {inputs}，返回可编辑的数值字面量及源文件
+//   node rjc entity-locations               stdin 读 {inputs}，返回实体声明的位置与标签
 //   node rjc trace <dir> --out <file>       用脚本化输入执行 Web 生成物，写出逐帧逻辑状态
 //   node rjc compare <a.json> <b.json>      比较两条轨迹（跨引擎一致性）
-//   node rjc bots <dir> [--runs N]          无头批量试玩，报告运行期问题（RJD5xxx）与各策略胜负
+//   node rjc bots <dir> [--runs N] [--persona JSON]   无头批量试玩，报告运行期问题（RJD5xxx）与各策略胜负
+//   node rjc bots <dir> --reward-state score [--strategy seek] [--persona JSON]   按行为配置测量奖励
 //   node rjc bots <dir> --replay <file>     以报告里的固定种子和逻辑输入重放运行期异常
 // 所有结果以 JSON 写 stdout（{ok, diagnostics, outputs, error}），诊断行号指回 .rj 源。
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { compileProject, outline } from "./api.ts";
+import { compileProject, entityLocations, outline } from "./api.ts";
 import type { CompileInput } from "./api.ts";
 import { writeOutputs } from "./output.ts";
 import { parseSource } from "./parse.ts";
 import { compareTraces, DEFAULT_SCRIPT, webTrace } from "./trace.ts";
-import { replayBotCrash, runBots } from "./bots.ts";
+import { replayBotCrash, resolveBotPersona, runBots, type BotOptions } from "./bots.ts";
 import { parseBotRoute } from "./bot-replay.ts";
 import { formatSource } from "./format.ts";
 import { writeFormattedSource } from "./source-output.ts";
@@ -128,6 +130,11 @@ function main(argv: string[]): number | Promise<number> {
       const result = listPropertyValues(inputs, parseInput);
       process.stdout.write(JSON.stringify(result) + "\n");
       return result.ok ? 0 : 1;
+    }
+    if (cmd === "entity-locations") {
+      const { inputs } = JSON.parse(readFileSync(0, "utf8"));
+      process.stdout.write(JSON.stringify({ ok: true, entities: entityLocations(inputs, parseInput) }) + "\n");
+      return 0;
     }
     if (cmd === "capabilities") {
       process.stdout.write(JSON.stringify({ ok: true, ...BUILD_CAPABILITIES }, null, 1) + "\n");
@@ -276,10 +283,25 @@ function main(argv: string[]): number | Promise<number> {
       const strategy = flag("strategy", "seek");
       const rewardState = flag("reward-state");
       if (strategy !== "seek" && strategy !== "idle" && strategy !== "random") throw Error("未知试玩策略");
-      if ((rest.includes("--reward-state") || rest.includes("--strategy")) && !rewardState) throw Error("体验测量需要 --reward-state");
+      if ((rest.includes("--reward-state") || rest.includes("--strategy")) &&
+          (!rewardState || rewardState.startsWith("--"))) throw Error("体验测量需要 --reward-state");
       const replay = flag("replay");
+      let persona: ReturnType<typeof resolveBotPersona> | undefined;
+      if (rest.includes("--persona")) {
+        if (rest.includes("--replay")) throw Error("--persona 不能与 --replay 一起使用");
+        const value = flag("persona");
+        if (!value || value.startsWith("--")) throw Error("--persona 需要 JSON 对象");
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(value);
+        } catch {
+          throw Error("--persona 需要有效的 JSON 对象");
+        }
+        persona = resolveBotPersona(parsed);
+      }
       if (rest.includes("--replay") && !replay) throw Error("--replay 需要报告或路线 JSON 文件");
-      const evidence = !replay && rest.includes("--reuse-key") ? botEvidence(inputs, [options, strategy, rewardState]) : undefined;
+      const evidence = !replay && rest.includes("--reuse-key")
+        ? botEvidence(inputs, [options, strategy, rewardState, ...(persona ? [persona] : [])]) : undefined;
       if (evidence && evidence.key === flag("reuse-key")) {
         process.stdout.write(JSON.stringify({ ok: true, diagnostics: [], reusedKey: evidence.key }) + "\n");
         return 0;
@@ -307,8 +329,9 @@ function main(argv: string[]): number | Promise<number> {
         });
       }
       const defined = Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined));
+      const experience: BotOptions["experience"] = rewardState ? { strategy, rewardState } : undefined;
       return runBots(result.ir, files, {
-        ...defined, ...(rewardState ? { experience: { strategy, rewardState } } : { reproduce: true }),
+        ...defined, ...(persona ? { persona } : {}), ...(experience ? { experience } : { reproduce: true }),
       }).then(report => {
         process.stdout.write(JSON.stringify({ ...report, ...(evidence && !report.truncated ? { evidence } : {}) }, null, 1) + "\n");
         return report.ok ? 0 : 1;
@@ -322,7 +345,7 @@ function main(argv: string[]): number | Promise<number> {
       return result.ok ? 0 : 1;
     }
     if (cmd === "version") { process.stdout.write("rjc 0.2.0\n"); return 0; }
-    throw new Error(`未知命令 ${cmd}（check/build/outline/properties/plan-edit/fmt/explain/trace/compare/bots/capabilities/version）`);
+    throw new Error(`未知命令 ${cmd}（check/build/outline/properties/entity-locations/plan-edit/fmt/explain/trace/compare/bots/capabilities/version）`);
   } catch (error) {
     return fail(error);
   }

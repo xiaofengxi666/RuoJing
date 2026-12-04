@@ -70,7 +70,8 @@ def bridge_model(messages, tools):
             return reply("", call("edit_file", path="LEVEL.md", edits=[dict(old=GAP, new=FIXED_GAP)]))
         if len(done) == 3 + int(advised):
             gap = 2.5 if advised or FIXED_GAP in done[1] else 3.5
-            return reply("", call("write_file", path="bridge.json", content=json.dumps(dict(reach=2.8, gap=gap))))
+            return reply("", call("write_file", path="bridge.json", content=json.dumps(dict(reach=2.8, gap=gap))),
+                         call("engine_validate"))
         return reply("桥宽与路线已接入，可在近岸桥沿按空格短跳。")
     assert role.startswith("QA")
     assert "# 制作人交接复核\n" not in brief

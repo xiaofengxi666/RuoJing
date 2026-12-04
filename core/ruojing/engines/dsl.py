@@ -411,20 +411,25 @@ class DslEngine(Engine):
         return await self._web.smoke(url, seconds, ready_marker or "dsl-ready")
 
     async def bots(self, game_dir: Path, *, seeds: int | None = None, first_seed=1, seconds=None,
-                   reward_state=None, strategy="seek") -> BuildResult:
+                   reward_state=None, strategy="seek", persona: dict[str, int | float | bool] | None = None) -> BuildResult:
         """rjc bots 无头试玩：Node 里批量跑生成的游戏逻辑，报告 RJD5xxx 运行期问题。
 
         不开浏览器、不调用模型。含 extern 或依赖模型播放的工程由编译器跳过，记为通过。"""
         args = ["bots", str(game_dir)]
-        preflight = seeds is None and reward_state is None
+        preflight = seeds is None and reward_state is None and persona is None and seconds is None and first_seed == 1
         cached = self._bot_checks.get(game_dir) if preflight else None
         if preflight:
             args.extend(["--reuse-key", cached[0] if cached else "fresh"])
         if seeds is not None:
             args.extend(["--runs", str(seeds)])
         if reward_state is not None:
-            args.extend(["--reward-state", reward_state, "--strategy", strategy,
-                         "--seconds", str(seconds), "--seed", str(first_seed)])
+            args.extend(["--reward-state", reward_state, "--strategy", strategy])
+        if seconds is not None:
+            args.extend(["--seconds", str(seconds)])
+        if first_seed != 1 or reward_state is not None:
+            args.extend(["--seed", str(first_seed)])
+        if persona is not None:
+            args.extend(["--persona", json.dumps(persona, separators=(",", ":"))])
         _, result, raw = await self._rjc(game_dir, args)
         if cached and result.get("ok") is True and result.get("reusedKey") == cached[0]:
             if self._bot_checks.get(game_dir) is cached:
@@ -466,7 +471,7 @@ class DslEngine(Engine):
             details["reproduction"] = reproduction
         if seeds is not None:
             details["balance"] = {key: result.get(key) for key in
-                                  ("strategies", "states", "entityProperties", "settledSeconds", "truncated")}
+                                  ("strategies", "states", "entityProperties", "endings", "settledSeconds", "truncated")}
         if reward_state is not None:
             details["episodes"] = result.get("episodes")
         checked = BuildResult(result["ok"], "bots", log, error_code=None if result["ok"] else "DSL_BOTS_FAILED",

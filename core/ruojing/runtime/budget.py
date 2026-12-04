@@ -159,13 +159,14 @@ class RunTokenBudget:
             result["stage_id"] = stage_id
         if stage_id is None and weighted:
             usage = self.usage()
-            classified = [(e["prompt_tokens"], hit) for e in entries if e["status"] != "inflight"
-                          and (hit := input_counts(e)[0]) is not None]
+            classified = [(e["prompt_tokens"], *counts) for e in entries if e["status"] != "inflight"
+                          and (counts := input_counts(e))[0] is not None]
             result.update(cost_weighted=True, raw_used=sum(usage.values()), raw_limit=4 * limit,
                           raw_reserved=sum(e["prompt_tokens"] + e["completion_tokens"] for e in inflight),
-                          cached_input_tokens=sum(hit for _, hit in classified),
-                          uncached_input_tokens=sum(prompt - hit for prompt, hit in classified),
-                          unclassified_input_tokens=usage["prompt_tokens"] - sum(prompt for prompt, _ in classified),
+                          cached_input_tokens=sum(hit for _, hit, _ in classified),
+                          cache_creation_tokens=sum(written for _, _, written in classified),
+                          uncached_input_tokens=sum(prompt - hit - written for prompt, hit, written in classified),
+                          unclassified_input_tokens=usage["prompt_tokens"] - sum(prompt for prompt, _, _ in classified),
                           output_tokens=usage["completion_tokens"])
             if reference := self.data.get("reference_price"):
                 result["reference_price"] = reference

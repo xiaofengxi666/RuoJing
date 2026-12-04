@@ -21,8 +21,8 @@ def summarizing(messages):
     return messages[-1].get("content") == STEP_LIMIT_PROMPT
 
 
-def writer(finish_after=1):
-    """首段每步写一个新文件直到步数用完；续跑后再写 finish_after 个文件即完成。"""
+def writer(finish_after=1, *, validate_after_resume=False):
+    """首段写到步数用完。续跑后写 finish_after 个文件，按需校验后结束。"""
     def script(messages, tools):
         done = len(tool_results(messages))
         if not tools or summarizing(messages):
@@ -30,6 +30,8 @@ def writer(finish_after=1):
         if resumed(messages):
             first = next(i for i, m in enumerate(messages) if RESUMED in (m.get("content") or ""))
             later = len([m for m in messages[first:] if m["role"] == "tool"])
+            if validate_after_resume and later == finish_after:
+                return reply("", call("engine_validate"))
             if later >= finish_after:
                 return reply("模块已完成")
         return reply("", call("write_file", path=f"part{done}.js", content=f"export const n = {done};"))
@@ -115,7 +117,7 @@ def finish(svc, pid, prompt="做一个躲避方块的网页小游戏"):
 
 @pytest.mark.usefixtures("interaction_checks")
 def test_step_limit_resumes_in_the_same_session_without_replanning(services):
-    svc, pid = direct_web(services, writer(), max_session_resumes=1)
+    svc, pid = direct_web(services, writer(validate_after_resume=True), max_session_resumes=1)
     run = finish(svc, pid)
     assert run["status"] == "completed", run["error"]
     assert run["routing"]["strategy"] == "focused"

@@ -8,7 +8,7 @@ import shutil
 import stat
 import tempfile
 import zipfile
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
@@ -19,7 +19,7 @@ from .history import manifest_revision
 from .history_api import storage
 from .canvas_media import GENERATION_TYPES, GenerationInput
 from .canvas_workflows import CanvasWorkflows
-from .paths import filesystem_path
+from .paths import filesystem_path, portable_path_parts
 from .run_index import active_corrections, search_fields, summary
 from .run_status import TERMINAL
 from .runtime.rollout import RecoveryRequired, RunLease
@@ -52,13 +52,7 @@ STORED_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".mp3", ".
 
 
 def check_path(name):
-    if not isinstance(name, str) or len(name) > 2000 or re.search(r'[\\:<>"|?*\x00-\x1f]', name):
-        raise ValueError("归档中有无效的文件名")
-    parts = name.split("/")
-    if any(part in {"", ".", ".."} or part.endswith((".", " ")) or PureWindowsPath(part).is_reserved()
-           for part in parts):
-        raise ValueError("归档中有无效的文件路径")
-    return parts
+    return portable_path_parts(name, context="归档中有")
 
 
 def portable(name):

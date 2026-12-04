@@ -15,8 +15,8 @@ def frame(delta, finish=None):
     return "data: " + json.dumps({"choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}) + "\n\n"
 
 
-def tool_frame(identity, name, arguments, *, complete=True):
-    call = {"index": 0, "id": identity, "type": "function", "function": {"name": name, "arguments": arguments}}
+def tool_frame(identity, name, arguments, *, complete=True, index=0):
+    call = {"index": index, "id": identity, "type": "function", "function": {"name": name, "arguments": arguments}}
     return frame({"tool_calls": [call]}, "tool_calls" if complete else None)
 
 
@@ -25,8 +25,9 @@ def gateway(request):
     responses = [
         tool_frame("partial", "write_file", '{"path":"partial.js","content":', complete=False),
         tool_frame("write", "write_file", json.dumps({"path": "once.js", "content": "// once"})),
-        tool_frame("play", "play_game", json.dumps({"name": "desktop", "device": "desktop",
-                                                    "steps": [{"action": "inspect", "label": "inspect"}]})),
+        tool_frame("validate", "engine_validate", "{}", complete=False)
+        + tool_frame("play", "play_game", json.dumps({"name": "desktop", "device": "desktop",
+                                                      "steps": [{"action": "inspect", "label": "inspect"}]}), index=1),
         frame({"content": "unfinished"}),
         frame({"content": "Finished"}, "stop"),
     ]
@@ -99,10 +100,11 @@ def test_resume_real_gateway_after_partial_call_and_durable_write(tmp_path, monk
         assert run.get("pause_reason") == "model_connection", run["error"]
         assert (game / "once.js").read_text("utf-8") == "// once"
         modified = (game / "once.js").stat().st_mtime_ns
-        completed = next(e["data"] for e in http.app.state.services.storage.iter_run_events(pid, rid)
-                         if e["type"] == "tool.completed" and e["data"]["tool"] == "play_game")
-        assert completed["ok"], completed["output"]
-        report_url = completed["artifacts"][0]
+        completed = {e["data"]["tool"]: e["data"] for e in http.app.state.services.storage.iter_run_events(pid, rid)
+                     if e["type"] == "tool.completed"}
+        for tool in ("engine_validate", "play_game"):
+            assert completed[tool]["ok"], completed[tool]["output"]
+        report_url = completed["play_game"]["artifacts"][0]
         report = http.get(report_url).json()
         assert report["ok"] and report["revision"] == http.app.state.services.storage.game_revision(pid)
         assert not http.get(f"/api/projects/{pid}/delivery").json()["accepted"]
@@ -112,11 +114,11 @@ def test_resume_real_gateway_after_partial_call_and_durable_write(tmp_path, monk
         run = settled(http, rid)
         assert run["status"] == "completed", run["error"]
         assert len(requests) == 5
-        assert [m["tool_call_id"] for m in requests[-1]["messages"] if m["role"] == "tool"] == ["write", "play"]
+        assert [m["tool_call_id"] for m in requests[-1]["messages"] if m["role"] == "tool"] == ["write", "validate", "play"]
         assert not (game / "partial.js").exists() and (game / "once.js").stat().st_mtime_ns == modified
         starts = [e["data"]["tool"] for e in http.app.state.services.storage.iter_run_events(pid, rid)
                   if e["type"] == "tool.started"]
-        assert starts == ["write_file", "play_game"]
+        assert starts == ["write_file", "engine_validate", "play_game"]
         assert not http.get(f"/api/projects/{pid}/delivery").json()["accepted"]
 
 

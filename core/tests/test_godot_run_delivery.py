@@ -4,11 +4,21 @@ import pytest
 
 from conftest import call, reply, tool_results
 from ruojing.engines.base import BuildResult
+from ruojing.runtime.harness import HarnessSnapshot, load_harness
 from ruojing.runtime.team import Team
 
 
+@pytest.fixture
+def publication_harness():
+    """Exercise validation and approval in the host's Godot publication step."""
+    content = load_harness().content
+    content["hooks"] = [hook for hook in content["hooks"] if hook["id"] != "engineer-validate-before-finish"]
+    return HarnessSnapshot.create("godot-publication", content)
+
+
 @pytest.mark.parametrize("implement_reset", [False, True], ids=["missing-method", "matching-scripts"])
-def test_expert_edits_become_playable_together(services, tmp_path_factory, monkeypatch, implement_reset):
+def test_expert_edits_become_playable_together(services, tmp_path_factory, monkeypatch, implement_reset,
+                                               publication_harness):
     live = tmp_path_factory.mktemp("published")
     (live / "project.godot").write_text("config_version=5\n")
     main = live / "main.gd"
@@ -49,7 +59,8 @@ def test_expert_edits_become_playable_together(services, tmp_path_factory, monke
     async def generate():
         team = Team(svc)
         run = team.start(project["id"], "同步战斗入口与界面脚本", mode="expert", role="godot_engineer",
-                         permission_mode="full", full_access_confirmed=True)
+                         permission_mode="full", full_access_confirmed=True,
+                         harness_id=publication_harness.id, harness_snapshot=publication_harness)
         await team.active[run["id"]]
         return run
 
@@ -66,7 +77,8 @@ def test_expert_edits_become_playable_together(services, tmp_path_factory, monke
 
 
 @pytest.mark.parametrize("decision", ["retry", "skip"])
-def test_native_gate_resumes_saved_candidate_after_user_decision(services, tmp_path_factory, monkeypatch, decision):
+def test_native_gate_resumes_saved_candidate_after_user_decision(services, tmp_path_factory, monkeypatch, decision,
+                                                                 publication_harness):
     live = tmp_path_factory.mktemp("published")
     (live / "project.godot").write_text("config_version=5\n")
     name = "interface.gd"
@@ -84,7 +96,8 @@ def test_native_gate_resumes_saved_candidate_after_user_decision(services, tmp_p
 
     async def generate():
         team = Team(svc)
-        run = team.start(project["id"], "更新界面脚本", mode="expert", role="godot_engineer")
+        run = team.start(project["id"], "更新界面脚本", mode="expert", role="godot_engineer",
+                         harness_id=publication_harness.id, harness_snapshot=publication_harness)
         rid = run["id"]
         await team.active[rid]
         assert run["status"] == "interrupted", run["error"]

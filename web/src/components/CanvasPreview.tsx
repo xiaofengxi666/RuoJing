@@ -23,6 +23,7 @@ import { NODE_ICONS, NodeFields } from './CanvasNodes'
 import { ResourceLink } from './Resource'
 import { exportTargets, isLocalToolchain, verificationLabel } from '../toolchains'
 import BuildDiagnostics from './BuildDiagnostics'
+import { RuntimeTraceDetails, RuntimeTraceToggle, useRuntimeEntityTrace, type SourceLocation } from './RuntimeEntityTrace'
 
 const AUTO_KEY = 'ruojing.canvasPreviewAuto'
 const SIZE_KEY = 'ruojing.canvasPreviewSize'
@@ -113,6 +114,8 @@ export type PreviewContext = {
   project: Project
   nodes: CanvasNode[]
   selected: CanvasNode | null
+  canvasRevision: string | null
+  openSource: (source: SourceLocation) => void
   pending: Pending[]
   pendingTotal: number
   dirtyOf: Record<string, number>
@@ -139,7 +142,7 @@ export type PreviewContext = {
 /** 预览运行态（iframe 地址、刷新策略、画幅、运行错误），侧栏预览台与工程台各持一份。 */
 function usePreviewRuntime(project: Project, watch: GameWatch) {
   const frame = useRef<HTMLIFrameElement>(null)
-  const [view, setView] = useState<{ src: string; nonce: number } | null>(null)
+  const [view, setView] = useState<{ src: string; nonce: number; sourceRevision?: string } | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'missing' | 'error'>('loading')
   const [error, setError] = useState('')
   const [stale, setStale] = useState(false)
@@ -156,10 +159,10 @@ function usePreviewRuntime(project: Project, watch: GameWatch) {
     setStale(false)
     setStatus(s => s === 'ready' ? s : 'loading')
     try {
-      const { url } = await api.preview(project.id)
+      const { url, source_revision } = await api.preview(project.id)
       if (ticket !== request.current) return
       // 同一项目的能力地址在有效期内不变，靠 nonce 重建 iframe 才会真正重载。
-      setView(v => ({ src: url, nonce: (v?.nonce ?? 0) + 1 }))
+      setView(v => ({ src: url, nonce: (v?.nonce ?? 0) + 1, sourceRevision: source_revision }))
       setStatus('ready')
     } catch (e) {
       if (ticket !== request.current) return
@@ -214,11 +217,19 @@ type Props = {
   onFix: (prompt: string) => void
   onOpenProject: () => void
   onOpenStage?: () => void
+  nodes: CanvasNode[]
+  selected: CanvasNode | null
+  canvasRevision: string | null
+  onLocateNode: (id: string) => void
+  onOpenSource: (source: SourceLocation) => void
 }
 
 /** 右侧预览台：边改画布边试玩。直写数值后自动刷新；专家修改期间等运行结束再刷新。 */
-export function PreviewPane({ project, watch, pendingTotal, busy, wide, onWide, onSync, onFix, onOpenProject, onOpenStage }: Props) {
+export function PreviewPane({ project, watch, pendingTotal, busy, wide, onWide, onSync, onFix, onOpenProject, onOpenStage,
+  nodes, selected, canvasRevision, onLocateNode, onOpenSource }: Props) {
   const rt = usePreviewRuntime(project, watch)
+  const trace = useRuntimeEntityTrace({ pid: project.id, frame: rt.frame, src: project.engine === 'dsl' ? rt.src : '',
+    sourceRevision: rt.view?.sourceRevision, sourceSignal: watch.version, canvasRevision, selectedNode: selected?.id, onPickNode: onLocateNode })
   const [showIssues, setShowIssues] = useState(false)
   useEffect(() => { setShowIssues(false) }, [rt.view?.src, rt.view?.nonce])
 
@@ -227,6 +238,7 @@ export function PreviewPane({ project, watch, pendingTotal, busy, wide, onWide, 
       <div className="cv-preview-bar">
         {rt.chip ? <span className={`status-chip ${rt.chip.cls}`} title={rt.chip.text}><i /><span>{rt.chip.text}</span></span> : <span className="status-chip"><i />预览台</span>}
         <span className="grow" />
+        {project.engine === 'dsl' && <RuntimeTraceToggle trace={trace} className="cv-icon" />}
         <button className={'cv-icon' + (rt.outdated ? ' attention' : '')} title="重新加载" aria-label="重新加载" disabled={rt.status === 'loading'} onClick={() => void rt.load()}>
           <RotateCw size={14} /></button>
         <button className="cv-icon" title="全屏试玩" aria-label="全屏试玩" disabled={!rt.view} onClick={() => rt.frame.current?.requestFullscreen?.()}><Maximize2 size={14} /></button>
@@ -253,9 +265,10 @@ export function PreviewPane({ project, watch, pendingTotal, busy, wide, onWide, 
         </div>
       )}
 
+      <RuntimeTraceDetails trace={trace} nodes={nodes} onLocateNode={onLocateNode} onOpenSource={onOpenSource} />
       <div className={`cv-preview-stage size-${rt.size}`} style={rt.ratio ? { '--ratio': rt.ratio } as CSSProperties : undefined}>
         {rt.status === 'ready' && rt.view ? (
-          <iframe ref={rt.frame} key={rt.view.nonce} className="cv-preview-frame" src={rt.src} title={`试玩 ${project.name}`}
+          <iframe ref={rt.frame} key={rt.view.nonce} className="cv-preview-frame" src={rt.src} title={`试玩 ${project.name}`} onLoad={trace.onLoad}
             sandbox="allow-scripts allow-same-origin allow-pointer-lock" referrerPolicy="no-referrer"
             allow="autoplay; fullscreen; gamepad; cross-origin-isolated" />
         ) : rt.status === 'loading' ? (
@@ -330,6 +343,9 @@ export function PreviewFullView({ context, close }: { context: PreviewContext; c
   const [building, setBuilding] = useState<BuildAction | null>(null)
   const [buildResult, setBuildResult] = useState<BuildResult | null>(null)
   const [buildError, setBuildError] = useState<string | null>(null)
+  const trace = useRuntimeEntityTrace({ pid: project.id, frame: rt.frame, src: project.engine === 'dsl' ? rt.src : '',
+    sourceRevision: rt.view?.sourceRevision, sourceSignal: watch.version, canvasRevision: context.canvasRevision,
+    selectedNode: selected?.id, onPickNode: id => { context.pick(id); setTab('props') } })
 
   const directCount = useMemo(() => directChanges(pending).length, [pending])
   const gameNodes = useMemo(() => nodes.filter(n => n.type !== 'note'), [nodes])
@@ -393,6 +409,7 @@ export function PreviewFullView({ context, close }: { context: PreviewContext; c
           )
         })}
         <i />
+        {project.engine === 'dsl' && <RuntimeTraceToggle trace={trace} size={18}><span>检视</span></RuntimeTraceToggle>}
         <button type="button" className={rt.outdated ? 'attention' : ''} title="重新加载试玩" aria-label="重新加载试玩" disabled={rt.status === 'loading'} onClick={() => void rt.load()}>
           <RotateCw size={18} /><span>重载</span>
         </button>
@@ -413,7 +430,7 @@ export function PreviewFullView({ context, close }: { context: PreviewContext; c
       <main className="st-view">
         <div className={`st-stage size-${rt.size}`} style={rt.ratio ? { '--ratio': rt.ratio } as CSSProperties : undefined}>
           {rt.status === 'ready' && rt.view ? (
-            <iframe ref={rt.frame} key={rt.view.nonce} className="st-frame" src={rt.src} title={`试玩 ${project.name}`}
+            <iframe ref={rt.frame} key={rt.view.nonce} className="st-frame" src={rt.src} title={`试玩 ${project.name}`} onLoad={trace.onLoad}
               sandbox="allow-scripts allow-same-origin allow-pointer-lock" referrerPolicy="no-referrer"
               allow="autoplay; fullscreen; gamepad; cross-origin-isolated" allowFullScreen />
           ) : rt.status === 'loading' ? (
@@ -496,6 +513,7 @@ export function PreviewFullView({ context, close }: { context: PreviewContext; c
             </button>
           ))}
         </div>
+        <RuntimeTraceDetails trace={trace} nodes={nodes} onLocateNode={context.locate} onOpenSource={context.openSource} />
         {context.notice && (
           <div className="st-notice" role="status">
             <span>{context.notice}</span>

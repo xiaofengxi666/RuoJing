@@ -1,6 +1,18 @@
 """Filesystem-only Windows extended paths, without changing stored or displayed locations."""
 import os
-from pathlib import Path, PurePosixPath
+import re
+from pathlib import Path, PurePosixPath, PureWindowsPath
+
+
+def portable_path_parts(name: str, *, context: str = "") -> list[str]:
+    """Validate a slash-delimited relative path before resolving it on the host."""
+    if not isinstance(name, str) or len(name) > 2000 or re.search(r'[\\:<>"|?*\x00-\x1f]', name):
+        raise ValueError(f"{context}无效的文件名")
+    parts = name.split("/")
+    if any(part in {"", ".", ".."} or part.endswith((".", " ")) or PureWindowsPath(part).is_reserved()
+           for part in parts):
+        raise ValueError(f"{context}无效的文件路径")
+    return parts
 
 
 def host_path(value: str) -> Path:

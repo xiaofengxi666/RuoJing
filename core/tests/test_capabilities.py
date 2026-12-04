@@ -71,8 +71,11 @@ def test_team_snapshot_and_fallback_preserve_members_without_claiming_acceptance
         if role.startswith('QA'):
             return reply('', call('report_qa', passed=True, summary='通过', issues=[])) if tool_results(messages) else reply('', call('engine_validate'), call('engine_run'))
         if '音效设计与制作' in messages[1]['content'].splitlines()[0] and not tool_results(messages):
-            return reply('', call('write_file', path='src/audio.js', content='export function play() {}'),
-                         call('write_file', path='AUDIO.md', content='# 音频接口\nplay()'))
+            calls = [call('write_file', path='src/audio.js', content='export function play() {}'),
+                     call('write_file', path='AUDIO.md', content='# 音频接口\nplay()')]
+            if not with_sound_designer:
+                calls.append(call('engine_validate'))
+            return reply('', *calls)
         if role.startswith('HTML5') and 'GDD.md' in messages[1]['content'] and not tool_results(messages):
             return reply('', call('write_file', path='GDD.md', content='# 原型'))
         return reply('完成')

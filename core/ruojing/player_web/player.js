@@ -35,6 +35,8 @@
     })
   }
 
+  const getConsent = () => hosted ? call('telemetry.getConsent') : Promise.resolve(false)
+
   window.RuoJingPlayer = Object.freeze({
     hosted,
     me: () => call('me'),
@@ -54,5 +56,16 @@
       update: (code, data, expectedRevision) => call('rooms.update', { code, data, expectedRevision }),
       leave: code => call('rooms.leave', { code }),
     },
+    telemetry: Object.freeze({
+      getConsent,
+      setConsent(granted) {
+        if (typeof granted !== 'boolean') return Promise.reject(new TypeError('统计同意状态须为布尔值'))
+        return hosted ? call('telemetry.setConsent', { granted }) : Promise.resolve(false)
+      },
+      async record(event) {
+        if (await getConsent() !== true) throw Object.assign(new Error('请先同意匿名统计'), { status: 403 })
+        return call('telemetry.record', { ...event, consent: true })
+      },
+    }),
   })
 })()

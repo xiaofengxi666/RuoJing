@@ -293,9 +293,16 @@ class Agent:
             for correction in range(2):
                 if result.status != "completed":
                     break
-                check = self.ctx.state.get("engine_checks", {}).get("validate", {})
+                if "engine_validate" in self.allowed_tools:
+                    validation_tool, action = "engine_validate", "validate"
+                elif "dsl_check" in self.allowed_tools and self.ctx.project["engine"] == "dsl":
+                    validation_tool, action = "dsl_check", "check"
+                else:
+                    validation_tool, action = None, None
+                check = self.ctx.state.get("engine_checks", {}).get(action, {})
                 outcome = await dispatch_hook(self.ctx, "before_finish", status=result.status, native=True,
                     changed_files=[item["path"] for item in self.ctx.state.get("file_changes", [])],
+                    validation_tool=validation_tool,
                     validation_current=bool(check.get("ok") and check.get("revision") ==
                                             self.ctx.services.storage.game_revision(self.ctx.project_id)))
                 if not outcome.blocked:

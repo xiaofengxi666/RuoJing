@@ -427,7 +427,8 @@ def test_resume_web_repair_between_desktop_and_mobile(services, scripted_playtes
             return reply("", call("read_file", path="src/main.js"))
         if len(done) == 1:
             return reply("", call("edit_file", path="src/main.js", edits=[
-                dict(old="x = 0; y = 0; render();", new="x = 0; y = 0; moves = 0; render();")]))
+                dict(old="x = 0; y = 0; render();", new="x = 0; y = 0; moves = 0; render();")]),
+                         call("engine_validate"))
         return reply("重开计数已修复")
 
     async def main():

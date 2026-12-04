@@ -4,18 +4,20 @@ import { api, errMsg } from '../api'
 import { dslLanguage, isDslLike, isDslPath, siblingDslPaths } from '../dslLanguage'
 import type { DslEditorHandle } from './DslEditor'
 import { ResourceLink } from './Resource'
+import type { SourceLocation } from './RuntimeEntityTrace'
 import type { FileSnapshot } from '../types'
 import './file-editor.css'
 
 const DslEditor = lazy(() => import('./DslEditor'))
 
-type Props = { projectId: string; path: string; onSaved: () => void; dslPaths?: string[] }
+type Props = { projectId: string; path: string; onSaved: () => void; dslPaths?: string[]; position?: SourceLocation }
 type Draft = { content: string; baseContent: string; revision: string }
 
-export default function FileEditor({ projectId, path, onSaved, dslPaths = [] }: Props) {
+export default function FileEditor({ projectId, path, onSaved, dslPaths = [], position }: Props) {
   const dslFile = isDslLike(path)
   const [monacoFailed, setMonacoFailed] = useState(false)
   const dslRef = useRef<DslEditorHandle>(null)
+  const textRef = useRef<HTMLTextAreaElement>(null)
   const [snapshot, setSnapshot] = useState<FileSnapshot | null>(null)
   const [content, setContent] = useState('')
   const [error, setError] = useState('')
@@ -62,6 +64,19 @@ export default function FileEditor({ projectId, path, onSaved, dslPaths = [] }: 
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
+
+  useEffect(() => {
+    const input = textRef.current
+    if (!position || !input || loading) return
+    const lines = input.value.split('\n')
+    const row = Math.min(position.line, lines.length) - 1
+    const offset = lines.slice(0, row).reduce((length, line) => length + line.length + 1, 0)
+      + Math.min(position.column - 1, lines[row].length)
+    input.focus({ preventScroll: true })
+    input.setSelectionRange(offset, offset)
+    const lineHeight = Number.parseFloat(getComputedStyle(input).lineHeight)
+    input.scrollTop = Math.max(0, row * lineHeight - input.clientHeight / 2)
+  }, [position, loading, monacoFailed])
 
   const change = (value: string) => {
     setContent(value)
@@ -117,6 +132,7 @@ export default function FileEditor({ projectId, path, onSaved, dslPaths = [] }: 
   return <>
     <div className="panel-head file-editor-head">
       <FileText size={14}/><span className="ellipsis" title={path}>{path}</span>
+      {position && <small title="已保存源码的位置">第 {position.line} 行，第 {position.column} 列</small>}
       <span className="grow"/>
       <small>{!snapshot ? '未加载' : snapshot.truncated ? '只读节选' : dirty ? '未保存' : '已保存'}</small>
       <button className="text-button" disabled={saving || loading} onClick={reloadFile} title="重新加载文件"><RefreshCw size={13}/> 重新加载</button>
@@ -136,11 +152,12 @@ export default function FileEditor({ projectId, path, onSaved, dslPaths = [] }: 
       {dslFile && !monacoFailed
         ? <Suspense fallback={<p className="side-empty">加载编辑器中…</p>}>
             <DslEditor ref={dslRef} value={content} onChange={change} onSave={() => void save()}
+              position={position}
               onError={(msg) => { setMonacoFailed(true); setNotice(msg) }} onNotice={setNotice}
               readOnly={snapshot.truncated || saving} language={dslLanguage(path)}
               filePath={path} projectId={projectId} siblingPaths={siblingDslPaths(dslPaths, path)}/>
           </Suspense>
-        : <textarea className="file-editor-input" aria-label={`编辑 ${path}`} value={content}
+        : <textarea ref={textRef} className="file-editor-input" aria-label={`编辑 ${path}`} value={content}
         spellCheck={false} autoCapitalize="off" autoCorrect="off" readOnly={snapshot.truncated || saving}
         maxLength={200000} onChange={(event) => change(event.target.value)}
         onKeyDown={(event) => {

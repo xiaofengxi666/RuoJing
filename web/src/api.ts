@@ -302,7 +302,7 @@ export const api = {
   project: (pid: string) => request<Project>('GET', `/api/projects/${enc(pid)}`),
   nativePlayStatus: (pid: string) => request<NativePlayStatus>('GET', `/api/projects/${enc(pid)}/native-play`),
   launchNativePlay: (pid: string) => request<{ ok: boolean; already_running: boolean; pid: number }>('POST', `/api/projects/${enc(pid)}/native-play`),
-  preview: (pid: string, snapshot = false) => request<{ url: string; revision?: string; accepted?: boolean; snapshot?: boolean }>('GET', `/api/projects/${enc(pid)}/preview${snapshot ? '?snapshot=true' : ''}`),
+  preview: (pid: string, snapshot = false) => request<{ url: string; revision?: string; source_revision?: string; accepted?: boolean; snapshot?: boolean }>('GET', `/api/projects/${enc(pid)}/preview${snapshot ? '?snapshot=true' : ''}`),
   previewConsole: (pid: string, body: { level: string; message: string; source: string; line: number }) =>
     request('POST', `/api/projects/${enc(pid)}/console`, body),
   commerce: (pid: string) => request<CommerceState>('GET', `/api/projects/${enc(pid)}/commerce`),
@@ -441,6 +441,8 @@ export const api = {
   exportPage: (pid: string, body: { layout: import('./types').PageLayout; revisions: Record<string, string>; overwrite: boolean }) =>
     request<import('./types').PageExportResult>('POST', `/api/projects/${enc(pid)}/pages/export`, body),
   canvas: (pid: string) => request<{ doc: CanvasDoc | null; revision: string | null }>('GET', `/api/projects/${enc(pid)}/canvas`),
+  canvasEntityMap: (pid: string, signal?: AbortSignal) =>
+    request<components['schemas']['CanvasEntityMap']>('GET', `/api/projects/${enc(pid)}/canvas/entity-map`, undefined, signal),
   canvasGenerations: (pid: string) => request<import('./types').CanvasGenerationJob[]>('GET', `/api/projects/${enc(pid)}/canvas/generations`),
   canvasGenerationState: (pid: string, since?: string) => request<import('./types').CanvasGenerationState>('GET', `/api/projects/${enc(pid)}/canvas/generations/state${since ? `?since=${enc(since)}` : ''}`),
   previewCanvasWorkflow: (pid: string, body: { node_ids: string[]; expected_revision: string | null }) =>
