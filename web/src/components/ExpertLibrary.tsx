@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { ArrowUpRight, Check, Copy, Pencil, Plus, Search, Users } from 'lucide-react'
 import { api, errMsg } from '../api'
 import { useMeta } from '../meta'
-import type { TeamFields, TeamProfile } from '../types'
+import type { CapabilityCatalogItem, TeamFields, TeamProfile } from '../types'
 import { engineShort } from '../ui'
+import { CapabilityBadges } from './CapabilityBindings'
 import type { CapabilitySection } from './CapabilityPage'
 import TeamEditorDialog, { blankTeam as blank } from './TeamEditorDialog'
 import { Failure, Loading } from './settings/controls'
@@ -23,6 +24,7 @@ type Editor = { form: TeamFields; item?: TeamProfile }
 export default function ExpertLibrary({ section, onUse }: { section: Exclude<CapabilitySection, 'market'>; onUse: (team: TeamProfile) => void }) {
   const { roles } = useMeta()
   const [teams, setTeams] = useState<TeamProfile[] | null>(null)
+  const [capCatalog, setCapCatalog] = useState<CapabilityCatalogItem[] | null>(null)
   const [query, setQuery] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -30,6 +32,7 @@ export default function ExpertLibrary({ section, onUse }: { section: Exclude<Cap
   const load = useCallback(() => {
     setError('')
     api.teams().then(setTeams).catch(e => setError(errMsg(e)))
+    api.capabilityStatus().then(data => { if (data.summary) setCapCatalog(data.summary) }).catch(() => { /* Optional live status. */ })
   }, [])
   useEffect(load, [load])
   const open = (form: TeamFields, item?: TeamProfile) => { setError(''); setEditor({ form, item }) }
@@ -51,7 +54,7 @@ export default function ExpertLibrary({ section, onUse }: { section: Exclude<Cap
       <div className="pref-callout"><Users size={22}/><div><strong>组建你的专属专家团</strong><p>选成员、写分工、绑定 Skill；保存后可在创作时直接调用。</p></div></div>
       <div className="library-toolbar"><label className="pref-search"><Search size={16}/><input aria-label="搜索专家团" placeholder="搜索我的专家团…" value={query} onChange={e => setQuery(e.target.value)}/></label><button className="btn primary" onClick={() => open(blank())}><Plus size={15}/>新建专家团</button></div>
       {!teams && !error && <Loading/>}
-      <div className="capability-grid">{visible?.map(item => <article className="capability-card" key={item.id}><div className="capability-card-meta"><span className="pref-tag">{engineShort(item.engine)}</span><small>{item.enabled ? '已启用' : '已停用'}</small></div><h3>{item.name}</h3><p>{item.description}</p><div className="skill-roles">{item.members.map(member => <span key={member.role}>{roles.find(role => role.id === member.role)?.name ?? member.role}</span>)}</div><div className="capability-card-actions"><button className="btn small" onClick={() => open(item, item)}><Pencil size={14}/>编辑</button><button className="btn small" aria-label={`复制 ${item.name}`} onClick={() => open({ ...item, name: `${item.name.slice(0, 72)} · 副本` })}><Copy size={14}/></button><button className="btn small primary" disabled={!item.enabled} onClick={() => onUse(item)}>使用<ArrowUpRight size={14}/></button></div></article>)}</div>
+      <div className="capability-grid">{visible?.map(item => <article className="capability-card" key={item.id}><div className="capability-card-meta"><span className="pref-tag">{engineShort(item.engine)}</span><small>{item.enabled ? '已启用' : '已停用'}</small></div><h3>{item.name}</h3><p>{item.description}</p><div className="skill-roles">{item.members.map(member => <span key={member.role}>{roles.find(role => role.id === member.role)?.name ?? member.role}</span>)}</div>{!!item.capabilities?.length && <CapabilityBadges capabilities={item.capabilities} catalog={capCatalog}/>}<div className="capability-card-actions"><button className="btn small" onClick={() => open(item, item)}><Pencil size={14}/>编辑</button><button className="btn small" aria-label={`复制 ${item.name}`} onClick={() => open({ ...item, name: `${item.name.slice(0, 72)} · 副本` })}><Copy size={14}/></button><button className="btn small primary" disabled={!item.enabled} onClick={() => onUse(item)}>使用<ArrowUpRight size={14}/></button></div></article>)}</div>
       {teams && !visible?.length && <div className="pref-empty"><Users size={32}/><strong>{query ? '没有匹配的专家团' : '第一支专家团，从你的分工开始'}</strong><p>{query ? '试试其他名称或描述。' : '你可以新建，也可以去专家广场复制一套团队模板。'}</p></div>}
     </>}
     {notice && <p className="pref-success" role="status"><Check size={15}/>{notice}</p>}

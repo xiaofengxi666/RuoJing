@@ -189,6 +189,10 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 - DreamShader：游戏 DSL 的稳定诊断码和编译期多后端设计参考；未复制其代码。
 - DeepSeek Harness：上下文压缩、工具输出溢出归档、重试与 JSONL 会话持久化（含增量检查点）、重复工具调用提醒、思考内容回传与缓存命中统计。
   参考的源码位置见 docs/expert-runtime.md。
+- FreeHand（MIT，Copyright (c) Microsoft Corporation）：Anthropic 滚动缓存断点、Responses 会话级缓存路由、
+  每步运行状态行的做法，以及新一代模型的上下文窗口数值；只参考设计和数值，未复制代码。
+  https://github.com/microsoft/FreeHand
+  参考的源码位置见 docs/expert-runtime.md。
 - jiuwenswarm（Apache-2.0）：迭代上限作为独立终止原因、团队完成条件、仅成功的依赖放行下游。
   https://github.com/openJiuwen-ai/jiuwenswarm
   参考的源码位置见 docs/expert-runtime.md。

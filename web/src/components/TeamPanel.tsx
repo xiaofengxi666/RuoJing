@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react'
 import { API_BASE, api, errMsg } from '../api'
+import { generationOptionsForCapabilities } from '../capabilities'
 import { blankChatDraft, draftKey, isChatDraft } from '../drafts'
 import { useDraft } from '../useDraft'
 import { formatCosts } from '../costs'
@@ -67,8 +68,10 @@ import AgentRuntimeSelect from './AgentRuntimeSelect'
 import { runtimeBudgetIssue, runtimeForMode } from '../agent-runtimes'
 import type { CallResolution, GameQuality, StageDecision } from '../types'
 import RunEfficiency from './RunEfficiency'
+import RunChampion from './RunChampion'
 import HandoffReviews from './HandoffReviews'
 import DecisionTrace from './DecisionTrace'
+import CollaborationTimeline from './CollaborationTimeline'
 import ComposerPermissions, { useComposerPermission } from './ComposerPermissions'
 import { useVoiceInput } from './useVoiceInput'
 import ConversationBar from './ConversationBar'
@@ -183,6 +186,12 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
   const feedbackId = composerDraft.value.feedbackId
   const chatSkill = useChatSkill(project.id, project.engine, mode === 'expert' ? roles.find(item => item.id === role) : undefined,
     composerDraft.value.skill, skill => composerDraft.setValue(previous => ({ ...previous, skill })), submitting || !composerDraft.ready)
+  useEffect(() => {
+    if (chatSkill.skill?.capabilities?.length) {
+      optionsTouched.current = true
+      setGeneration(current => generationOptionsForCapabilities(current, chatSkill.skill!.capabilities!.map(entry => entry.id)))
+    }
+  }, [chatSkill.skill?.id])
   const setPrompt = useCallback((next: SetStateAction<string>) => composerDraft.setValue(previous => ({ ...previous,
     prompt: typeof next === 'function' ? next(previous.prompt) : next })), [composerDraft.setValue])
   const setFeedbackId = (value: string | undefined) => composerDraft.setValue(previous => ({ ...previous, feedbackId: value }))
@@ -228,7 +237,7 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
   }, [roles, role])
   const expertMenu = useExpertMenu({ engine: project.engine, mode, role, teamId, experts: roles, disabled: submitting,
     onMode: value => { optionsTouched.current = true; setMode(value); if (value === 'agent' || value === 'expert' && workflow === 'direct') setWorkflow('auto') },
-    onRole: setRole, onTeam: value => { setTeamId(value); if (value && workflow === 'direct') setWorkflow('auto') } })
+    onRole: setRole, onTeam: (value, selected) => { setTeamId(value); if (value && workflow === 'direct') setWorkflow('auto'); if (selected?.capabilities?.length) { optionsTouched.current = true; setGeneration(current => generationOptionsForCapabilities(current, selected.capabilities!)) } } })
   const runMode = useRunModeMenu(mode === 'auto' || mode === 'team', submitting)
   const knowledge = useKnowledgeToggle(submitting)
   const attachments = useAttachments({ project, disabled: submitting || conversationBusy || !conversationId || !composerDraft.ready,
@@ -727,7 +736,9 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
                 <span className="section-eyebrow">{run.routing.strategy === 'pending' ? '正在安排' : run.routing.strategy === 'focused' ? '局部制作 · 保留验收' : run.routing.escalated ? '已升级为专家团' : '专家团协作'}</span>
                 <Markdown content={run.routing.reason} className="run-markdown" />
               </div>}
+              <RunChampion run={run}/>
               <RunEfficiency run={run}/>
+              <CollaborationTimeline run={run} feed={feed} selectedTask={taskFilter} onSelectTask={filterActivity}/>
               <HandoffReviews reviews={run.handoff_reviews} tasks={run.tasks}/>
               <DecisionTrace run={run}/>
               {run.team_fusion && <div className="run-block" role="status">

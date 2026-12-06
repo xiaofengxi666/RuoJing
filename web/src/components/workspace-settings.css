@@ -16,6 +16,9 @@
 .workspace-form input, .workspace-form select, .workspace-form textarea { min-width: 0; width: 100%; box-sizing: border-box; }
 .workspace-form .workspace-checkbox { display: flex; align-items: center; }
 .workspace-checkbox input { width: auto; }
+.workspace-capability-field { display: grid; gap: 8px; font-size: 13px; }
+.workspace-capability-field label { display: flex; }
+.workspace-capability-field input[type='checkbox'] { width: 14px; }
 .workspace-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
 .workspace-error { color: var(--danger, #c23b3b); }
 .workspace-notice { color: var(--success, #2a7656); }

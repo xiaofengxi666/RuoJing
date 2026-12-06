@@ -1,7 +1,7 @@
 import { useRef, useState, type UIEvent } from 'react'
 import { api, errMsg } from '../api'
 import type { PlaytestEvidence, VisualFrame, SteeringInput } from '../types'
-import { visualIssues, previousVisualFrame, matchingPixelComparison } from '../visual-review'
+import { visualIssues, previousVisualFrame, matchingPixelComparison, RECHECK_VERDICT_LABEL, unreferencedAssets, drawingFactsSummary } from '../visual-review'
 import { ResourceImage, ResourceLink } from './Resource'
 import { fmtRelative } from '../ui'
 
@@ -88,7 +88,7 @@ export default function VisualReviewPanel({ evidence, previous, runId, feedbackE
           {marked && <span className="visual-region" aria-label="问题所在区域" style={{ left: `${marked.x * 100}%`, top: `${marked.y * 100}%`, width: `${marked.width * 100}%`, height: `${marked.height * 100}%` }}/>}
         </div></div>
       </> : <div className={'visual-pair' + (baseline ? '' : ' visual-single')}>
-        {baseline && <div><strong>{comparison === 'previous' ? '修复前' : '参考图'}</strong><div className="visual-scroll" ref={left} onScroll={event => sync(event, right.current)}>{picture(baseline)}</div></div>}
+        {baseline && <div><strong>{comparison === 'previous' ? '早期对照画面' : '参考图'}</strong><div className="visual-scroll" ref={left} onScroll={event => sync(event, right.current)}>{picture(baseline)}</div></div>}
         <div><strong>当前画面</strong><div className="visual-scroll" ref={right} onScroll={event => sync(event, left.current)}>{picture(frame, true)}</div></div>
       </div>}
       {comparison === 'previous' && !oldFrame && <p className="muted small">上一轮没有同标签截图，无法对照此画面。</p>}
@@ -97,7 +97,7 @@ export default function VisualReviewPanel({ evidence, previous, runId, feedbackE
         <p className="muted small">同条件画面中 {((pixelDifference.changed_ratio ?? 0) * 100).toFixed(2)}% 的像素发生变化（通道差值阈值 {pixelDifference.threshold}/255）。红色仅标出变化，不代表问题或改善。</p>
         {showDifference && <div className="visual-scroll"><div className="visual-image" style={{ width: `${zoom * 100}%` }}><ResourceImage src={pixelDifference.heatmap.url} alt="像素变化区域"/></div></div>}
       </div>}
-      <p className="muted small">当前版本 {evidence.revision.slice(0, 12)}{comparison === 'previous' && previous ? ` · 修复前 ${previous.revision.slice(0, 12)}` : ''}</p>
+      <p className="muted small">当前版本 {evidence.revision.slice(0, 12)}{comparison === 'previous' && previous ? ` · 早期记录 ${previous.revision.slice(0, 12)}` : ''}</p>
       {frame && <ResourceLink href={frame.url} target="_blank">打开当前原图</ResourceLink>}
     </>}
     {!!issues.length && <ul className="visual-issues">{issues.map(issue => <li key={issue.id} className={issue.status === 'dismissed' ? 'visual-dismissed' : undefined}>
@@ -119,6 +119,38 @@ export default function VisualReviewPanel({ evidence, previous, runId, feedbackE
       <small>决定会保存并交给专家处理；操作故障和必需验收项仍需复验。</small>
     </div>}
     {feedback && <p role="status">{feedback}</p>}
+    {!!review.recheck_verdicts?.length && (
+      <section className="visual-recheck" aria-label="历史问题复核五态">
+        <span className="section-eyebrow">历史视觉问题复核</span>
+        <ul>
+          {review.recheck_verdicts.map(item => (
+            <li key={item.issue_id}>
+              <b>{RECHECK_VERDICT_LABEL[item.verdict] ?? item.verdict}</b> · <code>{item.issue_id}</code>
+              {item.attempted === true && ' · 本轮已安排修复'}
+              {item.attempted === false && ' · 本轮未安排修复'}
+              {item.frame && ` · ${item.frame}`}
+              ：{item.reason}
+            </li>
+          ))}
+        </ul>
+      </section>
+    )}
+    {(() => {
+      const unused = unreferencedAssets(review.static_facts)
+      const drawing = drawingFactsSummary(review.static_facts)
+      if (!unused.length && !drawing) return null
+      return (
+        <section className="visual-static-facts" aria-label="静态资产与绘制统计">
+          <span className="section-eyebrow">工程静态客观计数（非缺陷判决）</span>
+          {unused.map(row => (
+            <p className="muted small" key={row.kind}>
+              磁盘未引用{row.kind}：{row.count}/{row.total}（{row.samples.slice(0, 6).join('、')}{row.count > 6 ? ' 等' : ''}）
+            </p>
+          ))}
+          {drawing && <p className="muted small">{drawing}</p>}
+        </section>
+      )
+    })()}
     {!!review.assessments?.length && <ul>{review.assessments.map(item => <li key={item.criterion_id}>{item.criterion_id} · {{ passed: '通过', failed: '未通过', unverified: '未验证' }[item.status]}：{item.detail}</li>)}</ul>}
     <p className="muted small">{review.limitations}</p>
   </section>

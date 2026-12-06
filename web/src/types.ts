@@ -36,10 +36,27 @@ export type OperationObservation = {
   elapsed_ms: number
   finished_at: string
 }
+export type BuiltinCapabilityId = 'image' | 'model3d' | 'blender' | 'sfx' | 'music' | 'tts' | 'video'
+export type ExternalCapabilityId = BuiltinCapabilityId | `mcp:${string}`
+export type CapabilityCatalogItem = {
+  id: ExternalCapabilityId
+  label: string
+  description: string
+  configured: boolean
+  provider: string | null
+  tools: string[]
+  roles: string[]
+  settings_section: string
+  fallback: string
+  source?: 'builtin' | 'mcp'
+  server_id?: string
+  trusted?: boolean
+}
+export type SkillCapability = { id: ExternalCapabilityId; required: boolean; fallback?: string }
 export type CapabilityStatus = {
   id: string
   name: string
-  kind: 'llm' | 'image' | 'model3d' | 'blender' | 'engine'
+  kind: 'llm' | 'image' | 'model3d' | 'blender' | 'engine' | 'tts' | 'game_audio' | 'video' | 'mcp'
   configured: boolean
   connection: 'unknown' | 'reachable' | 'unreachable' | 'not_required'
   connection_checked_at: string | null
@@ -50,6 +67,7 @@ export type CapabilityStatus = {
 }
 export type CapabilityInventory = {
   capabilities: CapabilityStatus[]
+  summary?: CapabilityCatalogItem[]
   connection_ttl_seconds: number
   execution_scope: 'current_process'
   checked_without_generation: boolean
@@ -172,7 +190,7 @@ export type Settings = {
   concurrency: { tasks: number; subagents: number; llm: number; image: number; model3d: number; blender: number; engine: number
     video: number; tts: number; image_dashscope: number; image_openai: number; image_comfyui: number; image_kling: number
     model3d_tripo: number; model3d_meshy: number; model3d_hunyuan3d_local: number }
-  agent: { max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number; max_continuations: number; max_task_output_tokens: number; max_task_seconds: number; max_run_tokens: number; max_session_resumes: number; auto_direct_web: boolean; producer_handoff_review: boolean; on_demand_tools: boolean; claude_code_command: string; jiuwenswarm_acp_command: string; jiuwenswarm_gateway_url: string; deepseek_harness_provider: string; deepseek_harness_model: string; deepseek_harness_profile: string; deepseek_harness_base_url: string; deepseek_harness_api_key: string; deepseek_harness_dsh_home: string; max_subagents: number; max_subagent_steps: number; max_subagent_output_tokens: number; max_subagent_seconds: number }
+  agent: { max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number; max_continuations: number; max_task_output_tokens: number; max_task_seconds: number; max_run_tokens: number; max_session_resumes: number; session_resume_escalate_model: boolean; directed_team_notes: boolean; staged_run_workspace: boolean; auto_direct_web: boolean; producer_handoff_review: boolean; on_demand_tools: boolean; status_line: boolean; window_scaled_limits: boolean; claude_code_command: string; jiuwenswarm_acp_command: string; jiuwenswarm_gateway_url: string; deepseek_harness_provider: string; deepseek_harness_model: string; deepseek_harness_profile: string; deepseek_harness_base_url: string; deepseek_harness_api_key: string; deepseek_harness_dsh_home: string; max_subagents: number; max_subagent_steps: number; max_subagent_output_tokens: number; max_subagent_seconds: number }
   creation: { engine: EngineId; dimension: Dimension; mode: RunMode; quality: GameQuality; project_directory: string }
   appearance: { theme: 'light' | 'dark' | 'system'; reduce_motion: boolean }
   memory: { enabled: boolean; items: MemoryItem[] }
@@ -189,7 +207,7 @@ export type MemoryItem = { id: string; text: string; enabled: boolean }
 export type SkillActivation = 'always' | 'on_demand'
 export type SkillParameter = { key: string; label: string; options?: string[] }
 export type SkillInputValues = { skill_id: string; version: number; values: Record<string, string> }
-export type SkillFields = { name: string; description: string; instructions: string; roles: string[]; engines: string[]; enabled: boolean; activation: SkillActivation; parameters?: SkillParameter[] }
+export type SkillFields = { name: string; description: string; instructions: string; roles: string[]; engines: string[]; enabled: boolean; activation: SkillActivation; parameters?: SkillParameter[]; capabilities?: SkillCapability[] }
 // pack：随安装包内置的技能包（默认不启用、固定按需加载），original 为 true 时是若境原创、没有第三方上游；references 为可用 use_skill 读取的资料路径。
 export type SkillPack = { id: string; name: string; label: string; license: string; homepage: string; original?: boolean }
 export type MarketSource = { market_url: string; asset_id: string; version: string; sha256: string; installed_at: string; locally_modified: boolean }
@@ -215,7 +233,7 @@ export type UsageBucket = { costs?: CostEstimate; calls: number; failed: number;
 export type WorkspaceUsage = { totals: UsageBucket; models: Record<string, UsageBucket>; run_count: number; legacy_runs: number
   runs: (UsageBucket & { run_id: string; prompt: string; status: string; channel: string; created_at: string; strategy: string | null; models: Record<string, UsageBucket>; tasks: (UsageBucket & { session: string; label: string })[]; legacy_usage: { prompt_tokens: number; completion_tokens: number } | null })[]
   extra: { purpose: string; model: string; status: string; at: string; run_id?: string; prompt_tokens: number | null; completion_tokens: number | null }[] }
-export type TeamFields = { name: string; description: string; engine: EngineId; instructions: string; members: { role: string; instructions: string }[]; skill_ids: string[]; enabled: boolean }
+export type TeamFields = { name: string; description: string; engine: EngineId; instructions: string; members: { role: string; instructions: string }[]; skill_ids: string[]; capabilities?: ExternalCapabilityId[]; enabled: boolean }
 export type TeamProfile = TeamFields & { id: string; version: number; updated_at: string; marketplace?: MarketSource }
 export type ModelLimit = { pattern: string; context_window: number; max_output: number; tool_output_tokens?: number | null; vision?: boolean | null; tools?: boolean | null; reasoning?: boolean | null }
 export type ModelPrice = { model: string; base_url: string; currency: string; input: number | null; output: number | null; cache_read: number | null; cache_write: number | null; source: string }
@@ -473,12 +491,29 @@ export type VisualIssue = {
   frame?: string; region?: ImageRegion | null; criterion_id?: string; kind?: 'defect' | 'suggestion'; status?: 'open' | 'dismissed' | 'fixed'
   resolution?: { reason: string; review_id: string }
 }
+export type RecheckVerdict = {
+  issue_id: string
+  observed: 'still_there' | 'gone' | 'not_exercised'
+  attempted: boolean | null
+  verdict: 'fixed' | 'failed' | 'not_attempted' | 'fixed_incidentally' | 'unobserved'
+  frame: string
+  reason: string
+}
+export type StaticAssetAudit = { total: number; referenced: number; unreferenced: string[]; unreferenced_count: number }
+export type StaticFacts = {
+  engine: string; source_files: number; total_lines: number
+  images: StaticAssetAudit; audio: StaticAssetAudit; models: StaticAssetAudit
+  drawing: { primitive_calls: number; authored_calls: number; authored_ratio: number | null }
+  enums: Record<string, number>
+}
 export type VisualReview = {
   id?: string; observations: string; issues: (VisualIssue | string)[]; limitations: string; revision?: string
   frames?: VisualFrame[]
   references?: (VisualFrame & { criterion_id: string; purpose: string; must_match: string[]; allowed_differences: string[] })[]
   assessments?: { criterion_id: string; status: 'passed' | 'failed' | 'unverified'; detail: string }[]
   pixel_comparisons?: PixelComparison[]
+  recheck_verdicts?: RecheckVerdict[]
+  static_facts?: StaticFacts
 }
 export type PixelComparison = {
   frame: string; before_evidence_id: string; before_revision: string; before_frame: string; available: boolean; reason?: string
@@ -487,11 +522,21 @@ export type PixelComparison = {
 }
 export type VisualSetup = { scene: string; state: string; camera: string; time_ms: number }
 export type RecordedScenario = { name: string; device: string; steps: { action: string; label: string; expect?: { path: string; operator: string; value: unknown } | null }[]; seed?: number | null; width?: number | null; height?: number | null; visual_setup?: VisualSetup | null }
-export type ProjectBaseline = { id: string; revision: number; version_id: string; evidence_id: string | null; source_revision: string; scenario: RecordedScenario; source?: 'template' | 'example' }
+export type ProjectBaseline = { id: string; revision: number; version_id: string; evidence_id: string | null; source_revision: string; scenario: RecordedScenario; source?: 'template' | 'example' | 'recorded' }
+export type RecordedPlayEvent = { kind: 'key' | 'click' | 'touch' | 'wait'; t: number; code: string; duration_ms: number; x: number; y: number; selector: string; state?: Record<string, unknown> | null }
+export type RecordedBaselineExpect = { area: 'start' | 'controls' | 'progress' | 'ending' | 'restart' | 'layout' | 'feedback'; source: 'state' | 'text'; path: string; operator: 'equals' | 'not_equals' | 'greater_than' | 'less_than' | 'contains' | 'changed' | 'unchanged'; value: string | number | boolean | null }
+export type RecordedBaselinePayload = {
+  name: string; expected_revision: string; device: 'desktop' | 'mobile'
+  width?: number; height?: number; events: RecordedPlayEvent[]
+  initial_state?: Record<string, unknown> | null; final_state?: Record<string, unknown> | null
+  expect?: RecordedBaselineExpect | null
+  replace_id?: string | null; replace_expected_revision?: number | null
+}
+export type RecordedBaselineResponse = { item: ProjectBaseline; verification: BaselineResult; scenario: RecordedScenario }
 export type BaselineResult = { run_id: string; revision: string; baseline_revision: number; status: 'passed' | 'failed' | 'unverified'; detail: string; report_url?: string }
 export type PlaytestRegression = {
   current_revision: string
-  items: (Pick<ProjectBaseline, 'id' | 'revision' | 'scenario'> & { source?: 'example' | 'template' })[]
+  items: (Pick<ProjectBaseline, 'id' | 'revision' | 'scenario'> & { source?: 'example' | 'template' | 'recorded' })[]
   report: {
     id: string; revision: string; completed_at: string
     results: {
@@ -562,7 +607,8 @@ export type Task = {
   fallback?: string
   termination_reason?: string
   steps?: number
-  diagnostics?: { context_compactions: number; model_retries: number; peak_request_chars: number; context_overflow_retries?: number; summary_calls?: number; summary_fallbacks?: number }
+  diagnostics?: { context_compactions: number; model_retries: number; peak_request_chars: number; context_overflow_retries?: number; summary_calls?: number; summary_fallbacks?: number; session_model_switches?: number }
+  model_switches?: { round: number; from_model: string; to_model: string; mode: string; reason: string; at: string }[]
   engine_checks?: EngineChecks
   qa?: QAReport
   peer_review_report?: { not_applicable?: boolean; reason?: string; passed?: boolean; summary?: string; focus?: string
@@ -572,13 +618,15 @@ export type Task = {
   strategy_comparisons?: StrategyComparison[]
   review_results?: ReviewResult[]
   playtests?: PlaytestEvidence[]
+  deferred_issues?: string[]
+  visual_issue_ids?: string[]
   /** 已被制作人的补救计划替代，不再计入交付 */
   superseded?: boolean
   started_at: string | null
   finished_at: string | null
 }
 
-export type TeamNote = { task_id: string; role: string; kind: 'decision' | 'interface' | 'issue' | 'handoff' | 'rejected'; text: string; ts: string }
+export type TeamNote = { seq?: number; task_id: string; role: string; kind: 'decision' | 'interface' | 'issue' | 'handoff' | 'rejected'; text: string; ts: string; mentions?: { task_ids?: string[]; roles?: string[] } }
 
 export type HandoffReview = {
   id: string; task_id: string; started_at: string; finished_at: string | null; tokens?: number | null
@@ -594,7 +642,7 @@ export type PermissionMode = NonNullable<Schemas['Submission']['permission_mode'
 export type WorkflowMode = NonNullable<Schemas['Submission']['workflow']>
 export type WorkflowStep = NonNullable<Schemas['Submission']['workflow_steps']>[number]
 export type ProductionRoute = NonNullable<Schemas['Submission']['production_route']>
-export type GenerationOptions = Required<Schemas['GenerationOptions']>
+export type GenerationOptions = Required<Pick<Schemas['GenerationOptions'], 'image' | 'model3d'>> & Omit<Schemas['GenerationOptions'], 'image' | 'model3d'>
 export type StageDecision = 'retry' | 'skip' | 'revise'
 export type McpAppSummary = { id: string; title: string; tool: string; server: string }
 export type McpAppResource = { html: string; arguments: Record<string, unknown>; result: Record<string, unknown> }
@@ -644,7 +692,26 @@ export type PendingCall = { session_id: string; key: string; tool: string; argum
   reason?: 'approval' | 'question' | 'uncertain'; scope?: 'task'; run_grantable?: boolean; resumable?: boolean
   external_tasks?: { provider: string; operation: string; task_id: string }[] }
 
+export type ChampionMetrics = {
+  revision: string; evaluated: boolean; delivery_passed: boolean; engine_ok: boolean; baselines_ok: boolean
+  baseline_passed_count: number; blocker_count: number; major_count: number; minor_count: number
+  visual_rubric_score: number; acceptance_passed: number; playtest_checks_passed: number; issue_ids: string[]
+}
+export type ChampionCheckpoint = {
+  id: string; round: number; label: string; revision: string; metrics: ChampionMetrics
+  promoted: boolean; regressed: boolean; critical_regression: boolean; reasons: string[]
+  champion_after: string | null; stale_checkpoints: number; at: string
+}
+export type ChampionRestore = { from_checkpoint: string; to_checkpoint: string; reason: string; revision: string; at: string }
+export type ChampionState = {
+  best_id: string | null; best_round: number | null; best_revision: string | null
+  best_qa_id?: string | null; best_playtest_id?: string | null; best_metrics?: ChampionMetrics | null
+  stale_checkpoints: number; restores: ChampionRestore[]; checkpoints: ChampionCheckpoint[]
+  stopped_reason: string; stop_vetoes: { checkpoint_id: string; reason: string; at: string }[]
+}
+
 export type Run = {
+  champion?: ChampionState
   phase?: 'plan' | 'review' | 'tasks' | 'summary'
   queue_after_run_id?: string
   runtime?: AgentRuntime
@@ -666,7 +733,7 @@ export type Run = {
   workflow_steps?: string[]
   requested_mode?: RunMode
   team_fusion?: TeamFusionSettings
-  fusion_escalations?: { task_id: string; reason: string; at: string }[]
+  fusion_escalations?: { task_id: string; reason: string; at: string; in_session?: boolean }[]
   routing?: { version: number; strategy: 'pending' | 'focused' | 'team'; reason: string; escalated?: boolean;
     history: { strategy: string; reason: string; at: string }[] }
   session_model_calls?: Record<string, { model: string; connection?: string; purpose: string; role: string; tier: string | null;
@@ -712,6 +779,10 @@ export type Run = {
   final_qa_id?: string
   final_playtest_id?: string
   notes?: TeamNote[]
+  note_receipts?: Record<string, string[]>
+  staged_candidate?: string
+  staged_publication?: { revision: string; files: string[] }
+  godot_publication?: { revision: string; files: string[]; verification?: Record<string, unknown> }
   handoff_reviews?: HandoffReview[]
   skill_loads?: SkillLoad[]
   mcp_apps?: McpAppSummary[]

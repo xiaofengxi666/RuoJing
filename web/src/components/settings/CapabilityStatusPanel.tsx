@@ -4,8 +4,11 @@ import type { CapabilityInventory, CapabilityStatus } from '../../types'
 import { Failure, Group, Loading } from './controls'
 
 const operations: Record<string, string> = {
-  chat: '对话', tools: '工具调用', vision: '图像理解', generate: '生成图片', text_to_3d: '文生 3D',
-  image_to_3d: '图生 3D', animate: '绑骨动画', model: '建模', inspect: '模型检查', views: '渲染视图',
+  chat: '对话', tools: '工具调用', vision: '图像理解', generate: '生成资产', speech: '语音合成',
+  text_to_3d: '文生 3D', image_to_3d: '图生 3D', animate: '绑骨动画',
+  text_to_video: '文生视频', image_to_video: '图生视频',
+  model: '建模', inspect: '模型检查', views: '渲染视图',
+  list_tools: '发现工具', call_tool: '调用工具',
   sprites: '精灵图', merge_clips: '动画合并', contact_sheet: '动画总览图', validate: '校验', run: '运行', export: '导出',
   connection_test: '连接测试',
 }

@@ -1,4 +1,4 @@
-import type { EngineId, SkillFields, TeamFields } from './types'
+import type { CapabilityCatalogItem, EngineId, SkillCapability, SkillFields, TeamFields } from './types'
 
 export type DevelopmentKind = 'skill' | 'expert' | 'plugin'
 export type DevelopmentCanvas = {
@@ -15,7 +15,7 @@ export type DevelopmentCall = {
 export type DevelopmentTrial = {
   request_id: string; project_id: string; run_id: string | null; revision: number; digest: string
   prompt: string; engine: EngineId; at: string; status: string; error: string; summary?: string
-  skills: string[]; task_count?: number; usage?: { prompt_tokens: number; completion_tokens: number }
+  skills: string[]; capability_warnings?: string[]; task_count?: number; usage?: { prompt_tokens: number; completion_tokens: number }
 }
 export type DevelopmentInstallation = {
   id: string; name: string; revision: number; digest: string; library_version: number; at: string; available: boolean; modified: boolean
@@ -40,8 +40,9 @@ export type DevelopmentDraft = Omit<DevelopmentSummary, 'generating' | 'installe
 export type DevelopmentCatalog = {
   templates: Record<DevelopmentKind, DevelopmentArtifact>
   engines: { id: EngineId; name: string }[]
-  roles: { id: string; name: string; engines: string[] }[]
-  skills: { id: string; name: string; description: string; roles: string[]; engines: string[] }[]
+  roles: { id: string; name: string; engines: string[]; tools?: string[] }[]
+  capabilities?: CapabilityCatalogItem[]
+  skills: { id: string; name: string; description: string; roles: string[]; engines: string[]; capabilities?: SkillCapability[] }[]
 }
 
 export const DEVELOPMENT_LABELS: Record<DevelopmentKind, string> = { skill: 'Skill', expert: '专家预设', plugin: '技能插件包' }

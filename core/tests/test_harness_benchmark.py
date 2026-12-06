@@ -470,8 +470,10 @@ def test_strategy_catalog_preserves_web_comparison_defaults_and_help(capsys):
     from ruojing.config import DEFAULTS
 
     assert {key: DEFAULTS["agent"][key] for key in SETTING_KEYS} == {
-        "on_demand_tools": False, "auto_direct_web": False, "producer_handoff_review": False, "max_session_resumes": 0, "max_replans": 1,
-        "max_continuations": 1, "web_wrap_up_limits": True, "reuse_regression_playtests": True,
+        "on_demand_tools": False, "auto_direct_web": False, "producer_handoff_review": False, "max_session_resumes": 0,
+        "session_resume_escalate_model": False, "directed_team_notes": False, "staged_run_workspace": False,
+        "max_replans": 1, "max_continuations": 1, "web_wrap_up_limits": True, "reuse_regression_playtests": True,
+        "status_line": False, "window_scaled_limits": False,
     }
     with pytest.raises(SystemExit) as exited:
         main(["--help"])
@@ -648,8 +650,11 @@ def test_comparison_never_claims_improvement_from_missing_task_input(input_state
 
 @pytest.mark.parametrize("values,error", [
     (["auto_direct_web=true", "max_session_resumes=1"], None),
+    (["session_resume_escalate_model=true", "directed_team_notes=true"], None),
     (["max_steps=40"], "KEY 可选"),
     (["auto_direct_web=1"], "true 或 false"),
+    (["session_resume_escalate_model=1"], "true 或 false"),
+    (["directed_team_notes=false"], "没有可比较的差异"),
     (["max_session_resumes=9"], "max_session_resumes"),
     (["max_session_resumes=0"], "没有可比较的差异"),
     (["max_replans=1", "max_replans=2"], "重复"),
@@ -672,7 +677,9 @@ def test_cli_parses_and_validates_agent_setting_overrides(tmp_path, monkeypatch,
         argv += ["--compare-agent-setting", value]
     if error is None:
         assert benchmark_web.main(argv) == 0
-        assert captured[0].compare_agent_settings == {"auto_direct_web": True, "max_session_resumes": 1}
+        expected_overrides = dict(item.split("=", 1) for item in values)
+        expected_overrides = {k: (v == "true" if v in {"true", "false"} else int(v)) for k, v in expected_overrides.items()}
+        assert captured[0].compare_agent_settings == expected_overrides
         assert captured[0].production_route == "auto"
         return
     with pytest.raises(SystemExit):
@@ -757,3 +764,17 @@ def test_aa_run_measures_spread_and_feeds_later_ab(tmp_path, monkeypatch):
         check_options(options(tmp_path, aa=True, compare_agent_settings={"x": True}))
     with pytest.raises(ValueError):
         aa_reference(args.output / "harnesses/baseline-validation.json")
+
+
+def test_comparison_aggregates_model_switches_and_directed_notes():
+    from ruojing.harness_benchmark import markdown
+    rows, expected, variants, runtime = synthetic_comparison_inputs()
+    rows[0].update(session_model_switches=0, directed_notes_sent=0, directed_notes_delivered=0)
+    rows[1].update(session_model_switches=1, directed_notes_sent=2, directed_notes_delivered=2)
+    result = compare(rows, expected, variants, runtime)
+    assert result["complete"]
+    assert result["candidate_minus_baseline"]["session_model_switches"] == 1
+    assert result["candidate_minus_baseline"]["directed_notes_sent"] == 2
+    assert result["candidate_minus_baseline"]["directed_notes_delivered"] == 2
+    rendered = markdown(result, label="运行开关")
+    assert "原会话切模型次数" in rendered and "定向团队笔记发送数" in rendered and "定向团队笔记实时送达数" in rendered

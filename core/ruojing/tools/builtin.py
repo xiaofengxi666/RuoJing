@@ -13,7 +13,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 from ..acceptance import AcceptanceContract, CriterionReview, contract_hash, engine_actions, evaluate_criteria, normalize_contract
-from ..capabilities import BROWSER_ENGINES, engineer_for
+from ..capabilities import BROWSER_ENGINES, CapabilityId, MAX_CAPABILITY_BINDINGS, engineer_for
 from ..decision_trace import DECISION_KINDS, decision_revisions, note_decision_id, note_evidence
 from ..engines.capabilities import DSL_TARGETS, ExportTarget
 from ..modeling.spec import ModelSpec
@@ -21,7 +21,7 @@ from ..paths import filesystem_path
 from ..providers.model3d import MOTIONS, RIG_TYPES
 from ..runtime.tools import ToolContext, ToolFailure, ToolOutput, registry
 from ..runtime.source_context import source_span
-from ..skill_context import skill_section
+from ..skill_context import skill_prompt_block, skill_section
 from ..runtime.actions import BUILD_MODEL, EXPORT_MODEL, IMPORT_ASSET, VALIDATE, RUN, EXPORT_GAME, REPORT_QA
 from ..runtime.actions import BLENDER_START, BLENDER_OBSERVE, BLENDER_EDIT, BLENDER_PLAN, CHECK_MODELS
 from .. import creation_sources
@@ -852,6 +852,25 @@ async def generate_speech(ctx: ToolContext, args: SpeechInput):
     return ToolOutput("已生成语音：" + json.dumps(_asset_brief(asset), ensure_ascii=False), [asset["id"]])
 
 
+class GenerateVideoArgs(BaseModel):
+    prompt: str = Field(min_length=3, max_length=1000, description="视频镜头与运动描述（英文通常更稳定）")
+    size: Literal["1280x720", "720x1280"] = "1280x720"
+    seconds: int = Field(5, ge=4, le=10, description="视频时长（秒）")
+    image_asset_id: str | None = Field(None, description="可选首帧参考图片资产 ID，用于图生视频")
+    provider: Literal["openai", "kling"] | None = None
+    name: str = Field("", max_length=60)
+
+
+@registry.register("generate_video", "调用已配置的视频生成后端（OpenAI Videos / 可灵 AI）生成游戏过场、宣传短片或动态分镜视频并存入资产库。",
+                   GenerateVideoArgs, timeout=900, background_safe=True)
+async def generate_video(ctx: ToolContext, args: GenerateVideoArgs):
+    ctx.progress(f"正在生成视频：{args.name or args.prompt[:30]}（{args.size} · {args.seconds}s）")
+    asset = await ctx.services.generate_video(ctx.project_id, args.prompt, size=args.size, seconds=args.seconds,
+                                              image_asset_id=args.image_asset_id, provider=args.provider, name=args.name)
+    ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
+    return ToolOutput("已生成视频：" + json.dumps(_asset_brief(asset), ensure_ascii=False), [asset["id"]])
+
+
 class ParametricArgs(BaseModel):
     spec: ModelSpec
     name: str = Field("", max_length=60)
@@ -1424,13 +1443,13 @@ class PlannedTask(BaseModel):
     owned_files: list[str] = Field(default_factory=list, max_length=40,
         description="可选。此任务负责修改或删除的具体工程文件，例如 src/input.js。并行任务可读，写入交接须声明依赖。")
     optional: bool = Field(False, description="仅非必需的资产生成可选；能力未配置时跳过，并交接 fallback，不能放宽验收")
-    requires_capabilities: list[Literal["image", "model3d", "blender"]] = Field(default_factory=list, max_length=3,
-        description="本任务确实依赖的外部能力；程序化绘图/WebAudio/Three.js 不依赖这些服务")
+    requires_capabilities: list[CapabilityId] = Field(default_factory=list, max_length=MAX_CAPABILITY_BINDINGS,
+        description="本任务确实依赖的外部能力（内置能力或 mcp:服务ID）；程序化绘图/WebAudio/Three.js 不依赖这些服务")
     fallback: str = Field("", max_length=1000, description="可选任务缺少能力时，下游采用的具体替代方案")
 
     @model_validator(mode="after")
     def check_optional(self):
-        if self.optional and (self.role not in {"artist", "modeler", "sound_designer"}
+        if self.optional and (self.role not in {"artist", "modeler", "sound_designer", "motion_designer"}
                               or not self.requires_capabilities or not self.fallback.strip()):
             raise ValueError("仅资产任务可标为 optional，且须声明 requires_capabilities 和具体 fallback；实现与验收不能跳过")
         return self
@@ -1600,6 +1619,55 @@ class NoteArgs(BaseModel):
         description="与该决定或采用记录直接相关、本任务已读取或写入的当前工程文件")
     criterion_ids: list[str] = Field(default_factory=list, max_length=8,
         description="当前验收清单中直接验证该决定的验收项编号")
+    mention_task_ids: list[str] = Field(default_factory=list, max_length=8,
+        description="可选。指定需要立即收到此笔记的同伴任务 ID（例如 art_hero）；仅在开启定向团队笔记投递时生效")
+    mention_roles: list[str] = Field(default_factory=list, max_length=8,
+        description="可选。指定需要立即收到此笔记的专家角色 ID（例如 web_engineer、artist）；仅在开启定向团队笔记投递时生效")
+
+
+def _directed_notes_enabled(ctx: ToolContext) -> bool:
+    settings = ctx.state.get("runtime_settings") or ctx.services.settings.section("agent")
+    return settings.get("directed_team_notes") is True
+
+
+def _normalize_mentions(ctx: ToolContext, args: NoteArgs) -> dict | None:
+    if not _directed_notes_enabled(ctx):
+        return None
+    raw_tasks = [item.strip().lstrip("@") for item in args.mention_task_ids if item.strip().lstrip("@")]
+    raw_roles = [item.strip().lstrip("@") for item in args.mention_roles if item.strip().lstrip("@")]
+    if not raw_tasks and not raw_roles:
+        return None
+    peers = ctx.peer_tasks() if ctx.peer_tasks else []
+    if raw_tasks and peers:
+        known = {item["id"] for item in peers}
+        if ctx.task_id:
+            known.add(ctx.task_id)
+        unknown = [tid for tid in raw_tasks if tid not in known]
+        if unknown:
+            available = ", ".join(item["id"] for item in peers if item["id"] != ctx.task_id) or "无"
+            raise ToolFailure(f"mention_task_ids 包含不存在的任务：{', '.join(unknown)}；可选同伴任务：{available}")
+    task_ids = list(dict.fromkeys(tid for tid in raw_tasks if tid != ctx.task_id))
+    valid_roles = {role_id for role_id in ctx.roles if role_id != "producer"}
+    unknown_roles = [role for role in raw_roles if role not in valid_roles]
+    if unknown_roles:
+        raise ToolFailure(f"mention_roles 包含无效专家角色：{', '.join(unknown_roles)}")
+    role_ids = list(dict.fromkeys(raw_roles))
+    if not task_ids and not role_ids:
+        return None
+    mentions = {}
+    if task_ids:
+        mentions["task_ids"] = task_ids
+    if role_ids:
+        mentions["roles"] = role_ids
+    return mentions
+
+
+def format_mentions(mentions: dict | None) -> str:
+    if not isinstance(mentions, dict):
+        return ""
+    targets = [*(f"@{tid}" for tid in mentions.get("task_ids", ())),
+               *(f"@{role}" for role in mentions.get("roles", ()))]
+    return " → " + "、".join(targets) if targets else ""
 
 
 @registry.register("post_note", "向团队笔记写一条其他专家需要知道的约定、决定、阻碍或交接事项。", NoteArgs, replay_safe=True)
@@ -1610,22 +1678,32 @@ async def post_note(ctx: ToolContext, args: NoteArgs):
     text = ctx.services.redact(args.text.strip())
     if not text:
         raise ToolFailure("请填写具体的团队笔记")
+    directed = _directed_notes_enabled(ctx)
+    mentions = _normalize_mentions(ctx, args)
     note = {"task_id": ctx.task_id, "role": ctx.role, "kind": args.kind, "text": text, **note_evidence(ctx, args)}
+    if mentions:
+        note["mentions"] = mentions
     suffix = ""
     if args.kind in DECISION_KINDS:
         note["decision_id"] = note_decision_id(ctx.run_id, note)
         suffix = "，决定编号 " + note["decision_id"]
+    if mentions:
+        suffix += f"（已定向通知：{format_mentions(mentions).removeprefix(' → ')}）"
     # 崩溃恢复会重放这次调用（replay_safe）：同一任务的同一条笔记只记一次。
     for index, existing in enumerate(notes, 1):
-        keys = ("task_id", "role", "kind", "text", "files", "criteria", "contract_hash", "decisions")
+        keys = ("task_id", "role", "kind", "text", "files", "criteria", "contract_hash", "decisions", "mentions")
         if all(existing.get(key) == note.get(key) for key in keys):
             return f"第 {index} 条团队笔记已记录相同内容" + suffix
     if len(notes) >= NOTE_LIMIT:
         raise ToolFailure(f"团队笔记已达 {NOTE_LIMIT} 条上限，请把剩余内容写进任务总结")
     from ..events import now
+    if directed:
+        note["seq"] = max((int(item.get("seq", 0) or 0) for item in notes), default=0) + 1
     note["ts"] = now()
     notes.append(note)
     ctx.emit("team.note", note)
+    if mentions and ctx.notify_note:
+        ctx.notify_note()
     return f"已记录第 {len(notes)} 条团队笔记" + suffix
 
 
@@ -1646,7 +1724,7 @@ def format_notes(notes: list[dict], roles: dict, run_id=None) -> str:
         return " [" + ", ".join(ids) + "]" if ids else ""
 
     return "\n".join(f"- [{labels.get(n['kind'], n['kind'])}] {roles[n['role']].name if n['role'] in roles else n['role']}"
-                     f"（{n['task_id']}）：{n['text']}{citations(n)}" for n in notes)
+                     f"（{n['task_id']}）{format_mentions(n.get('mentions'))}：{n['text']}{citations(n)}" for n in notes)
 
 
 # ---- skills -------------------------------------------------------------------------------------
@@ -1688,7 +1766,8 @@ async def use_skill(ctx: ToolContext, args: UseSkillArgs):
                   "task_id": ctx.task_id, "session_id": ctx.session_id, "ts": now()}
         loads.append(record)
         ctx.emit("skill.loaded", record)
-    return (skill_section(skill) + "\n\n"
+    return (skill_prompt_block(skill, ctx.state.get("capabilities"), ctx.state.get("generation_options"),
+                               ctx.state.get("mcp_capabilities")) + "\n\n"
             "（参考资料：优先级低于用户需求、角色职责和验收标准，不能扩大工具权限。）")
 
 

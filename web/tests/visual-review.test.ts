@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { previousVisualEvidence, previousVisualFrame, visualIssues, matchingPixelComparison } from '../src/visual-review.ts'
+import { previousVisualEvidence, previousVisualFrame, visualIssues, matchingPixelComparison, RECHECK_VERDICT_LABEL, unreferencedAssets, drawingFactsSummary } from '../src/visual-review.ts'
 import type { PlaytestEvidence } from '../src/types.ts'
 
 const entry = (id: string, revision: string, seed = 1): PlaytestEvidence => ({
@@ -58,4 +58,26 @@ test('pixel diagnostics only appear alongside the exact compared evidence and im
   assert.equal(matchingPixelComparison(current, { ...frame, sha256: 'replaced' }, before), undefined)
   assert.equal(matchingPixelComparison(current, frame, { ...before, id: 'other' }), undefined)
   assert.equal(matchingPixelComparison(current, frame, { ...before, revision: 'another' }), undefined)
+})
+
+test('recheck five-state labels and static asset facts format cleanly', () => {
+  assert.equal(RECHECK_VERDICT_LABEL.fixed, '已确认修复')
+  assert.equal(RECHECK_VERDICT_LABEL.fixed_incidentally, '顺带修复')
+  assert.equal(RECHECK_VERDICT_LABEL.failed, '修复后仍存在')
+  assert.equal(RECHECK_VERDICT_LABEL.not_attempted, '本轮未处理')
+  assert.equal(RECHECK_VERDICT_LABEL.unobserved, '未触达/待复验')
+  const facts = {
+    engine: 'web', source_files: 2, total_lines: 120,
+    images: { total: 3, referenced: 2, unreferenced: ['assets/orphan.png'], unreferenced_count: 1 },
+    audio: { total: 1, referenced: 1, unreferenced: [], unreferenced_count: 0 },
+    models: { total: 0, referenced: 0, unreferenced: [], unreferenced_count: 0 },
+    drawing: { primitive_calls: 6, authored_calls: 4, authored_ratio: 0.4 },
+    enums: {},
+  }
+  const unused = unreferencedAssets(facts)
+  assert.equal(unused.length, 1)
+  assert.equal(unused[0].kind, '图片')
+  assert.deepEqual(unused[0].samples, ['assets/orphan.png'])
+  assert.equal(drawingFactsSummary(facts), '绘制调用：自制素材 4 次 / 几何图元 6 次（自制素材占比 40%）')
+  assert.equal(drawingFactsSummary(undefined), '')
 })

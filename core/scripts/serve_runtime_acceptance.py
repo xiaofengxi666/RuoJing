@@ -26,6 +26,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--output", type=Path, required=True)
 parser.add_argument("--port", type=int, required=True)
 parser.add_argument("--stage-review", action="store_true", help="Seed independent stage approval and rejection runs")
+parser.add_argument("--collab-timeline", action="store_true", help="Seed a completed team run with collaboration board and playtest screenshots")
 args = parser.parse_args()
 
 
@@ -157,6 +158,108 @@ async def seed_mcp(svc, team, source):
     return {**source, "server_id": server["id"]}
 
 
+async def seed_collab_timeline(svc, team):
+    """Seed a completed team run containing directed notes, receipts, model switches, handoff review, staging, and two screenshot milestones."""
+    from PIL import Image
+    async def hold(_):
+        await asyncio.Event().wait()
+    team._execute = hold
+    store = svc.storage
+    pid = store.create_project("协作看板浏览器验收", "web", "2d")["id"]
+    run = team.start(pid, "并行制作像素飞船并完成双轮试玩验收", mode="team")
+    pt1, pt2 = "pt_" + "1" * 32, "pt_" + "2" * 32
+    pdir = store.project_dir(pid)
+    for pt_id, fname, color, ok in (
+        (pt1, "01-before.png", (130, 112, 227), False),
+        (pt2, "01-after.png", (47, 122, 78), True),
+    ):
+        folder = pdir / "runtime" / "playtests" / pt_id
+        folder.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (320, 200), color).save(folder / fname, format="PNG")
+        (folder / "report.json").write_text(json.dumps({"id": pt_id, "ok": ok}), encoding="utf-8")
+    run.update(
+        status="completed",
+        phase="summary",
+        plan_summary="原画师与网页工程师并行制作，体验官两轮实机对比。",
+        summary="两轮试玩验证通过，所有改动已原子发布到正式目录。",
+        finished_at=now(),
+        staged_publication={"revision": "22222222bbbbbbbb", "files": ["index.html", "game.js"]},
+        notes=[{
+            "seq": 1, "task_id": "art", "role": "artist", "kind": "interface",
+            "text": "飞船精灵尺寸定为 64x64，底部推进器留 8px 偏移。",
+            "ts": "2026-12-06T10:01:00+00:00",
+            "mentions": {"task_ids": ["build"], "roles": ["web_engineer"]},
+        }],
+        note_receipts={"1": ["task:build"]},
+        handoff_reviews=[{
+            "id": "hr_1", "task_id": "build",
+            "started_at": "2026-12-06T10:02:30+00:00", "finished_at": "2026-12-06T10:02:40+00:00",
+            "status": "advice",
+            "findings": [{
+                "detail": "碰撞盒宽度略大于 64px 精灵主体",
+                "recommendation": "收缩碰撞盒为 48x48 以改善躲避手感",
+                "affected_task_ids": ["build"],
+                "evidence": [],
+            }],
+        }],
+        tasks=[
+            {
+                **team._task("art", "artist", "像素飞船规格", "输出飞船尺寸与配色约定"),
+                "status": "completed", "result": "已提交尺寸约定", "steps": 3,
+                "changes": [{"path": "assets/ship.json", "deleted": False, "size": 128, "edits": 1}],
+                "started_at": "2026-12-06T10:00:10+00:00", "finished_at": "2026-12-06T10:01:10+00:00",
+            },
+            {
+                **team._task("build", "web_engineer", "核心飞行与碰撞", "实现飞行循环和躲避碰撞"),
+                "status": "completed", "result": "已按 64x64 精灵约定与 48x48 碰撞盒完成实现", "steps": 9,
+                "changes": [
+                    {"path": "index.html", "deleted": False, "size": 1024, "edits": 1},
+                    {"path": "game.js", "deleted": False, "size": 4096, "edits": 2},
+                ],
+                "model_switches": [{
+                    "round": 1, "from_model": "fast-exec", "to_model": "lead-pro",
+                    "mode": "fusion", "reason": "max_steps", "at": "2026-12-06T10:02:00+00:00",
+                }],
+                "started_at": "2026-12-06T10:00:15+00:00", "finished_at": "2026-12-06T10:03:00+00:00",
+            },
+            {
+                **team._task("pt_round1", "playtester", "首轮布局检查", "检查初版手机触控区域", ["build"]),
+                "status": "incomplete", "superseded": True, "result": "初版按钮偏小",
+                "playtests": [{
+                    "id": pt1, "name": "首轮手机布局", "device": "mobile", "ok": False,
+                    "revision": "11111111aaaaaaaa",
+                    "report_url": f"/files/{pid}/runtime/playtests/{pt1}/report.json",
+                    "screenshots": [{"file": "01-before.png", "label": "修复前首屏", "url": f"/files/{pid}/runtime/playtests/{pt1}/01-before.png", "width": 320, "height": 200, "elapsed_ms": 800}],
+                    "checks": [{"area": "core", "label": "页面启动", "passed": True, "actual": True}, {"area": "layout", "label": "按钮尺寸 >= 44px", "passed": False, "actual": 32}],
+                    "errors": ["按钮过小"],
+                }],
+                "started_at": "2026-12-06T10:03:10+00:00", "finished_at": "2026-12-06T10:03:40+00:00",
+            },
+            {
+                **team._task("pt_round2", "playtester", "回归实机验收", "验证修复后的按钮与主循环", ["build"]),
+                "status": "completed", "result": "双端试玩通过",
+                "playtests": [{
+                    "id": pt2, "name": "修复后手机回归", "device": "mobile", "ok": True,
+                    "revision": "22222222bbbbbbbb",
+                    "report_url": f"/files/{pid}/runtime/playtests/{pt2}/report.json",
+                    "screenshots": [{"file": "01-after.png", "label": "修复后首屏", "url": f"/files/{pid}/runtime/playtests/{pt2}/01-after.png", "width": 320, "height": 200, "elapsed_ms": 1200}],
+                    "checks": [{"area": "core", "label": "页面启动", "passed": True, "actual": True}, {"area": "layout", "label": "按钮尺寸 >= 44px", "passed": True, "actual": 48}],
+                    "errors": [],
+                    "visual_review": {"observations": "修复后按键触控区与视觉重心平衡清晰。", "issues": [], "limitations": ""},
+                }],
+                "started_at": "2026-12-06T10:04:00+00:00", "finished_at": "2026-12-06T10:04:40+00:00",
+            },
+        ],
+    )
+    run["events"] = [
+        svc.bus.publish("team.note", pid, run["notes"][0], run_id=run["id"], task_id="art", agent="artist"),
+        svc.bus.publish("agent.note_delivered", pid, {"seqs": [1], "count": 1, "from_tasks": ["art"], "reader": "task:build"}, run_id=run["id"], task_id="build", agent="web_engineer"),
+    ]
+    team._save(run)
+    team.active.pop(run["id"], None)
+    return {"project_id": pid, "run_id": run["id"]}
+
+
 @asynccontextmanager
 async def lifespan(application):
     svc = Services.create(args.output, model=StageModel() if args.stage_review else BranchModel())
@@ -171,6 +274,8 @@ async def lifespan(application):
                         stage_reject=await seed_stage_review(svc, team, "星灵 · 拒绝验收"),
                         stage_mixed=await seed_stage_review(svc, team, "星灵 · 并行阶段确认", mixed=True))
         manifest["stage_mcp"] = await seed_mcp(svc, team, manifest["stage_review"])
+    elif args.collab_timeline:
+        manifest = await seed_collab_timeline(svc, team)
     else:
         manifest = await seed_runtime(svc, team)
     (args.output / "manifest.json").write_text(json.dumps(manifest), "utf-8")

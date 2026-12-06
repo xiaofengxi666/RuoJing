@@ -66,7 +66,7 @@ export default function PlaytestRegressionDialog({ pid, active, versionSignal, o
       {!loading && !info && <button type="button" className="text-button" onClick={() => { setError(''); setAttempt(value => value + 1) }}>重新读取</button>}
       {info && <>
         <small className="muted">当前版本 {info.current_revision.slice(0, 12)}</small>
-        {info.items.length ? <ul>{info.items.map(item => <li key={item.id}>{item.scenario.name} · {device(item.scenario.device)}{item.source === 'example' && ' · 示例自带'}{item.source === 'template' && ' · 模板自带'}</li>)}</ul> : <>
+        {info.items.length ? <ul>{info.items.map(item => <li key={item.id}>{item.scenario.name} · {device(item.scenario.device)}{item.source === 'example' && ' · 示例自带'}{item.source === 'template' && ' · 模板自带'}{item.source === 'recorded' && ' · 真人录制'}</li>)}</ul> : <>
           <p>请先在版本历史中选取一条已通过的试玩记录，保留为回归基线。</p>
           <button type="button" className="secondary small" onClick={() => { onClose(); onHistory() }}>查看版本历史</button>
         </>}

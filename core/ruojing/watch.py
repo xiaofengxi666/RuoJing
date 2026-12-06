@@ -61,7 +61,13 @@ def describe(event, titles):
     if kind == "agent.retry":
         return f"模型请求重试（{data.get('attempt')}/{data.get('max_retries')}）"
     if kind == "team.note":
-        return f"团队笔记：{data.get('text', '')}"
+        mentions = data.get("mentions") if isinstance(data.get("mentions"), dict) else None
+        targets = [*(f"@{tid}" for tid in (mentions or {}).get("task_ids", ())),
+                   *(f"@{role}" for role in (mentions or {}).get("roles", ()))]
+        suffix = f"（→ {'、'.join(targets)}）" if targets else ""
+        return f"团队笔记{suffix}：{data.get('text', '')}"
+    if kind == "agent.note_delivered":
+        return f"已收到 {data.get('count', 0)} 条并行同伴的定向团队笔记"
     if kind in MESSAGES and data.get("action") != "usage":
         return str(data.get("message") or "").strip() or None
     return None

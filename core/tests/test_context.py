@@ -323,6 +323,72 @@ def test_deepseek_large_window_still_honors_character_budget(services):
     assert stats and stats["after_chars"] <= 5_000
 
 
+@pytest.mark.parametrize("model,window", [
+    ("gpt-6.2-astra", 1_050_000), ("gpt-6.1-sol", 500_000), ("gpt-6-astra", 272_000), ("gpt-5.6-sol", 272_000),
+    ("gpt-5", 256_000), ("claude-opus-5-5", 1_000_000), ("anthropic/claude-sonnet-4-6", 1_000_000),
+    ("claude-haiku-4-5", 200_000), ("claude-opus-5-5-200k", 200_000), ("gemini-4-carbon", 1_048_576),
+    ("gemini-2.5-pro", 1_048_576), ("kimi-k3.1-pro", 1_048_576), ("kimi-k2.6", 262_144), ("kimi-k2-0711-preview", 128_000),
+    ("qwen4-max", 1_000_000), ("qwen3.8-flash", 1_000_000), ("qwen3.7-plus", 128_000), ("glm-5.3-flash", 1_048_576),
+    ("glm-5.1", 200_000), ("glm-4.6", 128_000), ("MiniMax-M3", 1_000_000), ("grok-4.7", 500_000),
+    ("deepseek-flash", 1_048_576), ("deepseek-chat", 64_000), ("unlisted-model", 128_000),
+])
+def test_builtin_windows_cover_current_model_families(model, window):
+    assert model_context_window(model) == window
+
+
+def test_window_scaled_limits_relax_the_character_budget_for_known_larger_windows(services):
+    from ruojing.runtime.agent import Agent
+
+    assert ContextWindow(160_000).budget_for(1_048_576) == 160_000
+    scaled = ContextWindow(160_000, scale_to_window=True)
+    assert [scaled.budget_for(window) for window in (0, 32_000, 128_000, 200_000, 1_048_576)] == [
+        160_000, 160_000, 192_000, 300_000, 600_000]
+    assert ContextWindow(800_000, scale_to_window=True).budget_for(1_048_576) == 800_000
+    ctx = context(services)
+    history = [{"role": "system", "content": "rules"}, {"role": "user", "content": "task"}]
+    history += sum((exchange(i, 60_000) for i in range(4)), [])
+    for model, enabled, compacted in (("deepseek-flash", False, True), ("deepseek-flash", True, False),
+                                      ("unlisted-model", True, True)):
+        messages = list(history)
+        stats = asyncio.run(ContextWindow(160_000, scale_to_window=enabled).compact(messages, None, ctx, [], model=model))
+        assert bool(stats) is compacted and (messages == history) is not compacted
+    # 放宽后的预算仍有上限。
+    messages = history + sum((exchange(i, 60_000) for i in range(4, 12)), [])
+    stats = asyncio.run(ContextWindow(160_000, scale_to_window=True).compact(messages, None, ctx, [], model="deepseek-flash"))
+    assert stats and stats["before_chars"] > 600_000 >= stats["after_chars"]
+    svc = ctx.services
+    assert Agent(svc.roles["web_engineer"], svc.model, registry, ctx, system="s").context.scale_to_window is False
+    svc.settings.update({"agent": {"window_scaled_limits": True}})
+    assert Agent(svc.roles["web_engineer"], svc.model, registry, ctx, system="s").context.scale_to_window is True
+
+
+@pytest.mark.parametrize("model,enabled,limit", [
+    ("deepseek-flash", False, 12_000), ("deepseek-flash", True, 36_000), ("claude-haiku-4-5", True, 24_000),
+    ("qwen-plus", True, 12_000),
+])
+def test_window_scaled_limits_keep_a_playtest_sized_result_in_one_piece(services, model, enabled, limit):
+    ctx = context(services)
+    ctx.services.settings.update({"llm": {"model": model}, "agent": {"window_scaled_limits": enabled}})
+    assert ctx.output_limits() == (limit, limit) and ctx.output_token_limit() == limit
+    # 本次运行冻结的开关优先于之后修改的全局设置。
+    frozen = ToolContext(ctx.services, ctx.project_id, state={"runtime_settings": {"window_scaled_limits": not enabled}})
+    assert frozen.output_limits()[0] == (12_000 if enabled or model == "qwen-plus" else 36_000)
+    local = ToolRegistry()
+    content = "HEAD\n" + "step ok\n" * 2190 + "TAIL"
+
+    class Args(BaseModel):
+        pass
+
+    @local.register("large", "large", Args)
+    async def large(ctx, args):
+        return ToolOutput(content)
+
+    ok, output = asyncio.run(local.call(ctx, "large", "{}", ["large"]))
+    assert ok and 12_000 < len(content) < 24_000
+    assert (output.text == content) is (limit > 12_000)
+    assert bool(ctx.state.get("output_references")) is (limit == 12_000)
+
+
 def read_archive(ctx, reference):
     pieces, offset = [], 0
     while offset is not None:

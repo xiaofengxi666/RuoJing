@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ArrowUpRight, Check, CheckCircle2, ChevronDown, Code2, Copy, Download, FileJson, FolderInput, History, LoaderCircle, Play, Plus, RefreshCw, RotateCcw, Save, Send, Square, Trash2, Upload, WandSparkles, X } from 'lucide-react'
 import { errMsg } from '../api'
+import { capabilitySpec, draftCapabilities, isMcpCapability } from '../capabilities'
 import { useMeta } from '../meta'
 import { developmentApi } from '../development-api'
 import { DEVELOPMENT_LABELS, copyDevelopmentArtifact, developmentHasChanges, developmentJson, developmentStatus, draftSummary, exportDevelopment, importDevelopment, parseDevelopmentJson, refreshDevelopmentDraft, trialEngines } from '../development'
 import type { DevelopmentArtifact, DevelopmentCatalog, DevelopmentDraft, DevelopmentFilters, DevelopmentKind, DevelopmentSummary } from '../development'
 import type { EngineId, SkillFields, TeamFields } from '../types'
+import { CapabilityBadges } from './CapabilityBindings'
 import type { CapabilityKind } from './CapabilityPage'
 import DevelopmentEditor from './DevelopmentEditor'
 import DevelopmentLibrary, { developmentIcons as icons } from './DevelopmentLibrary'
@@ -19,9 +21,9 @@ import './development.css'
 
 const libraryKinds: Record<DevelopmentKind, CapabilityKind> = { skill: 'skills', expert: 'experts', plugin: 'extensions' }
 const examples: Record<DevelopmentKind, string[]> = {
-  skill: ['创建一个检查手机触控与布局的 Skill', '把这份方法改成 Godot 项目的交付检查'],
-  expert: ['创建一个专注像素平台跳跃游戏的专家组', '为每位成员补充清晰的交接与验收要求'],
-  plugin: ['制作一套像素美术交付工具包，包含两个 Skill 和画布模板', '为这个插件补充资源命名与目录检查技能'],
+  skill: ['创建一个融合 AI 生图与去底的原画角色精灵 Skill，未配置时降级到内置素材', '创建一个检查手机触控与布局的 Skill'],
+  expert: ['创建一个融合 AI 生图、AI 3D 与 AI 音效的游戏资产制作专家组', '创建一个专注像素平台跳跃游戏的专家组'],
+  plugin: ['制作一套像素美术交付工具包，包含融合生图能力的 Skill 和画布模板', '为这个插件补充资源命名与目录检查技能'],
 }
 const stamp = (value: string) => new Date(value).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
 const pendingTrial = (status: string) => !['completed', 'failed', 'cancelled', 'interrupted', 'missing'].includes(status)
@@ -290,6 +292,8 @@ export default function DevelopmentPage({ initialKind, onOpenProject, onLibrary,
     }
   }
   const eligibleEngines = draft && catalog ? trialEngines(draft.kind, draft.artifact, catalog.engines.map(entry => entry.id)) : []
+  const declaredCapabilities = draft ? draftCapabilities(draft.kind, draft.artifact) : []
+  const missingCapabilities = declaredCapabilities.filter(entry => !capabilitySpec(entry.id, catalog?.capabilities).configured)
   const importActions = <>
     <button className={`btn${draft ? ' small' : ''}`} disabled={!!busy} onClick={() => upload.current?.click()}>{busy === 'import' ? <LoaderCircle className="spin" size={15}/> : <Upload size={15}/>}导入资源</button>
     <button className={`btn ${draft ? 'small' : 'primary'}`} disabled={!!busy || !catalog} onClick={() => { if (leaveEdits()) setConversionOpen(true) }}><FolderInput size={15}/>从项目提炼</button>
@@ -340,13 +344,27 @@ export default function DevelopmentPage({ initialKind, onOpenProject, onLibrary,
               {jsonMode ? <textarea className="development-json" aria-label="完整资源 JSON" spellCheck={false} value={jsonText} disabled={blocked} onChange={event => setJsonText(event.target.value)} maxLength={128000}/> : <DevelopmentEditor kind={draft.kind} artifact={artifact} catalog={catalog} disabled={blocked} onChange={setArtifact}/>}
               <div className={`development-save${dirty ? ' has-changes' : ''}`}><span>{dirty ? '修改尚未保存' : `已保存 · ${stamp(draft.updated_at)}`}<small>Ctrl / ⌘ + S 快捷保存</small></span><div>{dirty && <button className="btn small" disabled={blocked} onClick={discard}><RotateCcw size={14}/>放弃修改</button>}<button className={`btn${dirty ? ' primary' : ''}`} disabled={blocked || !dirty} onClick={() => void save()}>{busy === 'save' ? <LoaderCircle className="spin" size={15}/> : <Save size={15}/>}{busy === 'save' ? '保存中…' : '校验并保存'}</button></div></div></>}
             {panel === 'trial' && <div className="development-fields"><div><h3>在独立项目中验证</h3><p className="pref-hint">使用当前保存的草稿创建测试项目，确认计划后执行。生成内容和实际调用记录会保留在任务页。{draft.kind === 'plugin' && '插件试运行加载适用的包内 Skill；画布模板可在安装后使用。'}</p></div>
+              {declaredCapabilities.length > 0 && <div className={`capability-preflight${missingCapabilities.length ? ' has-missing' : ''}`}>
+                <div className="capability-preflight-head">
+                  <strong>融合外部 API 体检（{declaredCapabilities.length - missingCapabilities.length}/{declaredCapabilities.length} 已就绪）</strong>
+                  {missingCapabilities.length > 0 && <div className="development-editor-tools">
+                    {missingCapabilities.some(entry => !isMcpCapability(entry.id)) && <button type="button" className="btn small" onClick={() => { if (leaveEdits()) onSettings() }}>前往设置配置 API<ArrowUpRight size={13}/></button>}
+                    {missingCapabilities.some(entry => isMcpCapability(entry.id)) && <button type="button" className="btn small" onClick={() => { if (leaveEdits()) onLibrary('extensions') }}>前往扩展中心配置 MCP<ArrowUpRight size={13}/></button>}
+                  </div>}
+                </div>
+                <CapabilityBadges capabilities={declaredCapabilities} catalog={catalog.capabilities}/>
+                {missingCapabilities.length > 0 && <ul>{missingCapabilities.map(entry => {
+                  const spec = capabilitySpec(entry.id, catalog.capabilities)
+                  return <li key={entry.id}>{spec.label}尚未配置：{entry.required ? '该 API 为必需项，请先在设置中配置后再验证完整流程。' : `试运行时将自动降级（${entry.fallback || spec.fallback}）。`}</li>
+                })}</ul>}
+              </div>}
               <Field label="试运行引擎"><select value={engine} disabled={blocked || dirty || draft.kind === 'expert'} onChange={event => setEngine(event.target.value as EngineId)}>{catalog.engines.filter(value => eligibleEngines.includes(value.id)).map(value => <option value={value.id} key={value.id}>{value.name}</option>)}</select></Field>
               <Field label="测试任务" hint="针对一个小范围需求，写明要观察的行为和结果。输入会在当前会话中保留。"><textarea aria-label="测试任务" rows={5} maxLength={6000} value={trialPrompt} disabled={blocked} onChange={event => changeTrialPrompt(event.target.value)}/></Field>
               <button className="btn primary development-trial-button" disabled={blocked || dirty || !llm?.configured || trialPrompt.trim().length < 2 || !eligibleEngines.includes(engine)} onClick={() => void startTrial()}><Play size={15}/>{busy === 'trial' ? '正在创建…' : '创建试运行项目'}</button>
               {!eligibleEngines.length && <p className="development-pending" role="status">当前资源没有可用于试运行的 Skill。请在内容编辑中启用 Skill，并检查适用引擎。</p>}
               {!llm?.configured && <button className="btn small" onClick={() => { if (leaveEdits()) onSettings() }}>配置试运行模型</button>}
               <h3 className="development-subhead">试运行记录 <span className="muted">{draft.trials.length}</span></h3>
-              {!draft.trials.length ? <p className="pref-hint">尚未试运行。记录会标明使用的草稿版本，任务完成情况可在项目中核对。</p> : <div className="development-list">{draft.trials.map(trial => <article className="development-record" key={trial.request_id}><div><strong>草稿 v{trial.revision}<span className={`development-pill ${statusTone(trial.status)}`}>{developmentStatus(trial.status)}</span></strong><small>{stamp(trial.at)}{trial.digest !== draft.digest ? ' · 使用的是历史草稿' : ''}</small></div><p>{trial.prompt}</p>{trial.skills.length > 0 && <small>加载：{trial.skills.join('、')}</small>}{trial.error && <p className="development-call-error">{trial.error}</p>}{trial.summary && <details><summary>执行结果</summary><p>{trial.summary}</p></details>}
+              {!draft.trials.length ? <p className="pref-hint">尚未试运行。记录会标明使用的草稿版本，任务完成情况可在项目中核对。</p> : <div className="development-list">{draft.trials.map(trial => <article className="development-record" key={trial.request_id}><div><strong>草稿 v{trial.revision}<span className={`development-pill ${statusTone(trial.status)}`}>{developmentStatus(trial.status)}</span></strong><small>{stamp(trial.at)}{trial.digest !== draft.digest ? ' · 使用的是历史草稿' : ''}</small></div><p>{trial.prompt}</p>{trial.skills.length > 0 && <small>加载：{trial.skills.join('、')}</small>}{trial.capability_warnings && trial.capability_warnings.length > 0 && <p className="development-call-error">{trial.capability_warnings.join(' ')}</p>}{trial.error && <p className="development-call-error">{trial.error}</p>}{trial.summary && <details><summary>执行结果</summary><p>{trial.summary}</p></details>}
                 {trial.status !== 'missing' && <button className="btn small" onClick={() => { if (leaveEdits()) onOpenProject(trial.project_id, trial.run_id ?? undefined) }}><ArrowUpRight size={14}/>{trial.run_id ? '查看任务与调用记录' : '打开测试项目'}</button>}</article>)}</div>}
             </div>}
             {panel === 'history' && <div className="development-fields"><div><h3>草稿版本</h3><p className="pref-hint">当前为 v{draft.revision}，保留最近 20 个历史版本。恢复会生成新版本。</p></div>

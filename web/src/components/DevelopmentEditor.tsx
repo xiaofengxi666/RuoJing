@@ -3,10 +3,11 @@ import { Plus, Search, Trash2, X } from 'lucide-react'
 import { changeExpertEngine, renamePluginSkill } from '../development'
 import type { DevelopmentArtifact, DevelopmentCatalog, DevelopmentCanvas, DevelopmentKind, DevelopmentPlugin } from '../development'
 import type { EngineId, SkillFields, TeamFields } from '../types'
+import { SkillCapabilityPicker, TeamCapabilityPicker } from './CapabilityBindings'
 import { Field, Toggle } from './settings/controls'
 
 const toggle = (values: string[], value: string, checked: boolean) => checked ? [...values, value] : values.filter(item => item !== value)
-const blankSkill = (): SkillFields => ({ name: '新技能', description: '', instructions: '', roles: [], engines: [], enabled: true, activation: 'on_demand' })
+const blankSkill = (): SkillFields => ({ name: '新技能', description: '', instructions: '', roles: [], engines: [], enabled: true, activation: 'on_demand', capabilities: [] })
 
 function IdentityFields({ value, onChange }: { value: { name: string; description: string }; onChange: (value: { name: string; description: string }) => void }) {
   return <><Field label="名称"><input maxLength={80} value={value.name} placeholder="起一个容易找到、能说明用途的名字" onChange={event => onChange({ ...value, name: event.target.value })}/></Field>
@@ -17,6 +18,16 @@ function SkillEditor({ value, onChange, catalog, plugin = false }: { value: Skil
   return <div className="development-fields">
     <IdentityFields value={value} onChange={patch => onChange({ ...value, ...patch })}/>
     <Field label="工作方法" hint="写清使用场景、执行步骤、检查方式和预期产物。"><textarea rows={10} maxLength={8000} value={value.instructions} onChange={event => onChange({ ...value, instructions: event.target.value })}/></Field>
+    <Field label="融合外部 API 能力" hint="声明此 Skill 可调用的抽象生成能力（不绑定厂商或密钥）；运行时按设置状态自动调用或降级。">
+      <SkillCapabilityPicker
+        value={value.capabilities ?? []}
+        onChange={capabilities => onChange({ ...value, capabilities })}
+        catalog={catalog.capabilities}
+        selectedRoles={value.roles}
+        availableRoles={catalog.roles}
+        onAddRoles={roleIds => onChange({ ...value, roles: [...new Set([...value.roles, ...roleIds])] })}
+      />
+    </Field>
     <Field label="适用专家" hint="留空表示所有专家均可使用。"><div className="development-checks">{catalog.roles.map(role => <label key={role.id}><input type="checkbox" checked={value.roles.includes(role.id)} onChange={event => onChange({ ...value, roles: toggle(value.roles, role.id, event.target.checked) })}/>{role.name}</label>)}</div></Field>
     <Field label="适用引擎" hint="留空表示适用于所有引擎，最多指定五项。"><div className="development-checks">{catalog.engines.map(engine => <label key={engine.id}><input type="checkbox" checked={value.engines.includes(engine.id)} disabled={value.engines.length >= 5 && !value.engines.includes(engine.id)} onChange={event => onChange({ ...value, engines: toggle(value.engines, engine.id, event.target.checked) })}/>{engine.name}</label>)}</div></Field>
     {!plugin && <Field label="加载方式"><select value={value.activation} onChange={event => onChange({ ...value, activation: event.target.value as SkillFields['activation'] })}><option value="on_demand">按需加载</option><option value="always">常驻</option></select></Field>}
@@ -26,16 +37,31 @@ function SkillEditor({ value, onChange, catalog, plugin = false }: { value: Skil
 
 function ExpertEditor({ value, onChange, catalog }: { value: TeamFields; onChange: (value: TeamFields) => void; catalog: DevelopmentCatalog }) {
   const [skillQuery, setSkillQuery] = useState('')
-  const engineer = value.engine === 'web' ? 'web_engineer' : value.engine === 'godot' ? 'godot_engineer' : 'engine_engineer'
-  const required = ['producer', 'qa', engineer, ...(value.engine === 'web' ? ['playtester'] : [])]
+  const engineer = value.engine === 'web' ? 'web_engineer' : value.engine === 'godot' ? 'godot_engineer' : value.engine === 'dsl' ? 'dsl_engineer' : 'engine_engineer'
+  const required = ['producer', 'qa', engineer, ...((value.engine === 'web' || value.engine === 'dsl') ? ['playtester'] : [])]
   const roles = catalog.roles.filter(role => (!role.engines.length || role.engines.includes(value.engine)) &&
-    (!['web_engineer', 'godot_engineer', 'engine_engineer'].includes(role.id) || role.id === engineer) && (value.engine === 'web' || role.id !== 'playtester'))
+    (!['web_engineer', 'godot_engineer', 'dsl_engineer', 'engine_engineer'].includes(role.id) || role.id === engineer) && ((value.engine === 'web' || value.engine === 'dsl') || role.id !== 'playtester'))
   const skills = catalog.skills.filter(skill => (!skill.engines.length || skill.engines.includes(value.engine)) &&
     (!skill.roles.length || value.members.some(member => skill.roles.includes(member.role))))
   const matchingSkills = skills.filter(skill => `${skill.name} ${skill.description}`.toLocaleLowerCase().includes(skillQuery.trim().toLocaleLowerCase()))
+  const addMembers = (roleIds: string[]) => {
+    const existing = new Set(value.members.map(member => member.role))
+    const next = [...value.members, ...roleIds.filter(id => !existing.has(id)).map(role => ({ role, instructions: '' }))]
+    onChange({ ...value, members: next })
+  }
   return <div className="development-fields">
     <IdentityFields value={value} onChange={patch => onChange({ ...value, ...patch })}/>
     <Field label="制作引擎" hint="切换引擎后请重新选择绑定的 Skill。"><select value={value.engine} onChange={event => onChange(changeExpertEngine(value, event.target.value as EngineId))}>{catalog.engines.map(engine => <option key={engine.id} value={engine.id}>{engine.name}</option>)}</select></Field>
+    <Field label="融合外部 API 能力" hint="勾选团队协作中需要联动的外部生成服务；例如开启 AI 图像生成并加入原画师即可直接生图。">
+      <TeamCapabilityPicker
+        value={value.capabilities ?? []}
+        onChange={capabilities => onChange({ ...value, capabilities })}
+        catalog={catalog.capabilities}
+        memberRoles={value.members.map(member => member.role)}
+        availableRoles={roles}
+        onAddRoles={addMembers}
+      />
+    </Field>
     <Field label="协作要求"><textarea rows={5} maxLength={8000} value={value.instructions} onChange={event => onChange({ ...value, instructions: event.target.value })}/></Field>
     <Field label="专家与分工" hint="制作人、对应引擎工程师和 QA 是必要成员；Web 还包括游戏体验官。"><div className="development-members">{roles.map(role => {
       const member = value.members.find(item => item.role === role.id)

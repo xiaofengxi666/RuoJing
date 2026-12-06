@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, ClipboardCheck, Code2, ExternalLink, Gamepad2, Maximize2, PanelRightOpen, RotateCw, Settings2, Wrench, X } from 'lucide-react'
+import { ChevronDown, Circle, ClipboardCheck, Code2, ExternalLink, Gamepad2, LoaderCircle, Maximize2, PanelRightOpen, RotateCw, Settings2, Square, Wrench, X } from 'lucide-react'
 import { api, errMsg } from '../api'
 import type { DeliveryStatus, PlaytestRegression, Project, IterationDraft, ExampleTuningPreview, GameTuning } from '../types'
 import IterationPanel from './IterationPanel'
@@ -11,6 +11,7 @@ import type { Tab } from '../ui'
 import { fixRequest, MAX_ISSUES } from '../preview-issues'
 import { usePreviewIssues } from '../preview-frame'
 import { regressionSummary } from '../playtest-regression'
+import { buildTextExpectation, formatRecordedEvent, summarizeStateDiff, usePreviewRecorder } from '../playtest-recorder'
 import { RuntimeTraceDetails, RuntimeTraceToggle, useRuntimeEntityTrace, type SourceLocation } from './RuntimeEntityTrace'
 import './play-issues.css'
 
@@ -40,6 +41,12 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
   const [recordsOpen, setRecordsOpen] = useState(true)
   const [regressionOpen, setRegressionOpen] = useState(false)
   const [regression, setRegression] = useState<PlaytestRegression | null>(null)
+  const recorder = usePreviewRecorder(visibleSrc, nonce, frame)
+  const [recordName, setRecordName] = useState('真人录制路线')
+  const [recordExpectText, setRecordExpectText] = useState('')
+  const [recordSaving, setRecordSaving] = useState(false)
+  const [recordError, setRecordError] = useState('')
+  const [recordSaved, setRecordSaved] = useState('')
   const sep = visibleSrc.includes('?') ? '&' : '?'
   const frameSrc = loadedNonce ? visibleSrc + sep + '_r=' + loadedNonce : visibleSrc
   const trace = useRuntimeEntityTrace({ pid: project.id, frame, src: project.engine === 'dsl' ? frameSrc : '',
@@ -47,6 +54,36 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
   const supportsRegression = project.engine === 'web' || project.engine === 'dsl'
   const regressionLabel = regressionSummary(regression, latestRevision)
   const tuningOrigin = src ? new URL(src, window.location.href).origin : ''
+  const autoStateDiff = summarizeStateDiff(recorder.initialState, recorder.finalState)
+  const canRecordBaseline = supportsRegression && !!src && !tuningPreview && !active && !loading && !!previewRevision && (!latestRevision || previewRevision === latestRevision)
+
+  const saveRecordedBaseline = async () => {
+    if (!previewRevision || !recorder.events.length || recordSaving) return
+    setRecordSaving(true)
+    setRecordError('')
+    setRecordSaved('')
+    try {
+      const response = await api.recordBaseline(project.id, {
+        name: recordName.trim() || '真人录制路线',
+        expected_revision: previewRevision,
+        device: 'desktop',
+        width: recorder.viewport.width,
+        height: recorder.viewport.height,
+        events: recorder.events,
+        initial_state: recorder.initialState,
+        final_state: recorder.finalState,
+        expect: buildTextExpectation(recordExpectText) ?? null,
+      })
+      setRecordSaved(`已通过浏览器重放验证并冻结为回归基线：${response.item.scenario.name}（${response.verification.detail}）`)
+      recorder.clear()
+      setRecordExpectText('')
+      void api.playtestRegression(project.id).then(setRegression).catch(() => {})
+    } catch (failure) {
+      setRecordError(errMsg(failure))
+    } finally {
+      setRecordSaving(false)
+    }
+  }
 
   useEffect(() => {
     let current = true
@@ -156,6 +193,15 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
               onClick={() => { setTuningOpen(value => !value); setTuningPreview(null) }}>
               <Settings2 size={13} /> 调参数
             </button>}
+            {supportsRegression && <button type="button" className="text-button" disabled={!canRecordBaseline && !recorder.recording}
+              onClick={() => {
+                setRecordError(''); setRecordSaved('')
+                if (recorder.recording) recorder.stop()
+                else recorder.start()
+              }}>
+              {recorder.recording ? <Square size={13} /> : <Circle size={13} />}
+              {recorder.recording ? `停止录制（${recorder.events.length}）` : '录制基线'}
+            </button>}
             {supportsRegression && <button type="button" className="text-button" disabled={!!tuningPreview} onClick={() => setRegressionOpen(true)}>
               <ClipboardCheck size={13} /> 运行回归
             </button>}
@@ -192,6 +238,46 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
           {active && <p className="preview-build-note">正在制作新版本。{src ? '这里保留已加载的游戏，完成后可切换。' : '首个稳定版本准备好后即可试玩。'}</p>}
           {!active && src && !tuningPreview && latestRevision && previewRevision !== latestRevision && <div className="preview-build-note" role="status">已有新版本，当前试玩进度保持不变。<button type="button" className="primary small" disabled={loading} onClick={() => setNonce(value => value + 1)}>试玩新版本</button></div>}
           {error && src && <p role="alert" className="preview-error">{error}</p>}
+          {recordSaved && <p className="preview-build-note play-recorder-msg" role="status">{recordSaved}</p>}
+          {(recorder.recording || recorder.events.length > 0) && !tuningPreview && (
+            <div className={'play-recorder' + (recorder.recording ? ' active' : '')} role="region" aria-label="试玩录制">
+              {recorder.recording ? (
+                <div className="play-recorder-bar">
+                  <span className="play-recorder-dot" aria-hidden="true" />
+                  <strong>正在录制操作（{recorder.events.length} 步）</strong>
+                  <span className="play-recorder-meta">
+                    {recorder.events.length ? `最近：${formatRecordedEvent(recorder.events[recorder.events.length - 1])}` : '在下方游戏画面操作键鼠，完成后点「停止录制」'}
+                  </span>
+                  <span className="grow" />
+                  <button type="button" className="primary small" onClick={recorder.stop}><Square size={12} /> 停止录制</button>
+                  <button type="button" className="text-button" onClick={recorder.clear}>取消</button>
+                </div>
+              ) : (
+                <>
+                  <div className="play-recorder-bar">
+                    <strong>已录制 {recorder.events.length} 步操作</strong>
+                    <span className="play-recorder-meta">
+                      {autoStateDiff ? `自动识别状态变化：${autoStateDiff}` : '未检测到只读状态变化，请填写预期页面文本作为断言'}
+                    </span>
+                    <span className="grow" />
+                    <button type="button" className="text-button" disabled={recordSaving} onClick={() => { recorder.clear(); setRecordError('') }}>放弃</button>
+                  </div>
+                  <div className="play-recorder-form">
+                    <input value={recordName} onChange={e => setRecordName(e.target.value)} placeholder="回归基线名称" maxLength={120} aria-label="回归基线名称" disabled={recordSaving} />
+                    <input value={recordExpectText} onChange={e => setRecordExpectText(e.target.value)}
+                      placeholder={autoStateDiff ? '可选：覆盖为预期页面文本' : '必填：预期页面包含文本（如 得分/通关）'}
+                      maxLength={120} aria-label="预期页面文本" disabled={recordSaving} />
+                    <button type="button" className="primary small" disabled={recordSaving || !canRecordBaseline || (!autoStateDiff && !recordExpectText.trim())}
+                      onClick={() => void saveRecordedBaseline()}>
+                      {recordSaving ? <LoaderCircle size={13} className="spin" /> : <ClipboardCheck size={13} />}
+                      {recordSaving ? '浏览器验证中…' : '验证并冻结为回归基线'}
+                    </button>
+                  </div>
+                  {recordError && <p role="alert" className="play-recorder-err">{recordError}</p>}
+                </>
+              )}
+            </div>
+          )}
           {issues.length > 0 && (
             <div className="play-issues" role="alert">
               <div className="play-issues-bar">

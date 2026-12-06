@@ -2,6 +2,27 @@
 
 按实际版本和开发快照记录主要功能、修复与工程变化。仅有日期的快照不代表正式版本；本地构建不代表已经公开发布。已有 Git 提交保持不变，可通过对应提交核对完整差异。
 
+## 未发布 · 2026-12-06 迭代自进化、盲审复核与试玩录制冻结
+
+对照 RSIGame（Apache-2.0）架构后独立实现的迭代可靠性改进，未复用其源码，沿用若境既有的创作安全边界与版本历史机制。
+
+- 盲审去偏与历史视觉问题五态复核：`review_playtest` 改用中性「早期记录对照画面」提示并加入 1–2 帧抗时序抖动说明；支持 `issue_observations`（`still_there` / `gone` / `not_exercised`），沉默默认保留待复验；结合本轮是否派发修复合成 `recheck_verdicts` 五态（`fixed` / `fixed_incidentally` / `failed` / `not_attempted` / `unobserved`），并在视觉对照面板展示。[视觉评审说明](docs/visual-review.md)
+- 代码地图与零模型静态事实：新增 `code_view.py`，机械扫描源码符号并按 `path::symbol` 绑定注解至 `runtime/rollouts/<run_id>/project_map.json`（不污染 `game/`），在修复/重规划/目标循环中注入；视觉评审附带未引用磁盘图片/音频/模型与自制素材/几何图元绘制计数 `static_facts`，并在前端视觉面板展示。新增 `frame_mad()` / `screen_frame_pairs()` 静态帧筛选工具。
+- 最佳检查点守门、聚焦修复与饱和早停：新增 `runtime/evolution.py`，在运行私有检查点目录记录每轮最佳检查点（不插入 `ProjectHistory` 从而保持 `undo_run` 完整），在目标循环出现工程校验/基线/blocker 退化时自动回退至 Champion 并以其 QA/体验报告驱动下轮修复；每轮收敛为 1 主目标 + 最多 2 项同域并发并标注连续失败与暂缓项；连续未超越最佳时触发带代码级有效验收否决的饱和早停，运行详情页新增「最佳检查点」面板（`RunChampion.tsx`）与任务暂缓提示。
+- 真人试玩录制冻结为回归基线：预览桥接新增受 origin 校验的录制协议，试玩页新增「录制基线」与「验证并冻结为回归基线」，经 `POST /api/projects/{pid}/playtest-baselines/record` 压缩操作并自动推导状态断言后，在隔离浏览器重放通过才写入 `playtest-baselines.json`（`source="recorded"`）。真人反馈与草稿（`iteration.py`）补充「仅作寻证线索、需先复现再修」提示。[迭代工作流](docs/iteration-workflow.md)
+- 引擎导出清理与 Godot 视觉验收接入：DSL 编译/校验/导出失败和 Godot 导出失败自动清理对应陈旧输出（保留触发 `RJD4002` 冲突的手改文件及无关用户文件）；扩展 `godot_playtest.gd` 支持 `hold_frames` / `wait_frames` / `click` / `capture` 与 `GodotEngine.capture_frames`（无头模式诚实报告不可截帧）；已导出 `build/web/index.html` 的 Godot 项目支持直接执行 `play_game` 与 `review_playtest`。
+- 美术与可读性提示补充：`artist.md` 与 `keyframe-readability` 技能新增「风格统一与视觉可读性分立」要求，避免用低对比装饰牺牲主主体轮廓与交互辨识度。
+
+## 未发布 · 2026-12-06 原生协议缓存与运行状态行
+
+对照 FreeHand（arXiv:2612.02442）的源码与论文后吸收的传输层做法。没有采用其单一 bash 工具和无审批执行。
+
+- 原生 Anthropic 协议加入提示词缓存断点：System 稳定段末尾，以及多步循环中本次和前两次请求的末尾。此前该协议不带断点，每一步都按全价重读整段历史。
+- OpenAI Responses 协议在 Agent 会话内发送固定的 `prompt_cache_key` 和 `session_id` 请求头，让同一会话的各步路由到同一份缓存。
+- 内置模型窗口表补充 GPT-6、Claude 4.6 及以上、Gemini 2.5 及以上、Kimi K2.x/K3、Qwen 3.8/4、GLM-5、MiniMax-M3 和 Grok 4。数值未逐一实测，用户能力表和服务端报告的窗口仍优先。
+- 新增两个默认关闭的对照实验开关：`agent.status_line` 在每步工具结果末尾附一行步数、上下文、用量、预算和耗时；`agent.window_scaled_limits` 按模型窗口放宽上下文字符预算和单条工具结果上限。两者都可用 `--compare-agent-setting` 配对比较。[配置说明](docs/api.md#长任务运行配置)
+- 以上改动只有离线回归，没有向真实服务商发请求，缓存命中率和两个开关的效果待真实配对。思考强度协议仍只对已核实的端点和模型注入参数。
+
 ## 未发布 · 2026-12-01 槽位分拣与跑道射击模板
 
 - 新增原创 Web 3D 模板《雾潮突围》：竖屏跑道射击短局，包含倍率门、可射击加码门、半边与全宽尸群、两次三选一强化、首领战和星级结算。模型、特效和音效全部由代码生成，低帧率时会自动降低画质。模板附 64 种选门组合的难度穷举、桌面与手机回归基线和离线规则路线。需求中写明倍率门、尸潮、跑道射击等机制时会自动选用。[模板说明](docs/game-templates.md)

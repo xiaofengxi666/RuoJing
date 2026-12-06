@@ -8,7 +8,8 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import Literal
 
 from ..library import catalog_for, knowledge_for, indexed_knowledge_for
-from ..llm import ChatModel, LLMError, ToolCall, cache_creation_tokens, cached_tokens, supports_reasoning_control, tracked_chat
+from ..llm import (ChatModel, LLMError, ToolCall, cache_creation_tokens, cached_tokens, prompt_cache_session,
+                   supports_reasoning_control, tracked_chat)
 from ..model_policy import ModelCapabilityError, connection_config, prepare_request, select_model, window_margin
 from ..pricing import price_snapshot
 from ..quality import PROFILES
@@ -18,7 +19,8 @@ from .hooks import HookBlocked, dispatch as dispatch_hook, remember_notes, requi
 from .tools import ToolContext, ToolOutput, ToolRegistry
 from .source_context import batch_model_texts
 from .jobs import BACKGROUND_GUIDANCE, SessionJobs
-from .inbox import steering_text
+from .inbox import DIRECTED_NOTE_HEADER, steering_text
+from .routing import IN_SESSION_ESCALATION_REASONS, REOPEN_REASON_LABELS
 from .budget import RunBudgetPause
 from .context import (STEERING_HEADER, ContextLimitError, ContextWindow, estimate_tokens, model_context_window, model_output_ceiling,
                       model_messages, model_output_limit, request_size)
@@ -129,7 +131,9 @@ class Agent:
             self.allowed_tools = [name for name in self.allowed_tools if name not in {"search_game_wiki", "search_godot_wiki"}]
         settings = ctx.state.get("runtime_settings") or ctx.services.settings.section("agent")
         self.model_limits = tuple(ctx.services.settings.get("llm.model_limits", ()) or ())
-        self.context = ContextWindow(int(settings.get("context_budget", 160_000)), model_limits=self.model_limits)
+        self.context = ContextWindow(int(settings.get("context_budget", 160_000)), model_limits=self.model_limits,
+                                     scale_to_window=settings.get("window_scaled_limits") is True)
+        self.status_line = settings.get("status_line") is True
         self.token_factor = 1.0
         self._route_token_factors = {}
         self.max_parallel_tools = int(settings.get("max_parallel_tools", 4))
@@ -137,6 +141,7 @@ class Agent:
         self.max_context_retries = int(settings.get("max_context_retries", 3))
         self.max_continuations = int(settings.get("max_continuations", 1))
         self.web_wrap_up_limits = settings.get("web_wrap_up_limits", True)
+        self.directed_team_notes = settings.get("directed_team_notes") is True
         self.max_task_output_tokens = int(settings.get("max_task_output_tokens", 262144))
         self.max_task_seconds = int(settings.get("max_task_seconds", 1800))
         quality = ctx.state.get("production", {}).get("id")
@@ -187,6 +192,13 @@ class Agent:
     def _tool_specs(self):
         specs = self.registry.specs(self.allowed_tools, guides=self.ctx.harness.tool_guides if self.ctx.harness else None,
                                     ctx=self.ctx)
+        if not self.directed_team_notes:
+            for spec in specs:
+                if spec["function"]["name"] == "post_note":
+                    props = spec["function"].get("parameters", {}).get("properties")
+                    if isinstance(props, dict):
+                        props.pop("mention_task_ids", None)
+                        props.pop("mention_roles", None)
         if "discover_tools" not in self.allowed_tools:
             return specs
         loaded = self.ctx.state.get("loaded_tools", ())
@@ -228,6 +240,8 @@ class Agent:
         result = AgentResult(text="")
         self.execution = {"phase": "sample", "step": 1, "next_call": 0, "calls": [],
                           "failures": [], "successes": 0, "previous_failures": None, "repeated_failures": 0}
+        if initial_note_seen := int(self.ctx.state.get("initial_note_seen", 0) or 0):
+            self.execution["note_seen"] = initial_note_seen
         system = self.system
         if "delegate_task" in self.allowed_tools:
             from .subagents import DELEGATION_GUIDANCE
@@ -360,26 +374,65 @@ class Agent:
     def _reopens(self, finished) -> bool:
         """每一轮只接续一次：重启后再次执行同一轮时直接返回已有的结束记录，不重复追加步数。"""
         result = finished["result"]
-        return bool(self.reopen and result.get("termination_reason") == "max_steps"
-                    and int(result.get("diagnostics", {}).get("session_resumes", 0)) < int(self.reopen["round"]))
+        if not self.reopen or int(result.get("diagnostics", {}).get("session_resumes", 0)) >= int(self.reopen["round"]):
+            return False
+        reason = result.get("termination_reason")
+        if self.reopen.get("kind") == "model_escalation":
+            return (reason in IN_SESSION_ESCALATION_REASONS
+                    or (self.reopen.get("task_reason") == "missing_artifacts" and reason in {"final_response", "stop_tool"}))
+        return reason == "max_steps"
 
     def _reopen(self, result: AgentResult):
-        """在原会话追加一轮初始步数，替代重新规划后另开会话从头读取工程。用量、时长和续跑次数沿用原会话累计。"""
+        """在原会话追加一轮初始步数（或原地切换更强模型继续），替代重新规划后另开会话从头读取工程。用量、时长和续跑次数沿用原会话累计。"""
         round_no, extra = int(self.reopen["round"]), self.base_max_steps
+        escalating = self.reopen.get("kind") == "model_escalation"
+        was_final_summary = self.execution.get("phase") == "final_summary"
         # 去掉“不要再调用工具”的总结要求，其余历史原样保留，请求开头与最后一步相同，服务商才有机会命中缓存。
         index = next((i for i in range(len(self._history) - 1, -1, -1)
                       if self._history[i].get("role") == "user" and self._history[i].get("content") == STEP_LIMIT_PROMPT), None)
         if index is not None:
             del self._history[index]
-        text = (f"已在原会话为本任务追加 {extra} 步（第 {round_no}/{self.reopen['limit']} 次原会话续跑）。"
-                "在现有成果上继续完成剩余工作并验证；不要从头重新读取工程，已读过且之后未修改的文件不必重读。")
+        if escalating:
+            # 切换模型时清除模型/协议绑定的原生思考签名与旧推理正文，避免新模型拒收跨模型签名块。
+            for message in self._history:
+                message.pop("_native_history", None)
+                message.pop("reasoning_content", None)
+            if (self._history and self._history[-1].get("role") == "assistant"
+                    and not self._history[-1].get("content") and not self._history[-1].get("tool_calls")):
+                self._history.pop()
+            self._release_web_wrap_up()
+            for key in ("output_escalation_rejected", "length_retry", "length_recoveries", "nudges",
+                        "context_attempt", "repeat", "repeat_due", "error_history", "web_wrap_up",
+                        "web_wrap_up_continued"):
+                self.execution.pop(key, None)
+            self.execution["repeated_failures"] = 0
+            self.execution["previous_failures"] = None
+            if not was_final_summary:
+                self.execution["step"] = int(self.execution.get("step", 1)) + 1
+            self.max_steps = max(self.max_steps, int(self.execution["step"]) - 1 + extra)
+            from_model = self.reopen.get("from_model", "")
+            to_model = self.reopen.get("to_model", "")
+            reason_code = self.reopen.get("task_reason") or result.termination_reason
+            reason_label = REOPEN_REASON_LABELS.get(reason_code, reason_code)
+            missing = self.reopen.get("missing_artifacts") or []
+            missing_note = f"当前缺少必需产出文件：{', '.join(missing)}。" if missing else ""
+            text = (f"已原地切换为更强模型（{from_model} → {to_model}）并保留原会话上下文继续本任务"
+                    f"（原因：{reason_label}），追加 {extra} 步。{missing_note}"
+                    "请直接基于已有上下文与工程文件完成剩余工作并验证；已读过且之后未修改的文件不必重读。")
+            result.diagnostics["session_model_switches"] = int(result.diagnostics.get("session_model_switches", 0)) + 1
+            recovery_event = {"message": text, "kind": "model_escalation", "max_steps": self.max_steps,
+                              "from_model": from_model, "to_model": to_model, "reason": reason_code}
+        else:
+            text = (f"已在原会话为本任务追加 {extra} 步（第 {round_no}/{self.reopen['limit']} 次原会话续跑）。"
+                    "在现有成果上继续完成剩余工作并验证；不要从头重新读取工程，已读过且之后未修改的文件不必重读。")
+            self.max_steps = int(self.execution["step"]) - 1 + extra
+            recovery_event = {"message": text, "kind": "session_resume", "max_steps": self.max_steps}
         self._history.append({"role": "user", "content": text})
-        self.max_steps = int(self.execution["step"]) - 1 + extra
         self.execution.update(phase="sample", calls=[], next_call=0)
-        result.status, result.termination_reason = "incomplete", "session_resume"
+        result.status, result.termination_reason = "incomplete", "model_escalation" if escalating else "session_resume"
         result.diagnostics["session_resumes"] = round_no
         self.result = result
-        self.ctx.emit("agent.recovery", {"message": text, "kind": "session_resume", "max_steps": self.max_steps})
+        self.ctx.emit("agent.recovery", recovery_event)
         self._checkpoint()
 
     def _record_tool_model_call(self, record):
@@ -481,6 +534,42 @@ class Agent:
                    and item["seq"] > self.execution.get("steering_seen", 0)
                    for item in (self.ctx.steering() if self.ctx.steering else []))
 
+    def _pending_directed_notes(self) -> list[dict]:
+        if not self.directed_team_notes or not self.ctx.directed_notes:
+            return []
+        seen = int(self.execution.get("note_seen", 0))
+        return [item for item in self.ctx.directed_notes() if int(item.get("seq", 0)) > seen]
+
+    def _has_directed_notes(self) -> bool:
+        return bool(self._pending_directed_notes())
+
+    def _receive_directed_notes(self) -> bool:
+        pending = self._pending_directed_notes()
+        if not pending:
+            return False
+        from ..tools.builtin import format_notes
+        body = format_notes(pending, self.ctx.roles, self.ctx.run_id)
+        self._history.append({"role": "user", "content": (
+            DIRECTED_NOTE_HEADER + "\n\n" + body +
+            "\n\n请核对上述约定并在当前职责内采纳；若与已有实现冲突，及时调整或用 post_note 回复说明。"
+        )})
+        self.execution["note_seen"] = int(pending[-1]["seq"])
+        reader = self.ctx.session_id or self.ctx.task_id or self.role.id
+        if self.ctx.mark_note_received:
+            for item in pending:
+                self.ctx.mark_note_received(int(item["seq"]), reader)
+        self.result.diagnostics["directed_notes_received"] = (
+            int(self.result.diagnostics.get("directed_notes_received", 0)) + len(pending)
+        )
+        self._checkpoint()
+        self.ctx.emit("agent.note_delivered", {
+            "seqs": [int(item["seq"]) for item in pending],
+            "count": len(pending),
+            "from_tasks": list(dict.fromkeys(item.get("task_id") for item in pending if item.get("task_id"))),
+            "reader": reader,
+        })
+        return True
+
     async def _cancel_prewarmed(self):
         if not self._prewarmed:
             return
@@ -512,6 +601,7 @@ class Agent:
                 await self.jobs.collect()
             if state["phase"] == "sample":
                 self._receive_steering()
+                self._receive_directed_notes()
                 self._remind_web_wrap_up()
                 if not self.jobs and not self._has_steering() and (delivery := self._budget_delivery()):
                     status, detail = delivery
@@ -550,6 +640,13 @@ class Agent:
                     # Requirements changed during inference. No proposed tool has run yet.
                     await self._cancel_prewarmed()
                     self.ctx.emit("agent.message", {"text": "已收到补充要求，正在重新考虑下一步。"})
+                    continue
+                if (not reply.tool_calls and not self.jobs and reply.finish_reason not in {"length", "content_filter"}
+                        and self._has_directed_notes() and state["step"] < self.max_steps):
+                    # A parallel teammate sent a directed note during this final reply.
+                    await self._cancel_prewarmed()
+                    self.ctx.emit("agent.message", {"text": "已收到并行同伴发来的定向团队笔记，正在核对后继续。"})
+                    state["step"] += 1
                     continue
                 truncated = reply.finish_reason in {"length", "content_filter"}
                 if truncated:
@@ -684,6 +781,10 @@ class Agent:
                         result.termination_reason = "stop_tool"
                         return result
                 self._checkpoint()
+            if self.status_line and state.get("status_step") != state["step"]:
+                state["status_step"] = state["step"]
+                if messages[-1]["role"] == "tool" and isinstance(messages[-1].get("content"), str):
+                    messages[-1]["content"] += "\n\n" + self._status_text(tools)
             failures = state["failures"]
             signature = json.dumps(sorted(failures), ensure_ascii=False) if failures and not state["successes"] else None
             state["repeated_failures"] = (state["repeated_failures"] + 1
@@ -833,6 +934,24 @@ class Agent:
             raise LLMError("达到单任务运行时长预算，已保留成果，任务未完成。", code="task_time_budget")
         if self._output_spent() >= self.max_task_output_tokens:
             raise LLMError("达到单任务累计输出 Token 预算，已保留成果，任务未完成。", code="task_token_budget")
+
+    def _status_text(self, tools) -> str:
+        """追加在本步最后一条工具结果末尾的一行运行状态：只陈述事实，不给指令，也不改写更早的历史
+        （做法参考 FreeHand 每轮的 status line，未复制代码）。"""
+        state, result = self.execution, self.result
+        window = model_context_window(self.ctx.output_model, default=0, overrides=self.model_limits,
+                                      reported=state.get("reported_windows", {}).get(self.ctx.output_model_key))
+        context = estimate_tokens(self.messages, tools, self.token_factor)
+        reported = [call for call in result.model_calls if type(call.get("cached_tokens")) is int and call.get("prompt_tokens")]
+        cached = (f"（缓存命中 {round(100 * sum(call['cached_tokens'] for call in reported) / sum(call['prompt_tokens'] for call in reported))}%）"
+                  if reported else "")
+        parts = [f"第 {state['step']}/{self.max_steps} 步",
+                 f"上下文约 {context:,}" + (f" / {window:,}" if window else "") + " Token",
+                 f"本任务输入 {result.usage['prompt_tokens']:,}{cached}、输出 {self._output_spent():,} / {self.max_task_output_tokens:,}"]
+        if self.ctx.token_budget is not None and (budget := self.ctx.token_budget.snapshot())["limit"]:
+            parts.append(f"整次运行预算 {budget['used']:,} / {budget['limit']:,}")
+        parts.append(f"已用 {self._elapsed() / 60:.1f} / {self.max_task_seconds / 60:.0f} 分钟")
+        return "[运行状态] " + " | ".join(parts)
 
     def _remind_budget(self):
         remaining = self.max_steps - self.execution["step"] + 1
@@ -1288,20 +1407,22 @@ class Agent:
             nonlocal output_reserve
             output_reserve = output
 
+        session = self.ctx.session_id or self.ctx.task_id or f"role:{self.role.id}"
         try:
-            async with asyncio.timeout(max(0.001, self.max_task_seconds - self._elapsed())):
-                if self.ctx.token_budget is None:
-                    self._check_pause()
-                    reply = await tracked_chat(record, provider, messages, tools, model=selected, **kwargs)
-                else:
-                    reply = await self.ctx.token_budget.chat(provider, messages, tools,
-                        identity=[self.ctx.session_id, "agent",
-                                  sum(call.get("source") != "tool" for call in result.model_calls), purpose],
-                        factor=self.token_factor, on_admitted=admitted, stage_id=self.ctx.budget_stage_id, role=self.role.id,
-                        phase=self.ctx.budget_phase,
-                        check_pause=self._check_pause,
-                        accounting=record["pricing"], connection=connection,
-                        on_accounting=record.update, model=selected or cfg["model"], **kwargs)
+            with prompt_cache_session(self.ctx.project_id, self.ctx.run_id, session):
+                async with asyncio.timeout(max(0.001, self.max_task_seconds - self._elapsed())):
+                    if self.ctx.token_budget is None:
+                        self._check_pause()
+                        reply = await tracked_chat(record, provider, messages, tools, model=selected, **kwargs)
+                    else:
+                        reply = await self.ctx.token_budget.chat(provider, messages, tools,
+                            identity=[self.ctx.session_id, "agent",
+                                      sum(call.get("source") != "tool" for call in result.model_calls), purpose],
+                            factor=self.token_factor, on_admitted=admitted, stage_id=self.ctx.budget_stage_id, role=self.role.id,
+                            phase=self.ctx.budget_phase,
+                            check_pause=self._check_pause,
+                            accounting=record["pricing"], connection=connection,
+                            on_accounting=record.update, model=selected or cfg["model"], **kwargs)
             self._calibrate_tokens(messages, tools, reply)
             self._route_token_factors[window_key] = self.token_factor
             record.update(status="completed", retries=reply.retries, finish_reason=reply.finish_reason,

@@ -145,15 +145,15 @@ def iteration_prompt(run):
         details = {key: feedback[key] for key in ("id", "revision", "reviewer", "player", "understanding", "replay",
                    "observations", "highlights", "decision", "reason", "next_change")}
         parts.append("# 本轮引用的真人试玩反馈\n" + json.dumps(details, ensure_ascii=False))
-        parts.append("这是用户记录的观察与决定，不是自动测试证据。先核对当前实现，"
-                     "仅落实用户本轮确认的修改，保留来源反馈编号，完成后重新试玩。")
+        parts.append("这是用户记录的观察与决定，仅作为本轮去哪里核查的寻证线索，不是当前工程的自动测试或已证实缺陷证据。"
+                     "须先在当前版本复现并核对实际实现，确认根因后再仅落实用户本轮确认的修改，保留来源反馈编号，完成后重新试玩验证。")
     return "\n".join(parts)
 
 
 def feedback_draft(item):
     return (f"根据真人试玩反馈 {item['id']}，进行下一轮修改。\n"
             f"验证问题：{(item.get('validation_brief') or {}).get('question', '以本轮需求为准')}\n"
-            f"观察：{item['observations']}\n值得保留：{item['highlights'] or '未记录'}\n"
+            f"观察（仅作寻证线索，非已证实测试证据）：{item['observations']}\n值得保留：{item['highlights'] or '未记录'}\n"
             f"决定：{DECISIONS[item['decision']]}；理由：{item['reason']}\n"
             f"本轮只修改：{item['next_change']}\n"
-            "先核对当前工程，保留已有有效行为；完成对应修改与回归检查，再交给真人试玩。")
+            "请先在当前版本复现核对并保留已有有效行为，确认实际根因后再修改，完成对应回归检查后交给真人试玩。")

@@ -20,6 +20,7 @@ UE is installed, compiles it with Build.bat. Both report details.verification as
 build_passed or generated_unverified."""
 import json
 import hashlib
+import shutil
 import uuid
 import re
 import tempfile
@@ -208,6 +209,46 @@ def _pack_source_tree(out: Path, destination: Path, includes: list) -> int:
     return count
 
 
+def _clean_stale_dir(parent: Path, name: str) -> bool:
+    """Remove a stale build/export subdirectory strictly inside parent, skipping symlinks."""
+    if not parent.exists() or parent.is_symlink():
+        return False
+    target = parent / name
+    if not target.exists() or target.is_symlink() or not target.is_dir():
+        return False
+    try:
+        target.resolve().relative_to(parent.resolve())
+    except ValueError:
+        return False
+    shutil.rmtree(target, ignore_errors=True)
+    return not target.exists()
+
+
+def _clean_stale_file(parent: Path, name: str) -> bool:
+    """Remove a stale packaged artifact strictly inside parent, skipping symlinks."""
+    if not parent.exists() or parent.is_symlink():
+        return False
+    target = parent / name
+    if not target.exists() or target.is_symlink() or not target.is_file():
+        return False
+    try:
+        target.resolve().relative_to(parent.resolve())
+    except ValueError:
+        return False
+    try:
+        target.unlink()
+    except OSError:
+        return False
+    return True
+
+
+def _is_refused_overwrite(diags: list[dict], result: dict, raw: str) -> bool:
+    if any(isinstance(d, dict) and d.get("code") == "RJD4002" for d in diags):
+        return True
+    detail = str(result.get("error") or "") if isinstance(result, dict) else ""
+    return "RJD4002" in detail or "RJD4002" in raw
+
+
 class DslEngine(Engine):
     id = "dsl"
     name = "若境 DSL（编译到 Web / Godot / Cocos / UE）"
@@ -356,14 +397,20 @@ class DslEngine(Engine):
             details = {"dreamshader": {"sources": sources, "verification": "generated_unverified"}} if sources else {}
             if target == "web":
                 if not vendored:
+                    _clean_stale_dir(game_dir / "export", target)
                     return BuildResult(False, action, log, target=target, diagnostics=diags, error_code="WEB_RUNTIME_MISSING"), out
                 vendor_files = ([*("vendor/three/" + name for name in three_runtime_paths()), "vendor/ruojing-models.js"]
                                 if result.get("dimension") == "3d" else [])
                 try:
                     details["web_files"] = public_web_files([*files, *vendor_files])
                 except ValueError as error:
+                    _clean_stale_dir(game_dir / "export", target)
                     return BuildResult(False, action, str(error), target=target, diagnostics=diags, error_code="DSL_WEB_BUILD_UNCONFIRMED"), out
             return BuildResult(True, action, log, target=target, usage={"files": len(files)}, diagnostics=diags, details=details), out
+        # Clean stale compiled output on failure so previews/tests cannot run an older build,
+        # while preserving hand-edited outputs when rjc specifically refused overwrite (RJD4002).
+        if not _is_refused_overwrite(diags, result if isinstance(result, dict) else {}, raw):
+            _clean_stale_dir(game_dir / "export", target)
         if diags:
             log = "编译失败：\n" + "\n".join(_diag_line(d) for d in diags[:40])
         else:
@@ -388,6 +435,7 @@ class DslEngine(Engine):
         checked = await self.check(game_dir)
         log = "\n".join([checked.log, *(_diag_line(diag) for diag in checked.diagnostics[:40])])
         if not checked.ok:
+            _clean_stale_dir(game_dir / "export", "web")
             return BuildResult(False, "validate", log, error_code=checked.error_code, diagnostics=checked.diagnostics)
         built, out = await self._compile(game_dir, "validate")
         if not built.ok:
@@ -395,6 +443,8 @@ class DslEngine(Engine):
             return built
         with staged_web_files(out, built.details["web_files"]) as playable:
             web = await self._web.validate(playable)
+        if not web.ok:
+            _clean_stale_dir(game_dir / "export", "web")
         web.log = self.map_locations(game_dir, web.log)
         log += f"\n生成物静态检查：{'通过' if web.ok else '失败'}：{web.log[-1200:]}"
         return BuildResult(web.ok, "validate", log, target="web", error_code=web.error_code,
@@ -500,6 +550,7 @@ class DslEngine(Engine):
                                error_code="UNSUPPORTED_OPERATION")
         result, out = await self._compile(game_dir, "export")
         if not result.ok:
+            _clean_stale_file(game_dir / "build", "web.zip")
             return result
         zip_path = game_dir / "build" / "web.zip"
         zip_path.parent.mkdir(parents=True, exist_ok=True)
@@ -521,6 +572,7 @@ class DslEngine(Engine):
         result, out = await self._compile(game_dir, "export", "cocos")
         result.target = "cocos"
         if not result.ok:
+            _clean_stale_file(game_dir / "build", "cocos.zip")
             return result
         log = [result.log]
         usage = dict(result.usage)
@@ -531,6 +583,7 @@ class DslEngine(Engine):
             built = await self._cocos._build(out, "web-desktop", "export")
             usage["processes"] = 1
             if not built.ok:
+                _clean_stale_file(game_dir / "build", "cocos.zip")
                 return BuildResult(False, "export", "\n".join(log) + "\nCocos Creator 构建失败：\n" + self.map_locations(game_dir, built.log)[-3000:],
                                    target="cocos", error_code="DSL_COCOS_BUILD_FAILED", usage=usage,
                                    diagnostics=merge_diagnostics(result.diagnostics, built.diagnostics))
@@ -552,6 +605,7 @@ class DslEngine(Engine):
         result, out = await self._compile(game_dir, "export", "unreal")
         result.target = "unreal"
         if not result.ok:
+            _clean_stale_file(game_dir / "build", "unreal.zip")
             return result
         log = [result.log]
         usage = dict(result.usage)
@@ -565,6 +619,7 @@ class DslEngine(Engine):
                                                  f"-Project={out / (name + '.uproject')}", "-WaitMutex"], timeout=3600)
             usage["processes"] = 1
             if code != 0:
+                _clean_stale_file(game_dir / "build", "unreal.zip")
                 errors = error_lines(build_log)
                 detail = ("\n".join(errors) or build_log[-3000:])
                 return BuildResult(False, "export",
@@ -576,6 +631,7 @@ class DslEngine(Engine):
         log.append(imported.log)
         usage["processes"] = usage.get("processes", 0) + imported.usage.get("processes", 0)
         if not imported.ok:
+            _clean_stale_file(game_dir / "build", "unreal.zip")
             return BuildResult(False, "export", "\n".join(log), target="unreal", usage=usage,
                                error_code=imported.error_code, diagnostics=result.diagnostics, details=imported.details)
         zip_path = game_dir / "build" / "unreal.zip"
@@ -668,6 +724,7 @@ class DslEngine(Engine):
         result, out = await self._compile(game_dir, "export", "godot")
         result.target = "godot"
         if not result.ok:
+            _clean_stale_file(game_dir / "build", "godot.zip")
             return result
         log = [result.log]
         usage = dict(result.usage)
@@ -679,6 +736,7 @@ class DslEngine(Engine):
             run = await self._godot.run(out, seconds=1, action="export")
             usage["processes"] = 2
             if not run.ok:
+                _clean_stale_file(game_dir / "build", "godot.zip")
                 return BuildResult(False, "export", "\n".join(log) + "\nGodot 导入或无头运行报错：\n" + self.map_locations(game_dir, run.log)[-4000:],
                                    target="godot", error_code="DSL_GODOT_RUN_FAILED", usage=usage,
                                    diagnostics=merge_diagnostics(result.diagnostics, run.diagnostics))
@@ -689,6 +747,7 @@ class DslEngine(Engine):
                 usage["frames"] = trace.usage["frames"]
             log.append(trace.log)
             if not trace.ok:
+                _clean_stale_file(game_dir / "build", "godot.zip")
                 return BuildResult(False, "export", "\n".join(log), target="godot", error_code=trace.error_code,
                                    usage=usage, details=trace.details,
                                    diagnostics=merge_diagnostics(result.diagnostics, trace.diagnostics))

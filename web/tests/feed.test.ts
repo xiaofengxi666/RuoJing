@@ -319,3 +319,28 @@ test('steering read by an expert is marked received so edit/withdraw disable imm
   // 重复回放不产生新对象
   assert.equal(reduceRun(next, received), next)
 })
+
+test('directed team notes show mention targets and delivery notices in feed and update run state', () => {
+  const noteEv = event('team.note', 'art', {
+    seq: 1, task_id: 'art', role: 'artist', kind: 'interface', text: '主角尺寸 64x64', ts: '2026-12-06T10:00:00Z',
+    mentions: { task_ids: ['build'], roles: ['web_engineer'] },
+  })
+  const deliveredEv = event('agent.note_delivered', 'build', { seqs: [1], count: 1, from_tasks: ['art'], reader: 'task:build' })
+  let feed = reduceFeed([], noteEv, () => '')
+  feed = reduceFeed(feed, deliveredEv, () => '')
+  assert.equal(feed.length, 2)
+  assert.ok(feed[0].kind === 'status' && feed[0].text.includes('→ @build、@web_engineer') && feed[0].text.includes('64x64'))
+  assert.ok(feed[1].kind === 'status' && feed[1].text.includes('已收到 1 条并行同伴的定向团队笔记'))
+  const run = { tasks: [{ id: 'build', status: 'running' }] } as unknown as Run
+  const withNote = reduceRun(run, noteEv)
+  assert.equal(withNote.notes?.length, 1)
+  assert.equal(reduceRun(withNote, noteEv), withNote)
+  const withReceipt = reduceRun(withNote, deliveredEv)
+  assert.deepEqual(withReceipt.note_receipts, { '1': ['task:build'] })
+  assert.equal(reduceRun(withReceipt, deliveredEv), withReceipt)
+  const switched = reduceRun(withReceipt, event('task.status', 'build', {
+    status: 'pending',
+    model_switches: [{ round: 1, from_model: 'fast', to_model: 'lead', mode: 'fusion', reason: 'max_steps', at: '2026-12-06T10:01:00Z' }],
+  }))
+  assert.equal(switched.tasks[0].model_switches?.length, 1)
+})

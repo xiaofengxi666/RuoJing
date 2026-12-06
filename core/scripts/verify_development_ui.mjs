@@ -62,9 +62,22 @@ try {
   }
   const confirmPress = async (text, accept, scope) => {
     const clicking = press(text, scope)
-    await sleep(250)
-    await send('Page.handleJavaScriptDialog', { accept })
-    await clicking
+    const deadline = Date.now() + 5000
+    try {
+      while (true) {
+        try {
+          await send('Page.handleJavaScriptDialog', { accept })
+          break
+        } catch (error) {
+          if (!String(error).includes('No dialog is showing') || Date.now() >= deadline) throw error
+          await sleep(100)
+        }
+      }
+      await clicking
+    } catch (error) {
+      clicking.catch(() => {})
+      throw error
+    }
   }
   const scrollTop = () => evaluate("document.querySelectorAll('.main-workspace,.development-page').forEach(node=>node.scrollTop=0)")
   await send('Page.addScriptToEvaluateOnNewDocument', { source: "sessionStorage.setItem('ruojing.session:'+location.origin," + JSON.stringify(token) + ")" })

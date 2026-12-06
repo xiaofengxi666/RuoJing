@@ -3,7 +3,9 @@ import { Clock3, FileText, FolderLock, Gauge, Plus, RefreshCw, Sparkles } from '
 import { api, errMsg } from '../api'
 import { formatCosts } from '../costs'
 import { useEvents, type Subscribe } from '../events'
-import type { Project, Skill, SkillFields, UsageBucket, WorkspaceContext, WorkspacePolicy, WorkspaceSchedule, WorkspaceSkillFields, WorkspaceUsage } from '../types'
+import { useMeta } from '../meta'
+import type { CapabilityCatalogItem, Project, Skill, SkillFields, UsageBucket, WorkspaceContext, WorkspacePolicy, WorkspaceSchedule, WorkspaceSkillFields, WorkspaceUsage } from '../types'
+import { CapabilityBadges, SkillCapabilityPicker } from './CapabilityBindings'
 import './workspace-settings.css'
 import SkillVersions from './SkillVersions'
 import SkillCandidates from './SkillCandidates'
@@ -17,7 +19,7 @@ const policies: { key: keyof WorkspacePolicy; title: string; description: string
   { key: 'shared_knowledge', title: '公共知识资料', description: '检索未绑定项目的已发布资料；其他项目的专属资料始终不可用。' },
   { key: 'shared_mcps', title: 'MCP 扩展工具', description: '允许专家发现并调用扩展中心已启用的 MCP 服务。' },
 ]
-const blankSkill = (): SkillFields => ({ name: '', description: '', instructions: '', roles: [], engines: [], enabled: true, activation: 'on_demand' })
+const blankSkill = (): SkillFields => ({ name: '', description: '', instructions: '', roles: [], engines: [], enabled: true, activation: 'on_demand', capabilities: [] })
 const statusLabel: Record<string, string> = { scheduled: '待执行', queued: '排队中', planning: '规划中', running: '执行中', completed: '已完成', failed: '失败', incomplete: '未完成', cancelled: '已取消', interrupted: '等待恢复', awaiting_approval: '等待确认', blocked: '需要处理' }
 const purposeLabel: Record<string, string> = {
   skill_distill: '技能提炼', skill_evaluation: '技能 A/B 评测', template_draft: '模板说明整理',
@@ -47,7 +49,9 @@ export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, 
   onConfigure: (tab: DoctorSettings) => void
   project: Project; subscribe: Subscribe; onHistory: () => void; onRuns: () => void
 }) {
+  const { roles } = useMeta()
   const [workspace, setWorkspace] = useState<WorkspaceContext | null>(null)
+  const [capCatalog, setCapCatalog] = useState<CapabilityCatalogItem[] | null>(null)
   const [jobs, setJobs] = useState<WorkspaceSchedule[]>([])
   const [reports, setReports] = useState<Awaited<ReturnType<typeof api.workspaceReports>>>({ directory: '', items: [] })
   const [report, setReport] = useState<{ name: string; content: string } | null>(null)
@@ -74,6 +78,7 @@ export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, 
     try {
       const [context, schedules, landed, spent] = await Promise.all([api.workspaceContext(project.id), api.workspaceSchedules(project.id), api.workspaceReports(project.id), api.workspaceUsage(project.id)])
       if (mounted.current && request === generation.current) { setWorkspace(context); setJobs(schedules); setReports(landed); setUsage(spent) }
+      api.capabilityStatus().then(data => { if (mounted.current && data.summary) setCapCatalog(data.summary) }).catch(() => { /* Optional live status. */ })
     } catch (e) { if (mounted.current && request === generation.current) setError(errMsg(e)) }
   }, [project.id])
   useEffect(() => { refresh() }, [refresh])
@@ -157,6 +162,18 @@ export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, 
           <label>技能名称<input value={skill.name} required maxLength={80} onChange={e => setSkill({ ...skill, name: e.target.value })}/></label>
           <label>适用场景<input value={skill.description} required maxLength={300} onChange={e => setSkill({ ...skill, description: e.target.value })}/></label>
           <label>制作方法<textarea value={skill.instructions} required maxLength={8000} rows={5} onChange={e => setSkill({ ...skill, instructions: e.target.value })}/></label>
+          <div className="workspace-capability-field">
+            <span>融合外部 API 能力（可选）</span>
+            <SkillCapabilityPicker
+              value={skill.capabilities ?? []}
+              onChange={capabilities => setSkill({ ...skill, capabilities })}
+              catalog={capCatalog}
+              selectedRoles={skill.roles}
+              availableRoles={roles}
+              onAddRoles={roleIds => setSkill({ ...skill, roles: [...new Set([...skill.roles, ...roleIds])] })}
+              disabled={busy}
+            />
+          </div>
           <label>使用方式<select value={skill.activation} onChange={e => setSkill({ ...skill, activation: e.target.value as SkillFields['activation'] })}><option value="on_demand">专家按需加载</option><option value="always">每次任务参考</option></select></label>
           <label className="workspace-checkbox"><input type="checkbox" checked={asCandidate} onChange={e => setAsCandidate(e.target.checked)}/>保存为候选，评测后再发布</label>
           <div className="workspace-actions"><button className="primary" disabled={busy} type="submit">{asCandidate ? '保存候选' : '保存手工技能'}</button><button type="button" disabled={busy} onClick={() => { setSkill(null); setDraftNote('') }}>取消</button></div>
@@ -164,7 +181,7 @@ export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, 
         {!workspace.skills.length && !skill && <p className="muted">还没有专属技能。可以从本项目的验收方法、美术规范或实现约定开始。</p>}
         <div className="workspace-items">{workspace.skills.map(item => <article key={item.id}>
           <strong>{item.name} <small>v{item.version} · {item.enabled ? item.activation === 'always' ? '每次参考' : '按需加载' : '已停用'}</small></strong>
-          <p>{item.description}</p>{item.source_run_id && <small className="muted">沉淀自运行 {item.source_run_id}</small>}<details><summary>查看制作方法</summary><pre>{item.instructions}</pre></details>
+          <p>{item.description}</p>{!!item.capabilities?.length && <CapabilityBadges capabilities={item.capabilities} catalog={capCatalog}/>}{item.source_run_id && <small className="muted">沉淀自运行 {item.source_run_id}</small>}<details><summary>查看制作方法</summary><pre>{item.instructions}</pre></details>
           <SkillVersions item={item} pid={project.id} onRestored={() => void refresh()}/>
           <div className="workspace-actions"><button disabled={busy} onClick={() => { setSkill(item); setAsCandidate(false) }}>编辑</button>
             <button disabled={busy} onClick={() => { setSkill(item); setAsCandidate(true) }}>创建改进候选</button>

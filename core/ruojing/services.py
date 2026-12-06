@@ -22,7 +22,7 @@ from .modeling.blender_gui import BlenderGUI
 from .modeling.spec import ModelSpec
 from .providers import image as image_providers
 from .providers import model3d as model3d_providers
-from .providers import task_receipts, tts
+from .providers import task_receipts, tts, video as video_providers
 from .runtime.roles import Role, load_roles
 from .runtime.harness import HarnessSnapshot
 from .runtime.tools import Lanes
@@ -124,7 +124,8 @@ class Services:
         if workspace and kwargs.get("knowledge_enabled", True):
             rules = self.storage.project_instructions(project["id"])
         return self.library.snapshot(project, prompt, self.settings, skill_ids, workspace=workspace,
-                                     project_rules=rules, **kwargs)
+                                     project_rules=rules,
+                                     blender_available=bool(self.blender.executable()), **kwargs)
 
     def reload(self) -> None:
         limits = self.settings.section("concurrency")
@@ -254,6 +255,51 @@ class Services:
         _atomic_write(path, data)
         return self.storage.add_asset(pid, "audio", path, name=body.text[:40], source=provider,
                                       prompt=body.text, meta=meta)
+
+    async def generate_video(self, pid: str, prompt: str, *, size: str = "1280x720", seconds: int = 5,
+                             image_asset_id: str | None = None, provider: str | None = None, name: str = "") -> dict:
+        with task_receipts.tracking(), task_receipts.guard():
+            from .generation_results import committed_results
+            selected = task_receipts.recovery_provider(f"video.{provider}" if provider else None, kind="video")
+            provider_id = (selected.removeprefix("video.") if selected else None) or self.settings.get("video.default")
+            if provider_id not in video_providers.NAMES:
+                raise video_providers.VideoError(f"未知的视频服务商：{provider_id}", error_code="INVALID_INPUT")
+            source = f"video.{provider_id}"
+            cfg = self.settings.get(source, {})
+            image_path = None
+            if image_asset_id:
+                asset = self.storage.get_asset(pid, image_asset_id)
+                if asset["kind"] != "image":
+                    raise video_providers.VideoError("视频首帧参考资产必须是图片", error_code="INVALID_INPUT")
+                image_path = self.storage.asset_path(pid, asset)
+            with self.operations.track(source, "image_to_video" if image_path else "text_to_video", cfg,
+                                       remote=True, project_id=pid) as observation, task_receipts.guard():
+                if not video_providers.configured(cfg):
+                    raise video_providers.VideoError(
+                        f"视频后端 {video_providers.NAMES[provider_id]} 尚未配置（设置 → 视频生成）",
+                        error_code="NOT_CONFIGURED",
+                    )
+                receipt = video_providers.generation_receipt(cfg, prompt, size=size, seconds=seconds,
+                                                             image=image_path, provider=provider_id)
+                previous = committed_results(self.storage, pid, "video", source, receipt)
+                if previous:
+                    observation["artifacts"].append(previous[0]["id"])
+                    return previous[0]
+                async with self.lanes.use("video"):
+                    observation["invoked"] = True
+                    content, suffix, task_id = await video_providers.generate(
+                        cfg, prompt, size=size, seconds=seconds, image=image_path, provider=provider_id)
+                    observation["connected"] = True
+                path = self.storage.new_asset_path(pid, "video", suffix, name or "video")
+                _atomic_write(path, content)
+                asset = self.storage.add_asset(
+                    pid, "video", path, name=name or prompt[:40], source=source, prompt=prompt,
+                    meta={**task_receipts.result_meta(receipt, content, task_id=task_id),
+                          "seconds": seconds, "size": size,
+                          **({"image_asset_id": image_asset_id} if image_asset_id else {})},
+                )
+                observation["artifacts"].append(asset["id"])
+                return asset
 
     # ---- images ---------------------------------------------------------------------------------
     async def generate_image(self, pid: str, prompt: str, *, purpose: str = "concept", size: str = "1024x1024",
@@ -840,7 +886,8 @@ class Services:
         # The headless probe loads the page top-level, so the parent origin only scopes the
         # grant; fall back to a loopback origin when the service address is still unknown.
         parent = base_url or self.base_url or "http://127.0.0.1"
-        url = self.preview.snapshot(pid, relative, parent)["url"] if snapshot else self.preview.grant(pid, relative, parent)
+        staged = self.storage.game_dir(pid) != self.storage.published_game_dir(pid)
+        url = self.preview.snapshot(pid, relative, parent)["url"] if (snapshot or staged) else self.preview.grant(pid, relative, parent)
         result = await engine.smoke(url)
         await asyncio.sleep(0.2)
         errors = [e for e in self.console.get(pid, []) if e.get("level") == "error"]

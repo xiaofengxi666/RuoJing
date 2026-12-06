@@ -59,6 +59,7 @@ try {
       const item = [...document.querySelectorAll('.preferences-nav button[data-settings-tab]')]
         .find(el => el.textContent.trim() === ${JSON.stringify(name)});
       if (!item) throw Error('Missing settings category');
+      item.scrollIntoView({ block: 'center' });
       item.dataset.runtimeSettingsTab = 'target';
     })()`)
     await click('[data-runtime-settings-tab="target"]')
@@ -89,6 +90,9 @@ try {
   }
   const directLabel = '自动安排的 Web 需求直接制作'
   const discoveryLabel = '按需加载低频工具'
+  const directedNotesLabel = '定向团队笔记投递'
+  const escalateLabel = '原会话原地切换更强模型'
+  const stagingLabel = '整次运行暂存副本原子发布'
   const resumes = '步数用完后原会话续跑次数（0 改为重新规划）'
   const retries = '限流与过载等待重试次数'
   const ceiling = '截断后最大输出 Tokens（0 关闭）'
@@ -115,9 +119,12 @@ try {
   await reload()
   if (await evaluate(`!!document.querySelector('[aria-label="收起星灵"]')`)) await click('[aria-label="收起星灵"]')
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('.preferences-content h3')].map(el => el.textContent)`),
-    ['执行范围', '对照实验开关', '长任务与恢复', '并发控制', '动态子代理'])
+    ['执行范围', '对照实验开关', '长任务与恢复', '并发控制', '生成服务商并发', 'Claude Code CLI', 'DeepSeek Harness', 'JiuwenSwarm ACP', '动态子代理'])
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(directLabel))}).checked`), false)
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(discoveryLabel))}).checked`), false)
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(directedNotesLabel))}).checked`), false)
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(escalateLabel))}).checked`), false)
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(stagingLabel))}).checked`), false)
   assert.equal(await value(resumes), '0')
   assert.equal(await value(retries), String(defaults.llm.max_rate_limit_retries))
   await snapshot('settings-desktop', 1440, 1000)
@@ -129,6 +136,9 @@ try {
 
   await click(await toggle(directLabel))
   await click(await toggle(discoveryLabel))
+  await click(await toggle(directedNotesLabel))
+  await click(await toggle(escalateLabel))
+  await click(await toggle(stagingLabel))
   await fill(resumes, 2)
   await fill('整次运行 Token 总预算（0 关闭）', 1500000)
   await fill(retries, 0)
@@ -138,6 +148,9 @@ try {
   const saved = await json('/api/settings')
   assert.equal(saved.agent.auto_direct_web, true)
   assert.equal(saved.agent.on_demand_tools, true)
+  assert.equal(saved.agent.directed_team_notes, true)
+  assert.equal(saved.agent.session_resume_escalate_model, true)
+  assert.equal(saved.agent.staged_run_workspace, true)
   assert.equal(saved.agent.max_session_resumes, 2)
   assert.equal(saved.agent.max_run_tokens, 1500000)
   assert.equal(saved.llm.max_rate_limit_retries, 0)
@@ -150,6 +163,9 @@ try {
   assert.equal(await value(retries), '0')
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(directLabel))}).checked`), true)
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(discoveryLabel))}).checked`), true)
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(directedNotesLabel))}).checked`), true)
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(escalateLabel))}).checked`), true)
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(stagingLabel))}).checked`), true)
   mark('on-demand tools are off by default and survive saving and reopening the Agent form')
   mark('cross-category edits persist together and survive reload, including zero rate-limit retries')
 
@@ -195,6 +211,9 @@ try {
   await save()
   const restored = await json('/api/settings')
   assert.equal(restored.agent.auto_direct_web, true)
+  assert.equal(restored.agent.directed_team_notes, true)
+  assert.equal(restored.agent.session_resume_escalate_model, true)
+  assert.equal(restored.agent.staged_run_workspace, true)
   assert.equal(restored.agent.max_session_resumes, 2)
   assert.equal(restored.llm.max_rate_limit_retries, 0)
   assert.equal(restored.llm.truncation_max_tokens, 65536)

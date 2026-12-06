@@ -5,7 +5,7 @@ import json
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from .capabilities import ENGINE_IDS, engineer_for
+from .capabilities import CAPABILITY_IDS, CAPABILITY_SPEC_MAP, ENGINE_IDS, engineer_for, is_mcp_capability
 from .events import now
 from .skill_distill import _excerpt, run_record
 
@@ -33,8 +33,13 @@ def project_snapshot(services, project_id):
     allowed -= {"web_engineer", "godot_engineer", "engine_engineer"} - {engineer}
     if engine != "web":
         allowed.discard("playtester")
-    duties, runs, criteria = {}, [], []
+    duties, runs, criteria, capabilities = {}, [], [], []
     task_count = 0
+
+    def note_cap(cid):
+        if (cid in CAPABILITY_SPEC_MAP or is_mcp_capability(cid)) and cid not in capabilities:
+            capabilities.append(cid)
+
     for row in storage.runs_page(project_id, limit=5)["items"]:
         try:
             run = storage.find_run(row["id"], include_events=False)
@@ -43,19 +48,41 @@ def project_snapshot(services, project_id):
         if run.get("project_id") != project_id:
             continue
         runs.append(run)
-        for member in ((run.get("context") or {}).get("team") or {}).get("members", []):
+        team_ctx = (run.get("context") or {}).get("team") or {}
+        for cid in team_ctx.get("capabilities") or []:
+            note_cap(cid)
+        for member in team_ctx.get("members", []):
             if member.get("role") in allowed and member.get("instructions"):
                 duties.setdefault(member["role"], _text(member["instructions"], 2200))
         for task in run.get("tasks", []):
             if task.get("superseded"):
                 continue
             task_count += 1
+            for cid in task.get("requires_capabilities") or []:
+                note_cap(cid)
             if task.get("role") in allowed:
                 duties.setdefault(task["role"], _text(task.get("instructions") or task.get("title"), 2200))
         for criterion in (run.get("acceptance") or {}).get("criteria", [])[:5]:
             description = _text(criterion.get("description"), 180)
             if description and description not in criteria:
                 criteria.append(description)
+    for asset in storage.list_assets(project_id):
+        source = asset.get("source") or ""
+        kind = asset.get("kind") or ""
+        if kind == "image" and source in {"dashscope", "openai", "kling", "comfyui"}:
+            note_cap("image")
+        elif kind == "model" and source in {"tripo", "meshy", "hunyuan3d_local"}:
+            note_cap("model3d")
+        elif kind == "model" and source in {"parametric", "blender", "blender_rt"}:
+            note_cap("blender")
+        elif kind == "audio" and source == "game_audio":
+            audio_kind = (asset.get("meta") or {}).get("kind")
+            if audio_kind in {"sfx", "music"}:
+                note_cap(audio_kind)
+        elif kind == "audio" and source in {"fishaudio", "minimax", "volcengine", "qwentts"}:
+            note_cap("tts")
+        elif kind == "video" and source.startswith("video."):
+            note_cap("video")
     members = [{"role": role, "instructions": duties.get(role) or DEFAULT_DUTIES.get(role) or
                 f"围绕 {project['name']} 的同类制作需求完成实现，向下一位专家交接产物、限制和验证结果。"}
                for role in dict.fromkeys([*required, *duties]) if role in allowed]
@@ -106,6 +133,7 @@ def project_snapshot(services, project_id):
                 project_updated_at=project["updated_at"], captured_at=now(), run_ids=[run["id"] for run in runs],
                 run_count=len(runs), completed_run_count=sum(run.get("status") == "completed" for run in runs),
                 task_count=task_count, canvas_count=len(canvas), members=members, canvas=canvas,
+                capabilities=sorted(capabilities, key=lambda cid: (0, CAPABILITY_IDS.index(cid)) if cid in CAPABILITY_SPEC_MAP else (1, cid)),
                 criteria=criteria[:8], context=_text("\n\n".join(parts), 6500), warnings=warnings)
 
 
@@ -122,13 +150,19 @@ def project_artifact(snapshot, kind, name="", focus=""):
         instructions += "\n本次提炼重点：" + _text(focus, 1000) + "\n"
     instructions += "\n# 来源项目材料\n" + _text(snapshot["context"], 6200)
     roles = [member["role"] for member in snapshot["members"]]
+    skill_capabilities = [
+        {"id": cid, "required": False,
+         "fallback": CAPABILITY_SPEC_MAP[cid]["fallback"] if cid in CAPABILITY_SPEC_MAP else "改用内置工具或已有素材"}
+        for cid in snapshot.get("capabilities", []) if cid in CAPABILITY_SPEC_MAP or is_mcp_capability(cid)
+    ]
     skill = dict(name=title, description=purpose, instructions=instructions[:8000], roles=roles,
-                 engines=[snapshot["engine"]], enabled=True, activation="on_demand")
+                 engines=[snapshot["engine"]], enabled=True, activation="on_demand", capabilities=skill_capabilities)
     if kind == "skill":
         return skill
     if kind == "expert":
         return dict(name=title, description=purpose, engine=snapshot["engine"], instructions=instructions[:8000],
-                    members=copy.deepcopy(snapshot["members"]), skill_ids=[], enabled=True)
+                    members=copy.deepcopy(snapshot["members"]), skill_ids=[],
+                    capabilities=list(snapshot.get("capabilities", [])), enabled=True)
     skill["name"] = f"{project_name} · 制作方法"
     checks = "\n".join(f"- {criterion}" for criterion in snapshot["criteria"]) or "- 为新项目定义可观察的行为与交付结果。"
     validation = dict(name=f"{project_name} · 复用检查", description="在新项目中核对适用范围、交接产物和实际验收结果。",

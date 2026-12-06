@@ -713,13 +713,14 @@ class Storage:
         self.apply_game_changes(pid, files, [], allow_identical=allow_identical)
 
     def apply_game_changes(self, pid: str, writes: list[tuple[str, bytes, str | None]],
-                           deletes: list[tuple[str, str]], *, allow_identical: bool = False) -> None:
+                           deletes: list[tuple[str, str]], *, allow_identical: bool = False,
+                           allow_dsl_export: bool = False) -> None:
         """先对全部写入/删除做版本检查，再逐个执行；中途出错（如 Windows 上文件被占用）时把已改动的文件
         恢复为原内容、删掉新建的文件，再抛出原错误。回滚本身也失败时抛出 OSError 并列出未能恢复的文件。"""
         with self._lock:
             pending: list[tuple[str, Path, Path, bytes | None, bytes | None]] = []
             for relative, content, expected in writes:
-                path = self._writable_game_path(pid, relative)
+                path = self._writable_game_path(pid, relative, allow_dsl_export=allow_dsl_export)
                 io_path = filesystem_path(path)
                 current = io_path.read_bytes() if io_path.is_file() else None
                 if allow_identical and current == content:
@@ -727,7 +728,7 @@ class Storage:
                 self._check_revision(relative, current, expected)
                 pending.append((relative, path, io_path, current, content))
             for relative, expected in deletes:
-                path = self._writable_game_path(pid, relative)
+                path = self._writable_game_path(pid, relative, allow_dsl_export=allow_dsl_export)
                 io_path = filesystem_path(path)
                 current = io_path.read_bytes() if io_path.is_file() else None
                 self._check_revision(relative, current, expected)
@@ -781,7 +782,7 @@ class Storage:
                 raise FileConflictError(f"文件已存在：{relative}。请先 read_file 读取当前版本再修改；资产可改用新的目标路径。")
             raise FileConflictError(f"文件版本冲突：{relative} 在上次读取后已改变或删除。请重新 read_file 并合并最新内容后重试。")
 
-    def _writable_game_path(self, pid: str, relative: str) -> Path:
+    def _writable_game_path(self, pid: str, relative: str, *, allow_dsl_export: bool = False) -> Path:
         """版本库元数据不可由创作流程改写：写入 .git/hooks 等于下次 git 操作时执行任意代码。
         DSL 工程的 export/ 是 rjc 生成物——工具必须改 .rj 源而不是编译产物。"""
         root = self.game_dir(pid)
@@ -792,7 +793,7 @@ class Storage:
             raise FileConflictError(f"文件 {relative} 由并行任务 {owner} 负责，请通过团队笔记交接改动。")
         if any(part.lower() in VCS_DIRS for part in parts):
             raise PathError(f"不能修改版本库元数据：{relative}")
-        if parts and parts[0].lower() == "export" and self.get_project(pid).get("engine") == "dsl":
+        if not allow_dsl_export and parts and parts[0].lower() == "export" and self.get_project(pid).get("engine") == "dsl":
             raise PathError(f"export/ 是 DSL 编译产物，不能手改：{relative}。请修改 .rj 源后重新编译（engine_run/engine_validate）。")
         return path
 

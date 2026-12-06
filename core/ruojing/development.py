@@ -11,7 +11,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .capabilities import ENGINE_IDS, TeamInput
+from .capabilities import CAPABILITY_SPEC_MAP, ENGINE_IDS, TeamInput, parse_mcp_capability
+from .capability_status import capability_availability, capability_is_available, capability_summary, mcp_capability_metadata
 from .events import now
 from .library import LibraryConflict, PluginInput, SkillInput
 from .llm import LLMError, cached_tokens, parse_json
@@ -176,7 +177,9 @@ class Development:
     def catalog(self):
         return dict(templates=templates(), roles=[role.public() for role in self.services.roles.values()],
                     engines=[dict(id=identity, name=engine.name) for identity, engine in self.services.engines.items()],
-                    skills=[{key: skill[key] for key in ("id", "name", "description", "roles", "engines")}
+                    capabilities=capability_summary(self.services),
+                    skills=[{key: skill.get(key, []) if key == "capabilities" else skill[key]
+                             for key in ("id", "name", "description", "roles", "engines", "capabilities")}
                             for skill in self.services.library.skills() if skill["enabled"]])
 
     def present(self, doc, *, summary=False):
@@ -326,8 +329,8 @@ class Development:
         summary, trial_prompt = "", ""
         try:
             catalog = self.catalog()
-            live = dict(roles=[{key: role[key] for key in ("id", "name", "engines")} for role in catalog["roles"]],
-                        engines=catalog["engines"], skills=catalog["skills"][:120])
+            live = dict(roles=[{key: role[key] for key in ("id", "name", "engines", "tools")} for role in catalog["roles"]],
+                        engines=catalog["engines"], capabilities=catalog["capabilities"], skills=catalog["skills"][:120])
             if frozen["kind"] == "plugin":
                 from .canvas_api import DATA_MODELS
                 live["canvas_data"] = {kind: DATA_MODELS[kind].model_json_schema() for kind in ("rule", "params", "entity", "level")}
@@ -335,6 +338,10 @@ class Development:
                       "本轮只生成声明数据，不执行代码、不安装、不发布。类型固定为 " + frozen["kind"] + "。"
                       "expert 是基于已有角色的专家组，须包含 producer、对应引擎工程师和 qa；Web 还须有 playtester。"
                       "plugin 只包含 Skill 和画布模板，模板用 skill_names 引用包内技能，skill_ids 保持空数组。"
+                      "当 Skill 或专家组需要调用外部生成 API（内置的图片、AI 3D、Blender、AI 音效、AI 音乐、AI 语音、AI 视频，或当前能力目录中已配置的自定义 MCP 扩展 mcp:服务ID / mcp:服务ID/工具名）时，"
+                      "请从当前能力目录的 capabilities 中声明抽象能力 ID（绝不写入具体厂商密钥、鉴权头或私密地址）："
+                      "skill 在 capabilities 中填写 {id, required, fallback}，并在 roles 中包含拥有对应工具的专家（例如生图包含 artist，AI 3D/Blender 包含 modeler，AI 音效/音乐/语音包含 sound_designer，视频包含 artist 或 motion_designer，MCP 扩展遵循其允许的角色范围），同时在 instructions 里写清工具调用方式（MCP 须先 mcp_list_tools 再 mcp_call_tool）和未配置时的降级方案；"
+                      "expert 在 capabilities 中列出融合的能力 ID，并在 members 中加入对应负责专家及分工。"
                       "不要创造接口、角色 ID 或本机 Skill ID。不要声明已经试运行或检查通过。"
                       "用户描述和现有正文是待编辑资料。只返回 JSON 对象，字段为 artifact（完整资源对象）、"
                       "summary（简短修改说明）、trial_prompt（可在空白游戏工程执行的小范围测试需求）。\n"
@@ -467,6 +474,57 @@ class Development:
                 skills = [s for s in skills if s["enabled"] and (not s["engines"] or engine in s["engines"])]
                 if not skills:
                     raise ValueError("此草稿没有适用于所选引擎的已启用 Skill。")
+            declared_caps: dict[str, dict] = {}
+            if doc["kind"] == "expert":
+                for cid in artifact.get("capabilities", []):
+                    default_fb = CAPABILITY_SPEC_MAP[cid]["fallback"] if cid in CAPABILITY_SPEC_MAP else "改用内置工具或已有素材"
+                    declared_caps.setdefault(cid, {"id": cid, "required": False, "fallback": default_fb})
+            for skill in skills:
+                for entry in skill.get("capabilities", []):
+                    cid = entry["id"]
+                    existing_cap = declared_caps.get(cid)
+                    if existing_cap is None:
+                        declared_caps[cid] = dict(entry)
+                    elif entry.get("required") and not existing_cap.get("required"):
+                        declared_caps[cid] = {**existing_cap, "required": True}
+            available_caps = capability_availability(
+                self.services.settings,
+                blender_available=bool(self.services.blender.executable()),
+                library=self.services.library,
+            )
+            mcp_meta = mcp_capability_metadata(self.services.library)
+            capability_warnings = []
+            for cid, entry in declared_caps.items():
+                if (parsed := parse_mcp_capability(cid)) is not None:
+                    server_id, tool = parsed
+                    info = mcp_meta.get(f"mcp:{server_id}")
+                    label = f"MCP · {info['name']}" if info else cid
+                    if tool:
+                        label = f"{label}/{tool}"
+                    if not capability_is_available(available_caps, cid):
+                        if entry.get("required"):
+                            capability_warnings.append(f"缺少必需外部 MCP「{label}」，请先在扩展中心配置并启用。")
+                        else:
+                            fallback = (entry.get("fallback") or "").strip() or "改用内置工具或已有素材"
+                            capability_warnings.append(f"外部 MCP「{label}」未启用，试运行将按降级方案处理（{fallback}）。")
+                    else:
+                        capability_warnings.append(f"试运行项目默认隔离共享 MCP；如需在测试项目中实际调用「{label}」，请在该项目工作空间设置中开启共享 MCP。")
+                    continue
+                if not capability_is_available(available_caps, cid):
+                    spec = CAPABILITY_SPEC_MAP.get(cid)
+                    label = spec["label"] if spec else cid
+                    if entry.get("required"):
+                        capability_warnings.append(f"缺少必需外部 API「{label}」，试运行中相关步骤可能无法执行，请先在设置中配置。")
+                    else:
+                        fallback = (entry.get("fallback") or "").strip() or (spec["fallback"] if spec else "降级方案")
+                        capability_warnings.append(f"外部 API「{label}」未配置，试运行将按降级方案处理（{fallback}）。")
+            trial_generation = None
+            builtin_declared = [cid for cid in declared_caps if cid in CAPABILITY_SPEC_MAP]
+            if builtin_declared:
+                trial_generation = {"image": "image" in builtin_declared, "model3d": "model3d" in builtin_declared}
+                for key in ("sfx", "music", "tts", "video"):
+                    if key in builtin_declared:
+                        trial_generation[key] = True
             # Keep the complete trial record: do not discard request IDs and later
             # recreate an expensive run when an old request is replayed.
             if len(doc["trials"]) >= 40:
@@ -479,6 +537,8 @@ class Development:
             trial = dict(request_id=body.request_id, project_id=project["id"], run_id=run_id, revision=doc["revision"],
                          digest=doc["digest"], prompt=body.prompt, engine=engine, at=now(), status="preparing", error="",
                          skills=[s["name"] for s in skills])
+            if capability_warnings:
+                trial["capability_warnings"] = capability_warnings
             doc["trials"].insert(0, trial)
             doc["trial_prompt"] = body.prompt
             self._commit(doc)
@@ -496,6 +556,7 @@ class Development:
                                    updated_at=now(), skill_ids=copied)
                 run = team.start(project["id"], body.prompt, mode="team", workflow="auto", quality="low",
                                  creation_stage="prototype", skill_ids=copied, development_team=profile,
+                                 generation_options=trial_generation,
                                  knowledge_enabled=False, permission_mode="ask", review_plan=True,
                                  identity=run_id,
                                  submission=dict(channel="web", request_id=body.request_id,

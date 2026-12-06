@@ -92,7 +92,13 @@ class SessionJobs:
         inbox = None
         ctx = self.agent.ctx
         if allow_input and ctx.wait_for_steering:
-            inbox = asyncio.create_task(ctx.wait_for_steering(self.agent.execution.get("steering_seen", 0)))
+            if ctx.directed_notes is not None:
+                inbox = asyncio.create_task(ctx.wait_for_steering(
+                    self.agent.execution.get("steering_seen", 0),
+                    after_note=self.agent.execution.get("note_seen", 0),
+                ))
+            else:
+                inbox = asyncio.create_task(ctx.wait_for_steering(self.agent.execution.get("steering_seen", 0)))
             tasks.append(inbox)
         self.agent.ctx.emit("agent.waiting", {"job_ids": [entry["id"] for entry in self.entries.values()]})
         try:

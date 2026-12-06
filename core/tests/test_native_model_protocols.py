@@ -1,13 +1,14 @@
 import asyncio
 import json
+import uuid
 
 import httpx
 import pytest
 
-from ruojing.llm import LLMError, OpenAICompatible
+from ruojing.llm import LLMError, OpenAICompatible, SYSTEM_CACHE_SPLIT, prompt_cache_session
 from ruojing.model_api import _service_url
 from ruojing.model_policy import connection_config
-from ruojing.model_protocols import chat_url
+from ruojing.model_protocols import chat_url, native_request
 from test_api import client
 
 
@@ -79,7 +80,12 @@ def test_native_chat_tool_round_trip(protocol, monkeypatch):
         assert requests[0].headers["anthropic-version"] == "2023-06-01"
         assert first["system"][0]["text"] == "rules" and first["tools"][0]["input_schema"] == tools[0]["function"]["parameters"]
         assert first["messages"][0]["content"][1]["source"]["media_type"] == "image/png"
-        assert second["messages"][-1]["content"] == [{"type": "tool_result", "tool_use_id": "tool_1", "content": "found"}]
+        assert second["messages"][-1]["content"] == [{"type": "tool_result", "tool_use_id": "tool_1", "content": "found",
+                                                      "cache_control": {"type": "ephemeral"}}]
+        # 只有 system + user 的首个请求不在对话里写缓存；第二步同时标出上一次请求的末尾。
+        assert "cache_control" not in json.dumps(first)
+        assert second["messages"][0]["content"][-1]["cache_control"] == {"type": "ephemeral"}
+        assert "cache_control" not in json.dumps(second["messages"][1])
     else:
         assert requests[0].url.path == "/v1/models/test:streamGenerateContent" and requests[0].url.params["alt"] == "sse"
         assert requests[0].headers["x-goog-api-key"] == "private"
@@ -88,6 +94,101 @@ def test_native_chat_tool_round_trip(protocol, monkeypatch):
         assert first["contents"][0]["parts"][1]["inlineData"] == {"mimeType": "image/png", "data": "AA=="}
         assert second["contents"][-2] == {"role": "model", "parts": [signed]}
         assert second["contents"][-1]["parts"][0]["functionResponse"] == {"name": "lookup", "response": {"result": "found"}}
+
+
+def tool_step(index, results=1, thinking=False):
+    calls = [{"id": f"c{index}_{n}", "type": "function", "function": {"name": "lookup", "arguments": "{}"}} for n in range(results)]
+    assistant = {"role": "assistant", "content": f"step {index}", "tool_calls": calls}
+    if thinking:
+        assistant["_native_history"] = {"anthropic": [{"type": "thinking", "thinking": "plan", "signature": "sig"}]}
+    return [assistant, *({"role": "tool", "tool_call_id": c["id"], "content": f"result {c['id']}"} for c in calls)]
+
+
+def cache_marks(request):
+    return [(index, slot) for index, turn in enumerate(request["messages"])
+            for slot, block in enumerate(turn["content"]) if "cache_control" in block]
+
+
+def test_anthropic_cache_breakpoints_follow_the_last_requests():
+    system = {"role": "system", "content": [{"type": "text", "text": "stable", "cache_control": {"type": "ephemeral"}},
+                                            {"type": "text", "text": "dynamic"}]}
+    messages = [system, {"role": "user", "content": "task"}]
+    body = lambda: {"model": "claude-test", "max_tokens": 1024, "messages": messages}  # noqa: E731
+    first = native_request("anthropic", body())
+    assert first["system"] == system["content"] and cache_marks(first) == []
+    messages += tool_step(1, results=2, thinking=True)
+    second = native_request("anthropic", body())
+    assert second["messages"][1]["content"][0]["type"] == "thinking"
+    assert cache_marks(second) == [(0, 0), (2, 1)]
+    messages += tool_step(2) + [{"role": "user", "content": "运行时提醒"}]
+    messages += tool_step(3) + tool_step(4)
+    last = native_request("anthropic", body())
+    # 稳定 System 段占一个断点，对话里最多三个：本次请求末尾与前两次请求的末尾；更早的不再标记。
+    assert [turn["role"] for turn in last["messages"]] == ["user", "assistant"] * 4 + ["user"]
+    assert cache_marks(last) == [(4, 1), (6, 0), (8, 0)]
+    assert last["messages"][4]["content"][1] == {"type": "text", "text": "运行时提醒", "cache_control": {"type": "ephemeral"}}
+    assert sum("cache_control" in part for part in last["system"]) + len(cache_marks(last)) == 4
+    # 上一次请求的前缀逐字不变，新的断点只落在它之后；调用方的消息未被修改。
+    previous = native_request("anthropic", {**body(), "messages": messages[:-2]})
+    strip = lambda turns: json.loads(json.dumps(turns).replace(', "cache_control": {"type": "ephemeral"}', ""))  # noqa: E731
+    assert strip(last["messages"])[:len(previous["messages"])] == strip(previous["messages"])
+    assert "cache_control" not in json.dumps(messages[1:])
+    # 断点不能落在 thinking 块上。
+    thinking_only = {"role": "assistant", "content": None, "_native_history": messages[2]["_native_history"]}
+    assert cache_marks(native_request("anthropic", {**body(), "messages": [*messages[:2], thinking_only]})) == [(0, 0)]
+    assert "cache_control" not in json.dumps(native_request("google", {**body(), "temperature": 0.4}))
+
+
+def test_anthropic_chat_splits_the_stable_system_prefix(monkeypatch):
+    requests = []
+    def handle(request):
+        requests.append(json.loads(request.content))
+        return anthropic_text()
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+            model = OpenAICompatible(lambda: {"base_url": "https://example.test", "api_key": "k", "model": "claude-test",
+                                              "protocol": "anthropic"}, retries=0, stream_retries=0)
+            monkeypatch.setattr(model, "_client", lambda: http)
+            messages = [{"role": "system", "content": f"稳定角色说明{SYSTEM_CACHE_SPLIT}动态项目上下文"},
+                        {"role": "user", "content": "初始任务"}]
+            await model.chat(messages)
+            await model.chat([*messages, *tool_step(1)])
+            assert SYSTEM_CACHE_SPLIT in messages[0]["content"]
+    asyncio.run(run())
+    for request in requests:
+        assert request["system"] == [{"type": "text", "text": "稳定角色说明", "cache_control": {"type": "ephemeral"}},
+                                     {"type": "text", "text": "动态项目上下文"}]
+    assert cache_marks(requests[0]) == [] and cache_marks(requests[1]) == [(0, 0), (2, 0)]
+
+
+@pytest.mark.parametrize("protocol", ["openai_responses", "openai"])
+def test_prompt_cache_session_routes_responses_requests_only(protocol, monkeypatch):
+    requests = []
+    def handle(request):
+        requests.append(request)
+        if protocol == "openai":
+            return httpx.Response(200, text='data: {"choices": [{"delta": {"content": "OK"}, "finish_reason": "stop"}]}\n\n')
+        return sse({"type": "response.completed", "response": {"output": [
+            {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "OK"}]}], "usage": {}}})
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+            model = OpenAICompatible(lambda: {"base_url": "https://example.test/v1", "model": "gpt-5", "api_key": "secret",
+                                              "protocol": protocol}, retries=0, stream_retries=0)
+            monkeypatch.setattr(model, "_client", lambda: http)
+            messages = [{"role": "user", "content": "hello"}]
+            await model.chat(messages)
+            for session in ("task:a", "task:a", "task:b"):
+                with prompt_cache_session("project", "run", session):
+                    await model.chat(messages)
+            await model.chat(messages)
+    asyncio.run(run())
+    keys = [json.loads(request.content).get("prompt_cache_key") for request in requests]
+    assert keys == [request.headers.get("session_id") for request in requests]
+    if protocol == "openai":
+        assert keys == [None] * 5
+    else:
+        assert keys[0] is None and keys[4] is None and keys[1] == keys[2] != keys[3]
+        assert str(uuid.UUID(keys[1])) == keys[1] and "task" not in keys[1]
 
 
 @pytest.mark.parametrize("protocol", ["google", "anthropic"])

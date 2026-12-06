@@ -36,6 +36,7 @@ export default function CreationCapabilities({ engine, mode, teamId, roles, expe
   const toggle = (id: string) => onExperts(selected.includes(id) ? selected.filter(role => role !== id) : [...selected, id])
   const imageBlocked = route === 'html'
   const modelBlocked = route === 'html' || route === 'blender'
+  const videoBlocked = route === 'html'
   return <div className="creation-capabilities">
     <fieldset className="creation-generators" disabled={disabled}>
       <legend>生成能力</legend>
@@ -43,9 +44,17 @@ export default function CreationCapabilities({ engine, mode, teamId, roles, expe
         onChange={event => onGeneration({ ...generation, image: event.target.checked })}/><span>AI 生成图片</span></label>
       <label><input type="checkbox" checked={!modelBlocked && generation.model3d} disabled={modelBlocked}
         onChange={event => onGeneration({ ...generation, model3d: event.target.checked })}/><span>AI 生成 3D</span></label>
-      <p>{route === 'html' ? 'HTML 程序化使用代码制作资产。选择「项目引擎内制作」或「自动选择技术」可开启 AI 生成。'
-        : route === 'blender' ? '模型使用 Blender 制作；图片生成可独立选择。'
-        : '开启后允许按需调用设置中的生成服务；关闭后使用现有资产或引擎原生能力。'}</p>
+      <label><input type="checkbox" checked={generation.sfx !== false}
+        onChange={event => onGeneration({ ...generation, sfx: event.target.checked })}/><span>AI 音效</span></label>
+      <label><input type="checkbox" checked={generation.music !== false}
+        onChange={event => onGeneration({ ...generation, music: event.target.checked })}/><span>AI 音乐</span></label>
+      <label><input type="checkbox" checked={generation.tts !== false}
+        onChange={event => onGeneration({ ...generation, tts: event.target.checked })}/><span>AI 语音</span></label>
+      <label><input type="checkbox" checked={!videoBlocked && generation.video !== false} disabled={videoBlocked}
+        onChange={event => onGeneration({ ...generation, video: event.target.checked })}/><span>AI 视频</span></label>
+      <p>{route === 'html' ? 'HTML 程序化使用代码制作视觉资产。选择「项目引擎内制作」或「自动选择技术」可开启 AI 生图、3D 与视频。'
+        : route === 'blender' ? '模型使用 Blender 制作；图片、音频与视频生成可独立选择。'
+        : '开启后允许按需调用设置中的外部生成 API；关闭后改用现有资产或引擎原生能力。'}</p>
     </fieldset>
     {(mode === 'team' || mode === 'auto') && !teamId && <fieldset className="creation-experts" disabled={disabled}>
       <legend>参与专家</legend>

@@ -26,6 +26,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useMeta } from '../meta'
+import { generationOptionsForCapabilities } from '../capabilities'
 import { useComposerSkills } from './useComposerSkills'
 import { prepareSkillInputs, selectSkill } from '../skill-inputs'
 import SkillParameterFields from './SkillParameterFields'
@@ -236,7 +237,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   const [selectedRuntime, setRuntime] = useState<AgentRuntime>('native')
   const runtime = runtimeForMode(selectedRuntime, mode)
   const [expertRoles, setExpertRoles] = useState<string[] | null>(null)
-  const [generation, setGeneration] = useState<GenerationOptions>({ image: false, model3d: false })
+  const [generation, setGeneration] = useState<GenerationOptions>(() => generationOptionsForCapabilities({ image: false, model3d: false }, initialTeam?.capabilities ?? []))
   const [workflow, setWorkflow] = useState<WorkflowMode>('auto')
   const [workflowSteps, setWorkflowSteps] = useState<WorkflowStep[]>(['viewer'])
   const [routePreference, setRoutePreference] = useState<ProductionRoute>(() => {
@@ -310,6 +311,11 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
 
   const starter = STARTERS.find((s) => s.id === starterId)
   const skill = skills?.find(s => s.id === skillId)
+  useEffect(() => {
+    if (skill?.capabilities?.length) {
+      setGeneration(current => generationOptionsForCapabilities(current, skill.capabilities!.map(entry => entry.id)))
+    }
+  }, [skill?.id])
   const preparedSkill = prepareSkillInputs(skill, skillDraft)
   const SkillIcon = skill ? skillIcon(skill) : Blocks
   // The backend adapts engine-specific experts before validating Skill scope.
@@ -328,7 +334,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   const slashQuery = /^\/[^\s]*$/.test(prompt)
   const expertMenu = useExpertMenu({ engine: engineId, mode, role, teamId, experts, disabled: busy,
     onMode: value => { setMode(value); if (value === 'agent' || value === 'expert' && workflow === 'direct') setWorkflow('auto') },
-    onRole: setRole, onTeam: value => { setTeamId(value); if (value && workflow === 'direct') setWorkflow('auto') } })
+    onRole: setRole, onTeam: (value, selected) => { setTeamId(value); if (value && workflow === 'direct') setWorkflow('auto'); if (selected?.capabilities?.length) setGeneration(current => generationOptionsForCapabilities(current, selected.capabilities!)) } })
   const runMode = useRunModeMenu(mode === 'auto' || mode === 'team', busy)
   const knowledge = useKnowledgeToggle(busy)
   const attachments = useAttachments({ disabled: busy, effects: { dimension, context: prompt } })

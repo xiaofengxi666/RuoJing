@@ -45,3 +45,38 @@ def pixel_comparison(storage, pid, before, current, directory, name, *, threshol
             width=(bounds[2] - bounds[0]) / width, height=(bounds[3] - bounds[1]) / height),
         heatmap=dict(file=path.name, path=relative, url=f"/files/{pid}/{relative}", sha256=digest(data), width=width, height=height),
         limitation="仅定位同条件截图的像素变化，不判断改善、缺陷或美术质量；仍须结合原图复验。")
+
+
+def frame_mad(before, current, *, size=(128, 72)) -> float | None:
+    """Mean absolute luminance difference on downsampled frames for noise-tolerant screening."""
+    try:
+        old_data, _ = read_image(before)
+        new_data, _ = read_image(current)
+        with Image.open(io.BytesIO(old_data)) as left, Image.open(io.BytesIO(new_data)) as right:
+            a = ImageOps.exif_transpose(left).convert("L").resize(size)
+            b = ImageOps.exif_transpose(right).convert("L").resize(size)
+            delta = ImageChops.difference(a, b)
+            return float(ImageStat.Stat(delta).mean[0])
+    except (OSError, ValueError):
+        return None
+
+
+def screen_frame_pairs(pairs, *, threshold=3.0, max_events=6, size=(128, 72)) -> list[dict]:
+    """Select the most visually changed frame pairs while always showing endpoints when flat.
+
+    Each item in `pairs` is a dict with `before` and `after` Path values (and optional `id`/`label`).
+    """
+    rows = []
+    for index, pair in enumerate(pairs):
+        mad = frame_mad(pair["before"], pair["after"], size=size)
+        rows.append({**{k: v for k, v in pair.items() if k not in {"before", "after"}},
+                     "index": index, "mad": mad, "show": False})
+    changed = [row for row in rows if row["mad"] is not None and row["mad"] >= threshold]
+    changed.sort(key=lambda row: -row["mad"])
+    for row in changed[:max_events]:
+        row["show"] = True
+    if rows and not any(row["show"] for row in rows):
+        # Always surface the endpoints so "unchanged" stays an observed conclusion.
+        rows[0]["show"] = True
+        rows[-1]["show"] = True
+    return rows

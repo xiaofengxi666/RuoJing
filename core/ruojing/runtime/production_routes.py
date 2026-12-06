@@ -32,7 +32,7 @@ ROUTE_PROMPTS = {
 }
 
 HTML_EXTERNAL_TOOLS = frozenset({
-    "generate_image", "generate_3d_model", "build_parametric_model", "rig_and_animate",
+    "generate_image", "generate_3d_model", "generate_video", "build_parametric_model", "rig_and_animate",
     "render_sprites", "review_model", "review_animation", "check_model_delivery", "mcp_list_tools", "mcp_call_tool",
 })
 
@@ -53,11 +53,12 @@ def route_allows_tool(route: str, name: str) -> bool:
 
 def route_task_error(route: str, task: dict) -> str:
     capabilities = set(task.get("requires_capabilities", []))
-    if route == "html" and (task["role"] == "modeler" or capabilities & {"image", "model3d", "blender"}):
-        return "HTML 程序化路线须由网页工程师通过代码建模，不可安排外部生成或 Blender 任务"
+    has_mcp = any(cid.startswith("mcp:") for cid in capabilities)
+    if route == "html" and (task["role"] == "modeler" or capabilities & {"image", "model3d", "blender", "video"} or has_mcp):
+        return "HTML 程序化路线须由网页工程师通过代码建模，不可安排外部生成、MCP 或 Blender 任务"
     if route == "blender":
-        if "model3d" in capabilities:
-            return "Blender 路线不能依赖生成式 3D 服务，请安排 Blender 建模专家"
+        if "model3d" in capabilities or has_mcp:
+            return "Blender 路线不能依赖生成式 3D 或外部 MCP 服务，请安排 Blender 建模专家"
         if task["role"] == "modeler" and ("blender" not in capabilities or task.get("optional")):
             return "Blender 建模任务必须声明 requires_capabilities=['blender'] 且不可跳过"
     return ""

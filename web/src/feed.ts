@@ -228,7 +228,14 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
       return push(feed, { ...base, kind: 'status', tone: 'info', text: `查阅知识：${String(d.title ?? d.knowledge_id ?? '')} · v${String(d.version ?? '')} · ${String(d.chars ?? 0)} 字` })
     case 'team.note': {
       const label = NOTE_KIND_LABEL[d.kind as TeamNote['kind']] ?? '笔记'
-      return push(feed, { ...base, kind: 'status', text: `团队笔记·${label}：${String(d.text ?? '')}`, tone: d.kind === 'issue' ? 'warn' : 'info' })
+      const mentions = d.mentions as TeamNote['mentions'] | undefined
+      const targets = [...(mentions?.task_ids ?? []).map(id => `@${id}`), ...(mentions?.roles ?? []).map(role => `@${role}`)]
+      const suffix = targets.length ? `（→ ${targets.join('、')}）` : ''
+      return push(feed, { ...base, kind: 'status', text: `团队笔记·${label}${suffix}：${String(d.text ?? '')}`, tone: d.kind === 'issue' ? 'warn' : 'info' })
+    }
+    case 'agent.note_delivered': {
+      const count = Number(d.count ?? 0)
+      return push(feed, { ...base, kind: 'status', tone: 'info', text: `已收到 ${count} 条并行同伴的定向团队笔记` })
     }
     case 'asset.created': {
       const a = d.asset
@@ -309,6 +316,32 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
       const same = (item: KnowledgeRead) => item.session_id === d.session_id && item.knowledge_id === d.knowledge_id && JSON.stringify(item.ranges) === JSON.stringify(d.ranges)
       return reads.some(same) ? run : { ...run, knowledge_reads: [...reads, d as KnowledgeRead] }
     }
+    case 'team.note': {
+      if (typeof d.text !== 'string' || !d.text.trim()) return run
+      const note = d as TeamNote
+      const notes = run.notes ?? []
+      const duplicate = typeof note.seq === 'number'
+        ? notes.some(item => item.seq === note.seq)
+        : notes.some(item => item.task_id === note.task_id && item.role === note.role && item.kind === note.kind && item.text === note.text)
+      return duplicate ? run : { ...run, notes: [...notes, note] }
+    }
+    case 'agent.note_delivered': {
+      const seqs = Array.isArray(d.seqs) ? d.seqs.map(Number).filter(Number.isFinite) : []
+      const reader = typeof d.reader === 'string' && d.reader ? d.reader : null
+      if (!seqs.length || !reader) return run
+      const current = run.note_receipts ?? {}
+      let changed = false
+      const next: Record<string, string[]> = { ...current }
+      for (const seq of seqs) {
+        const key = String(seq)
+        const existing = next[key] ?? []
+        if (!existing.includes(reader)) {
+          next[key] = [...existing, reader]
+          changed = true
+        }
+      }
+      return changed ? { ...run, note_receipts: next } : run
+    }
     case 'run.status': {
       const status = (d.status ?? run.status) as RunStatus
       return {
@@ -365,6 +398,7 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
           termination_reason: d.termination_reason ?? t.termination_reason,
           steps: d.steps ?? t.steps,
           diagnostics: d.diagnostics ?? t.diagnostics,
+          model_switches: d.model_switches ?? t.model_switches,
           engine_checks: d.engine_checks ?? t.engine_checks,
           qa: d.qa ?? t.qa,
           peer_review_report: d.peer_review_report ?? t.peer_review_report,

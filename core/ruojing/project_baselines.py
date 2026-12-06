@@ -2,14 +2,198 @@
 import json
 from typing import Literal
 
+from pydantic import BaseModel, ConfigDict, Field
+
 from .capabilities import BROWSER_ENGINES
 from .events import now
 from .history import evidence_revision
 from .operations import OperationError
-from .playtesting import PlayScenario, ReplayScenario, gameplay_checks, is_controlled_visual, scenario_key
+from .playtesting import (Expectation, HOLD_LEAD_MS, KEYS, PlayScenario, PlayStep, ReplayScenario,
+                          gameplay_checks, is_controlled_visual, scenario_key)
 from .storage import FileConflictError, _write_json, new_id, safe_join
 
 MAX_BASELINES = 6
+_PHASE_KEYS = ("phase", "status", "mode", "screen", "state")
+_PROGRESS_KEYS = ("score", "points", "level", "stage", "wave", "coins", "gold", "hp", "health", "lives", "moves", "turns", "steps", "combo", "kills")
+_ENDING_VALUES = {"win", "won", "victory", "lose", "lost", "over", "gameover", "game_over", "ended", "end", "result", "cleared", "clear", "dead"}
+_START_VALUES = {"title", "menu", "start", "ready", "intro", "idle", "home"}
+
+
+class RecordedEvent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["key", "click", "touch", "wait"]
+    t: float = Field(0, ge=0, le=3_600_000)
+    code: str = Field("", max_length=32)
+    duration_ms: int = Field(150, ge=0, le=5000)
+    x: float = Field(0, ge=0, le=1920)
+    y: float = Field(0, ge=0, le=1200)
+    selector: str = Field("", max_length=200)
+    state: dict | None = None
+
+
+class RecordedBaselineIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str = Field(min_length=2, max_length=120)
+    expected_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+    device: Literal["desktop", "mobile"] = "desktop"
+    width: int | None = Field(None, ge=320, le=1920)
+    height: int | None = Field(None, ge=320, le=1200)
+    events: list[RecordedEvent] = Field(min_length=1, max_length=64)
+    initial_state: dict | None = None
+    final_state: dict | None = None
+    expect: Expectation | None = None
+    replace_id: str | None = Field(None, pattern=r"^base_[a-f0-9]{12}$")
+    replace_expected_revision: int | None = Field(None, ge=1, strict=True)
+
+
+def _flatten_scalars(value: dict | None, prefix: str = "", depth: int = 0, out: dict[str, str | int | float | bool] | None = None) -> dict[str, str | int | float | bool]:
+    result = {} if out is None else out
+    if not isinstance(value, dict) or depth > 3 or len(result) >= 48:
+        return result
+    for key, item in value.items():
+        if not isinstance(key, str) or not key or len(key) > 40:
+            continue
+        path = f"{prefix}.{key}" if prefix else key
+        if isinstance(item, dict):
+            _flatten_scalars(item, path, depth + 1, result)
+        elif isinstance(item, (str, int, float, bool)) and not (isinstance(item, float) and (item != item)):
+            if isinstance(item, str) and len(item) > 120:
+                continue
+            result[path] = item
+            if len(result) >= 48:
+                break
+    return result
+
+
+def infer_state_expectation(initial_state: dict | None, final_state: dict | None) -> Expectation | None:
+    """Derive a concrete, jitter-tolerant gameplay assertion from __ruojingInspect() before/after diffs."""
+    before = _flatten_scalars(initial_state)
+    after = _flatten_scalars(final_state)
+    if not after:
+        return None
+    for key in _PHASE_KEYS:
+        if key in after and before.get(key) != after[key]:
+            val = after[key]
+            lowered_after = str(val).lower()
+            lowered_before = str(before.get(key, "")).lower()
+            if lowered_after in _ENDING_VALUES:
+                area = "ending"
+            elif lowered_before in _START_VALUES:
+                area = "start"
+            else:
+                area = "progress"
+            return Expectation(area=area, source="state", path=key, operator="equals", value=val)
+    for path, val in after.items():
+        leaf = path.rsplit(".", 1)[-1].lower()
+        prev = before.get(path)
+        if leaf in _PROGRESS_KEYS and type(val) in (int, float) and type(prev) in (int, float) and val != prev:
+            op = "greater_than" if val > prev else "less_than"
+            return Expectation(area="progress", source="state", path=path, operator=op, value=prev)
+    for path, val in after.items():
+        if path in before and before[path] != val:
+            return Expectation(area="progress", source="state", path=path, operator="changed", value=None)
+    for key in _PHASE_KEYS:
+        if key in after:
+            return Expectation(area="controls", source="state", path=key, operator="equals", value=after[key])
+    return None
+
+
+def freeze_recorded_trace(
+    name: str,
+    device: Literal["desktop", "mobile"],
+    events: list[RecordedEvent | dict],
+    *,
+    entry: str = "index.html",
+    width: int | None = None,
+    height: int | None = None,
+    initial_state: dict | None = None,
+    final_state: dict | None = None,
+    expect: Expectation | None = None,
+) -> PlayScenario:
+    """Convert raw human playtest events into a bounded, deterministic PlayScenario."""
+    parsed = [ev if isinstance(ev, RecordedEvent) else RecordedEvent.model_validate(ev) for ev in events]
+    usable: list[RecordedEvent] = []
+    for ev in parsed:
+        if ev.kind == "key":
+            if ev.code not in KEYS:
+                continue
+            usable.append(ev)
+        elif ev.kind in ("click", "touch"):
+            usable.append(ev)
+        elif ev.kind == "wait" and ev.duration_ms > 0:
+            usable.append(ev)
+    if not any(ev.kind in ("key", "click", "touch") for ev in usable):
+        raise ValueError("录制记录中没有有效的键盘、点击或触控操作，无法冻结为回归基线")
+
+    assertion = expect.model_copy(update={"criterion_id": None}) if expect is not None else infer_state_expectation(initial_state, final_state)
+    if assertion is None:
+        # Also inspect last event state as fallback when final_state wasn't passed separately.
+        last_state = next((ev.state for ev in reversed(usable) if isinstance(ev.state, dict)), None)
+        assertion = infer_state_expectation(initial_state, last_state)
+    if assertion is None:
+        raise ValueError("未能从录制前后状态自动识别玩法断言；请填写一项预期状态或页面文本断言后再验证保存")
+
+    # Build steps while compressing long human thinking gaps and honoring PlayScenario bounds (<=40 steps, <=60s).
+    steps: list[PlayStep] = []
+    budget_ms = 0
+    max_budget = PlayScenario.max_step_ms - 1000
+    prev_end_t: float | None = None
+    for ev in usable:
+        if len(steps) >= 39:
+            break
+        if prev_end_t is not None and ev.kind != "wait":
+            gap = int(round(ev.t - prev_end_t))
+            if gap > 280 and len(steps) < 38:
+                wait_ms = min(gap, 1500)
+                if budget_ms + wait_ms + 150 <= max_budget:
+                    steps.append(PlayStep(action="wait", label="等待节拍", duration_ms=wait_ms))
+                    budget_ms += wait_ms + 150
+        dur = max(60, min(2500, int(ev.duration_ms or 150)))
+        if budget_ms + dur + 150 > max_budget:
+            break
+        if ev.kind == "key":
+            step = PlayStep(action="key", label=f"按键 {ev.code}", key=ev.code, duration_ms=dur)
+        elif ev.kind == "click":
+            target_label = ev.selector or f"({int(ev.x)}, {int(ev.y)})"
+            step = PlayStep(
+                action="click",
+                label=f"点击 {target_label}"[:120],
+                selector=ev.selector,
+                x=float(ev.x),
+                y=float(ev.y),
+                duration_ms=min(dur, 500),
+            )
+        elif ev.kind == "touch":
+            target_label = ev.selector or f"({int(ev.x)}, {int(ev.y)})"
+            step = PlayStep(
+                action="touch",
+                label=f"触控 {target_label}"[:120],
+                selector=ev.selector,
+                x=float(ev.x),
+                y=float(ev.y),
+                duration_ms=min(dur, 800),
+            )
+        else:
+            step = PlayStep(action="wait", label="等待", duration_ms=min(dur, 1500))
+        steps.append(step)
+        budget_ms += step.duration_ms + 150 + (HOLD_LEAD_MS if step.hold else 0)
+        prev_end_t = ev.t + dur
+
+    if not steps or not any(s.action in ("key", "click", "touch") for s in steps):
+        raise ValueError("录制步骤超出时长预算或不包含可回放输入")
+
+    # Capture first input step and final step (always <= 2 explicit captures, well inside limit 7).
+    first_input = next(i for i, s in enumerate(steps) if s.action in ("key", "click", "touch"))
+    steps[first_input] = steps[first_input].model_copy(update={"capture": True})
+    steps[-1] = steps[-1].model_copy(update={"capture": True, "expect": assertion})
+    return PlayScenario(
+        name=name.strip(),
+        entry=entry,
+        device=device,
+        steps=steps,
+        width=width,
+        height=height,
+    )
 
 
 class ProjectBaselines:
@@ -185,5 +369,107 @@ async def replay_project_baselines(services, pid, revision):
             report = dict(id=new_id("regression"), revision=revision, completed_at=now(), results=results)
             _write_json(store.baselines.replay_path(pid), report)
             return dict(current_revision=revision, items=baselines, report=report)
+    finally:
+        lease.close()
+
+
+async def record_project_baseline(services, pid: str, body: RecordedBaselineIn) -> dict:
+    """Freeze a recorded human playtest trace into a PlayScenario, verify it in an isolated browser, and save it."""
+    from .iteration import ensure_idle
+    from .runtime.rollout import RunLease
+    from .runtime.tools import ToolContext
+    from .verification import assert_revision
+    from .web_artifact import DSL_ENTRY
+
+    store = services.storage
+    project = store.get_project(pid)
+    engine = project["engine"]
+    if engine not in BROWSER_ENGINES:
+        raise ValueError("试玩录制冻结仅支持 Web 和 DSL 的网页版本")
+    if body.replace_id is not None and body.replace_expected_revision is None:
+        raise ValueError("替换已有基线时须提供 replace_expected_revision")
+
+    entry = DSL_ENTRY if engine == "dsl" else "index.html"
+    scenario = freeze_recorded_trace(
+        body.name,
+        body.device,
+        body.events,
+        entry=entry,
+        width=body.width,
+        height=body.height,
+        initial_state=body.initial_state,
+        final_state=body.final_state,
+        expect=body.expect,
+    )
+    definition = scenario.model_dump()
+    key = scenario_key(definition)
+
+    lease = RunLease(store.project_dir(pid) / "runtime" / "project")
+    try:
+        with store._lock:
+            ensure_idle(store, pid)
+            assert_revision(store, pid, body.expected_revision)
+            items = store.baselines.list(pid)
+            previous = None
+            if body.replace_id is not None:
+                previous = next((item for item in items if item["id"] == body.replace_id), None)
+                if previous is None:
+                    raise KeyError(body.replace_id)
+                if previous["revision"] != body.replace_expected_revision:
+                    raise FileConflictError("基线已被修改，请刷新后重新选择")
+            elif len(items) >= MAX_BASELINES:
+                raise ValueError(f"每个项目最多保留 {MAX_BASELINES} 条基线，请明确替换已有基线")
+            for existing in items:
+                if scenario_key(existing["scenario"]) == key and existing is not previous:
+                    raise FileConflictError("已有相同场景的基线，请调整操作或名称后再保存")
+
+        context = ToolContext(services, pid, role="playtester", verification_revision=body.expected_revision)
+        probe = {
+            "id": body.replace_id or "probe",
+            "revision": 1,
+            "source": "recorded",
+            "evidence_id": None,
+            "scenario": definition,
+        }
+        verification = await replay_baseline(context, probe)
+        if verification.get("status") != "passed":
+            raise ValueError(f"录制路线在隔离浏览器重放未通过，未保存为基线：{verification.get('detail') or '验证未通过'}")
+
+        with store._lock:
+            ensure_idle(store, pid)
+            assert_revision(store, pid, body.expected_revision)
+            items = store.baselines.list(pid)
+            previous = None
+            if body.replace_id is not None:
+                previous = next((item for item in items if item["id"] == body.replace_id), None)
+                if previous is None:
+                    raise KeyError(body.replace_id)
+                if previous["revision"] != body.replace_expected_revision:
+                    raise FileConflictError("基线已被修改，请刷新后重新选择")
+            elif len(items) >= MAX_BASELINES:
+                raise ValueError(f"每个项目最多保留 {MAX_BASELINES} 条基线，请明确替换已有基线")
+            for existing in items:
+                if scenario_key(existing["scenario"]) == key and existing is not previous:
+                    raise FileConflictError("已有相同场景的基线，请调整操作或名称后再保存")
+            matched_version = next(
+                (v["id"] for v in reversed(store.history.list(pid)) if evidence_revision(v) == body.expected_revision),
+                "",
+            )
+            item = dict(
+                id=body.replace_id or new_id("base"),
+                revision=previous["revision"] + 1 if previous else 1,
+                version_id=matched_version,
+                evidence_id=verification.get("evidence_id"),
+                source_revision=body.expected_revision,
+                source="recorded",
+                scenario=definition,
+            )
+            if previous is None:
+                items.append(item)
+            else:
+                items[items.index(previous)] = item
+            _write_json(store.baselines.path(pid), items)
+        services.bus.publish("project.baselines", pid, {"id": item["id"], "revision": item["revision"]})
+        return {"item": item, "verification": verification, "scenario": definition}
     finally:
         lease.close()

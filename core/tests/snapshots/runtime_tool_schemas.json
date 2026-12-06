@@ -2102,6 +2102,74 @@
   },
   {
     "function": {
+      "description": "调用已配置的视频生成后端（OpenAI Videos / 可灵 AI）生成游戏过场、宣传短片或动态分镜视频并存入资产库。",
+      "name": "generate_video",
+      "parameters": {
+        "properties": {
+          "image_asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "可选首帧参考图片资产 ID，用于图生视频"
+          },
+          "name": {
+            "default": "",
+            "maxLength": 60,
+            "type": "string"
+          },
+          "prompt": {
+            "description": "视频镜头与运动描述（英文通常更稳定）",
+            "maxLength": 1000,
+            "minLength": 3,
+            "type": "string"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "enum": [
+                  "openai",
+                  "kling"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "seconds": {
+            "default": 5,
+            "description": "视频时长（秒）",
+            "maximum": 10,
+            "minimum": 4,
+            "type": "integer"
+          },
+          "size": {
+            "default": "1280x720",
+            "enum": [
+              "1280x720",
+              "720x1280"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
       "description": "【完全访问】读取本机非凭据文件，返回文本行号与内容版本，二进制仅返回元数据。",
       "name": "host_read_file",
       "parameters": {
@@ -2929,6 +2997,22 @@
               "rejected"
             ],
             "type": "string"
+          },
+          "mention_roles": {
+            "description": "可选。指定需要立即收到此笔记的专家角色 ID（例如 web_engineer、artist）；仅在开启定向团队笔记投递时生效",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "mention_task_ids": {
+            "description": "可选。指定需要立即收到此笔记的同伴任务 ID（例如 art_hero）；仅在开启定向团队笔记投递时生效",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "type": "array"
           },
           "text": {
             "description": "简洁、可执行的一条笔记，写清涉及的文件或数值",
@@ -4895,16 +4979,13 @@
                   "type": "array"
                 },
                 "requires_capabilities": {
-                  "description": "本任务确实依赖的外部能力；程序化绘图/WebAudio/Three.js 不依赖这些服务",
+                  "description": "本任务确实依赖的外部能力（内置能力或 mcp:服务ID）；程序化绘图/WebAudio/Three.js 不依赖这些服务",
                   "items": {
-                    "enum": [
-                      "image",
-                      "model3d",
-                      "blender"
-                    ],
+                    "maxLength": 180,
+                    "minLength": 1,
                     "type": "string"
                   },
-                  "maxItems": 3,
+                  "maxItems": 20,
                   "type": "array"
                 },
                 "role": {

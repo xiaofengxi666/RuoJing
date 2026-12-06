@@ -1,5 +1,5 @@
 """Run-scoped choices for makers, generation services and engine-native production."""
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_serializer
 
 from ..capabilities import BROWSER_ENGINES, engineer_for
 from .adapters import get_runtime
@@ -29,6 +29,14 @@ class GenerationOptions(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     image: bool = True
     model3d: bool = True
+    sfx: bool | None = None
+    music: bool | None = None
+    tts: bool | None = None
+    video: bool | None = None
+
+    @model_serializer(mode="wrap")
+    def _compact(self, handler):
+        return {key: value for key, value in handler(self).items() if value is not None}
 
 
 def generation_allows_tool(options: dict | None, name: str) -> bool:
@@ -37,16 +45,34 @@ def generation_allows_tool(options: dict | None, name: str) -> bool:
         return options.get("image", True)
     if name in {"generate_3d_model", "rig_and_animate"}:
         return options.get("model3d", True)
+    if name == "generate_game_audio":
+        return not (options.get("sfx") is False and options.get("music") is False)
+    if name == "generate_speech":
+        return options.get("tts") is not False
+    if name == "generate_video":
+        return options.get("video") is not False
     return True
 
 
 def generation_prompt(options: dict | None) -> str:
     if options is None:
         return ""
-    return ("# 用户选择的生成能力\n"
-            f"AI 图片生成：{'允许按需使用' if options['image'] else '关闭，不调用图片生成服务'}。\n"
-            f"AI 3D 生成与云端绑骨：{'允许按需使用' if options['model3d'] else '关闭，不调用生成式 3D 或云端绑骨'}。\n"
-            "允许不代表服务已配置，使用前核对可用能力；关闭时使用已有资产或所选引擎的原生制作能力。")
+    lines = [
+        "# 用户选择的生成能力",
+        f"AI 图片生成：{'允许按需使用' if options.get('image', True) else '关闭，不调用图片生成服务'}。",
+        f"AI 3D 生成与云端绑骨：{'允许按需使用' if options.get('model3d', True) else '关闭，不调用生成式 3D 或云端绑骨'}。",
+    ]
+    extra = (
+        ("sfx", "AI 音效生成", "关闭，改用本地素材或程序化合成"),
+        ("music", "AI 音乐生成", "关闭，改用本地素材或程序化配乐"),
+        ("tts", "AI 语音合成", "关闭，不调用语音合成服务"),
+        ("video", "AI 视频生成", "关闭，不调用视频生成服务"),
+    )
+    for key, label, disabled_text in extra:
+        if key in options and options[key] is not None:
+            lines.append(f"{label}：{'允许按需使用' if options[key] else disabled_text}。")
+    lines.append("允许不代表服务已配置，使用前核对可用能力；关闭时使用已有资产或所选引擎的原生制作能力。")
+    return "\n".join(lines)
 
 
 AGENT_PROMPT = """你是若境的创作智能体。你独立完成用户需要的设计、资产、代码、调试与自测。
@@ -67,8 +93,10 @@ def creator_role(roles: dict[str, Role], engine: str) -> Role:
     sources = [engineer_for(engine), "artist", "modeler"]
     excluded = {"submit_plan", "delegate_task", "report_qa", "report_experience", "report_peer_review", "read_notes", "post_note"}
     tools = list(dict.fromkeys(tool for identity in sources for tool in roles[identity].tools if tool not in excluded))
-    if "sound_designer" in roles and "generate_speech" in roles["sound_designer"].tools and "generate_speech" not in tools:
-        tools.append("generate_speech")
+    if "sound_designer" in roles:
+        for tool in ("generate_speech", "generate_game_audio"):
+            if tool in roles["sound_designer"].tools and tool not in tools:
+                tools.append(tool)
     if engine == "web":
         tools.extend(tool for tool in ("search_game_assets", "import_game_asset", "generate_game_audio",
                                        "check_production_quality") if tool not in tools)

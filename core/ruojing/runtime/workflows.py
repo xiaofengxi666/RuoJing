@@ -2,10 +2,8 @@
 import re
 
 from ..acceptance import normalize_contract
-from ..capabilities import engineer_for
+from ..capabilities import CAPABILITY_LABELS, engineer_for
 from .production_routes import blender_criterion, blender_model_task, route_prompt
-
-CAPABILITY_LABELS = {"image": "图像生成", "model3d": "生成式 3D", "blender": "Blender", "music": "背景音乐生成", "sfx": "音效生成"}
 
 
 _WEB_PLANNING_SIGNALS = re.compile(

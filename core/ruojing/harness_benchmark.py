@@ -304,7 +304,8 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
     differences = {}
     for metric in ("success_rate", "regression_rate", "model_requests", "prompt_tokens", "completion_tokens", "total_tokens",
                    "cached_prompt_tokens", "uncached_prompt_tokens", "elapsed_seconds", "estimated_cost",
-                   "repair_rounds", "replans", "repeated_failures", "session_resumes", "agent_sessions",
+                   "repair_rounds", "replans", "repeated_failures", "session_resumes", "session_model_switches",
+                   "directed_notes_sent", "directed_notes_delivered", "agent_sessions",
                    "play_game_calls", "review_playtest_calls", "playtest_executions", "regression_reuses",
                    "wrap_up_reminders", "first_input_tokens", "discovery_rounds", "segments_passed"):
         a, b = (by_arm[arm].get(metric) for arm in ARMS)
@@ -343,7 +344,9 @@ def markdown(result, label="Harness"):
                   uncached_prompt_tokens="未缓存输入 Token", cached_prompt_tokens="缓存命中输入 Token",
                   completion_tokens="输出 Token", elapsed_seconds="总耗时（秒）", estimated_cost="估算费用",
                   agent_sessions="模型会话数", repair_rounds="修复轮数", replans="重新规划轮数",
-                  session_resumes="原会话续跑次数", repeated_failures="跨轮重复问题计数",
+                  session_resumes="原会话续跑次数", session_model_switches="原会话切模型次数",
+                  directed_notes_sent="定向团队笔记发送数", directed_notes_delivered="定向团队笔记实时送达数",
+                  repeated_failures="跨轮重复问题计数",
                   play_game_calls="试玩调用次数", review_playtest_calls="截图评审调用次数",
                   playtest_executions="运行内浏览器试玩次数", regression_reuses="跨任务回归复用次数",
                   wrap_up_reminders="收尾提醒次数",

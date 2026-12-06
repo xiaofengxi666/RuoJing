@@ -479,7 +479,7 @@ def estimate_cost(usage, complete, input_price, output_price, *, cached_tokens=N
 def run_observations(run, events):
     """Use published reports and started maker tasks, including superseded recovery work."""
     tools = Counter()
-    browser_runs = wrap_up_reminders = 0
+    browser_runs = wrap_up_reminders = directed_notes_delivered = 0
     regression_sources = Counter()
     first_reports = {}
     created = datetime.fromisoformat(run["created_at"])
@@ -494,6 +494,8 @@ def run_observations(run, events):
             regression_sources[data["source"]] += 1
         elif kind == "agent.budget" and data.get("kind") == "web_wrap_up":
             wrap_up_reminders += 1
+        elif kind == "agent.note_delivered":
+            directed_notes_delivered += int(data.get("count", 0) or 0)
         if kind == "producer.handoff_review" and data.get("status") == "advice" and data.get("findings"):
             sources = ["producer"]
         elif kind == "peer_review.report" and data.get("issues"):
@@ -525,6 +527,8 @@ def run_observations(run, events):
     return dict(play_game_calls=tools["play_game"], review_playtest_calls=tools["review_playtest"],
                 playtest_executions=browser_runs, regression_reuses=regression_sources["previous_task"],
                 regression_sources=dict(regression_sources), stage_usage=stages, wrap_up_reminders=wrap_up_reminders,
+                directed_notes_sent=sum(bool(item.get("mentions")) for item in run.get("notes", [])),
+                directed_notes_delivered=directed_notes_delivered,
                 handoff_metrics=dict(first_reports=first_reports, review_count=len(reviews),
                     rework_tasks=len(rework), rework_task_ids=rework,
                     advisory_tokens=sum(costs) if all(type(cost) is int and cost >= 0 for cost in costs) else None))
@@ -538,7 +542,9 @@ def _rollup(rows):
     completion_tokens = sum(r["usage"].get("completion_tokens", 0) for r in usage_rows) if len(usage_rows) == len(rows) and rows else None
     total_tokens = (prompt_tokens + completion_tokens) if prompt_tokens is not None and completion_tokens is not None else None
     recovery = {name: sum(r[name] for r in rows) if rows and all(type(r.get(name)) is int and r[name] >= 0 for r in rows)
-                else None for name in ("repair_rounds", "replans", "repeated_failures", "session_resumes", "agent_sessions",
+                else None for name in ("repair_rounds", "replans", "repeated_failures", "session_resumes",
+                                       "session_model_switches", "directed_notes_sent", "directed_notes_delivered",
+                                       "agent_sessions",
                                        "play_game_calls", "review_playtest_calls", "playtest_executions", "regression_reuses",
                                        "wrap_up_reminders", "discovery_rounds", "first_input_tokens", "segments_passed")}
     # 服务商未逐次报告缓存命中时保持未知，不把缺失当作零命中。
@@ -739,6 +745,7 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         record.update(repair_rounds=run.get("recovery", {}).get("fixes", 0),
                       replans=run.get("recovery", {}).get("replans", 0),
                       session_resumes=run.get("recovery", {}).get("session_resumes", 0),
+                      session_model_switches=run.get("recovery", {}).get("session_model_switches", 0),
                       agent_sessions=len(run.get("session_model_calls", {})),
                       repeated_failures=failures["repeated_across_rounds"])
         reviews = [task for task in run["tasks"] if task.get("peer_review")]

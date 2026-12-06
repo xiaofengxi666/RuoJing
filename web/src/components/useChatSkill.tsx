@@ -2,6 +2,7 @@ import { Blocks, RefreshCw, X } from 'lucide-react'
 import type { Role, SkillInputValues } from '../types'
 import { engineerFor } from '../ui'
 import { prepareSkillInputs, selectSkill } from '../skill-inputs'
+import { CapabilityBadges } from './CapabilityBindings'
 import type { PlusEntry } from './ComposerPlusMenu'
 import SkillParameterFields from './SkillParameterFields'
 import { useComposerSkills } from './useComposerSkills'
@@ -32,8 +33,9 @@ export function useChatSkill(projectId: string, engine: string, role: Role | und
     <div className="composer-skill"><span className="skill-tag"><Blocks size={14}/>{skill?.name ?? draft.skill_id}
       <button type="button" disabled={disabled} aria-label="移除所选技能" onClick={() => change()}><X size={12}/></button>
     </span></div>
+    {!!skill?.capabilities?.length && <CapabilityBadges capabilities={skill.capabilities}/>}
     {issue && <p className="home-skill-issue" role="status">{issue}</p>}
     {skill && <SkillParameterFields skill={skill} draft={draft} disabled={disabled} onChange={change}/>}
   </>
-  return { entry, fields, issue, skill_ids: prepared.skill_ids, skill_inputs: prepared.skill_inputs }
+  return { entry, fields, issue, skill, skill_ids: prepared.skill_ids, skill_inputs: prepared.skill_inputs }
 }

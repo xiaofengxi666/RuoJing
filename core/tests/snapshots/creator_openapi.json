@@ -5108,6 +5108,50 @@
             "default": true,
             "title": "Model3D",
             "type": "boolean"
+          },
+          "music": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Music"
+          },
+          "sfx": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sfx"
+          },
+          "tts": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tts"
+          },
+          "video": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video"
           }
         },
         "title": "GenerationOptions",
@@ -8200,6 +8244,203 @@
         "title": "RecommendEffectsIn",
         "type": "object"
       },
+      "RecordedBaselineIn": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "default": "desktop",
+            "enum": [
+              "desktop",
+              "mobile"
+            ],
+            "title": "Device",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/RecordedEvent"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Events",
+            "type": "array"
+          },
+          "expect": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Expectation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "final_state": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final State"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "maximum": 1200.0,
+                "minimum": 320.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "initial_state": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initial State"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 2,
+            "title": "Name",
+            "type": "string"
+          },
+          "replace_expected_revision": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replace Expected Revision"
+          },
+          "replace_id": {
+            "anyOf": [
+              {
+                "pattern": "^base_[a-f0-9]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replace Id"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "maximum": 1920.0,
+                "minimum": 320.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "name",
+          "expected_revision",
+          "events"
+        ],
+        "title": "RecordedBaselineIn",
+        "type": "object"
+      },
+      "RecordedEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": "",
+            "maxLength": 32,
+            "title": "Code",
+            "type": "string"
+          },
+          "duration_ms": {
+            "default": 150,
+            "maximum": 5000.0,
+            "minimum": 0.0,
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "key",
+              "click",
+              "touch",
+              "wait"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "selector": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Selector",
+            "type": "string"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "t": {
+            "default": 0,
+            "maximum": 3600000.0,
+            "minimum": 0.0,
+            "title": "T",
+            "type": "number"
+          },
+          "x": {
+            "default": 0,
+            "maximum": 1920.0,
+            "minimum": 0.0,
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "default": 0,
+            "maximum": 1200.0,
+            "minimum": 0.0,
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "RecordedEvent",
+        "type": "object"
+      },
       "RedQueueGroup": {
         "additionalProperties": false,
         "properties": {
@@ -9486,6 +9727,34 @@
         "title": "Selection",
         "type": "object"
       },
+      "SkillCapability": {
+        "additionalProperties": false,
+        "description": "Skill 声明融合的外部 API 能力；支持内置能力与 mcp:服务(/工具)，不保存厂商密钥或私密地址。",
+        "properties": {
+          "fallback": {
+            "default": "",
+            "maxLength": 240,
+            "title": "Fallback",
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 180,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "required": {
+            "default": false,
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "SkillCapability",
+        "type": "object"
+      },
       "SkillFormInput": {
         "additionalProperties": false,
         "properties": {
@@ -9568,6 +9837,14 @@
             ],
             "title": "Activation",
             "type": "string"
+          },
+          "capabilities": {
+            "items": {
+              "$ref": "#/components/schemas/SkillCapability"
+            },
+            "maxItems": 20,
+            "title": "Capabilities",
+            "type": "array"
           },
           "description": {
             "maxLength": 300,
@@ -10670,6 +10947,16 @@
       "TeamInput": {
         "additionalProperties": false,
         "properties": {
+          "capabilities": {
+            "items": {
+              "maxLength": 180,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Capabilities",
+            "type": "array"
+          },
           "description": {
             "maxLength": 300,
             "minLength": 1,
@@ -11918,6 +12205,14 @@
             ],
             "title": "Activation",
             "type": "string"
+          },
+          "capabilities": {
+            "items": {
+              "$ref": "#/components/schemas/SkillCapability"
+            },
+            "maxItems": 20,
+            "title": "Capabilities",
+            "type": "array"
           },
           "description": {
             "maxLength": 300,
@@ -19791,6 +20086,49 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/playtest-baselines/record": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordedBaselineIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
             "content": {
               "application/json": {
                 "schema": {}

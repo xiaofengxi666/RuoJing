@@ -2676,6 +2676,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{pid}/playtest-baselines/record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Baseline */
+        post: operations["record_baseline_api_projects__pid__playtest_baselines_record_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{pid}/playtest-regression": {
         parameters: {
             query?: never;
@@ -6743,6 +6760,14 @@ export interface components {
              * @default true
              */
             model3d?: boolean;
+            /** Music */
+            music?: boolean | null;
+            /** Sfx */
+            sfx?: boolean | null;
+            /** Tts */
+            tts?: boolean | null;
+            /** Video */
+            video?: boolean | null;
         };
         /** HeatmapCell */
         HeatmapCell: {
@@ -7897,6 +7922,80 @@ export interface components {
             /** Project Id */
             project_id?: string | null;
         };
+        /** RecordedBaselineIn */
+        RecordedBaselineIn: {
+            /**
+             * Device
+             * @default desktop
+             * @enum {string}
+             */
+            device?: "desktop" | "mobile";
+            /** Events */
+            events: components["schemas"]["RecordedEvent"][];
+            expect?: components["schemas"]["Expectation"] | null;
+            /** Expected Revision */
+            expected_revision: string;
+            /** Final State */
+            final_state?: {
+                [key: string]: unknown;
+            } | null;
+            /** Height */
+            height?: number | null;
+            /** Initial State */
+            initial_state?: {
+                [key: string]: unknown;
+            } | null;
+            /** Name */
+            name: string;
+            /** Replace Expected Revision */
+            replace_expected_revision?: number | null;
+            /** Replace Id */
+            replace_id?: string | null;
+            /** Width */
+            width?: number | null;
+        };
+        /** RecordedEvent */
+        RecordedEvent: {
+            /**
+             * Code
+             * @default
+             */
+            code?: string;
+            /**
+             * Duration Ms
+             * @default 150
+             */
+            duration_ms?: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "key" | "click" | "touch" | "wait";
+            /**
+             * Selector
+             * @default
+             */
+            selector?: string;
+            /** State */
+            state?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * T
+             * @default 0
+             */
+            t?: number;
+            /**
+             * X
+             * @default 0
+             */
+            x?: number;
+            /**
+             * Y
+             * @default 0
+             */
+            y?: number;
+        };
         /** RedQueueGroup */
         RedQueueGroup: {
             /** Assigned Role */
@@ -8416,6 +8515,24 @@ export interface components {
             /** Version */
             version: string;
         };
+        /**
+         * SkillCapability
+         * @description Skill 声明融合的外部 API 能力；支持内置能力与 mcp:服务(/工具)，不保存厂商密钥或私密地址。
+         */
+        SkillCapability: {
+            /**
+             * Fallback
+             * @default
+             */
+            fallback?: string;
+            /** Id */
+            id: string;
+            /**
+             * Required
+             * @default false
+             */
+            required?: boolean;
+        };
         /** SkillFormInput */
         SkillFormInput: {
             /** Skill Id */
@@ -8448,6 +8565,8 @@ export interface components {
              * @enum {string}
              */
             activation?: "always" | "on_demand";
+            /** Capabilities */
+            capabilities?: components["schemas"]["SkillCapability"][];
             /** Description */
             description: string;
             /**
@@ -8812,6 +8931,8 @@ export interface components {
         };
         /** TeamInput */
         TeamInput: {
+            /** Capabilities */
+            capabilities?: string[];
             /** Description */
             description: string;
             /**
@@ -9223,6 +9344,8 @@ export interface components {
              * @enum {string}
              */
             activation?: "always" | "on_demand";
+            /** Capabilities */
+            capabilities?: components["schemas"]["SkillCapability"][];
             /** Description */
             description: string;
             /**
@@ -15439,6 +15562,41 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_baseline_api_projects__pid__playtest_baselines_record_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordedBaselineIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -86,6 +86,6 @@ func load_sheet(json_path: String) -> Dictionary:
 ]}
 ```
 
-可用 `expect.node` 指定相对主场景的节点路径。执行 `engine_validate` 后检查各步断言和运行时错误。未配置步骤的工程只检查主场景启动。
+可用 `expect.node` 指定相对主场景的节点路径；步骤也支持可选 `hold_frames`（按住帧数）、`wait_frames`（等待帧数）、`click: {"x": ..., "y": ...}` 与 `capture`（在有渲染视口时保存 PNG 截帧）。执行 `engine_validate` 后检查各步断言和运行时错误；未配置步骤的工程只检查主场景启动。如需浏览器交互与视觉评审，先用 `engine_export(target="web")` 导出 `build/web/index.html`（导出失败时会自动清理陈旧产物），再对其调用 `play_game` 与 `review_playtest`。
 
 写完后调用 `engine_validate`（headless 导入 + 运行），根据报错修改直到通过；不确定的 API 用 `lookup_api`（例如 `CharacterBody2D`、`Tween.tween_property`）查询本地 Godot 文档。

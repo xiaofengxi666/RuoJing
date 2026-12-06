@@ -19,9 +19,12 @@ from .builtin_skills import BUILTIN_SKILLS
 from .events import now
 from .storage import FileConflictError, new_id
 from .retrieval import rank
-from .capabilities import TeamInput, MCPInput, BROWSER_ENGINES, ENGINE_IDS, ROLE_IDS, engineer_for
+from .capabilities import (BROWSER_ENGINES, ENGINE_IDS, MAX_CAPABILITY_BINDINGS, MCPInput, ROLE_IDS,
+                           SkillCapability, TeamInput, engineer_for)
+from .capability_status import capability_availability, mcp_capability_metadata
 from .skillpacks import SKILL_PRESETS, pack_skills
-from .skill_context import catalog_prompt, ranked_skills, select_catalog, skill_section
+from .skill_context import (catalog_prompt, ranked_skills, select_catalog,
+                            skill_capability_summary, skill_prompt_block, skill_section)
 from .skill_parameters import SkillParameter
 ENGINEER_ROLES = {"godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer"}
 BLENDER_MCP_ID = "mcp-blender"
@@ -48,6 +51,7 @@ class SkillInput(BaseModel):
     # always：每次任务整段注入（适合必须遵守的规则）；on_demand：列入目录，由专家按需加载。
     activation: Literal["always", "on_demand"] = "on_demand"
     parameters: list[SkillParameter] = Field(default_factory=list, max_length=12)
+    capabilities: list[SkillCapability] = Field(default_factory=list, max_length=MAX_CAPABILITY_BINDINGS)
     expected_version: int | None = Field(None, ge=1)
 
     @field_validator("parameters")
@@ -55,6 +59,13 @@ class SkillInput(BaseModel):
     def distinct_parameters(cls, value):
         if len({field.key for field in value}) != len(value):
             raise ValueError("技能参数的名称不能重复")
+        return value
+
+    @field_validator("capabilities")
+    @classmethod
+    def distinct_capabilities(cls, value):
+        if len({entry.id for entry in value}) != len(value):
+            raise ValueError("技能融合的外部 API 能力不能重复")
         return value
 
     @field_validator("roles", "engines")
@@ -745,7 +756,7 @@ class Library:
     def snapshot(self, project: dict, prompt: str, settings, skill_ids: list[str] | None = None,
                  role: str | None = None, knowledge_enabled: bool = True, workspace: dict | None = None,
                  *, team_roles: list[str] | None = None, project_rules: dict | None = None,
-                 team_skills: list[dict] | None = None):
+                 team_skills: list[dict] | None = None, blender_available: bool = False):
         available = self.skills_for(workspace)
         policy = workspace["policy"] if workspace else {}
         if skill_ids is None:
@@ -844,6 +855,9 @@ class Library:
                         knowledge_enabled=knowledge_enabled,
                         knowledge_catalog=knowledge_catalog,
                         knowledge_index=knowledge_index,
+                        capabilities=capability_availability(settings, blender_available=blender_available,
+                                                             library=self, workspace=workspace),
+                        mcp_capabilities=mcp_capability_metadata(self, workspace=workspace),
                         omitted_knowledge=len(candidates) - len(knowledge) - len(knowledge_catalog),
                         omitted_skills=len(skills) - len(selected))
         if catalog is not None:
@@ -919,10 +933,12 @@ def pinned_chars(snapshot: dict, role: str) -> int:
     return sum(len(item["instructions"]) for item in snapshot.get("skills", []) if not item["roles"] or role in item["roles"])
 
 
-def planning_skill_prompt(snapshot: dict, roles: list[str], query: str) -> str:
+def planning_skill_prompt(snapshot: dict, roles: list[str], query: str, *, generation_options: dict | None = None) -> str:
     """Show the producer methods its makers can receive, without injecting another role's instructions."""
     pinned = {item["id"] for item in snapshot.get("skills", [])}
     remaining = {role: SKILL_BUDGET - pinned_chars(snapshot, role) for role in roles}
+    capabilities = snapshot.get("capabilities")
+    mcp_capabilities = snapshot.get("mcp_capabilities")
     candidates, recipients = [], {}
     for item in [*snapshot.get("skills", []), *snapshot.get("skill_catalog", [])]:
         eligible = [role for role, budget in remaining.items() if (not item["roles"] or role in item["roles"])
@@ -940,21 +956,27 @@ def planning_skill_prompt(snapshot: dict, roles: list[str], query: str) -> str:
         identity = item["id"]
         delivery = "随任务提供" if identity in pinned else "按需可读"
         name = " ".join(item["name"].split())
-        lines.append(f"- {identity}（{name}，{delivery}）→ {', '.join(recipients[identity])}。{digest(item['description'], 64)}")
+        cap_note = skill_capability_summary(item, capabilities, generation_options, mcp_capabilities)
+        lines.append(f"- {identity}（{name}，{delivery}）→ {', '.join(recipients[identity])}。{digest(item['description'], 64)}"
+                     + (f" {cap_note}" if cap_note else ""))
     return "\n".join(lines)
 
 
-def context_prompt(snapshot: dict, role: str, *, query: str = "", skill_ids: list[str] | None = None) -> str:
+def context_prompt(snapshot: dict, role: str, *, query: str = "", skill_ids: list[str] | None = None,
+                   generation_options: dict | None = None) -> str:
     parts = []
+    capabilities = snapshot.get("capabilities")
+    mcp_capabilities = snapshot.get("mcp_capabilities")
     for skill in snapshot.get("skills", []):
         if not skill["roles"] or role in skill["roles"]:
-            parts.append(skill_section(skill))
+            parts.append(skill_prompt_block(skill, capabilities, generation_options, mcp_capabilities))
     catalog = catalog_for(snapshot, role)
     if skill_ids is not None:
         allowed = set(skill_ids)
         catalog = [item for item in catalog if item['id'] in allowed]
     if catalog:
-        parts.append(catalog_prompt(catalog, query))
+        parts.append(catalog_prompt(catalog, query, capabilities=capabilities,
+                                    generation_options=generation_options, mcp_capabilities=mcp_capabilities))
     if snapshot.get("memories"):
         parts.append("## 长期记忆\n" + "\n".join(f"- {item['text']}" for item in snapshot["memories"]))
     for item in snapshot.get("knowledge", []):

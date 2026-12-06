@@ -76,7 +76,7 @@ Web 计划可以声明 `method: visual_review` 的验收项，并在 `acceptance
 
 同一份证据最多成功评审六次；重评不会因未再次提到某问题就删除它。视觉模型只有复查原问题截图、给出明确证据理由后才可驳回，原始问题和历次结论保留。修复后需要新版本试玩和新截图；当前界面可选择上一轮相同设备、场景、步骤与种子的画面进行前后对照。没有同标签画面时显示无法对照，不随意配对。
 
-体验报告的 `visual_ledger` 保存问题独立状态（open、fixed、dismissed）、原始证据及处置理由；下轮任务的 `visual_obligations` 固定待复验项，恢复运行时继续使用这份清单。视觉评审同时附上原图与新图，须逐项返回 `resolutions: [{issue_id, frame, reason}]`，且新截图来自同设备、同场景、同标签及同操作步骤。旧记录没有步骤序号时只允许唯一标签匹配。空问题列表、换设备或漏看原图均不能关闭问题；同任务中修复验证后再次改版，也会恢复为待复验。
+体验报告的 `visual_ledger` 保存问题独立状态（open、fixed、dismissed）、原始证据及处置理由；下轮任务的 `visual_obligations` 固定待复验项，恢复运行时继续使用这份清单。视觉评审以中性的“早期记录对照画面”附入原图与当前图，避免向视觉模型暗示已修复；模型优先按三态事实返回 `issue_observations: [{issue_id, observed: still_there|gone|not_exercised, frame, reason}]`（同时兼容旧字段 `resolutions`），运行时再结合修复轮实际改动记录由代码合成 `recheck_verdicts` 五态结论（`fixed`、`fixed_incidentally`、`failed`、`not_attempted`、`unobserved`），未回应项一律计为 `not_exercised` 保留待复验。确认消失仍要求新截图来自新工程版本、同设备、同场景、同标签及同操作步骤；旧记录没有步骤序号时只允许唯一标签匹配。评审提示同时包含抗 1–2 帧时序偏移说明，并附入零模型调用的工程静态客观事实（未引用磁盘资产、几何图元与外部资产绘制调用计数，保存在 `visual_review.static_facts`）；另在 `visual_diff.py` 提供 `128×72` 灰度 MAD 预筛工具（`frame_mad` / `screen_frame_pairs`）用于过滤重放噪声。空问题列表、换设备或漏看原图均不能关闭问题；同任务中修复验证后再次改版，也会恢复为待复验。
 
 验收前、QA 判断和最终交付时都会复核原始图片及对照面板展示副本的哈希；评审过程中发生内容变化不会保存有效结论。仅对图片内容和版本提供这些校验，不保证视觉模型判断完全正确。
 

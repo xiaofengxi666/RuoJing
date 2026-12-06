@@ -158,6 +158,10 @@ class GodotEngine(Engine):
     def asset_reference(self, relative: str) -> str:
         return "res://" + relative
 
+    def browser(self) -> str | None:
+        from .web import WebEngine
+        return WebEngine(self.settings).browser()
+
     def preview_path(self, game_dir: Path) -> str | None:
         return "build/web/index.html" if (game_dir / "build/web/index.html").is_file() else None
 
@@ -224,14 +228,95 @@ class GodotEngine(Engine):
         presets = game_dir / "export_presets.cfg"
         if not presets.is_file() or f'name="{preset}"' not in presets.read_text("utf-8"):
             presets.write_text(EXPORT_PRESETS, "utf-8")
+        # Clear stale export files for this target before exporting so a failed or
+        # partial export can never leave an older build/web/index.html behind.
+        _clean_stale_export(game_dir, output)
         (game_dir / output).parent.mkdir(parents=True, exist_ok=True)
         await self._import(exe, game_dir)
         code, log = await run_process([exe, "--headless", "--path", str(game_dir), "--export-release", preset, output],
                                       timeout=900)
         ok = code == 0 and (game_dir / output).is_file()
+        if not ok:
+            _clean_stale_export(game_dir, output)
         if not ok and "template" in log.lower():
             log += "\n提示：缺少导出模板。请在 Godot 编辑器 → 编辑器 → 管理导出模板 中下载与编辑器版本一致的模板。"
         return BuildResult(ok, "export", log[-8000:], [output] if ok else [])
+
+    async def capture_frames(self, game_dir: Path, output_dir: Path, *, allow_window: bool = False) -> BuildResult:
+        """Run ruojing-playtest.json and capture viewport PNGs when a renderer is available.
+
+        Never fabricates frames: headless mode honestly reports capture_unavailable so callers
+        can fall back to exported Web playtest (`build/web/index.html`) or desktop rendering.
+        """
+        if not (game_dir / "project.godot").is_file():
+            return BuildResult(False, "capture", "缺少 project.godot", details={"available": False, "captures": []})
+        scenario = game_dir / "ruojing-playtest.json"
+        if not scenario.is_file() or scenario.is_symlink():
+            return BuildResult(
+                False, "capture",
+                "缺少 ruojing-playtest.json，无法执行 Godot 场景截帧；也可导出 build/web/index.html 后用 play_game 截帧。",
+                details={"available": False, "captures": [], "limitation": "missing_playtest_scenario"},
+            )
+        exe = self._require()
+        output_dir.mkdir(parents=True, exist_ok=True)
+        runner = Path(__file__).with_name("scripts") / "godot_playtest.gd"
+        with tempfile.TemporaryDirectory(prefix="ruojing-godot-cap-") as profile:
+            env = dict(
+                APPDATA=profile, LOCALAPPDATA=profile, HOME=profile, XDG_DATA_HOME=profile,
+                XDG_CONFIG_HOME=profile, XDG_CACHE_HOME=profile,
+                RUOJING_GODOT_CAPTURE_DIR=str(output_dir),
+            )
+            import_code, import_log = await self._import(exe, game_dir, env=env)
+            errors = [line for line in error_lines(import_log) if not BENIGN.search(line)]
+            if import_code != 0 or errors:
+                return BuildResult(
+                    False, "capture",
+                    "Godot 导入失败。\n" + "\n".join(errors) + "\n" + import_log[-4000:],
+                    details={"available": False, "captures": [], "limitation": "import_failed"},
+                )
+            command = [exe]
+            if not allow_window:
+                command.append("--headless")
+            command.extend(["--path", str(game_dir), "--fixed-fps", "60", "--script", str(runner), "--quit-after", "20000"])
+            code, log = await run_process(command, env=env, timeout=120)
+        errors = [line for line in error_lines(log) if not BENIGN.search(line)]
+        passed = code == 0 and not errors and "RUOJING_PLAYTEST_PASSED" in log.splitlines()
+        unavailable_reason = ""
+        captures: list[dict] = []
+        for line in log.splitlines():
+            if line.startswith("RUOJING_GODOT_CAPTURE_UNAVAILABLE:"):
+                unavailable_reason = line.split(":", 1)[1].strip() or "renderer_unavailable"
+            elif line.startswith("RUOJING_GODOT_CAPTURES="):
+                try:
+                    raw = json.loads(line.split("=", 1)[1])
+                except json.JSONDecodeError:
+                    raw = []
+                if isinstance(raw, list):
+                    for item in raw:
+                        if not isinstance(item, dict) or not isinstance(item.get("file"), str):
+                            continue
+                        path = output_dir / item["file"]
+                        if path.is_file() and path.stat().st_size > 0:
+                            captures.append({
+                                "file": item["file"],
+                                "label": str(item.get("label") or ""),
+                                "step_index": item.get("step_index"),
+                            })
+        if captures:
+            return BuildResult(
+                passed, "capture",
+                f"Godot 视口截帧完成：已保存 {len(captures)} 张 PNG。",
+                artifacts=[c["file"] for c in captures],
+                details={"available": True, "captures": captures},
+            )
+        limitation = unavailable_reason or ("headless_no_renderer" if not allow_window else "no_frames_captured")
+        note = ("当前 Godot 运行在无头模式（无渲染视口），未能抓取真实画面；可传 allow_window=True 或导出 build/web/index.html 后通过 play_game 进行视觉验收。"
+                if "headless" in limitation else f"Godot 未能抓取渲染画面（{limitation}）。")
+        return BuildResult(
+            False, "capture",
+            note + ("\n" + "\n".join(errors) if errors else ""),
+            details={"available": False, "captures": [], "limitation": limitation, "playtest_passed": passed},
+        )
 
     def lookup_api(self, query: str) -> str:
         source = source_dir(self.settings, "engines.godot_source", "RUOJING_GODOT_SOURCE")
@@ -259,6 +344,33 @@ class GodotEngine(Engine):
         if hits:
             lines.append(f"包含成员 {query} 的类：" + ", ".join(hits) + "（用 类名.成员 查询详情）")
         return "\n".join(lines) or f"没有找到与 {query} 相关的 Godot API。"
+
+
+def _clean_stale_export(game_dir: Path, output: str) -> int:
+    """Remove stale Godot export artifacts for `output` (e.g. build/web/index.*), keeping unrelated user files."""
+    build_root = game_dir / "build"
+    if not build_root.exists() or build_root.is_symlink():
+        return 0
+    target = game_dir / output
+    folder = target.parent
+    if not folder.exists() or folder.is_symlink() or not folder.is_dir():
+        return 0
+    try:
+        folder.resolve().relative_to(build_root.resolve())
+    except ValueError:
+        return 0
+    stem_prefix = target.stem + "."
+    removed = 0
+    for child in list(folder.iterdir()):
+        if child.is_symlink() or not child.is_file():
+            continue
+        if child.name == target.name or child.name.startswith(stem_prefix):
+            try:
+                child.unlink()
+                removed += 1
+            except OSError:
+                pass
+    return removed
 
 
 def _summarize(errors: list[str], import_log: str, run_log: str) -> str:

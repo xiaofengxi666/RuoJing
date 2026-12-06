@@ -3,6 +3,9 @@ Text is assembled from the run snapshot and the frozen harness; nothing here cha
 import json
 
 from ..acceptance import contract_hash, contract_prompt
+from ..capabilities import CAPABILITY_SPEC_MAP, CAPABILITY_SPECS, parse_mcp_capability
+from ..capability_status import capability_is_available
+from ..code_view import load_project_map_notes, merge_project_map, render_project_map, scan_project_map
 from ..conversations import conversation_prompt
 from ..iteration import iteration_prompt
 from ..library import context_prompt, planning_skill_prompt
@@ -15,7 +18,7 @@ from .agent_delivery import game_contract
 from .failures import brief as failure_brief
 from .handoff import task_handoff
 from .handoff_review import handoff_advice
-from .inbox import steering_text
+from .inbox import note_targets_task, steering_text
 from .harness import ENGINE_ROLES
 from .production_routes import route_allows_tool, route_prompt
 from .creation_policy import assignable_experts, generation_allows_tool, generation_prompt, selected_roles
@@ -27,6 +30,8 @@ from .workflows import CAPABILITY_LABELS
 ASSET_KIND_LABEL = {"image": "图片", "model": "3D 模型", "audio": "音频", "file": "资料"}
 PROGRESS_LIMIT = 400  # 非直接上游的已完成任务只给摘要
 NOTES_IN_BRIEF = 20
+CODE_MAP_ROLES = frozenset({"web_engineer", "godot_engineer", "engine_engineer", "dsl_engineer",
+                            "vfx_engineer", "motion_designer", "agent"})
 
 
 def system_prompt(team, role, project: dict, run: dict | None = None, *, task: dict | None = None,
@@ -48,9 +53,19 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
     if role.id == "producer":
         query = planning_focus or query
         dynamic.append(roster(team, project, run, query=query))
-        dynamic.append("# 外部能力配置（不代表服务健康）\n" + "\n".join(
-            f"- {name}（{label}）：{'已配置' if team._capability_available(name) else '未配置'}"
-            for name, label in CAPABILITY_LABELS.items()) +
+        cap_lines = [
+            f"- {spec['id']}（{spec['label']}，默认专家：{', '.join(spec['roles'])}，工具：{', '.join(spec['tools'][:3])}）："
+            f"{'已配置' if team._capability_available(spec['id']) else '未配置'}"
+            for spec in CAPABILITY_SPECS
+        ]
+        mcp_caps = ((run or {}).get("context") or {}).get("mcp_capabilities") or {}
+        for cid, meta in mcp_caps.items():
+            if not meta.get("enabled"):
+                continue
+            owners = ", ".join(meta["roles"]) if meta.get("roles") else "全部专家"
+            status = "已配置（本项目可用）" if meta.get("workspace_enabled") else "已启用（本项目未开启共享 MCP）"
+            cap_lines.append(f"- {cid}（MCP · {meta['name']}，适用专家：{owners}，工具：mcp_list_tools, mcp_call_tool）：{status}")
+        dynamic.append("# 外部能力配置（不代表服务健康）\n" + "\n".join(cap_lines) +
             "\n只为确实需要外部服务的任务填写 requires_capabilities。非必需资产可设 optional=true，"
             "必须写明 fallback 让下游继续；必需成果、实现和验收不能标可选。程序化绘图、Three.js 建模与 WebAudio 不依赖生成服务。")
         from ..capability_status import planning_status
@@ -100,7 +115,8 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
         if not run.get("character_stage"):
             dynamic.append(iteration_prompt(run))
         dynamic.append(context_prompt(task_context(run, (task or {}).get("id")), role.id, query=query,
-                                      skill_ids=(task or {}).get("skill_ids") or None))
+                                      skill_ids=(task or {}).get("skill_ids") or None,
+                                      generation_options=run.get("generation_options")))
         dynamic.append(memory_prompt(run.get("context", {}).get("project_memories", [])))
         if role.id == "producer" and any(m["kind"] == "decision" for m in run.get("context", {}).get("project_memories", [])):
             dynamic.append("用户要改动历史决定时，核对引用它的任务、文件和验收项。在计划中说明为何涉及这些岗位、"
@@ -111,6 +127,40 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
             dynamic.append(f"# 自定义专家团：{profile['name']}\n{profile['description']}\n"
                            f"协作要求：{profile['instructions']}\n"
                            "只向以下成员分配任务：" + ", ".join(member["role"] for member in profile["members"]))
+            if team_caps := profile.get("capabilities"):
+                cap_state = run.get("context", {}).get("capabilities") or {}
+                mcp_caps = run.get("context", {}).get("mcp_capabilities") or {}
+                options = run.get("generation_options") or {}
+                cap_lines = ["# 团队融合的外部 API 能力"]
+                for cid in team_caps:
+                    if spec := CAPABILITY_SPEC_MAP.get(cid):
+                        tools = "、".join(spec["tools"])
+                        owners = "、".join(spec["roles"])
+                        if options.get(cid) is False:
+                            state = f"本次已被用户关闭，请改用降级方案：{spec['fallback']}"
+                        elif cap_state.get(cid, team._capability_available(cid)):
+                            state = f"已配置，可由负责专家（{owners}）调用 {tools} 产出真实资产"
+                        else:
+                            state = f"未配置，请明确说明缺口或采用降级方案：{spec['fallback']}"
+                        cap_lines.append(f"- {spec['label']}（{cid}）：{state}。")
+                    elif (parsed := parse_mcp_capability(cid)) is not None:
+                        server_id, tool = parsed
+                        meta = mcp_caps.get(f"mcp:{server_id}")
+                        name = meta["name"] if meta else server_id
+                        label = f"MCP · {name}/{tool}" if tool else f"MCP · {name}"
+                        owners = "、".join(meta["roles"]) if meta and meta.get("roles") else "团队成员"
+                        call_hint = (
+                            f'先用 mcp_list_tools(server_id="{server_id}") 查看参数，再调用 mcp_call_tool(server_id="{server_id}", name="{tool}")'
+                            if tool else f'用 mcp_list_tools(server_id="{server_id}") 与 mcp_call_tool(server_id="{server_id}", ...) 调用'
+                        )
+                        if capability_is_available(cap_state, cid):
+                            state = f"已配置且本项目可用，可由授权专家（{owners}）{call_hint}"
+                        elif meta and meta.get("enabled") and not meta.get("workspace_enabled"):
+                            state = "已在扩展中心启用，但当前项目工作空间未开启共享 MCP，请说明缺口或采用内置降级方案"
+                        else:
+                            state = "未在扩展中心配置或未启用，请说明缺口或采用内置降级方案"
+                        cap_lines.append(f"- {label}（{cid}）：{state}。")
+                dynamic.append("\n".join(cap_lines))
             member = next((member for member in profile["members"] if member["role"] == role.id), None)
             if member and member["instructions"]:
                 dynamic.append("# 本团队对你的补充要求\n" + member["instructions"])
@@ -154,7 +204,7 @@ def roster(team, project: dict, run: dict | None, *, query: str | None = None) -
     role_ids = [expert.id for expert in experts]
     if query is None:
         query = state.get("prompt", "")
-    if methods := planning_skill_prompt(context, role_ids, query):
+    if methods := planning_skill_prompt(context, role_ids, query, generation_options=state.get("generation_options")):
         roster += "\n\n" + methods
     if "modeler" in role_ids:
         roster += "\n\n" + team.services.animation_pipeline_status()
@@ -191,6 +241,17 @@ def task_brief(team, run: dict, task: dict) -> str:
             text.append(steering_text(item))
     if task.get("failure_ids") and (evidence := failure_brief(run, task)):
         text.append(evidence)
+    if (task.get("role") in CODE_MAP_ROLES
+            and (task.get("recovery_round") or task.get("failure_ids") or task.get("review_history") or run.get("goal_mode"))):
+        try:
+            root = team.services.storage.game_dir(run["project_id"])
+            skeleton = scan_project_map(root)
+            if skeleton["symbol_count"] > 0:
+                saved = load_project_map_notes(team.services.storage, run["project_id"], run["id"]) if run.get("id") else {}
+                if code_map := render_project_map(merge_project_map(skeleton, saved)):
+                    text.append(code_map)
+        except (OSError, ValueError):
+            pass
     if task.get("required_artifacts"):
         text.append("# 必须存在的产出文件\n" + "\n".join(task["required_artifacts"]))
     if task.get("owned_files"):
@@ -225,10 +286,26 @@ def task_brief(team, run: dict, task: dict) -> str:
                 f"- {team._roles(run)[t['role']].name}·{t['title']}：{t['result'][:PROGRESS_LIMIT]}"
                 + (f"（产出：{', '.join(t['artifacts'][:10])}）" if t["artifacts"] else "") for t in others))
         notes = run.get("notes", [])[-NOTES_IN_BRIEF:]
-        text.append("# 团队笔记\n" + (format_notes(notes, team._roles(run), run["id"]) if notes else "暂无。")
-                    + "\n工作中用 read_notes 查看并行同伴的最新笔记。确定了其他专家需要遵守的文件归属、接口、"
-                      "数值或风格，或遇到会影响他人的问题时，用 post_note 记录。重要决定附上 files 和 criterion_ids。"
-                      "实际采用已有决定时，用 handoff 引用 decision_ids，写明用在哪个关卡或文件、如何验收。")
+        directed = bool((run.get("runtime_settings") or {}).get("directed_team_notes"))
+        note_guidance = ("\n工作中用 read_notes 查看并行同伴的最新笔记。确定了其他专家需要遵守的文件归属、接口、"
+                         "数值或风格，或遇到会影响他人的问题时，用 post_note 记录。重要决定附上 files 和 criterion_ids。"
+                         "实际采用已有决定时，用 handoff 引用 decision_ids，写明用在哪个关卡或文件、如何验收。")
+        if directed:
+            note_guidance += ("\n若某条约定、决定或问题需要特定并行或下游同伴立即关注，可在 post_note 填写 "
+                              "mention_task_ids 或 mention_roles，系统会在对方下一步边界自动送达并唤醒等待中的任务。")
+        text.append("# 团队笔记\n" + (format_notes(notes, team._roles(run), run["id"]) if notes else "暂无。") + note_guidance)
+        if directed:
+            targeted = [item for item in run.get("notes", []) if note_targets_task(item, task["id"], task["role"])]
+            if targeted:
+                text.append("# 发给本任务的定向团队笔记\n" + format_notes(targeted[-NOTES_IN_BRIEF:], team._roles(run), run["id"]))
+            status_labels = {"running": "运行中", "pending": "等待中", "waiting_for_user": "等待确认"}
+            peers = [item for item in team._active_tasks(run)
+                     if item["id"] != task["id"] and item["status"] in status_labels]
+            if peers:
+                roles = team._roles(run)
+                text.append("# 当前可定向通知的同伴任务\n" + "\n".join(
+                    f"- `{item['id']}`（{roles[item['role']].name if item['role'] in roles else item['role']} `{item['role']}` · "
+                    f"{status_labels[item['status']]}）：{item['title']}" for item in peers))
         if task.get("decision_ids"):
             text.append("本任务需核对的历史决定：" + "、".join(task["decision_ids"]))
     return "\n\n".join(text)

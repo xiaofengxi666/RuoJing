@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from .history import HistoryError
-from .project_baselines import MAX_BASELINES, replay_project_baselines
+from .project_baselines import MAX_BASELINES, RecordedBaselineIn, record_project_baseline, replay_project_baselines
 from .run_status import EXECUTING
 from .runtime.rollout import RecoveryRequired, RunLease
 from .storage import FileConflictError
@@ -143,6 +143,19 @@ async def pin_baseline(request: Request, pid: str, body: BaselineSource):
 @router.put("/playtest-baselines/{baseline_id}")
 async def replace_baseline(request: Request, pid: str, baseline_id: str, body: BaselineReplacement):
     return save_baseline(request, pid, body, baseline_id)
+
+
+@router.post("/playtest-baselines/record", status_code=201)
+async def record_baseline(request: Request, pid: str, body: RecordedBaselineIn):
+    storage(request, pid)
+    try:
+        return await record_project_baseline(request.app.state.services, pid, body)
+    except KeyError:
+        raise HTTPException(404, "本项目没有对应回归基线") from None
+    except (FileConflictError, HistoryError, LibraryConflict, RecoveryRequired, OSError) as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
 
 
 @router.get("/memories")

@@ -147,6 +147,9 @@ export default function TaskBoard({ tasks, selected, onSelect, onOpenRunLog, pla
                 <div className="task-detail" onClick={(e) => e.stopPropagation()}>
                   {t.superseded && <p className="muted small">原任务状态 · {TASK_STATUS_LABEL[t.status] ?? t.status}</p>}
                   {!!t.owned_files?.length && <p className="muted small">负责文件 · {t.owned_files.join('、')}</p>}
+                  {!!t.deferred_issues?.length && (
+                    <p className="muted small">本轮聚焦修复，以下 {t.deferred_issues.length} 项留待下轮：{t.deferred_issues.join('；')}</p>
+                  )}
                   {t.instructions && (
                     <>
                       <span className="section-eyebrow">说明</span>

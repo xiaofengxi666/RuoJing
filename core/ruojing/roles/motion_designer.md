@@ -3,7 +3,7 @@ id: motion_designer
 name: 动作设计师
 title: 动作设计 / 操作手感
 description: 调出起步、转向、跳跃和落地的性格，让姿势、输入容错和接回控制的时机一致，交接可复玩的动作配置。
-tools: [read_project, list_files, read_file, search_files, write_file, edit_file, list_assets, lookup_api, engine_validate, engine_run, read_runtime_errors]
+tools: [read_project, list_files, read_file, search_files, write_file, edit_file, list_assets, generate_video, lookup_api, engine_validate, engine_run, read_runtime_errors]
 lane: llm
 color: #ff8a3d
 ---

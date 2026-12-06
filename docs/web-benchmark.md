@@ -148,7 +148,7 @@ python -B scripts/benchmark_web.py --mode live --compare-harness ../storage/harn
 
 在 `core` 下执行 `python scripts/benchmark_web.py --help` 可查看 Agent 策略登记表，包括各项默认值、阶段和现有对照证据。登记表支持开发中、实验、稳定、弃用和已移除五个阶段。配置默认值和命令行可对照的开关均取自 `ruojing/agent_features.py`。原会话续跑和自动 Web 直出维持默认关闭。已有三轮直出实验的结果见[真实配对记录](token-efficiency.md#2026-11-14-第三轮直出对照)。
 
-`--compare-agent-setting KEY=VALUE` 只改变候选组的运行开关，基线保持默认值。两组共用同一份冻结的 Harness、模型、题目、制作方式和预算。可选键包括 `on_demand_tools`、`auto_direct_web`、`max_session_resumes`、`max_replans`、`max_continuations`、`web_wrap_up_limits`、`reuse_regression_playtests` 和 `producer_handoff_review`，按正式设置的类型和范围校验。值与默认相同会报错。必须同时设置 `--max-run-tokens`，两组在同一个有限预算内比较。`--production-route auto|engine|html|blender` 固定制作方式，省略时为 `auto`。
+`--compare-agent-setting KEY=VALUE` 只改变候选组的运行开关，基线保持默认值。两组共用同一份冻结的 Harness、模型、题目、制作方式和预算。可选键包括 `on_demand_tools`、`auto_direct_web`、`max_session_resumes`、`session_resume_escalate_model`、`directed_team_notes`、`staged_run_workspace`、`max_replans`、`max_continuations`、`web_wrap_up_limits`、`reuse_regression_playtests`、`producer_handoff_review`、`status_line` 和 `window_scaled_limits`，按正式设置的类型和范围校验。值与默认相同会报错。必须同时设置 `--max-run-tokens`，两组在同一个有限预算内比较。`--production-route auto|engine|html|blender` 固定制作方式，省略时为 `auto`。
 
 在 `--execution-mode team` 下对比 `producer_handoff_review=true` 时，报告还列出制作人、QA、试玩和互评首次报告问题的时间、实际启动的返工制作任务数，以及交接复核消耗的 Token。
 
@@ -159,7 +159,7 @@ python -B scripts/benchmark_web.py --mode live --execution-mode auto --productio
 python -B scripts/benchmark_web.py --mode live --execution-mode auto --production-route auto --compare-agent-setting auto_direct_web=true --case create-grid --case add-pause --case fix-restart --repeat 2 --max-requests 60 --max-run-tokens 1500000 --timeout 900 --output ../.validation/auto-direct-ab
 ```
 
-两个开关分开对照，不同时开启，避免无法区分各自的效果。报告的 `settings_comparison` 与 Harness 对照使用同一套配对规则，另外按组汇总缓存命中输入、未缓存输入、输出、模型会话数、原会话续跑次数和重新规划轮数。任一次请求没有上报缓存数量时，缓存与未缓存输入保持未知。服务商缓存用量来自 `prompt_cache_hit_tokens` 或 `prompt_tokens_details.cached_tokens`。记录的运行开关与计划不一致的试验不计入改善差值。每题每组的少量重复只能作为初步观察。
+两个开关分开对照，不同时开启，避免无法区分各自的效果。报告的 `settings_comparison` 与 Harness 对照使用同一套配对规则，另外按组汇总缓存命中输入、未缓存输入、输出、模型会话数、原会话续跑次数、原会话切模型次数、定向团队笔记发送/送达数和重新规划轮数。任一次请求没有上报缓存数量时，缓存与未缓存输入保持未知。服务商缓存用量来自 `prompt_cache_hit_tokens` 或 `prompt_tokens_details.cached_tokens`。记录的运行开关与计划不一致的试验不计入改善差值。每题每组的少量重复只能作为初步观察。
 
 ### 自动回归的试玩次数和岗位用量
 

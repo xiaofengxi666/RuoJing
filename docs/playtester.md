@@ -41,6 +41,8 @@
 
 首版按模型编排的短场景回放操作，再读取结果和截图调整下一次场景；不保留跨工具调用的连续浏览器会话，也不是逐帧观察和决策的实时玩家。
 
+除 Web 与 DSL 网页产物外，已通过 `engine_export(target="web")` 导出 `build/web/index.html` 的 Godot 项目同样支持调用 `play_game` 与 `review_playtest`；未导出 Web 版前会明确提示先导出或改用 `engine_validate` 执行 `ruojing-playtest.json` 脚本检查。试玩页亦支持真人录制键鼠操作并经隔离浏览器重放验证后一键冻结为 `PlayScenario` 回归基线（`POST /api/projects/{pid}/playtest-baselines/record`）。
+
 ## Web 规则离线回放
 
 《山间邮差》提供 Web RJ-Env v1 试点。`src/rules.js` 导出同步的 `createEnvironment(config)`，浏览器将同一工厂创建的独立仿真实例挂在 `window.__rj`。`reset(seed)` 用 uint32 种子开局，`step({action}, dt)` 按秒推进，`observe()` 读取当前观测。套件把 `actions` 的每一项传入 `action` 字段，模板接受 `up`、`down`、`left`、`right`、`boost` 和 `wait`。小于 `1/30` 秒的步长会累积，直到推进一次玩法更新。`window.__ruojingInspect()` 读取真人正在操作的局。

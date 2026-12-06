@@ -42,7 +42,8 @@ def _content_parts(content, protocol):
     for part in content or []:
         if part["type"] == "text":
             if part["text"]:
-                parts.append({"type": "text", "text": part["text"]} if protocol == "anthropic" else {"text": part["text"]})
+                cache = {"cache_control": part["cache_control"]} if "cache_control" in part else {}
+                parts.append({"type": "text", "text": part["text"], **cache} if protocol == "anthropic" else {"text": part["text"]})
         elif part["type"] == "image_url":
             url = part["image_url"]["url"]
             if url.startswith("data:") and ";base64," in url:
@@ -56,6 +57,38 @@ def _content_parts(content, protocol):
         else:
             raise ValueError("模型协议不支持此消息内容类型")
     return parts
+
+
+# Anthropic 每个请求最多 4 个缓存断点；thinking 块不能带断点。
+ANTHROPIC_CACHE_BREAKPOINTS = 4
+_CACHE_EPHEMERAL = {"type": "ephemeral"}
+_UNCACHEABLE_BLOCKS = {"thinking", "redacted_thinking"}
+
+
+def _anthropic_cache_points(turns, limit):
+    """多步循环里打断点的轮次：本次请求的末尾，以及前两次请求的末尾（最近两个 assistant 轮各自的前一轮）。
+
+    Anthropic 没有隐式缓存，不打断点时每一步都按全价重读整段历史。前一次请求在同一位置写入过缓存，
+    这里精确命中；单步新增内容块超过服务端约 20 块的回看范围时也不会错过。只有 system + user 的
+    一次性请求不打，不主动产生缓存写入费用。做法参考 FreeHand runtime/providers.py 的 cache_points（未复制代码）。"""
+    if limit <= 0 or not any(turn["role"] == "assistant" for turn in turns):
+        return []
+    points = [len(turns) - 1]
+    for index in range(len(turns) - 1, 0, -1):
+        if len(points) >= limit:
+            break
+        if turns[index]["role"] == "assistant" and index - 1 not in points:
+            points.append(index - 1)
+    return points
+
+
+def _mark_anthropic_cache(turns, system):
+    used = sum("cache_control" in part for part in system)
+    for index in _anthropic_cache_points(turns, ANTHROPIC_CACHE_BREAKPOINTS - used):
+        content = turns[index]["content"]
+        slot = next((i for i in range(len(content) - 1, -1, -1) if content[i].get("type") not in _UNCACHEABLE_BLOCKS), None)
+        if slot is not None and "cache_control" not in content[slot]:
+            content[slot] = {**content[slot], "cache_control": dict(_CACHE_EPHEMERAL)}
 
 
 def native_request(protocol, body):
@@ -110,6 +143,7 @@ def native_request(protocol, body):
 
     tools = [t["function"] for t in body.get("tools", [])]
     if anthropic:
+        _mark_anthropic_cache(turns, system)
         request = {"model": body["model"], "max_tokens": body["max_tokens"], "stream": True, "messages": turns}
         if system:
             request["system"] = system
@@ -165,6 +199,8 @@ def _responses_request(body):
         request["temperature"] = body["temperature"]
     if "reasoning_effort" in body:
         request["reasoning"] = {"effort": body["reasoning_effort"]}
+    if body.get("prompt_cache_key"):
+        request["prompt_cache_key"] = body["prompt_cache_key"]
     if body.get("tools"):
         # Responses otherwise converts optional tool parameters into required ones by default.
         request["tools"] = [{"type": "function", "strict": False, **tool["function"]} for tool in body["tools"]]

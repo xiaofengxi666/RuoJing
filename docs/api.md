@@ -77,7 +77,7 @@ type ProviderInfo = { id: string; name: string; configured: boolean; modes?: str
 
 ### 能力与执行概览
 
-`GET /api/capabilities/status` 返回 `{capabilities, connection_ttl_seconds: 300, execution_scope: "current_process", checked_without_generation: true}`。每项包含 `id / name / kind / configured / operations / connection / connection_checked_at / last_execution / executions`，AOT 另有 `targets`。
+`GET /api/capabilities/status` 返回 `{capabilities, summary, connection_ttl_seconds: 300, execution_scope: "current_process", checked_without_generation: true}`。`capabilities` 包含 LLM、图片、3D、AI 音效/音乐（`game_audio`）、AI 语音（`tts`）、AI 视频（`video`）、Blender、已配置 MCP 服务（`mcp`，仅公开名称/传输/启用状态，不暴露凭据或地址）与引擎项；每项含 `id / name / kind / configured / operations / connection / connection_checked_at / last_execution / executions`，AOT 另有 `targets`。`summary` 按抽象外部能力槽聚合（7 类内置能力 + 已配置 MCP 服务），供生态开发、技能/专家编辑器与试运行体检使用。
 
 `operations` 的值为 `true / false / null`，分别表示支持、不支持、未声明；`connection` 为 `unknown / reachable / unreachable / not_required`。连接观察过期或配置改变后不沿用旧成功状态。执行记录按能力、操作、目标和配置区分，后台重启后概览清空，原有任务日志仍保留。
 
@@ -153,8 +153,10 @@ type ModelPrice = { base_url: string; model: string; currency: string;
 | POST | `/api/context/preview` | `{prompt, project_id?: string|null}` 返回与新任务相同结构的上下文快照，不启动任务、不调用模型 |
 
 ```ts
+type SkillCapability = { id: "image"|"model3d"|"blender"|"sfx"|"music"|"tts"|"video"|`mcp:${string}`; required?: boolean; fallback?: string };
 type SkillFields = { name: string; description: string; instructions: string;
-  roles: string[]; engines: string[]; enabled: boolean; activation?: "always"|"on_demand" };
+  roles: string[]; engines: string[]; enabled: boolean; activation?: "always"|"on_demand";
+  capabilities?: SkillCapability[] };
 type Skill = SkillFields & { id: string; builtin: boolean; version: number; updated_at?: string };
 type KnowledgeFields = { title: string; content: string; source: string; tags: string[];
   project_id: string|null; status: "draft"|"published"|"archived" };
@@ -162,7 +164,7 @@ type KnowledgeVersion = KnowledgeFields & { id: string; version: number; created
 type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 ```
 
-每类自定义内容最多 100 条。Skill 指令最多 8000 字，`roles` / `engines` 为空时适用全部；`activation` 默认 `on_demand`，列表中内置 Skill 固定为 `always`、插件 Skill 固定为 `on_demand`。保存或启用常驻 Skill 后，若某位专家在某引擎下的常驻正文合计超过 6000 字，返回 422 并拒绝修改；知识正文最多 16000 字，标签最多 12 个，`roles` / `engines` 为空时适用全部专家与引擎（旧数据没有这两个字段时按空处理）。发布知识须填写来源；`project_id: null` 适用于全部项目，指定 ID 必须对应现有项目。编辑与删除的版本不匹配返回 409，未知内容返回 404。
+每类自定义内容最多 100 条。Skill 指令最多 8000 字，`roles` / `engines` 为空时适用全部；`activation` 默认 `on_demand`，列表中内置 Skill 固定为 `always`、插件 Skill 固定为 `on_demand`。可选字段 `capabilities` 最多声明 20 项抽象外部能力（内置能力或 `mcp:<服务ID>` / `mcp:<服务ID>/<工具名>`，不允许重复、不存凭据），用于运行时注入可用性提示与降级方案；SkillHub 导出/导入会以只读元数据 `ruojing-capabilities` 保留并严格校验该字段。保存或启用常驻 Skill 后，若某位专家在某引擎下的常驻正文合计超过 6000 字，返回 422 并拒绝修改；知识正文最多 16000 字，标签最多 12 个，`roles` / `engines` 为空时适用全部专家与引擎（旧数据没有这两个字段时按空处理）。发布知识须填写来源；`project_id: null` 适用于全部项目，指定 ID 必须对应现有项目。编辑与删除的版本不匹配返回 409，未知内容返回 404。
 
 检索预览使用已保存配置：未指定项目时采用默认创作引擎，仅检索全局文档；指定项目时也包含该项目已发布的文档。全局文档须与需求关键词相关，项目文档作为项目规范优先。预览结果与实际任务的快照一致，包含 Skill、记忆、整段提供的本项目知识（`knowledge`）与知识目录（`knowledge_catalog`）；选择特定 Skill 的实际任务会进一步限制技能范围。恢复历史版本也验证原项目是否仍存在，已删除的项目范围须通过编辑重新选择，恢复不会改写旧任务快照。
 
@@ -186,7 +188,7 @@ type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 | POST | `/api/extensions/blender-rt/test` | 只读调用 dsh-blender-plugin 后端 `/doctor`，返回 `{summary, protocol, ping_ms}`；Blender 未就绪时 400 并给出修法，允许在启用前检测 |
 | POST | `/api/extensions/blender-rt/start` | 需 creator 鉴权。后端连接被拒绝时先自动补启动内置 Node 后端（最多约 12 秒），再启动 Blender GUI、加载内置 addon 并 Connect（最多约 90 秒）；已有健康连接则复用。返回 `{summary, protocol, ping_ms, launched, pid}`，失败为 400，不改变 AI 启用状态。超时保留 GUI，重复请求不会重复启动；检测接口仍不会启动进程 |
 
-`TeamInput`：`{name, description, engine, instructions, members: [{role, instructions}], skill_ids: string[], enabled, expected_version?}`。角色不可重复，只允许适用于所选引擎的成员，必须包含 `producer`、`qa` 及对应工程师。Web / DSL 团队自动补齐只读试玩角色 `playtester`，其他引擎不接受该角色。绑定 Skill 必须存在且与引擎及成员兼容。
+`TeamInput`：`{name, description, engine, instructions, members: [{role, instructions}], skill_ids: string[], capabilities?: CapabilityId[], enabled, expected_version?}`。角色不可重复，只允许适用于所选引擎的成员，必须包含 `producer`、`qa` 及对应工程师。Web / DSL 团队自动补齐只读试玩角色 `playtester`，其他引擎不接受该角色。绑定 Skill 必须存在且与引擎及成员兼容；`capabilities` 声明团队融合的抽象外部 API（内置能力或 `mcp:*`），运行时按实时就绪状态与工作空间策略注入提示词，不绕过用户生成开关、工作空间共享 MCP 策略或未信任 MCP 审批。
 
 `MCPInput`：`{name, description, enabled: false, transport: "http"|"stdio", url, command, args: string[], env: Record<string,string>, headers: Record<string,string>, roles: string[], expected_version?}`。`roles` 为空表示所有专家。保存不连接服务；鉴权值 `***` 仅在目标未变且已有该配置项时保留原值，清空字典移除鉴权。HTTP 使用 Streamable HTTP，stdio 直接运行可执行程序（按 PATH/PATHEXT 解析，Windows 上可直接填 `npx`、`uvx`），跳过 stdout 中的非 JSON 日志行，结束时清理整个进程树；每次操作独立连接，超时 60 秒。工具执行时再次检查启用状态与专家范围。
 
@@ -537,8 +539,13 @@ type Event = { seq: number; ts: string; project_id: string; run_id: string|null;
 ### 长任务运行配置
 
 - `agent.context_budget`：模型请求的字符预算（包括消息、工具参数和工具定义），默认 160000，范围 16000–2000000；不是 Token 数。
+- `agent.window_scaled_limits`：对照实验开关，默认 `false`。开启后，模型窗口已知时字符预算取 `agent.context_budget` 与「半个窗口、最多 20 万 Token，按每 Token 3 字符换算」中的较大者（128K 窗口为 192000，200K 为 300000，1M 为 600000），窗口未知或更小时不变；单条工具结果的字符上限在窗口不小于 20 万 Token 时为 24000，不小于 100 万 Token 时为 36000，其余仍为 12000，模型能力表的 `tool_output_tokens` 和窗口四分之一的 Token 上限照常生效。按 Token 计的窗口上限不变。开关随运行冻结在 `runtime_settings`。Web 基准支持 `--compare-agent-setting window_scaled_limits=true`。
+- `agent.status_line`：对照实验开关，默认 `false`。开启后，原生运行时在每步最后一条工具结果末尾追加一行 `[运行状态] 第 N/M 步 | 上下文约 X / 窗口 Token | 本任务输入 A（缓存命中 P%）、输出 B / 单任务输出预算 | 整次运行预算 U / L | 已用 T / 上限 分钟`。窗口未知、服务商未上报缓存或未设运行预算时省略对应部分。只陈述事实，不带指令；只追加在尚未发送过的最新工具结果上，不改写更早的历史。Web 基准支持 `--compare-agent-setting status_line=true`。
 - `agent.max_parallel_tools`：每任务独立读取工具的并行上限，默认 4，范围 1–16；修改工具仍按顺序执行。模型流式输出时，排在第一个修改工具之前的只读调用会提前开始执行（预热），数量同受此上限约束。预热结果只有在模型最终给出的工具名与参数和预热时完全一致时才采用，否则丢弃后按最终参数重新执行；预热期间 `read_file` 记下的文件版本先暂存，结果被采用后才生效，因此推理被补充要求打断、重试或参数改变时，不会被当成“已读取”而绕过修改前必须读取的检查。
 - `llm.explicit_cache`：显式提示词缓存，默认 `false`。只对阿里云百炼上文档列出的千问模型（`qwen-plus`、`qwen-flash`、`qwen3.5/3.6/3.7-plus`、`qwen3.5–3.8-flash`、`qwen3.7/3.8-max`、`qwen3-coder-flash`、`qwen3-vl-plus` 及其日期快照）和 OpenRouter 的 `anthropic/*` 生效；同一服务托管的 DeepSeek、Kimi、GLM 等不受影响。开启后最多加 2 个 `cache_control: {type: "ephemeral"}` 断点：System 中角色说明与引擎指南这段稳定内容的末尾，以及多步循环中最后一条消息；只有 system + user 的一次性请求（摘要、路由）不在尾部写缓存。百炼的显式缓存与隐式缓存互斥，缓存写入、命中价格与有效期应按实际账户和模型的服务商约定确认，因此默认关闭；可在「用量与成本」对比开启前后的 `cached_tokens` 与 `cache_creation_tokens` 再决定。无论是否开启，System 中的内部分界标记 `<!-- ruojing:dynamic-context -->` 都会在发送前替换为空行。
+- 原生协议的提示词缓存不受 `llm.explicit_cache` 控制：
+  - `anthropic`（Messages API 没有隐式缓存）始终加 `cache_control` 断点，每个请求最多 4 个：System 稳定段末尾，以及多步循环中本次请求的末尾和前两次请求的末尾。只有 system + user 的一次性请求不在对话里写缓存；`thinking` 块不加断点。用量中的 `cache_read_input_tokens`、`cache_creation_input_tokens` 照常记入 `cached_tokens` 与 `cache_creation_tokens`。
+  - `openai_responses` 在 Agent 会话内发送 `prompt_cache_key` 和同值的 `session_id` 请求头。取值是由项目、运行和会话标识派生的 UUID，同一会话各步相同；会话之外的请求（画布、连接测试等）和 Chat Completions 协议不发送。
 - `agent.llm_compaction`：是否启用模型交接摘要，默认 `true`。廉价裁剪/归档仍不能满足预算时才调用当前模型，摘要用量计入任务 `usage`；关闭后仍可生成带原文引用的确定性记录。
 - `agent.max_context_retries`：每次推理遇到明确上下文超限后，额外压缩并重试的上限，默认 3，范围 0–5。0 关闭提供方超限重试，不关闭采样前预算检查；每次重试必须缩小请求，不消耗 Agent 步数，不重放工具。
 - `llm.reasoning_effort`：`auto`（默认）、`off`、`low`、`medium`、`high`、`max`。8888.name 的 `gpt-6.2-astra` 支持四档手动强度，关闭时发送 `none`。官方 `deepseek-flash` 的中档偏好映射为 `high`。自动策略与截断恢复见 `expert-runtime.md`。
@@ -553,6 +560,9 @@ type Event = { seq: number; ts: string; project_id: string; run_id: string|null;
   - 准入时，同一会话上次请求已报告缓存命中的，本次输入的 90% 按缓存价格比例预估；回复到达后以服务商实际用量为准。
   - `token_budget.verification_reserve`、`repair_reserve` 给出预留的 Token 数，`phase_used` 给出三段各自的已用额度。
 - `agent.max_session_resumes`：对照实验开关，默认 0，范围 0–3。团队/自动安排运行中，任务因步数用完以 `incomplete/max_steps` 结束、且上一段有新的写入或成功校验时，在原会话追加一轮初始步数（最多此次数），不进入重新规划；0 保持原行为。任务记录 `session_resumes`，运行的 `recovery.session_resumes` 累计次数。
+- `agent.session_resume_escalate_model`：对照实验开关，默认 `false`。原生运行时中，制作任务因 `max_steps`、`model_length`、`missing_stop_tool`、`empty_response`、`missing_artifacts` 或 `context_limit` 未完成时，若已配置混合模式领导模型或 `llm.task_models.complex`（且任务未显式指定画布模型），则在原会话清除跨模型思考签名并原地切换更强模型继续；记录 `task.model_switches` 与 `recovery.session_model_switches`。
+- `agent.directed_team_notes`：对照实验开关，默认 `false`。开启后，`post_note` 开放 `mention_task_ids` 与 `mention_roles` 参数；笔记记录单调 `seq` 与 `mentions`，目标任务在下一步边界自动收到定向笔记（事件 `agent.note_delivered`，回执保存在 `run.note_receipts`，检查点游标为 `note_seen`），等待后台任务的专家会被即时唤醒，不写入人工 `steering` 队列。
+- `agent.staged_run_workspace`：对照实验开关，默认 `false`。开启后，非 Godot 工程在 `runtime/run-staging/<run_id>/game` 私有暂存副本中执行制作、校验、试玩与 DSL 网页构建回执；仅当整次运行验收通过且正式目录无外部改写时原子发布到正式目录并记录 `run.staged_publication`（随后清理副本），失败、中断或冲突时保留现存正式目录与 `run.staged_candidate`。
 - `agent.auto_direct_web`：对照实验开关，默认 `false`。为 `true` 时，`mode=auto` 且制作方式为 `auto` 的 Web 运行跳过制作人规划，使用快速直出计划（网页工程师 → 试玩 → QA）；指定专家团、角色阶段及要求高保真/真实模型的需求不受影响。制作方式为 `html` 的 Web 自动安排原本就走快速直出。开关打开且工程已有文件时，直出任务要求局部修改。
 - `agent.dsl_check_source_context` 默认 `false`。启用后，DSL 工程的 `dsl_check`、`engine_validate`、`engine_run`、`engine_export` 因定位到源码的 RJD 错误失败时，在 JSON 回执后附上可读的 `.rj` 或 `.rj.ts` 出错行上下各 3 行。文件登记为已读取，可直接 `edit_file`。源码版本必须与检查时一致。
 - `agent.dsl_check_full_source` 默认 `false`，可单独启用。诊断先给出各文件的错误片段，余量足够时将短文件展开并标注“完整源码，共 N 行”。所有文件共用 3000 字符上限，标题、行号和文件名都计入，同时受工具回执剩余空间限制。文件过长时保留错误片段，检查后文件发生变化时编辑仍需重新读取。

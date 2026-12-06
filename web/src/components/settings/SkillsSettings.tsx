@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Blocks, Check, Copy, Download, ExternalLink, FileText, Plus, Search, Sparkles, Trash2, Upload, Zap } from 'lucide-react'
 import { api, errMsg } from '../../api'
+import { normalizeCapabilityId } from '../../capabilities'
 import { useMeta } from '../../meta'
 import { inSkillCategory, skillGalleryCategories, visibleSkillPacks } from '../../skill-packs'
-import type { Skill, SkillActivation, SkillFields } from '../../types'
+import type { CapabilityCatalogItem, Skill, SkillActivation, SkillCapability, SkillFields } from '../../types'
+import { CapabilityBadges, SkillCapabilityPicker } from '../CapabilityBindings'
 import Modal from '../Modal'
 import SkillVersions from '../SkillVersions'
 import SkillHubExport from './SkillHubExport'
@@ -11,11 +13,11 @@ import SkillMarket from './SkillMarket'
 import { Failure, Field, Loading, Toggle, useUnsaved } from './controls'
 import './skills-memory.css'
 
-const blank = (): SkillFields => ({ name: '', description: '', instructions: '', roles: [], engines: [], enabled: true, activation: 'on_demand' })
-const fields = (item: SkillFields): SkillFields => ({ name: item.name, description: item.description, instructions: item.instructions, roles: [...item.roles], engines: [...item.engines], enabled: item.enabled, activation: item.activation ?? 'on_demand', parameters: item.parameters })
+const blank = (): SkillFields => ({ name: '', description: '', instructions: '', roles: [], engines: [], enabled: true, activation: 'on_demand', capabilities: [] })
+const fields = (item: SkillFields): SkillFields => ({ name: item.name, description: item.description, instructions: item.instructions, roles: [...item.roles], engines: [...item.engines], enabled: item.enabled, activation: item.activation ?? 'on_demand', parameters: item.parameters, capabilities: item.capabilities ? item.capabilities.map(entry => ({ ...entry })) : [] })
 const ACTIVATION_LABEL: Record<SkillActivation, string> = { always: '常驻', on_demand: '按需' }
 const MAX_INSTRUCTIONS = 8000
-const fingerprint = (item: SkillFields) => JSON.stringify({ ...fields(item), roles: [...item.roles].sort(), engines: [...item.engines].sort() })
+const fingerprint = (item: SkillFields) => JSON.stringify({ ...fields(item), roles: [...item.roles].sort(), engines: [...item.engines].sort(), capabilities: [...(item.capabilities ?? [])].sort((a, b) => a.id.localeCompare(b.id)) })
 const templates: (SkillFields & { label: string; hint: string })[] = [
   { ...blank(), label: '玩法策划', hint: '从创意到可执行的玩法方案', name: '我的玩法策划方法', description: '梳理核心循环、关卡规则与可验证的交付标准。', roles: ['producer', 'designer'], instructions: '# 触发场景\n需要将创意整理成可制作的游戏方案时使用。\n\n# 执行步骤\n1. 明确目标玩家、输入方式、核心循环和胜负条件。\n2. 拆分最小可玩版本与可选扩展，列出资源需求与依赖。\n3. 为每项核心玩法写出可实际检查的验收标准。\n\n# 交付物\n提供玩法说明、关卡流程、资源清单与验收清单；标明尚未确认的假设。' },
   { ...blank(), label: '美术规范', hint: '让角色、场景和界面风格一致', name: '我的美术制作规范', description: '统一视觉风格、资产规格和交付检查。', roles: ['artist', 'modeler'], instructions: '# 触发场景\n制作或修改游戏美术资产时使用。\n\n# 执行步骤\n1. 按项目需求明确风格、配色、视角、尺寸与透明背景要求。\n2. 制作前核对已有资产的比例、命名与导入方式。\n3. 完成后检查清晰度、主体辨识度、边缘和一致性。\n\n# 交付物\n列出实际文件路径、用途、尺寸或模型规格，以及已完成的检查。' },
@@ -66,12 +68,29 @@ function importedSkill(content: string, filename: string): SkillFields {
       parameters = fields
     } catch { throw new Error('parameters 必须是包含 key、label 及可选 options 的 JSON 数组。') }
   }
-  return { name, description, instructions, parameters, roles: listValue('roles'), engines: listValue('engines'), enabled: enabled !== 'false', activation }
+  const capDecl = meta('capabilities')
+  let capabilities: SkillCapability[] = []
+  if (capDecl) {
+    try {
+      const parsed: unknown = JSON.parse(capDecl)
+      if (!Array.isArray(parsed)) throw new Error()
+      capabilities = parsed.map(entry => {
+        if (!entry || typeof entry.id !== 'string') throw new Error()
+        const normalized = normalizeCapabilityId(entry.id)
+        if (!normalized) throw new Error()
+        if (entry.required !== undefined && typeof entry.required !== 'boolean') throw new Error()
+        if (entry.fallback !== undefined && typeof entry.fallback !== 'string') throw new Error()
+        return { id: normalized, required: !!entry.required, fallback: entry.fallback ?? '' }
+      })
+    } catch { throw new Error('capabilities 必须是包含有效内置能力或 mcp:服务ID 的 JSON 数组。') }
+  }
+  return { name, description, instructions, parameters, capabilities, roles: listValue('roles'), engines: listValue('engines'), enabled: enabled !== 'false', activation }
 }
 
 export default function SkillsSettings({ initialFilter = 'all', startCreating = false, gallery = false }: { initialFilter?: string; startCreating?: boolean; gallery?: boolean } = {}) {
   const { roles, engines } = useMeta()
   const [items, setItems] = useState<Skill[] | null>(null)
+  const [capCatalog, setCapCatalog] = useState<CapabilityCatalogItem[] | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [query, setQuery] = useState('')
@@ -86,7 +105,11 @@ export default function SkillsSettings({ initialFilter = 'all', startCreating = 
   const [showMarket, setShowMarket] = useState(false)
   const [marketDirty, setMarketDirty] = useState(false)
   const file = useRef<HTMLInputElement>(null)
-  const load = useCallback(() => { setError(''); api.skills().then(setItems).catch(e => setError(errMsg(e))) }, [])
+  const load = useCallback(() => {
+    setError('')
+    api.skills().then(setItems).catch(e => setError(errMsg(e)))
+    api.capabilityStatus().then(data => { if (data.summary) setCapCatalog(data.summary) }).catch(() => { /* Optional live status. */ })
+  }, [])
   useEffect(load, [load])
   const dirty = !!editor && !editor.item?.builtin && fingerprint(editor.form) !== editor.initial
   useUnsaved(dirty, true)
@@ -123,7 +146,7 @@ export default function SkillsSettings({ initialFilter = 'all', startCreating = 
     } catch (e) { setError(errMsg(e)) }
   }
   const exportSkill = (item: SkillFields) => {
-    const blob = new Blob([`---\nname: ${JSON.stringify(item.name)}\ndescription: ${JSON.stringify(item.description)}\nroles: ${JSON.stringify(item.roles)}\nengines: ${JSON.stringify(item.engines)}\nenabled: ${item.enabled}\nactivation: ${item.activation}\n${item.parameters?.length ? `parameters: ${JSON.stringify(item.parameters)}\n` : ''}---\n\n${item.instructions}\n`], { type: 'text/markdown;charset=utf-8' })
+    const blob = new Blob([`---\nname: ${JSON.stringify(item.name)}\ndescription: ${JSON.stringify(item.description)}\nroles: ${JSON.stringify(item.roles)}\nengines: ${JSON.stringify(item.engines)}\nenabled: ${item.enabled}\nactivation: ${item.activation}\n${item.parameters?.length ? `parameters: ${JSON.stringify(item.parameters)}\n` : ''}${item.capabilities?.length ? `capabilities: ${JSON.stringify(item.capabilities)}\n` : ''}---\n\n${item.instructions}\n`], { type: 'text/markdown;charset=utf-8' })
     const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `${item.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').trim() || 'SKILL'}.md`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   const copySkill = (item: SkillFields) => openEditor({ ...fields(item), name: `${item.name.slice(0, 74)} · 副本` })
@@ -174,7 +197,7 @@ export default function SkillsSettings({ initialFilter = 'all', startCreating = 
       </section>)}
     </div>}
     {error && !editor && <Failure error={error} retry={load}/>}{notice && <p className="pref-notice" role="status">{notice}</p>}
-    {!items ? !error && <Loading/> : <><p className="pref-hint">{hasFilters ? `找到 ${visible?.length ?? 0} 个匹配技能` : '内置技能可直接启用；自定义技能支持编辑与导出。'}{(roleFilter !== 'all' || engineFilter !== 'all') && ' · 包含适用于所有专家或引擎的技能'}</p><div className="skill-grid">{visible?.map(item => <article className={'skill-card' + (!item.enabled ? ' is-off' : '')} key={item.id}><div className="skill-card-top"><span className="skill-symbol"><Blocks size={21}/></span><span className="pref-tag">{item.plugin_name ? `插件 · ${item.plugin_name}` : item.pack ? `${item.pack.original ? '若境' : '精选'} · ${item.category_label}` : item.builtin ? '内置' : '自定义'}</span><Toggle label={`启用 ${item.name}`} checked={item.enabled} disabled={busy} onChange={enabled => void toggle(item, enabled)}/></div><h3>{item.name}</h3><p>{item.description}</p><div className="skill-roles">{item.roles.length ? item.roles.map(id => <span key={id}>{roles.find(r => r.id === id)?.name || id}</span>) : <span>所有专家</span>}</div><div className="skill-card-bottom"><small>{item.engines.length ? item.engines.map(id => engines.find(e => e.id === id)?.name || id).join(' · ') : '所有引擎'} · {ACTIVATION_LABEL[item.activation] ?? '按需'}</small><button disabled={busy} onClick={() => openEditor(fields(item), item)}><FileText size={14}/>{item.builtin ? '查看指令' : '查看与编辑'}</button></div></article>)}</div></>}
+    {!items ? !error && <Loading/> : <><p className="pref-hint">{hasFilters ? `找到 ${visible?.length ?? 0} 个匹配技能` : '内置技能可直接启用；自定义技能支持编辑与导出。'}{(roleFilter !== 'all' || engineFilter !== 'all') && ' · 包含适用于所有专家或引擎的技能'}</p><div className="skill-grid">{visible?.map(item => <article className={'skill-card' + (!item.enabled ? ' is-off' : '')} key={item.id}><div className="skill-card-top"><span className="skill-symbol"><Blocks size={21}/></span><span className="pref-tag">{item.plugin_name ? `插件 · ${item.plugin_name}` : item.pack ? `${item.pack.original ? '若境' : '精选'} · ${item.category_label}` : item.builtin ? '内置' : '自定义'}</span><Toggle label={`启用 ${item.name}`} checked={item.enabled} disabled={busy} onChange={enabled => void toggle(item, enabled)}/></div><h3>{item.name}</h3><p>{item.description}</p><div className="skill-roles">{item.roles.length ? item.roles.map(id => <span key={id}>{roles.find(r => r.id === id)?.name || id}</span>) : <span>所有专家</span>}</div>{!!item.capabilities?.length && <CapabilityBadges capabilities={item.capabilities} catalog={capCatalog}/>}<div className="skill-card-bottom"><small>{item.engines.length ? item.engines.map(id => engines.find(e => e.id === id)?.name || id).join(' · ') : '所有引擎'} · {ACTIVATION_LABEL[item.activation] ?? '按需'}</small><button disabled={busy} onClick={() => openEditor(fields(item), item)}><FileText size={14}/>{item.builtin ? '查看指令' : '查看与编辑'}</button></div></article>)}</div></>}
     {items && !visible?.length && <div className="pref-empty"><Blocks size={28}/><strong>{hasFilters ? '没有匹配的 Skill' : '创建你的第一个 Skill'}</strong><p>{hasFilters ? '试试其他关键词，或调整专家与引擎范围。' : '从一段制作方法开始，也可以选择上方模板。'}</p>{hasFilters && <button className="btn small" onClick={() => { setQuery(''); setFilter(gallery ? 'builtin' : 'all'); setCategory('all'); setRoleFilter('all'); setEngineFilter('all') }}>清除筛选</button>}</div>}
     {editor && <Modal wide title={editor.item?.builtin ? editor.item.name : editor.item ? '编辑 Skill' : '新建 Skill'} onClose={close} footer={<><button className="btn" disabled={busy} onClick={() => exportSkill(editor.form)}><Download size={14}/>导出</button>{editor.item && !editor.item.builtin && <button className="btn danger" disabled={busy} onClick={() => void remove(editor.item!)}><Trash2 size={14}/>删除</button>}<span className="grow"/><button className="btn" disabled={busy} onClick={close}>关闭</button>{editor.item?.builtin ? <button className="btn primary" disabled={busy || editor.form.instructions.length > MAX_INSTRUCTIONS} title={editor.form.instructions.length > MAX_INSTRUCTIONS ? `正文超过 ${MAX_INSTRUCTIONS} 字，请导出后精简再导入` : undefined} onClick={() => copySkill(editor.form)}><Copy size={14}/>复制为自定义</button> : <button className="btn primary" disabled={busy || !dirty || !editor.form.name.trim() || !editor.form.description.trim() || !editor.form.instructions.trim()} onClick={() => void save()}>{busy ? '保存中…' : '保存 Skill'}</button>}</>}>
       {editor.item && !editor.item.builtin && <SkillVersions item={editor.item} onRestored={item => { replace(item); const form = fields(item); setEditor({ item, form, initial: fingerprint(form) }) }}/>}
@@ -190,7 +213,7 @@ export default function SkillsSettings({ initialFilter = 'all', startCreating = 
             return <p key={line}>{stop < 0 ? line : <><strong>{line.slice(0, stop)}</strong>{line.slice(stop + 1)}</>}</p>
           })}</section>
         })}
-      </article> : <><div className="skill-editor-status">{editor.item?.pack ? <><Blocks size={14}/>{editor.item.pack.original ? '若境原创技能包' : '来自技能包'} {editor.item.pack.name}（{editor.item.pack.license}）· 资料目录 {editor.item.upstream}{editor.item.pack.original ? '' : ' · 已适配若境'}{editor.form.instructions.length > MAX_INSTRUCTIONS ? ` · 正文超过 ${MAX_INSTRUCTIONS} 字，导出后精简再导入即可定制` : ' · 复制为自定义后可自由修改'}{editor.item.references?.length ? ` · 附带 ${editor.item.references.length} 份资料，专家可按需读取` : ''}</> : editor.item?.builtin ? <><Blocks size={14}/>{editor.item.plugin_name ? `来自插件「${editor.item.plugin_name}」` : '内置指令'} · 复制为自定义后可自由修改</> : dirty ? <><span className="skill-unsaved-dot"/>尚未保存 · 保存后用于新任务</> : <><Check size={14}/>{editor.item ? '所有修改已保存' : '写下你的方法，建立新的 Skill'}</>}</div><fieldset disabled={busy || editor.item?.builtin} className="pref-fieldset"><div className="pref-form-grid"><Field label="技能名称"><input maxLength={80} placeholder="例如：像素游戏美术规范" value={editor.form.name} onChange={e => change({ name: e.target.value })}/></Field><Field label="简短描述"><input maxLength={300} placeholder="这个技能解决什么问题？" value={editor.form.description} onChange={e => change({ description: e.target.value })}/></Field></div><Field label="执行指令" hint={`${editor.form.instructions.length} / ${MAX_INSTRUCTIONS} · 写清触发场景、步骤、交付物与检查要求`}><textarea className="skill-instructions" rows={11} maxLength={MAX_INSTRUCTIONS} placeholder={'# 触发场景\n什么时候使用这个技能？\n\n# 执行步骤\n1. …\n\n# 交付与检查\n…'} value={editor.form.instructions} onChange={e => change({ instructions: e.target.value })}/></Field><Field label="适用专家（不选表示全部）"><div className="pref-checks">{roles.map(role => <label key={role.id}><input type="checkbox" checked={editor.form.roles.includes(role.id)} onChange={e => change({ roles: e.target.checked ? [...editor.form.roles, role.id] : editor.form.roles.filter(id => id !== role.id) })}/>{role.name}</label>)}</div></Field><Field label="适用引擎（不选表示全部）"><div className="pref-checks">{engines.map(engine => <label key={engine.id}><input type="checkbox" checked={editor.form.engines.includes(engine.id)} onChange={e => change({ engines: e.target.checked ? [...editor.form.engines, engine.id] : editor.form.engines.filter(id => id !== engine.id) })}/>{engine.name}</label>)}</div></Field><Toggle label="启用这个 Skill" hint="关闭后仍保留内容，后续可随时启用。" checked={editor.form.enabled} onChange={enabled => change({ enabled })}/><Toggle label="常驻生效" hint={editor.item?.pack ? '技能包中的 Skill 固定按需加载，专家判断与任务相关时再加载。' : editor.item?.plugin_name ? '插件中的 Skill 固定按需加载，复制为自定义后可改为常驻。' :editor.item?.builtin ? '内置 Skill 固定常驻，每次任务都会生效。' : '开启后每次任务都放进专家提示词，适合必须遵守的项目规则；每位专家的常驻内容合计不超过 6000 字。关闭时列入技能目录，专家判断与任务相关时再加载。'} checked={editor.form.activation === 'always'} onChange={always => change({ activation: always ? 'always' : 'on_demand' })}/></fieldset></>}
+      </article> : <><div className="skill-editor-status">{editor.item?.pack ? <><Blocks size={14}/>{editor.item.pack.original ? '若境原创技能包' : '来自技能包'} {editor.item.pack.name}（{editor.item.pack.license}）· 资料目录 {editor.item.upstream}{editor.item.pack.original ? '' : ' · 已适配若境'}{editor.form.instructions.length > MAX_INSTRUCTIONS ? ` · 正文超过 ${MAX_INSTRUCTIONS} 字，导出后精简再导入即可定制` : ' · 复制为自定义后可自由修改'}{editor.item.references?.length ? ` · 附带 ${editor.item.references.length} 份资料，专家可按需读取` : ''}</> : editor.item?.builtin ? <><Blocks size={14}/>{editor.item.plugin_name ? `来自插件「${editor.item.plugin_name}」` : '内置指令'} · 复制为自定义后可自由修改</> : dirty ? <><span className="skill-unsaved-dot"/>尚未保存 · 保存后用于新任务</> : <><Check size={14}/>{editor.item ? '所有修改已保存' : '写下你的方法，建立新的 Skill'}</>}</div><fieldset disabled={busy || editor.item?.builtin} className="pref-fieldset"><div className="pref-form-grid"><Field label="技能名称"><input maxLength={80} placeholder="例如：像素游戏美术规范" value={editor.form.name} onChange={e => change({ name: e.target.value })}/></Field><Field label="简短描述"><input maxLength={300} placeholder="这个技能解决什么问题？" value={editor.form.description} onChange={e => change({ description: e.target.value })}/></Field></div><Field label="执行指令" hint={`${editor.form.instructions.length} / ${MAX_INSTRUCTIONS} · 写清触发场景、步骤、交付物与检查要求`}><textarea className="skill-instructions" rows={11} maxLength={MAX_INSTRUCTIONS} placeholder={'# 触发场景\n什么时候使用这个技能？\n\n# 执行步骤\n1. …\n\n# 交付与检查\n…'} value={editor.form.instructions} onChange={e => change({ instructions: e.target.value })}/></Field><Field label="融合外部 API 能力" hint="声明此 Skill 可调用的外部生成服务（不绑定厂商或密钥），运行时按配置自动调用或降级。"><SkillCapabilityPicker value={editor.form.capabilities ?? []} onChange={capabilities => change({ capabilities })} catalog={capCatalog} selectedRoles={editor.form.roles} availableRoles={roles} onAddRoles={roleIds => change({ roles: [...new Set([...editor.form.roles, ...roleIds])] })} disabled={busy || editor.item?.builtin}/></Field><Field label="适用专家（不选表示全部）"><div className="pref-checks">{roles.map(role => <label key={role.id}><input type="checkbox" checked={editor.form.roles.includes(role.id)} onChange={e => change({ roles: e.target.checked ? [...editor.form.roles, role.id] : editor.form.roles.filter(id => id !== role.id) })}/>{role.name}</label>)}</div></Field><Field label="适用引擎（不选表示全部）"><div className="pref-checks">{engines.map(engine => <label key={engine.id}><input type="checkbox" checked={editor.form.engines.includes(engine.id)} onChange={e => change({ engines: e.target.checked ? [...editor.form.engines, engine.id] : editor.form.engines.filter(id => id !== engine.id) })}/>{engine.name}</label>)}</div></Field><Toggle label="启用这个 Skill" hint="关闭后仍保留内容，后续可随时启用。" checked={editor.form.enabled} onChange={enabled => change({ enabled })}/><Toggle label="常驻生效" hint={editor.item?.pack ? '技能包中的 Skill 固定按需加载，专家判断与任务相关时再加载。' : editor.item?.plugin_name ? '插件中的 Skill 固定按需加载，复制为自定义后可改为常驻。' :editor.item?.builtin ? '内置 Skill 固定常驻，每次任务都会生效。' : '开启后每次任务都放进专家提示词，适合必须遵守的项目规则；每位专家的常驻内容合计不超过 6000 字。关闭时列入技能目录，专家判断与任务相关时再加载。'} checked={editor.form.activation === 'always'} onChange={always => change({ activation: always ? 'always' : 'on_demand' })}/></fieldset></>}
       {editor.item?.marketplace && <p className="pref-hint market-description">市场来源：{editor.item.marketplace.market_url} · 资产 {editor.item.marketplace.asset_id} · 版本 {editor.item.marketplace.version}{editor.item.marketplace.locally_modified ? ' · 已在本地修改' : ''}{editor.item.references?.length ? ' · 附带 ' + editor.item.references.length + ' 份可按需读取的资料' : ''}</p>}
       {!editor.item?.builtin && <SkillHubExport key={editor.item?.id ?? 'draft'} skill={editor.form} disabled={busy}/>}
     </Modal>}

@@ -72,8 +72,9 @@ class GenerateGameAudio(BaseModel):
 @registry.register("generate_game_audio", "使用已配置的音乐或音效服务生成 WAV、MP3 或 Ogg 到项目资产库。", GenerateGameAudio,
                    timeout=150, background_safe=True)
 async def generate_game_audio(ctx: ToolContext, args: GenerateGameAudio):
-    if ctx.project["engine"] != "web":
-        raise ToolFailure("该工具当前用于 Web 游戏")
+    options = ctx.state.get("generation_options") or {}
+    if options.get(args.kind) is False:
+        raise ToolFailure("用户已关闭此音频生成能力，请记录原因并使用本地素材或程序化合成", error_code="PERMISSION_DENIED")
     config = ctx.services.settings.get("game_audio." + args.kind, {})
     policy = ctx.state.get("game_production") or {}
     if (not config.get("base_url") or policy.get("capabilities", {}).get(args.kind) is False

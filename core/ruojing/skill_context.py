@@ -1,6 +1,8 @@
 """Deterministic skill selection and compact, task-specific catalog presentation."""
 import json
 
+from .capabilities import CAPABILITY_SPEC_MAP, parse_mcp_capability
+from .capability_status import capability_is_available
 from .retrieval import rank
 
 DETAILED_SKILLS = 8
@@ -8,6 +10,80 @@ DETAILED_SKILLS = 8
 
 def skill_section(item: dict) -> str:
     return f"## Skill：{item['name']}（{item['id']} v{item['version']}）\n{item['instructions']}"
+
+
+def _describe_capability(cid: str, mcp_capabilities: dict[str, dict] | None = None) -> tuple[str, str, str, dict | None]:
+    """Return (label, tools_text, default_fallback, mcp_meta_or_None) for built-in or MCP capability."""
+    if spec := CAPABILITY_SPEC_MAP.get(cid):
+        return spec["label"], "、".join(spec["tools"]), spec["fallback"], None
+    parsed = parse_mcp_capability(cid)
+    if parsed is not None:
+        server_id, tool = parsed
+        meta = (mcp_capabilities or {}).get(f"mcp:{server_id}")
+        server_name = meta["name"] if meta else server_id
+        label = f"MCP · {server_name}/{tool}" if tool else f"MCP · {server_name}"
+        tools = (
+            f'mcp_list_tools(server_id="{server_id}") 与 mcp_call_tool(server_id="{server_id}", name="{tool}")'
+            if tool else f'mcp_list_tools(server_id="{server_id}") 与 mcp_call_tool(server_id="{server_id}", ...)'
+        )
+        return label, tools, "改用内置工具或已有素材", meta
+    return cid, cid, "按工程已有素材降级", None
+
+
+def skill_capability_summary(item: dict, capabilities: dict[str, bool] | None = None,
+                             generation_options: dict | None = None,
+                             mcp_capabilities: dict[str, dict] | None = None) -> str:
+    """Compact one-line summary of external API capabilities declared by a skill."""
+    declared = item.get("capabilities") or []
+    if not declared:
+        return ""
+    options = generation_options or {}
+    parts = []
+    for entry in declared:
+        cid = entry["id"]
+        label, _, _, mcp_meta = _describe_capability(cid, mcp_capabilities)
+        kind = "必需" if entry.get("required") else "可选"
+        if options.get(cid) is False:
+            state = "本次已关闭"
+        elif capabilities is not None:
+            if capability_is_available(capabilities, cid):
+                state = "已配置"
+            elif mcp_meta and mcp_meta.get("enabled") and not mcp_meta.get("workspace_enabled"):
+                state = "项目未共享 MCP"
+            else:
+                state = "未配置"
+        else:
+            state = "按配置启用"
+        parts.append(f"{label}（{kind}·{state}）")
+    return "〔融合 API：" + "、".join(parts) + "〕"
+
+
+def skill_prompt_block(item: dict, capabilities: dict[str, bool] | None = None,
+                       generation_options: dict | None = None,
+                       mcp_capabilities: dict[str, dict] | None = None) -> str:
+    """Render full skill instructions plus live API capability guidance without altering skill_section."""
+    base = skill_section(item)
+    declared = item.get("capabilities") or []
+    if not declared:
+        return base
+    options = generation_options or {}
+    lines = ["### 融合外部 API 能力与降级指引"]
+    for entry in declared:
+        cid = entry["id"]
+        label, tools, default_fallback, mcp_meta = _describe_capability(cid, mcp_capabilities)
+        fallback = (entry.get("fallback") or "").strip() or default_fallback
+        requirement = "必需" if entry.get("required") else "可选"
+        if options.get(cid) is False:
+            lines.append(f"- {label}（{requirement}）：本次运行已被用户关闭，禁止调用 {tools}；请改为：{fallback}。")
+        elif capabilities is None or capability_is_available(capabilities, cid):
+            lines.append(f"- {label}（{requirement}·已配置）：优先使用对应工具（{tools}）直接产出真实结果；调用失败时记录原因并按降级方案处理（{fallback}）。")
+        elif mcp_meta and mcp_meta.get("enabled") and not mcp_meta.get("workspace_enabled"):
+            action = "需用户在项目工作空间设置开启共享 MCP，当前不得假装已调用" if entry.get("required") else f"请按降级方案执行：{fallback}"
+            lines.append(f"- {label}（{requirement}·项目未共享 MCP）：该 MCP 已在扩展中心启用，但当前项目未开启共享 MCP；{action}。")
+        else:
+            action = "缺少必需 API，须明确报告缺口，不得假装已生成" if entry.get("required") else f"请按降级方案执行：{fallback}"
+            lines.append(f"- {label}（{requirement}·未配置）：相关服务未配置或未启用（工具：{tools}）；{action}。")
+    return base + "\n\n" + "\n".join(lines)
 
 
 def request_skill_inputs(snapshot: dict, role: str, messages: list[dict]) -> list[dict]:
@@ -77,13 +153,18 @@ def select_catalog(items: list[dict], query: str, roles: list[str], limit: int) 
     return [item for item in items if item['id'] in selected]
 
 
-def catalog_prompt(items: list[dict], query: str) -> str:
+def catalog_prompt(items: list[dict], query: str, *, capabilities: dict[str, bool] | None = None,
+                   generation_options: dict | None = None, mcp_capabilities: dict[str, dict] | None = None) -> str:
     ranked = ranked_skills(items, query)
     lines = ["## 可按需加载的 Skill",
              "以下 Skill 已启用且适用于你，正文未展开。按当前任务的相关度排列；"
              "用 use_skill 加载需要的方法，无需逐项加载。"]
-    lines.extend(f"- {item['id']}：{item['name']} — {item['description']}" for item in ranked[:DETAILED_SKILLS])
+    for item in ranked[:DETAILED_SKILLS]:
+        cap_note = skill_capability_summary(item, capabilities, generation_options, mcp_capabilities)
+        lines.append(f"- {item['id']}：{item['name']} — {item['description']}" + (f" {cap_note}" if cap_note else ""))
     if len(ranked) > DETAILED_SKILLS:
         lines.append("### 其他可用 Skill（仅列名称，仍可用 use_skill 加载）")
-        lines.extend(f"- {item['id']}：{item['name']}" for item in ranked[DETAILED_SKILLS:])
+        for item in ranked[DETAILED_SKILLS:]:
+            cap_note = skill_capability_summary(item, capabilities, generation_options, mcp_capabilities)
+            lines.append(f"- {item['id']}：{item['name']}" + (f" {cap_note}" if cap_note else ""))
     return "\n".join(lines)

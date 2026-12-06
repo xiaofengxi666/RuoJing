@@ -3,16 +3,17 @@ import { createPortal } from 'react-dom'
 import { Trash2 } from 'lucide-react'
 import { api, errMsg } from '../api'
 import { useMeta } from '../meta'
-import type { EngineId, Skill, TeamFields, TeamProfile } from '../types'
+import type { CapabilityCatalogItem, EngineId, Skill, TeamFields, TeamProfile } from '../types'
 import { engineShort, engineerFor } from '../ui'
+import { TeamCapabilityPicker } from './CapabilityBindings'
 import Modal from './Modal'
 import { Failure, Field, Toggle, useUnsaved } from './settings/controls'
 import './capabilities.css'
 
 const isBrowserEngine = (engine: string) => engine === 'web' || engine === 'dsl'
 const requiredRoles = (engine: string) => ['producer', engineerFor(engine), ...(isBrowserEngine(engine) ? ['playtester'] : []), 'qa']
-export const blankTeam = (engine: EngineId = 'web'): TeamFields => ({ name: '', description: '', engine, instructions: '', members: ['producer', 'sound_designer', ...requiredRoles(engine).filter(role => role !== 'producer')].map(role => ({ role, instructions: '' })), skill_ids: [], enabled: true })
-const fields = (item: TeamFields): TeamFields => ({ name: item.name, description: item.description, engine: item.engine, instructions: item.instructions, members: [...item.members.map(member => ({ ...member })), ...(isBrowserEngine(item.engine) && !item.members.some(m => m.role === 'playtester') ? [{ role: 'playtester', instructions: '' }] : [])], skill_ids: [...item.skill_ids], enabled: item.enabled })
+export const blankTeam = (engine: EngineId = 'web'): TeamFields => ({ name: '', description: '', engine, instructions: '', members: ['producer', 'sound_designer', ...requiredRoles(engine).filter(role => role !== 'producer')].map(role => ({ role, instructions: '' })), skill_ids: [], capabilities: [], enabled: true })
+const fields = (item: TeamFields): TeamFields => ({ name: item.name, description: item.description, engine: item.engine, instructions: item.instructions, members: [...item.members.map(member => ({ ...member })), ...(isBrowserEngine(item.engine) && !item.members.some(m => m.role === 'playtester') ? [{ role: 'playtester', instructions: '' }] : [])], skill_ids: [...item.skill_ids], capabilities: [...(item.capabilities ?? [])], enabled: item.enabled })
 
 type Props = { initial: TeamFields; item?: TeamProfile; lockEngine?: boolean; useAfterSave?: boolean; onClose: () => void; onSaved: (team: TeamProfile) => void; onDeleted?: (team: TeamProfile) => void }
 
@@ -21,6 +22,7 @@ export default function TeamEditorDialog({ initial, item, lockEngine, useAfterSa
   const [form, setForm] = useState(() => fields(initial))
   const baseline = useRef(JSON.stringify(item ? fields(item) : blankTeam(initial.engine)))
   const [skills, setSkills] = useState<Skill[]>([])
+  const [capCatalog, setCapCatalog] = useState<CapabilityCatalogItem[] | null>(null)
   const [skillsError, setSkillsError] = useState('')
   const [retry, setRetry] = useState(0)
   const [error, setError] = useState('')
@@ -33,6 +35,7 @@ export default function TeamEditorDialog({ initial, item, lockEngine, useAfterSa
     let active = true
     setSkillsError('')
     api.skills().then(items => { if (active) setSkills(items) }).catch(e => { if (active) setSkillsError(errMsg(e)) })
+    api.capabilityStatus().then(data => { if (active && data.summary) setCapCatalog(data.summary) }).catch(() => { /* Optional live status. */ })
     return () => { active = false }
   }, [retry])
 
@@ -67,6 +70,17 @@ export default function TeamEditorDialog({ initial, item, lockEngine, useAfterSa
     <fieldset className="pref-fieldset" disabled={busy}>
       <div className="pref-form-grid"><Field label="团队名称"><input maxLength={80} value={form.name} placeholder="例如：我的独立游戏工作室" onChange={e => change({ name: e.target.value })}/></Field><Field label="游戏引擎" hint={lockEngine ? '与当前创作使用相同的引擎。' : undefined}><select disabled={lockEngine} value={form.engine} onChange={e => chooseEngine(e.target.value as EngineId)}>{(engines.length ? engines : ['web', 'dsl', 'godot', 'aot', 'wechat', 'android', 'cocos', 'unity', 'unreal'].map(id => ({ id, name: engineShort(id) }))).map(engine => <option key={engine.id} value={engine.id}>{engine.name}</option>)}</select></Field></div>
       <Field label="团队简介"><input maxLength={300} value={form.description} placeholder="这支团队擅长解决什么问题？" onChange={e => change({ description: e.target.value })}/></Field>
+      <Field label="融合外部 API 能力" hint="配置团队默认联动的外部生成服务；例如勾选 AI 图像生成并加入原画师即可直接生图。">
+        <TeamCapabilityPicker
+          value={form.capabilities ?? []}
+          onChange={capabilities => change({ capabilities })}
+          catalog={capCatalog}
+          memberRoles={form.members.map(member => member.role)}
+          availableRoles={roles.filter(role => !role.engines?.length || role.engines.includes(form.engine))}
+          onAddRoles={roleIds => change({ members: [...form.members, ...roleIds.filter(id => !form.members.some(m => m.role === id)).map(role => ({ role, instructions: '' }))] })}
+          disabled={busy}
+        />
+      </Field>
       <Field label="协作说明" hint="写下工作顺序、沟通要求和交付标准。"><textarea rows={4} maxLength={8000} value={form.instructions} onChange={e => change({ instructions: e.target.value })}/></Field>
       <Field label="团队成员" hint="制作人统筹，工程师实现；Web / DSL 游戏由体验官实际试玩，QA 最终验收。"><div className="team-member-editor">{roles.filter(role => !role.engines?.length || role.engines.includes(form.engine)).map(role => {
         const member = form.members.find(member => member.role === role.id)

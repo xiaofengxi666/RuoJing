@@ -11,7 +11,9 @@ import mimetypes
 import random
 import re
 import time
+import uuid
 from collections import deque
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from dataclasses import dataclass, field
@@ -278,16 +280,8 @@ def _marked(content) -> list[dict]:
     return parts
 
 
-def apply_cache_policy(messages: list[dict], tools: list[dict] | None = None, *, base_url: str = "",
-                       model: str = "", enabled: bool = False) -> tuple[list[dict], list[dict] | None]:
-    """按需注入显式缓存断点（思路参考 opencode packages/ai/src/cache-policy.ts，未复制代码），最多 2 个：
-    1. System 稳定段（角色说明与引擎指南）末尾：同角色的不同任务/运行可复用；工具定义随 System 一起缓存，
-       百炼会忽略打在 tools 上的标记，所以 tools 原样发送。
-    2. 最后一条消息：同一任务的下一步命中上一步写入的前缀。只在已有助手回复的多步循环里打，
-       摘要、路由等一次性请求（只有 system + user）通常不会复用缓存，不主动产生缓存写入费用。
-    未启用或模型不在白名单时不加断点（服务商按隐式缓存处理），只移除分界标记。"""
-    if not enabled or not supports_explicit_cache(base_url, model):
-        return _strip_split(messages), tools
+def _split_system(messages: list[dict]) -> list[dict]:
+    """在第一条 System 的分界标记处拆成稳定段和动态段，并在稳定段末尾打断点（不修改调用方的对象）。"""
     out = [dict(message) for message in messages]
     for index, message in enumerate(out):
         if message.get("role") == "system":
@@ -298,6 +292,35 @@ def apply_cache_policy(messages: list[dict], tools: list[dict] | None = None, *,
                     {"type": "text", "text": head, "cache_control": dict(_CACHE_EPHEMERAL)},
                     {"type": "text", "text": tail}]}
             break
+    return out
+
+
+_cache_session = ContextVar("prompt_cache_session", default=None)
+
+
+@contextmanager
+def prompt_cache_session(*identity):
+    """让同一会话的请求带上固定标识。Responses 服务按它把各步路由到同一份提示词缓存；
+    FreeHand 实测缺少 session_id 头时 8K 前缀 0/4 命中，带上后 98%（runtime/providers.py，2026-10-11）。"""
+    key = str(uuid.uuid5(uuid.NAMESPACE_URL, "ruojing:" + json.dumps(identity, ensure_ascii=False, default=str)))
+    token = _cache_session.set(key)
+    try:
+        yield key
+    finally:
+        _cache_session.reset(token)
+
+
+def apply_cache_policy(messages: list[dict], tools: list[dict] | None = None, *, base_url: str = "",
+                       model: str = "", enabled: bool = False) -> tuple[list[dict], list[dict] | None]:
+    """按需注入显式缓存断点（思路参考 opencode packages/ai/src/cache-policy.ts，未复制代码），最多 2 个：
+    1. System 稳定段（角色说明与引擎指南）末尾：同角色的不同任务/运行可复用；工具定义随 System 一起缓存，
+       百炼会忽略打在 tools 上的标记，所以 tools 原样发送。
+    2. 最后一条消息：同一任务的下一步命中上一步写入的前缀。只在已有助手回复的多步循环里打，
+       摘要、路由等一次性请求（只有 system + user）通常不会复用缓存，不主动产生缓存写入费用。
+    未启用或模型不在白名单时不加断点（服务商按隐式缓存处理），只移除分界标记。"""
+    if not enabled or not supports_explicit_cache(base_url, model):
+        return _strip_split(messages), tools
+    out = _split_system(messages)
     last = out[-1] if out else {}
     multi_step = any(message.get("role") == "assistant" for message in out[:-1])
     if multi_step and last.get("content") and (last.get("role") in {"user", "tool"}
@@ -368,8 +391,12 @@ class OpenAICompatible:
         wire_protocol = cfg.get("protocol", "openai")
         if wire_protocol not in MODEL_PROTOCOLS:
             raise LLMError("未知的大模型协议，请检查模型连接设置")
-        cached_messages, cached_tools = apply_cache_policy(messages, tools, base_url=base_url, model=name,
-                    enabled=wire_protocol == "openai" and cfg.get("explicit_cache") is True)
+        if wire_protocol == "anthropic":
+            # Messages API 只有显式缓存：稳定 System 段在这里打断点，对话尾部的断点由协议转换补上。
+            cached_messages, cached_tools = _split_system(messages), tools
+        else:
+            cached_messages, cached_tools = apply_cache_policy(messages, tools, base_url=base_url, model=name,
+                        enabled=wire_protocol == "openai" and cfg.get("explicit_cache") is True)
         body = {"model": name, "messages": cached_messages, "stream": True, "stream_options": {"include_usage": True}}
         openai_wire = wire_protocol in {"openai", "openai_responses"}
         protocol = reasoning_protocol(base_url, name) if openai_wire else None
@@ -393,6 +420,9 @@ class OpenAICompatible:
             body["tools"] = cached_tools
             body["tool_choice"] = "auto"
         headers = model_headers(wire_protocol, cfg.get("api_key"))
+        if wire_protocol == "openai_responses" and (session := _cache_session.get()):
+            body["prompt_cache_key"] = session
+            headers["session_id"] = session
         url = chat_url(base_url, wire_protocol, name)
         stream_options = {"protocol": wire_protocol} if wire_protocol != "openai" else {}
         if on_tool_call is not None:

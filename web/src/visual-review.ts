@@ -1,4 +1,32 @@
-import type { PlaytestEvidence, VisualIssue, VisualFrame, PixelComparison } from './types'
+import type { PlaytestEvidence, VisualIssue, VisualFrame, PixelComparison, RecheckVerdict, StaticFacts } from './types'
+
+export const RECHECK_VERDICT_LABEL: Record<RecheckVerdict['verdict'], string> = {
+  fixed: '已确认修复',
+  fixed_incidentally: '顺带修复',
+  failed: '修复后仍存在',
+  not_attempted: '本轮未处理',
+  unobserved: '未触达/待复验',
+}
+
+export function unreferencedAssets(facts?: StaticFacts): { kind: string; count: number; total: number; samples: string[] }[] {
+  if (!facts) return []
+  const entries: { kind: string; audit: StaticFacts['images'] }[] = [
+    { kind: '图片', audit: facts.images },
+    { kind: '音频', audit: facts.audio },
+    { kind: '3D 模型', audit: facts.models },
+  ]
+  return entries
+    .filter(item => item.audit && item.audit.unreferenced_count > 0)
+    .map(item => ({ kind: item.kind, count: item.audit.unreferenced_count, total: item.audit.total, samples: item.audit.unreferenced }))
+}
+
+export function drawingFactsSummary(facts?: StaticFacts): string {
+  if (!facts?.drawing) return ''
+  const { primitive_calls: prim, authored_calls: auth, authored_ratio: ratio } = facts.drawing
+  if (prim + auth === 0) return ''
+  const pct = ratio == null ? '' : `（自制素材占比 ${(ratio * 100).toFixed(0)}%）`
+  return `绘制调用：自制素材 ${auth} 次 / 几何图元 ${prim} 次${pct}`
+}
 
 export function matchingPixelComparison(evidence: PlaytestEvidence, frame?: VisualFrame, previous?: PlaytestEvidence): PixelComparison | undefined {
   const before = previousVisualFrame(frame, previous)

@@ -16,7 +16,7 @@ type Options = {
   disabled?: boolean
   onMode: (mode: RunMode) => void
   onRole: (role: string) => void
-  onTeam: (teamId: string) => void
+  onTeam: (teamId: string, team?: TeamProfile) => void
 }
 
 /** 「+」菜单里的「专家」二级面板：默认/自定义专家团与单个专家合并为一个选择。 */
@@ -46,7 +46,7 @@ export function useExpertMenu({ engine, mode, role, teamId, experts, disabled, o
   const missing = !!teamId && !team
   const teamIssue = !!teamId && (loading || !!error || missing)
   const expertName = experts.find(item => item.id === role)?.name ?? role
-  const chooseTeam = (id: string) => { onMode('team'); onTeam(id) }
+  const chooseTeam = (id: string, selected?: TeamProfile) => { onMode('team'); onTeam(id, selected) }
 
   const entry: PlusEntry = {
     kind: 'submenu', id: 'experts', label: '创作模式', icon: Users, searchPlaceholder: '搜索模式、专家团或专家…',
@@ -62,7 +62,7 @@ export function useExpertMenu({ engine, mode, role, teamId, experts, disabled, o
         { id: 'team:', label: '默认专家团', description: '由制作人按任务需要协调专家', icon: Sparkles, checked: mode === 'team' && !teamId, onSelect: () => chooseTeam('') },
         ...available.map(item => ({ id: `team:${item.id}`, label: item.name, icon: Users, badge: `${item.members.length} 人`, disabled: loading || !!error,
           description: item.description || item.members.map(member => roles.find(r => r.id === member.role)?.name ?? member.role).join(' · '),
-          checked: mode === 'team' && teamId === item.id, onSelect: () => chooseTeam(item.id) })),
+          checked: mode === 'team' && teamId === item.id, onSelect: () => chooseTeam(item.id, item) })),
       ] },
       { title: '单个专家', options: experts.map(expert => ({ id: `expert:${expert.id}`, label: expert.name, description: expert.description || expert.title, icon: User,
         checked: mode === 'expert' && role === expert.id, onSelect: () => { onMode('expert'); onRole(expert.id) } })) },
@@ -89,7 +89,7 @@ export function useExpertMenu({ engine, mode, role, teamId, experts, disabled, o
     setLoading(false)
     setError('')
     setCreating(false)
-    if (saved.enabled) chooseTeam(saved.id)
+    if (saved.enabled) chooseTeam(saved.id, saved)
     notify(saved.enabled ? `已添加并选用「${saved.name}」` : `已保存「${saved.name}」，启用后即可选择`)
   }}/>
 

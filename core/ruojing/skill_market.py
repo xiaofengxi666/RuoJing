@@ -19,7 +19,7 @@ import yaml
 from pydantic import ValidationError
 
 from . import __version__
-from .capabilities import BROWSER_ENGINES, ROLE_IDS, TeamInput, engineer_for
+from .capabilities import BROWSER_ENGINES, ROLE_IDS, SkillCapability, TeamInput, engineer_for
 from .config import SkillMarketSettings
 from .events import now
 from .library import PluginInput, SkillInput
@@ -334,11 +334,27 @@ def _import_skill(archive, files, path, *, enabled=False):
     if references:
         listing = "\n".join("- " + name for name in references)
         body += "\n\n## 随包资料\n使用 use_skill 的 reference 参数按需读取以下路径：\n" + listing
+    nested = metadata.get("metadata") if isinstance(metadata.get("metadata"), dict) else {}
+    raw_caps = nested.get("ruojing-capabilities")
+    capabilities = []
+    if raw_caps is not None:
+        if isinstance(raw_caps, str):
+            try:
+                raw_caps = json.loads(raw_caps)
+            except ValueError:
+                raise ValueError("Skill 元数据中的 ruojing-capabilities 不是有效的 JSON") from None
+        if not isinstance(raw_caps, list):
+            raise ValueError("Skill 元数据中的 ruojing-capabilities 必须是数组")
+        try:
+            capabilities = [SkillCapability.model_validate(item) for item in raw_caps]
+        except ValidationError:
+            raise ValueError("Skill 元数据中的 ruojing-capabilities 包含无效能力声明") from None
     try:
         skill = SkillInput(name=metadata.get("display_name") or metadata.get("name"),
-                           description=metadata.get("description"), instructions=body, enabled=enabled)
+                           description=metadata.get("description"), instructions=body,
+                           capabilities=capabilities, enabled=enabled)
     except ValidationError:
-        raise ValueError("Skill 需提供名称、简介和指令。名称最多 80 字、简介 300 字、指令及资料目录合计 8000 字") from None
+        raise ValueError("Skill 需提供名称、简介和指令。名称最多 80 字、简介 300 字、指令及资料目录合计 8000 字，且能力声明不能重复") from None
     return {"skill": skill.model_dump(exclude={"expected_version"}), "skill_path": files[path].filename,
             "references": references}
 

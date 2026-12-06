@@ -361,8 +361,10 @@ npm --prefix desktop run dist
 - [dsh-blender-plugin](https://github.com/sixtysevenlf/dsh-blender-plugin)（BSD-3-Clause，addon 衍生部分保留 MIT 声明）：`integrations/dsh-blender-plugin/` 内置的 Blender GUI 实时通道后端与 addon（见 [dsh-blender-setup.md](docs/dsh-blender-setup.md)）
 - Codex、DeepSeek Harness、jiuwenswarm：专家运行时的工具并发、文件修改匹配与代码搜索、上下文压缩、重试、重复调用提醒、思考内容回传、缓存命中统计与完成条件设计（只参考设计，见 [expert-runtime.md](docs/expert-runtime.md)）
 - opencode：编辑工具按行对齐保留行尾（移植，MIT，见 NOTICE）；显式提示词缓存断点策略（只参考设计，未复制代码）
+- [FreeHand](https://github.com/microsoft/FreeHand)（MIT）：原生 Anthropic 协议的滚动缓存断点、Responses 会话级缓存路由、模型窗口数值与每步运行状态行（只参考设计和数值，未复制代码，见 [expert-runtime.md](docs/expert-runtime.md)）
 - [codegraph](https://github.com/colbymchenry/codegraph)（MIT）：一次调用带回所需源码、内容一致才省略或登记的取舍，用于 DSL 检查失败时附带出错源码的实验开关（只参考设计，未复制代码，见 [expert-runtime.md](docs/expert-runtime.md)）
 - PilotDeck：工作空间、白盒记忆与常驻任务的产品设计（只参考 README，见 [workspace-runtime.md](docs/workspace-runtime.md)）
 - Dify：规则画布的右键菜单、对齐分布、吸附辅助线、一键整理、连线插入与小地图等编辑交互（只参考设计，未复制代码，见 [api.md](docs/api.md)「规则画布」）
 - [guizang-game-skill](https://github.com/op7418/guizang-game-skill)（AGPL-3.0）：动作游戏制作清单覆盖的问题范围（只参考设计，未复制代码，见 `core/ruojing/skillpacks/ruojing_craft/NOTICE`）
 - [Pixelle-Video](https://github.com/AIDC-AI/Pixelle-Video)（Apache-2.0）：作品宣传图的 HTML 模板截图合成与 `{{参数:类型=默认值}}` 模板参数（只参考设计，未复制代码，见 [creation-delivery.md](docs/creation-delivery.md)「作品封面与宣传图」）
+- RSIGame（Apache-2.0）：盲审三态视觉复验与算术合成、机械代码地图与静态资产/图元客观事实表、单主目标聚焦修复及多轮修复 Champion 检查点保底与饱和早停（只参考设计，未复制代码，见 [visual-review.md](docs/visual-review.md)、[expert-runtime.md](docs/expert-runtime.md)）

@@ -49,7 +49,10 @@ def export_skill_package(spec: SkillHubExport) -> bytes:
     lines = ["---", *(f"{key}: {json.dumps(value)}" for key, value in header.items()), "metadata:"]
     # These describe the source Skill, not executable permissions or scheduling
     # instructions. In particular, enabled/always must not activate a remote Skill.
-    for key, value in {"ruojing-roles": skill.roles, "ruojing-engines": skill.engines}.items():
+    meta_entries = {"ruojing-roles": skill.roles, "ruojing-engines": skill.engines}
+    if skill.capabilities:
+        meta_entries["ruojing-capabilities"] = [entry.model_dump() for entry in skill.capabilities]
+    for key, value in meta_entries.items():
         lines.append(f"  {key}: {json.dumps(json.dumps(value, ensure_ascii=False))}")
     content = "\n".join([*lines, "---", "", skill.instructions, ""])
     readme = (

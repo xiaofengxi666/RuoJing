@@ -93,10 +93,22 @@ class VisualAssessment(BaseModel):
     detail: str = Field(min_length=2, max_length=1000)
 
 
+OBSERVED_STATES = ("still_there", "gone", "not_exercised")
+RECHECK_VERDICTS = ("fixed", "failed", "not_attempted", "fixed_incidentally", "unobserved")
+
+
 class VisualDismissal(BaseModel):
     model_config = ConfigDict(extra="forbid")
     issue_id: str
     frame: str
+    reason: str = Field(min_length=10, max_length=1000)
+
+
+class IssueObservation(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    issue_id: str = Field(min_length=1, max_length=100)
+    observed: Literal["still_there", "gone", "not_exercised"]
+    frame: str = Field("", max_length=120)
     reason: str = Field(min_length=10, max_length=1000)
 
 
@@ -108,7 +120,9 @@ class VisualReview(BaseModel):
     production_rubric: dict[str, RubricItem] = Field(default_factory=dict, max_length=5)
     dismissals: list[VisualDismissal] = Field(default_factory=list, max_length=12)
     resolutions: list[VisualDismissal] = Field(default_factory=list, max_length=48,
-        description="修复后逐项复验：历史问题 ID、对应新截图和可见修复证据")
+        description="兼容旧版复验：确认消失的历史问题 ID、对应新截图和可见依据")
+    issue_observations: list[IssueObservation] = Field(default_factory=list, max_length=48,
+        description="盲审三态事实观察：历史问题在当前画面仍存在、已消失或未触达")
 
     @field_validator("observations", "limitations", mode="before")
     @classmethod
@@ -259,6 +273,65 @@ def pending_visual_obligations(tasks, until):
         for item in visual_ledger(entries, experience.get("visual_ledger", task.get("visual_obligations", [])), task.get("acceptance_hash", "")):
             ledger[item["id"]] = item
     return [item for item in ledger.values() if item.get("status", "open") == "open" and item.get("kind") != "suggestion"]
+
+
+def synthesize_recheck_verdict(observed: str, *, attempted: bool | None = None) -> str:
+    """Combine a blind visual observation with harness attempt records.
+
+    The vision model only answers what the frames show (`still_there`, `gone`,
+    or `not_exercised`) without knowing whether a repair was attempted.
+    The harness computes the 5-state outcome deterministically.
+    """
+    if observed == "not_exercised":
+        return "unobserved"
+    if observed == "gone":
+        return "fixed_incidentally" if attempted is False else "fixed"
+    if observed == "still_there":
+        return "not_attempted" if attempted is False else "failed"
+    raise ValueError(f"未知的视觉观察状态：{observed}")
+
+
+def attempted_visual_issues(tasks, obligations, until=None) -> dict[str, bool]:
+    """Infer whether each open visual obligation had an actual repair attempt before `until`.
+
+    Returns a mapping `{visual_issue_id: bool}` only when at least one repair
+    round has run after the issue was observed. Issues with no preceding repair
+    context are omitted (treated as unknown rather than guessed).
+    """
+    prior = []
+    for task in tasks:
+        if until is not None and task.get("id") == until:
+            break
+        prior.append(task)
+    repair_tasks = [task for task in prior
+                    if str(task.get("recovery_round") or "").startswith("fix:")
+                    and task.get("role") not in {"qa", "playtester", "producer"}
+                    and not task.get("superseded")]
+    if not repair_tasks:
+        return {}
+    attempted: dict[str, bool] = {}
+    for item in obligations:
+        issue_id = item.get("id")
+        if not issue_id:
+            continue
+        origin_ev = (item.get("origin") or {}).get("evidence_id")
+        origin_index = -1
+        if origin_ev:
+            for idx, task in enumerate(prior):
+                ev_ids = {entry.get("id") for entry in task.get("playtests", [])}
+                ev_ids.update(entry.get("id") for entry in (task.get("experience") or {}).get("evidence", []))
+                if origin_ev in ev_ids:
+                    origin_index = idx
+        after_repairs = [task for idx, task in enumerate(prior) if idx > origin_index and task in repair_tasks]
+        if not after_repairs:
+            continue
+        targeted = [task for task in after_repairs if issue_id in (task.get("visual_issue_ids") or [])]
+        if not targeted:
+            # No repair task in the subsequent round was assigned this visual issue (e.g. deferred).
+            attempted[issue_id] = False
+        else:
+            attempted[issue_id] = any(bool(task.get("changes")) for task in targeted)
+    return attempted
 
 
 def validate_visual_sources(storage, pid, review):

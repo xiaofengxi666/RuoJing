@@ -55,6 +55,9 @@ Summarizer = Callable[[list[dict], int], Awaitable[ChatResult]]
 STEERING_HEADER = "用户在运行中追加了以下要求。保留原任务目标；冲突时以最新要求为准。"
 RESERVE_MIN_TOKENS = 16_000
 SHRINK_STEPS = (0.7, 0.5, 0.35)
+# 字符预算随窗口放宽时的上限：多家服务对 20 万 Token 以上的输入按更高档计价；混合中英文按每 Token 约 3 字符换算。
+SCALED_CONTEXT_TOKENS = 200_000
+SCALED_CHARS_PER_TOKEN = 3
 
 # 常见模型单次响应的输出上限（Tokens），只用于输出被截断后临时提高 max_tokens。
 # 取值参考 qwen-code 的 packages/core/src/core/tokenLimits.ts（Apache-2.0，只取数值，未复制代码），
@@ -245,12 +248,20 @@ def _groups(messages: list[dict]) -> list[list[dict]]:
 
 
 class ContextWindow:
-    def __init__(self, budget: int, model_limits=()):
+    def __init__(self, budget: int, model_limits=(), scale_to_window: bool = False):
         self.budget = budget
+        self.scale_to_window = scale_to_window
         self.model_limits = tuple(model_limits or ())
         self.token_factor = 1.0
         self.checkpoint: dict | None = None
         self.summary: dict[str, str] = {}
+
+    def budget_for(self, window: int) -> int:
+        """本次请求适用的字符预算。agent.window_scaled_limits 开启且模型窗口已知时放宽到约半个窗口，
+        最多相当于 SCALED_CONTEXT_TOKENS；设置值仍是下限，按 Token 计的窗口上限照常生效。"""
+        if not self.scale_to_window or not window:
+            return self.budget
+        return max(self.budget, min(window // 2, SCALED_CONTEXT_TOKENS) * SCALED_CHARS_PER_TOKEN)
 
     async def compact(self, messages, tools, ctx, artifacts, *, force=False,
                       summarize: Summarizer | None = None, model: str | None = None,
@@ -264,7 +275,8 @@ class ContextWindow:
         reserve = max(min(RESERVE_MIN_TOKENS, window // 4), min(output_tokens, window // 2))
         token_limit = window - window_margin(window) - reserve if window else None
         over_tokens = bool(token_limit and before_tokens > token_limit)
-        if before <= self.budget and not over_tokens and not force:
+        budget = self.budget_for(known_window)
+        if before <= budget and not over_tokens and not force:
             return None
         prefix = messages[:2]  # Never rewrite the original instructions or task.
         steering = next((message for message in reversed(messages[2:]) if message.get("role") == "user"
@@ -277,14 +289,14 @@ class ContextWindow:
         if over_tokens and fixed_tokens >= token_limit:
             token_limit = max_input
             over_tokens = before_tokens > token_limit
-            if not force and not over_tokens and before <= self.budget:
+            if not force and not over_tokens and before <= budget:
                 return None
-        if fixed_size >= self.budget:
+        if fixed_size >= budget:
             raise ContextLimitError("任务说明和工具定义已超过上下文预算，请精简引用资料或提高上下文字符预算后继续。")
         ratio = SHRINK_STEPS[min(max(0, shrink_step), len(SHRINK_STEPS) - 1)] if force else 0.8
-        effective_budget = self.budget
+        effective_budget = budget
         if over_tokens and token_limit and before_tokens > 0:
-            effective_budget = min(self.budget, max(fixed_size + 1024, int(before * (token_limit / before_tokens))))
+            effective_budget = min(budget, max(fixed_size + 1024, int(before * (token_limit / before_tokens))))
         # Leave headroom without rejecting a fixed prefix above this soft target.
         target = min(effective_budget, max(fixed_size + 768, int(before * (0.65 if force and shrink_step == 0 else ratio)) if force else int(effective_budget * 0.8)))
         if target >= before:

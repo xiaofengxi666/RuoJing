@@ -114,6 +114,8 @@ class TaskGateway:
     def submit(self, pid, body: RunInput, *, channel="web", request_id=None, before_start=None):
         self.services.storage.get_project(pid)
         payload = RunInput.model_validate(body.model_dump(include=set(RunInput.model_fields))).model_dump()
+        if payload.get("generation_options") is not None:
+            payload["generation_options"] = {k: v for k, v in payload["generation_options"].items() if v is not None}
         # Preserve idempotency for requests saved before harness selection existed.
         fingerprint_payload = {key: value for key, value in payload.items()
                                if key != "full_access_confirmed"

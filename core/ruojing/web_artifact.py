@@ -18,8 +18,18 @@ PRIVATE_NAMES = {'settings.json', 'credentials.json', 'package.json', 'package-l
 SKIP_DIRS = {'node_modules', '__pycache__', 'tests', 'server'}
 
 
-def _receipt(store, pid):
+def _live_receipt(store, pid):
     return store.project_dir(pid) / "runtime" / "dsl-web-build.json"
+
+
+def _is_staged(store, pid):
+    return store.game_dir(pid) != store.published_game_dir(pid)
+
+
+def _receipt(store, pid):
+    if _is_staged(store, pid):
+        return store.game_dir(pid).parent / "dsl-web-build.json"
+    return _live_receipt(store, pid)
 
 
 def is_public_web_file(name):
@@ -70,7 +80,10 @@ def record_web_build(store, pid, source_revision, files):
 def web_build_files(store, pid, revision):
     try:
         ordinary_file(store.game_dir(pid), DSL_ENTRY)
-        receipt = json.loads(_receipt(store, pid).read_text("utf-8"))
+        receipt_path = _receipt(store, pid)
+        if not receipt_path.is_file() and _is_staged(store, pid):
+            receipt_path = _live_receipt(store, pid)
+        receipt = json.loads(receipt_path.read_text("utf-8"))
         if not isinstance(receipt, dict) or receipt.pop("checksum", None) != _checksum(receipt):
             raise ValueError("invalid receipt")
         files = receipt["files"]

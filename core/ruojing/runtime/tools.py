@@ -169,7 +169,11 @@ class ToolContext:
     state: dict = field(default_factory=dict)  # per-agent scratch space (e.g. the submitted plan)
     session_id: str | None = None
     steering: Callable[[], list[dict]] | None = None
-    wait_for_steering: Callable[[int], Awaitable[None]] | None = None
+    wait_for_steering: Callable[..., Awaitable[None]] | None = None
+    directed_notes: Callable[[], list[dict]] | None = None
+    notify_note: Callable[[], None] | None = None
+    mark_note_received: Callable[[int, str], Any] | None = None
+    peer_tasks: Callable[[], list[dict]] | None = None
     should_pause: Callable[[], bool | RecoveryRequired | None] | None = None
     request_pause: Callable[[RecoveryRequired], None] | None = None
     active_call_id: str | None = None
@@ -399,17 +403,25 @@ class ToolContext:
         self.writable_state().setdefault("output_references", {})[reference] = relative
         return reference
 
-    def output_token_limit(self) -> int:
+    def output_limits(self) -> tuple[int, int]:
+        """单条工具结果的字符上限与估算 Token 上限。agent.window_scaled_limits 开启时字符上限随模型窗口放宽
+        （20 万 Token 起 2 倍、100 万 Token 起 3 倍），减少为读完一份结果而连续回读翻页；模型能力表的声明仍优先。"""
         settings = self.services.settings
         model = self.output_model or settings.get("llm.model")
         limits = settings.get("llm.model_limits", ())
         profile = model_profile(model, limits) or {}
         window = model_context_window(model, overrides=limits, reported=self.reported_windows.get(self.output_model_key or model))
-        return min(window // 4, profile.get("tool_output_tokens") or MAX_OUTPUT)
+        runtime = self.state.get("runtime_settings")
+        scaled = (runtime.get("window_scaled_limits") if runtime else settings.get("agent.window_scaled_limits")) is True
+        chars = MAX_OUTPUT * (1 if not scaled or window < 200_000 else 2 if window < 1_000_000 else 3)
+        return chars, min(window // 4, profile.get("tool_output_tokens") or chars)
+
+    def output_token_limit(self) -> int:
+        return self.output_limits()[1]
 
     def fit_output(self, text: str, suffix: str) -> str:
-        tokens = self.output_token_limit()
-        low, high = 0, min(len(text), MAX_OUTPUT - len(suffix))
+        chars, tokens = self.output_limits()
+        low, high = 0, min(len(text), chars - len(suffix))
         while low < high:
             size = (low + high + 1) // 2
             if estimate_text_tokens(excerpt(text, size) + suffix) <= tokens:
@@ -427,7 +439,7 @@ class ToolContext:
         # canonical output, not a platform-normalized version of it.
         with path.open("r", encoding="utf-8", newline="") as saved:
             text = self.services.redact(saved.read())
-        token_limit = self.output_token_limit()
+        char_limit, token_limit = self.output_limits()
         end = min(offset + limit, len(text))
         while True:
             page = {"reference": reference, "offset": offset, "total_chars": len(text),
@@ -435,7 +447,7 @@ class ToolContext:
             # JSON escaping can turn a 4,000-character page into > 12,000 characters.
             # Keep the page parseable rather than spilling the recovery tool itself.
             encoded = json.dumps(page, ensure_ascii=False, indent=1)
-            if len(encoded) <= MAX_OUTPUT and estimate_text_tokens(encoded) <= token_limit:
+            if len(encoded) <= char_limit and estimate_text_tokens(encoded) <= token_limit:
                 return page
             if end <= offset + 1:
                 raise ToolFailure("输出页的引用信息超过模型预算，请提高工具结果 Token 上限。")
@@ -552,7 +564,8 @@ class ToolRegistry:
         original_text = output.text
         output.text = ctx.services.redact(output.text)
         output.artifacts = redact_strings(output.artifacts, ctx.services.redact)
-        if len(output.text) > MAX_OUTPUT or estimate_text_tokens(output.text) > ctx.output_token_limit():
+        char_limit, token_limit = ctx.output_limits()
+        if len(output.text) > char_limit or estimate_text_tokens(output.text) > token_limit:
             try:
                 reference = ctx.archive_text(output.text)
             except (OSError, ValueError) as error:
