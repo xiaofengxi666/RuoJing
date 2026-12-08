@@ -1,0 +1,10 @@
+.first-run-model-section { display: grid; min-width: 0; gap: 12px; border: 0; padding: 0; margin: 0; }
+.first-run-model-section > p { margin: 0; }
+.first-run-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.cloud-model-sources { margin-bottom: 12px; }
+.first-run-presets button { min-height: 32px; padding: 5px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text-2); font-size: 12px; }
+.first-run-presets button:hover, .first-run-presets button.active { border-color: var(--brand); color: var(--brand-ink); background: var(--brand-soft); }
+.first-run-modal .pref-secret { min-width: 0; }
+.first-run-test { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.first-run-test > span { color: var(--ok); font-size: 12px; }
+.first-run-error { margin: 12px 0 0; color: var(--danger); font-size: 12px; overflow-wrap: anywhere; }

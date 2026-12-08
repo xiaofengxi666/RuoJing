@@ -39,6 +39,12 @@ class GenerationOptions(BaseModel):
         return {key: value for key, value in handler(self).items() if value is not None}
 
 
+def expert_generation_tools(role: Role, options: dict | None) -> tuple[str, ...]:
+    if role.id.endswith("_engineer") and options is not None:
+        return ("generate_image", "prepare_sprite", "generate_3d_model", "rig_and_animate")
+    return ()
+
+
 def generation_allows_tool(options: dict | None, name: str) -> bool:
     options = options or {}
     if name == "generate_image":
@@ -97,9 +103,9 @@ def creator_role(roles: dict[str, Role], engine: str) -> Role:
         for tool in ("generate_speech", "generate_game_audio"):
             if tool in roles["sound_designer"].tools and tool not in tools:
                 tools.append(tool)
+    tools.extend(tool for tool in ("search_game_assets", "reuse_project_asset") if tool not in tools)
     if engine == "web":
-        tools.extend(tool for tool in ("search_game_assets", "import_game_asset", "generate_game_audio",
-                                       "check_production_quality") if tool not in tools)
+        tools.extend(tool for tool in ("import_game_asset", "generate_game_audio", "check_production_quality") if tool not in tools)
     return Role(id="agent", name="创作智能体", title="单智能体创作", description="独立制作与自测",
                 tools=tools, prompt=AGENT_PROMPT, color="#8b9bb4")
 

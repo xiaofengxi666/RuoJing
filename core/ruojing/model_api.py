@@ -32,7 +32,12 @@ def _service_url(base_url: str, protocol: str = "openai") -> tuple[str, str]:
 
 @router.get("/models")
 async def models(request: Request):
-    cfg = request.app.state.services.settings.section("llm")
+    settings = request.app.state.services.settings
+    cfg = settings.section("llm")
+    if cfg.get("managed_cloud"):
+        if not cfg.get("api_key"):
+            raise HTTPException(409, "请重新登录若境云模型")
+        return {"models": [offer.model for offer in settings.cloud.status().offers]}
     protocol = cfg.get("protocol", "openai")
     url, host = _service_url(cfg.get("base_url", ""), protocol)
     api_key = cfg.get("api_key", "")

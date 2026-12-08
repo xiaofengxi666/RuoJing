@@ -208,6 +208,11 @@ impl Core {
             .env("PYTHONUNBUFFERED", "1")
             .env("PYTHONIOENCODING", "utf-8")
             .env("PYTHONUTF8", "1");
+        if std::env::var_os("RUOJING_CLOUD_URL").is_none() {
+            if let Some(url) = option_env!("RUOJING_CLOUD_URL") {
+                cmd.env("RUOJING_CLOUD_URL", url);
+            }
+        }
         if bundled {
             // 不让用户机器上的 Python 环境变量干扰内置运行时。
             cmd.env_remove("PYTHONPATH").env_remove("PYTHONHOME").env("PYTHONNOUSERSITE", "1");

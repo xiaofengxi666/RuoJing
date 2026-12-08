@@ -49,7 +49,8 @@ try {
     window.probe = {failSave:false, loseSaveResponse:false, delay:0, started:[], canvasStarted:[], canvasTasks:[], status:'running', assist:null};
     const nativeFetch = window.fetch.bind(window);
     window.fetch = async (url, options={}) => {
-      const path = String(url), method = options.method || 'GET';
+      const path = url instanceof Request ? url.url : String(url);
+      const method = options.method || (url instanceof Request ? url.method : 'GET');
       if (path.endsWith('/canvas') && method === 'PUT') {
         if (probe.failSave) throw new TypeError('fixture offline');
         if (probe.delay) await new Promise(r=>setTimeout(r,probe.delay));
@@ -157,8 +158,6 @@ try {
   await setText(thenField, '断网草稿')
   await waitFor(`!!document.querySelector('.cv-save-error')`, 'offline save failed')
   await send('Page.reload')
-  await sleep(100)
-  await send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {})
   await waitFor(`document.querySelector('.modal-title')?.textContent === '发现本地草稿'`, 'draft found after reload')
   await clickText('比较并恢复', '.modal-body button')
   await clickText('合并并保存', '.modal-footer button')

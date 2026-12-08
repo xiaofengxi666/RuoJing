@@ -5,7 +5,7 @@ from .capabilities import CAPABILITY_SPECS, parse_mcp_capability
 from .engines.base import Engine
 from .llm import is_local_model_host
 from .model_policy import model_profile
-from .providers import image, model3d, tts, video
+from .providers import game_audio, image, model3d, tts, video
 
 
 def mcp_capability_metadata(library, *, workspace: dict | None = None) -> dict[str, dict]:
@@ -47,40 +47,11 @@ def capability_is_available(availability: dict[str, bool], cap_id: str) -> bool:
 def capability_availability(settings, *, blender_available: bool = False, library=None,
                             workspace: dict | None = None) -> dict[str, bool]:
     """Read-only check of whether each abstract external API capability is configured."""
-    image_provider = settings.get("image.default")
-    image_ready = image_provider in image.PROVIDERS and image.create(image_provider, settings).configured()
-
-    # Local Hunyuan3D has a default localhost URL; treat it as configured only when explicitly selected.
-    model3d_default = settings.get("model3d.default")
-    if model3d_default == "hunyuan3d_local":
-        model3d_ready = model3d.PROVIDERS[model3d_default](settings.get("model3d.hunyuan3d_local", {}) or {}).configured()
-    else:
-        model3d_ready = any(
-            model3d.PROVIDERS[pid](settings.get(f"model3d.{pid}", {}) or {}).configured()
-            for pid in ("tripo", "meshy")
-        )
-
-    tts_default = settings.get("tts.default")
-    tts_ready = (
-        (tts_default in tts.NAMES and tts.configured(tts_default, settings.get(f"tts.{tts_default}", {}) or {}))
-        or any(tts.configured(pid, settings.get(f"tts.{pid}", {}) or {}) for pid in tts.NAMES)
-    )
-
-    video_default = settings.get("video.default")
-    video_ready = (
-        (video_default in video.NAMES and video.configured(settings.get(f"video.{video_default}", {}) or {}))
-        or any(video.configured(settings.get(f"video.{pid}", {}) or {}) for pid in video.NAMES)
-    )
-
     availability = {
-        "image": bool(image_ready),
-        "model3d": bool(model3d_ready),
-        "blender": bool(blender_available),
-        "sfx": bool(settings.get("game_audio.sfx.base_url")),
-        "music": bool(settings.get("game_audio.music.base_url")),
-        "tts": bool(tts_ready),
-        "video": bool(video_ready),
+        capability: _active_provider(settings, capability) is not None
+        for capability in ("image", "model3d", "sfx", "music", "tts", "video")
     }
+    availability["blender"] = bool(blender_available)
     for cid, meta in mcp_capability_metadata(library, workspace=workspace).items():
         availability[cid] = meta["workspace_enabled"]
     return availability
@@ -93,36 +64,28 @@ def _active_provider(settings, cap_id: str) -> str | None:
             return image.PROVIDERS[provider].name
         return None
     if cap_id == "model3d":
-        default = settings.get("model3d.default")
-        if default == "hunyuan3d_local" and model3d.PROVIDERS[default](settings.get("model3d.hunyuan3d_local", {}) or {}).configured():
-            return model3d.PROVIDERS[default].name
-        if default in ("tripo", "meshy") and model3d.PROVIDERS[default](settings.get(f"model3d.{default}", {}) or {}).configured():
-            return model3d.PROVIDERS[default].name
-        for pid in ("tripo", "meshy"):
-            cls = model3d.PROVIDERS[pid]
-            if cls(settings.get(f"model3d.{pid}", {}) or {}).configured():
-                return cls.name
+        provider = model3d.generation_provider(settings)
+        if provider in model3d.PROVIDERS and model3d.create(provider, settings).configured():
+            return model3d.PROVIDERS[provider].name
         return None
     if cap_id == "blender":
         return "Blender"
     if cap_id in {"sfx", "music"}:
         cfg = settings.get(f"game_audio.{cap_id}", {}) or {}
-        return (cfg.get("model") or cfg.get("base_url") or None) if cfg.get("base_url") else None
+        if not game_audio.configured(cfg):
+            return None
+        if cfg.get("provider") == "elevenlabs":
+            return game_audio.PROVIDERS["elevenlabs"]
+        return cfg.get("model") or cfg.get("base_url")
     if cap_id == "tts":
         default = settings.get("tts.default")
         if default in tts.NAMES and tts.configured(default, settings.get(f"tts.{default}", {}) or {}):
             return tts.NAMES[default]
-        for pid, name in tts.NAMES.items():
-            if tts.configured(pid, settings.get(f"tts.{pid}", {}) or {}):
-                return name
         return None
     if cap_id == "video":
         default = settings.get("video.default")
         if default in video.NAMES and video.configured(settings.get(f"video.{default}", {}) or {}):
             return video.NAMES[default]
-        for pid, name in video.NAMES.items():
-            if video.configured(settings.get(f"video.{pid}", {}) or {}):
-                return name
         return None
     return None
 
@@ -170,7 +133,7 @@ def planning_status(services):
     lines = ["# 最近能力调用（仅供规划参考，不是本次执行或验收凭据）"]
     entries = [
         ("image", services.settings.get("image.default")),
-        ("model3d", services.settings.get("model3d.default")),
+        ("model3d", model3d.generation_provider(services.settings) or services.settings.get("model3d.default")),
         ("tts", services.settings.get("tts.default")),
         ("video", services.settings.get("video.default")),
     ]
@@ -194,7 +157,7 @@ def model_capability(services, model=None, *, cfg=None):
     profile = model_profile(selected, cfg.get("model_limits")) or {}
     try:
         parsed = urlsplit(cfg["base_url"])
-        local = is_local_model_host(parsed.hostname or "")
+        local = not cfg.get("managed_cloud") and is_local_model_host(parsed.hostname or "")
         configured = bool(parsed.hostname and parsed.scheme in {"http", "https"} and selected
                           and (cfg.get("api_key") or local))
     except ValueError:
@@ -226,7 +189,7 @@ def snapshot(services):
             add(f"{kind}.{provider_id}", cls.name, kind, backend.configured(), operations, cfg, remote=True)
     for slot, label in (("sfx", "AI 音效生成"), ("music", "AI 音乐生成")):
         cfg = settings.get(f"game_audio.{slot}", {})
-        add(f"game_audio.{slot}", label, "game_audio", bool(cfg.get("base_url")), {"generate": True}, cfg, remote=True)
+        add(f"game_audio.{slot}", label, "game_audio", game_audio.configured(cfg), {"generate": True}, cfg, remote=True)
     for provider_id, label in tts.NAMES.items():
         cfg = settings.get(f"tts.{provider_id}", {})
         add(f"tts.{provider_id}", f"{label} 语音", "tts", tts.configured(provider_id, cfg), {"speech": True}, cfg, remote=True)

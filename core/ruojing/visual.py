@@ -78,11 +78,15 @@ class VisualIssue(BaseModel):
     region: ImageRegion | None = None
     criterion_id: str = Field("", max_length=40)
     kind: Literal["defect", "suggestion"] = "defect"
+    start_ms: int | None = Field(None, ge=0, le=3600000, description="时序评审专用：问题起始时间（毫秒），据录制帧标签填写")
+    end_ms: int | None = Field(None, ge=0, le=3600000, description="时序评审专用：问题结束时间（毫秒）")
 
     @model_validator(mode="after")
     def suggestions_are_minor(self):
         if self.kind == "suggestion":
             self.severity = "minor"
+        if self.start_ms is not None and self.end_ms is not None and self.end_ms < self.start_ms:
+            raise ValueError("时间范围的结束不能早于起始")
         return self
 
 
@@ -234,8 +238,9 @@ def active_visual_issues(review):
             yield item
 
 
-def issue_origin(entry, issue, acceptance_hash=""):
-    frame = next((f for f in entry.get("screenshots", []) if f["file"] == issue.get("frame")), {})
+def issue_origin(entry, issue, acceptance_hash="", frames=None):
+    pool = frames if frames is not None else entry.get("screenshots", [])
+    frame = next((f for f in pool if f["file"] == issue.get("frame")), {})
     return dict(evidence_id=entry["id"], revision=entry["revision"], device=entry["device"],
         scenario=entry.get("scenario"), frame=issue.get("frame", ""), label=frame.get("label", ""),
         step_index=frame.get("step_index"),

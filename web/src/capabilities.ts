@@ -1,5 +1,5 @@
 import type { DevelopmentArtifact, DevelopmentKind, DevelopmentPlugin } from './development'
-import type { BuiltinCapabilityId, CapabilityCatalogItem, ExternalCapabilityId, GenerationOptions, SkillCapability, SkillFields, TeamFields } from './types'
+import type { BuiltinCapabilityId, CapabilityCatalogItem, ExternalCapabilityId, SkillCapability, SkillFields, TeamFields } from './types'
 
 export const MCP_CAPABILITY_RE = /^mcp:([A-Za-z0-9][A-Za-z0-9_.-]{0,63})(?:\/(\*|[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}))?$/
 
@@ -209,21 +209,4 @@ export function missingRecommendedRoles(
     if (!missing.includes(primary)) missing.push(primary)
   }
   return missing
-}
-
-export function generationOptionsForCapabilities(
-  current: GenerationOptions,
-  capabilityIds: ExternalCapabilityId[],
-): GenerationOptions {
-  if (!capabilityIds.length) return current
-  const next: GenerationOptions = { ...current }
-  for (const id of capabilityIds) {
-    if (id === 'image') next.image = true
-    else if (id === 'model3d') next.model3d = true
-    else if (id === 'sfx') next.sfx = true
-    else if (id === 'music') next.music = true
-    else if (id === 'tts') next.tts = true
-    else if (id === 'video') next.video = true
-  }
-  return next
 }

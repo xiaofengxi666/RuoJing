@@ -38,15 +38,7 @@ try {
   browser = await openBrowser({ executable: process.argv[2], profile: path.join(output, 'edge') })
   const { send, evaluate, waitFor, click } = browser
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('ruojing.session:'+location.origin,${JSON.stringify(token)})` })
-  await send('Page.navigate', { url: base })
-  await waitFor(`!!document.querySelector('.app-shell')`)
-  const reload = async () => {
-    await evaluate(`document.documentElement.dataset.beforeSubagentReload='yes'`)
-    await send('Page.reload')
-    await waitFor(`!document.documentElement.dataset.beforeSubagentReload && !!document.querySelector('.app-shell')`)
-  }
-  await evaluate(`localStorage.setItem('ruojing.view','settings');localStorage.setItem('ruojing.settingsTab','agent')`)
-  await reload()
+  await send('Page.navigate', { url: base + '/#/settings/agent' })
   await waitFor(`document.body.innerText.includes('动态子代理')`)
   await evaluate(`(() => {const field=[...document.querySelectorAll('.pref-field')].find(f=>f.textContent.includes('每个专家任务最多委派数量')); field.querySelector('input').dataset.subagentCount='yes'})()`)
   assert.equal(await evaluate(`document.querySelector('[data-subagent-count]').value`), '4')
@@ -63,8 +55,7 @@ try {
   await browser.screenshot(path.join(output, 'settings-mobile.png'))
   mark('390px subagent settings fit without horizontal overflow')
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
-  await evaluate(`localStorage.setItem('ruojing.view','project');localStorage.setItem('ruojing.tab','team');localStorage.setItem('ruojing.lastProject',${JSON.stringify(pid)})`)
-  await reload()
+  await send('Page.navigate', { url: `${base}/#/projects/${pid}/team` })
   await waitFor(`!!document.querySelector('.task-card .task-toggle') && document.body.innerText.includes('1 个子代理')`)
   await evaluate(`(async () => { document.querySelector('.task-card .task-toggle').scrollIntoView({block:'center',behavior:'instant'}); await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))) })()`)
   await waitFor(`(() => { const button=document.querySelector('.task-card .task-toggle'); const rect=button.getBoundingClientRect(); return rect.width>0 && rect.height>0 && button.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)) })()`, 'task toggle is visible and receives pointer input after layout')

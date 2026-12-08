@@ -63,8 +63,8 @@ def check_options(args):
             raise ValueError("--aa 需要 --mode live")
     if getattr(args, "aa_report", None) and getattr(args, "aa", False):
         raise ValueError("AA 运行本身用于测量波动，不读取 --aa-report")
-    if getattr(args, "aa_report", None) and not candidate:
-        raise ValueError("--aa-report 需要 --compare-harness")
+    if getattr(args, "aa_report", None) and not (candidate or settings):
+        raise ValueError("--aa-report 需要 --compare-harness 或 --compare-agent-setting")
     if settings and (skill or candidate):
         raise ValueError("对照运行开关时请固定同一个 Harness 与 Skill 正文")
     if settings and args.mode != "live":
@@ -307,7 +307,8 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
                    "repair_rounds", "replans", "repeated_failures", "session_resumes", "session_model_switches",
                    "directed_notes_sent", "directed_notes_delivered", "agent_sessions",
                    "play_game_calls", "review_playtest_calls", "playtest_executions", "regression_reuses",
-                   "wrap_up_reminders", "first_input_tokens", "discovery_rounds", "segments_passed"):
+                   "wrap_up_reminders", "first_input_tokens", "discovery_rounds", "segments_passed",
+                   "playtest_rework", "playtest_pending_retests", "execution_plan_adjustments"):
         a, b = (by_arm[arm].get(metric) for arm in ARMS)
         differences[metric] = round(b - a, 6) if complete and a is not None and b is not None else None
     effect = assertion_effect(delivery_pairs, len(expected) // 2, valid_plan=not (duplicates or unexpected or missing),
@@ -349,7 +350,8 @@ def markdown(result, label="Harness"):
                   repeated_failures="跨轮重复问题计数",
                   play_game_calls="试玩调用次数", review_playtest_calls="截图评审调用次数",
                   playtest_executions="运行内浏览器试玩次数", regression_reuses="跨任务回归复用次数",
-                  wrap_up_reminders="收尾提醒次数",
+                  wrap_up_reminders="收尾提醒次数", playtest_rework="试玩失败后修改并复验次数",
+                  playtest_pending_retests="待复验的失败断言数", execution_plan_adjustments="执行计划调整次数",
                   prompt_tokens="累计输入 Token", first_input_tokens="各次运行首请求输入 Token 合计", discovery_rounds="工具发现轮数",
                   segments_passed="已通过分段数合计（规划/制作/验收/交付）")
     for key, metric_label in labels.items():

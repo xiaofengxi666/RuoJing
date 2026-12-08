@@ -97,14 +97,14 @@ try {
   await fill('发布标识', 'synthetic-publication')
   await fill('作者署名', '隔离测试作者')
   // Accept only this isolated fixture's explicit publication confirmation.
-  await evaluate('window.confirm = message => { window.__marketConfirmation = message; return true }')
   await evaluate("[...document.querySelectorAll('.skillhub-export button')].find(button => button.textContent.trim() === '发布到在线市场').click()")
+  assert.match(await browser.confirm(), /isolated-market\.example/)
   await waitFor("document.querySelector('.skillhub-export')?.innerText.includes('市场已接收版本')", 'publication accepted')
-  assert.ok((await evaluate('window.__marketConfirmation')).includes('isolated-market.example'))
   assert.equal((await api('/api/fixture/market-requests')).publications, 1)
   await browser.screenshot(path.join(output, 'market-publish.png'))
   mark('经目标与可见性确认后提交一次，显示接收结果而非宣称审核通过')
   await press('关闭', '[role=dialog]')
+  assert.match(await browser.confirm(), /尚未保存的 Skill/)
   await waitFor("!document.querySelector('[role=dialog]')", 'close Skill editor')
 
   await press('专家中心', '.ecosystem-nav')
@@ -126,7 +126,7 @@ try {
   assert.ok(team.members.some(member => member.role === 'artist' && member.instructions.includes('素材评审')))
   mark('专家中心显示在线专家和专家团，映射角色后可从我的专家团使用')
 
-  await click('.rail button[aria-label="扩展中心"]')
+  await press('扩展中心', '.ecosystem-nav')
   await press('在线市场', '.extensions-tabs')
   await waitFor("document.querySelector('.market-card h3')?.textContent === '隔离市场插件'", 'plugin market')
   await press('查看详情', '.skill-market')

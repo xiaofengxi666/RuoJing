@@ -36,6 +36,7 @@ RetryCallback = Callable[[dict], Awaitable[None] | None]
 ToolCallCallback = Callable[["ToolCall", int], Awaitable[None] | None]
 
 _request_records = ContextVar("model_request_records", default=())
+cloud_run_id: ContextVar[str | None] = ContextVar("cloud_model_run_id", default=None)
 # 本次请求在工具回合后等待首个有效事件的秒数与来源；由 chat() 设置，_stream() 读取（不改 _stream 签名）。
 _first_event_wait = ContextVar("post_tool_first_event_wait", default=None)
 
@@ -378,7 +379,14 @@ class OpenAICompatible:
         for record in _request_records.get():
             record.setdefault("network_attempts", 0)
         cfg = self._config()
-        from .model_policy import ModelCapabilityError, prepare_request
+        managed = cfg.get("managed_cloud")
+        from .model_policy import ModelCapabilityError, prepare_request, request_model
+        if managed:
+            if not cfg.get("api_key"):
+                raise LLMError("请在设置中登录若境云模型。", code="cloud_login_required", status=401)
+            model, reasoning_effort = request_model(cfg, messages), "auto"
+            for record in _request_records.get():
+                record["model"] = model
         try:
             limit, effective_effort = prepare_request(cfg, messages, tools, model=model,
                 max_tokens=max_tokens, reasoning_effort=reasoning_effort, escalated=escalate_output)
@@ -420,6 +428,10 @@ class OpenAICompatible:
             body["tools"] = cached_tools
             body["tool_choice"] = "auto"
         headers = model_headers(wire_protocol, cfg.get("api_key"))
+        if managed:
+            headers["Idempotency-Key"] = uuid.uuid4().hex
+            if run := cloud_run_id.get():
+                headers["X-Ruojing-Run-ID"] = run
         if wire_protocol == "openai_responses" and (session := _cache_session.get()):
             body["prompt_cache_key"] = session
             headers["session_id"] = session
@@ -430,11 +442,15 @@ class OpenAICompatible:
         limits = {"request": self._retries if self._retries is not None else int(cfg.get("max_retries", 3)),
                   "stream": self._stream_retries if self._stream_retries is not None else int(cfg.get("max_stream_retries", 2)),
                   "rate": self._rate_retries if self._rate_retries is not None else int(cfg.get("max_rate_limit_retries", 6))}
+        if managed:
+            # A lost stream can still be billed at the gateway. Retrying it with a
+            # new identity would start and pay for a second model call.
+            limits = dict.fromkeys(limits, 0)
         # 连接失败、限流与输出中途断开分开计数：前两者尚无输出，后者需要丢弃已推送的文本片段。
         used = dict.fromkeys(limits, 0)
         # 工具回合后的首事件阈值：标定/配置的短阈值用于识别纯心跳挂死；每次挂死重发后翻倍，
         # 最多放宽到整体读超时，避免慢推理（大上下文预填充）被反复截断。
-        first_wait, wait_source = post_tool_wait(cfg, url, name, self._timeout)
+        first_wait, wait_source = ((self._timeout, "cloud") if managed else post_tool_wait(cfg, url, name, self._timeout))
         stalls = 0
         while True:
             try:
@@ -523,6 +539,20 @@ class OpenAICompatible:
             started = time.monotonic()
             async with (asyncio.timeout(first_wait if after_tool else None) as deadline,
                         http.stream("POST", url, headers=headers, json=wire_body) as response):
+                is_cloud = "Idempotency-Key" in headers
+                if is_cloud and response.status_code in {401, 402, 409}:
+                    status = response.status_code
+                    if status == 401:
+                        raise LLMError("若境云模型登录已过期，请在设置中重新登录。", code="cloud_login_required", status=status)
+                    if status == 409:
+                        raise LLMError("云模型请求已受理，可在积分明细查看结算结果。", code="cloud_request_duplicate", status=status)
+                    try:
+                        error = json.loads(await response.aread()).get("error", {}).get("code")
+                    except (ValueError, AttributeError):
+                        error = None
+                    if error == "cloud_run_limit":
+                        raise LLMError("本次任务已达到云模型积分上限，请缩小任务范围后另开任务。", code=error, status=status)
+                    raise LLMError("若境云模型可用积分不足，请补充积分后继续。", code="quota_exceeded", status=status)
                 if response.status_code in {408, 429} or response.status_code >= 500:
                     text = (await response.aread()).decode("utf-8", "replace")
                     if response.status_code == 429 and _quota_error(text):
@@ -552,6 +582,9 @@ class OpenAICompatible:
                         except (KeyError, TypeError, ValueError, AttributeError):
                             raise LLMError("LLM 流数据结构无效，已停止执行本批工具。", code="invalid_stream") from None
                     if chunk.get("error"):
+                        if is_cloud:
+                            raise _Retryable("云模型连接中断，可在积分明细查看结算结果。", stream=True,
+                                             code="incomplete_stream", emitted=bool(result.content))
                         error = json.dumps(chunk["error"], ensure_ascii=False)
                         if not result.content and not calls and _context_error(error):
                             raise LLMError("LLM 服务报告上下文超限。", code="context_limit", context_window=_reported_window(error))

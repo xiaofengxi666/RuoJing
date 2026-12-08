@@ -753,34 +753,40 @@ class Library:
             body = body.model_copy(update={"expected_version": expected_version})
             return self.save("teams", body, existing["id"] if existing else None, market_source=source, market_skills=skills)
 
+    def select_skills(self, engine: str, skill_ids: list[str], *, workspace=None, role=None):
+        if len(skill_ids) > MAX_SELECTED_SKILLS:
+            raise ValueError(f"一次最多选择 {MAX_SELECTED_SKILLS} 个 Skill")
+        if not skill_ids:
+            return []
+        by_id = {item["id"]: item for item in self.skills_for(workspace)}
+        skills = []
+        for item_id in dict.fromkeys(skill_ids):
+            item = by_id.get(item_id)
+            if item is None:
+                raise ValueError(f"所选 Skill 不存在：{item_id}，请刷新后重新选择")
+            if not item["enabled"]:
+                raise ValueError(f"所选 Skill 已停用：{item['name']}，请重新选择")
+            if item["engines"] and engine not in item["engines"]:
+                raise ValueError(f"所选 Skill 不适用于当前引擎：{item['name']}")
+            if role and item["roles"] and role not in item["roles"]:
+                raise ValueError(f"所选 Skill 不适用于当前专家：{item['name']}")
+            skills.append(item)
+        return skills
+
     def snapshot(self, project: dict, prompt: str, settings, skill_ids: list[str] | None = None,
                  role: str | None = None, knowledge_enabled: bool = True, workspace: dict | None = None,
                  *, team_roles: list[str] | None = None, project_rules: dict | None = None,
                  team_skills: list[dict] | None = None, blender_available: bool = False):
-        available = self.skills_for(workspace)
         policy = workspace["policy"] if workspace else {}
         if skill_ids is None:
+            available = self.skills_for(workspace)
             if policy.get("shared_skills") is False:
                 available = [s for s in available if s.get("project_id") == project["id"]
                              or s["builtin"] and not s.get("plugin_id")]
             # 未指定时取所有已启用且适用于引擎的 Skill，下方再按生效方式分为常驻与按需两部分。
             skills = [item for item in available if item["enabled"] and (not item["engines"] or project["engine"] in item["engines"])]
         else:
-            if len(skill_ids) > MAX_SELECTED_SKILLS:
-                raise ValueError(f"一次最多选择 {MAX_SELECTED_SKILLS} 个 Skill")
-            by_id = {item["id"]: item for item in available}
-            skills = []
-            for item_id in dict.fromkeys(skill_ids):
-                item = by_id.get(item_id)
-                if item is None:
-                    raise ValueError(f"所选 Skill 不存在：{item_id}，请刷新后重新选择")
-                if not item["enabled"]:
-                    raise ValueError(f"所选 Skill 已停用：{item['name']}，请重新选择")
-                if item["engines"] and project["engine"] not in item["engines"]:
-                    raise ValueError(f"所选 Skill 不适用于当前引擎：{item['name']}")
-                if role and item["roles"] and role not in item["roles"]:
-                    raise ValueError(f"所选 Skill 不适用于当前专家：{item['name']}")
-                skills.append(item)
+            skills = self.select_skills(project["engine"], skill_ids, workspace=workspace, role=role)
         memories = [item for item in settings.get("memory.items", []) if item["enabled"]] if settings.get("memory.enabled", True) else []
         if policy.get("shared_memory") is False:
             memories = []
@@ -956,7 +962,8 @@ def planning_skill_prompt(snapshot: dict, roles: list[str], query: str, *, gener
         identity = item["id"]
         delivery = "随任务提供" if identity in pinned else "按需可读"
         name = " ".join(item["name"].split())
-        cap_note = skill_capability_summary(item, capabilities, generation_options, mcp_capabilities)
+        cap_note = skill_capability_summary(item, capabilities, generation_options, mcp_capabilities,
+                                            snapshot.get("capability_checks", []))
         lines.append(f"- {identity}（{name}，{delivery}）→ {', '.join(recipients[identity])}。{digest(item['description'], 64)}"
                      + (f" {cap_note}" if cap_note else ""))
     return "\n".join(lines)
@@ -969,7 +976,8 @@ def context_prompt(snapshot: dict, role: str, *, query: str = "", skill_ids: lis
     mcp_capabilities = snapshot.get("mcp_capabilities")
     for skill in snapshot.get("skills", []):
         if not skill["roles"] or role in skill["roles"]:
-            parts.append(skill_prompt_block(skill, capabilities, generation_options, mcp_capabilities))
+            parts.append(skill_prompt_block(skill, capabilities, generation_options, mcp_capabilities,
+                                            snapshot.get("capability_checks", [])))
     catalog = catalog_for(snapshot, role)
     if skill_ids is not None:
         allowed = set(skill_ids)

@@ -61,7 +61,7 @@ def main(argv=None):
     parser.add_argument("--aa", action="store_true",
                         help="两组使用同一份配置，测量重复执行的断言通过率波动（AA 测试）")
     parser.add_argument("--aa-report", type=Path, metavar="REPORT.json",
-                        help="已完成 AA 运行的 report.json；其波动作为本次 A/B 的判定阈值，条件须一致")
+                        help="已完成 AA 运行的 report.json，提供 Harness 或运行开关 A/B 的判定阈值。基线条件须一致")
     parser.add_argument("--input-price", type=float, help="每百万输入 token 单价")
     parser.add_argument("--output-price", type=float, help="每百万输出 token 单价")
     parser.add_argument("--cached-input-price", type=float, help="每百万缓存命中输入 Token 单价；使用时必须有服务商缓存用量，缺失费用保持未知")

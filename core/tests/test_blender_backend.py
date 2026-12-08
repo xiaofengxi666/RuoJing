@@ -32,7 +32,7 @@ def manager(tmp_path, monkeypatch):
     process = Mock(pid=12345)
     process.poll.return_value = None
     spawn = Mock(return_value=process)
-    monkeypatch.setattr(bridge.subprocess, "Popen", spawn)
+    monkeypatch.setattr(bridge, "popen", spawn)
     backend = bridge.BlenderBackend(tmp_path / "home")
     yield backend, spawn, plugin
     backend.close()
@@ -111,8 +111,9 @@ def test_cancelled_recovery_cleans_up_owned_process(manager):
 
     async def run():
         task = asyncio.create_task(backend.ensure_running(client(lambda: None)))
-        while not spawn.called:
-            await asyncio.sleep(0)
+        async with asyncio.timeout(10):
+            while not spawn.called:
+                await asyncio.sleep(0)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task

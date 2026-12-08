@@ -217,8 +217,7 @@ try {
     const { content } = await json(project + '/file?path=src/rules.json')
     assert.deepEqual(JSON.parse(content), { delivery_goal: goal, time_limit: limit, seed: 3668339987 })
     await play(await author.evaluate('document.querySelector("iframe.play-frame").src'), goal, limit)
-    await author.evaluate('localStorage.setItem("ruojing.view","home")')
-    await author.send('Page.reload')
+    await author.send('Page.navigate', { url: base + '/#/' })
   }
   const detour = await play(preview, 3, 45, { shortcut: 'detour' })
   const skid = await play(preview, 3, 45, { shortcut: 'skid' })

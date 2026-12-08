@@ -46,7 +46,7 @@ try {
   const defaults = await json('/api/settings/defaults')
   assert.equal(defaults.agent.auto_direct_web, false)
   assert.equal(defaults.agent.max_session_resumes, 0)
-  browser = await openBrowser({ executable: process.env.RUOJING_BROWSER,
+  browser = await openBrowser({ executable: process.env.RUOJING_BROWSER || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     profile: path.join(output, 'browser'), width: 1440, height: 1000 })
   const { send, evaluate, waitFor, click } = browser
   const reload = async () => {
@@ -88,6 +88,10 @@ try {
     await evaluate(`(${expr}).dataset.runtimeSwitch = ${JSON.stringify(label)}`)
     return `[data-runtime-switch=${JSON.stringify(label)}]`
   }
+  const openAdvanced = async () => {
+    await waitFor("!!document.querySelector('.settings-advanced')")
+    if (!await evaluate("document.querySelector('.settings-advanced').open")) await click('.settings-advanced summary')
+  }
   const directLabel = '自动安排的 Web 需求直接制作'
   const discoveryLabel = '按需加载低频工具'
   const directedNotesLabel = '定向团队笔记投递'
@@ -115,11 +119,13 @@ try {
   await send('Page.navigate', { url: base })
   await waitFor(`document.readyState === 'complete'`)
   await evaluate(`sessionStorage.setItem(${JSON.stringify('ruojing.session:' + base)}, ${JSON.stringify(token)});
-    localStorage.setItem('ruojing.view', 'settings'); localStorage.setItem('ruojing.settingsTab', 'agent')`)
+    history.replaceState(history.state, '', '#/settings/agent')`)
   await reload()
   if (await evaluate(`!!document.querySelector('[aria-label="收起星灵"]')`)) await click('[aria-label="收起星灵"]')
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('.preferences-content h3')].map(el => el.textContent)`),
     ['执行范围', '对照实验开关', '长任务与恢复', '并发控制', '生成服务商并发', 'Claude Code CLI', 'DeepSeek Harness', 'JiuwenSwarm ACP', '动态子代理'])
+  assert.equal(await evaluate("document.querySelector('.settings-advanced').open"), false)
+  await openAdvanced()
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(directLabel))}).checked`), false)
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(discoveryLabel))}).checked`), false)
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(directedNotesLabel))}).checked`), false)
@@ -159,6 +165,7 @@ try {
   await reload()
   assert.equal(await value(ceiling), '65536')
   await choose('Agent 运行')
+  await openAdvanced()
   assert.equal(await value(resumes), '2')
   assert.equal(await value(retries), '0')
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(directLabel))}).checked`), true)
@@ -180,6 +187,7 @@ try {
   mark('the production backup export includes the edited settings')
 
   await choose('Agent 运行')
+  await openAdvanced()
   await click('.settings-reset')
   await waitFor(`document.querySelector('.preferences-save [role="status"]')?.textContent.includes('有未保存的修改')`)
   assert.equal((await json('/api/settings')).agent.max_session_resumes, 2)
@@ -256,7 +264,7 @@ try {
   const godot = await json('/api/projects', { name:'Godot 候选浏览器验收', engine:'godot', dimension:'2d' })
   const candidateUrl = `/api/projects/${godot.id}/workspace/skill-candidates`
   const panel = `document.querySelector('[aria-label="技能候选与评测"]')`
-  await evaluate(`localStorage.setItem('ruojing.lastProject',${JSON.stringify(godot.id)}); localStorage.setItem('ruojing.view','project'); localStorage.setItem('ruojing.tab','context')`)
+  await evaluate(`history.replaceState(history.state, '', ${JSON.stringify('#/projects/' + godot.id + '/context')})`)
   await send('Page.reload')
   await waitFor(`!!document.querySelector('.workspace-policies')`)
   assert.equal(await evaluate(`!!${panel}`), false)

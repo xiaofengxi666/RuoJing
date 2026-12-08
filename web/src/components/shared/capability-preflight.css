@@ -1,0 +1,13 @@
+.capability-checks {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 8px);
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.capability-checks ul { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.capability-checks li > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.capability-checks li + li { border-top: 1px solid var(--border); padding-top: 6px; }
+.capability-checks small, .capability-checks li p { color: var(--text-2); }
+.capability-checks li p { margin: 2px 0; }
+.capability-checks .text-button { padding-inline: 0; }
+.capability-check-status.is-fallback, .capability-check-status.is-blocked { color: var(--warn); }

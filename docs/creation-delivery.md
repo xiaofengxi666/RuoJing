@@ -41,7 +41,7 @@ Web 项目顶部「发布作品」检查当前工程，再选择独立试玩版�
 
 接口：`GET /api/projects/{pid}/publication` 返回当前版本与准备状态；`POST /api/projects/{pid}/publication/download` 接收 `scope: full|trial`、`expected_revision`、`public_content_confirmed: true`，可选 `cover: {source_id, file}`。导出使用项目锁，并在前后核对工程版本，变更时要求重新检查。静态资源总量上限 128 MiB。
 
-仅导出不代表上线。当前没有服务器配置、上传服务或远端版本切换；部署后由使用者核验公网地址，再进行分享。导出包自带固定版本，不随本地修改变化。trial 只打包独立试玩目录；静态公开完整版没有付费保护。付费游戏继续使用独立 Vibe Pay 商店，真实商户交易尚需联调。
+仅导出不代表上线。当前没有服务器配置、上传服务或远端版本切换；部署后由使用者核验公网地址，再进行分享。导出包自带固定版本，不随本地修改变化。trial 只打包独立试玩目录；静态公开完整版没有付费保护。需要在线收款时可使用社区付费下载或导出独立商店。
 
 ## 社区作品链接与玩家服务
 
@@ -98,6 +98,16 @@ Web 项目顶部「发布作品」检查当前工程，再选择独立试玩版�
 部署者可用 `RUOJING_TELEMETRY_RETENTION_DAYS` 配置保留期，默认 30 天，允许 1–90 天。采集与汇总前会清理过期事件。`GET /community/play/{post_id}/player/telemetry/summary` 提供聚合统计，创作端可用 `GET /api/projects/{pid}/canvas/telemetry/{post_id}` 获取本项目作品的同一份报告。`retention_days` 查询参数可缩短汇总窗口。退出率按退出事件数除以到达事件数计算。单局时长有至少两条测量时提供均值及线性插值的 P50、P90。
 
 独立发布 ZIP 和下载的玩家包提供静态文件。游戏如需同时支持静态部署，可用 `window.RuoJingPlayer?.hosted` 判断玩家服务是否可用，未载入 SDK 时也能继续单机游玩。账号、云存档、房间和排行榜通过 Core 托管的分享页使用。
+
+### 社区付费下载
+
+一套自托管的玩家站可用同一支付宝商户给多款作品收款。在「社区」发布免费试玩版，再打开该作品详情的「社区付费下载」，选择试玩版本、设置一次性售价，上传含 Windows EXE 的完整版 ZIP。每个包最大为 512 MiB。玩家可以直接试玩，登录该作品的玩家账号后即可购买和下载。更换售卖版本后，老订单仍交付成交时的文件。
+
+在启动 Core 的环境中设置 `RUOJING_COMMUNITY_PAY_MODE=sandbox` 和 `RUOJING_COMMUNITY_PUBLIC_URL`。本机沙箱可用实际监听的回环 HTTP 地址，公网玩家站使用 HTTPS。用 `RUOJING_SANDBOX_CONFIG` 指定支付宝 AI 付 CLI 生成的沙箱配置。切换到 `production` 时，移除沙箱配置变量，并设置 `ALIPAY_APP_ID`、`ALIPAY_SELLER_ID`、`ALIPAY_PRIVATE_KEY_FILE` 和 `ALIPAY_PUBLIC_KEY_FILE`。重启 Core 后，作品详情会显示收款配置状态。
+
+公网代理继续转发 `/community/play/`，其中 `POST /community/play/pay/notify` 接收支付宝异步通知。本机沙箱用回跳后的主动查单确认订单。上传付费包的创作端也经代理时，将请求体上限设到 512 MiB。备份 Core 数据目录的 `community.json`、`community_releases/` 和 `community_commerce/`，这三处保存作品、玩家账号、订单和付费包。
+
+作品详情的「订单管理」提供查单、关单、全额退款和退款查询。「停售」关闭新订单，保留已购文件和玩家登录。全额退款确认后撤销后续下载权。有待付款或已付款订单时，Core 会保留作品和玩家账号以供对账和交付。
 
 ## 独立作品画廊
 

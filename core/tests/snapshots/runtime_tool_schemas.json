@@ -2619,6 +2619,35 @@
             "minLength": 2,
             "type": "string"
           },
+          "record": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "fps": {
+                    "default": 8,
+                    "description": "每秒最多保存的录制帧数；画面不变时不重复保存",
+                    "maximum": 10,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "max_seconds": {
+                    "default": 20,
+                    "description": "从第一步操作开始最多录制的秒数，超出部分不录",
+                    "maximum": 20,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "可选：录制操作过程的画面变化与帧时间，供 review_playtest(mode=temporal) 检查闪烁、跳变、卡顿和过渡；不录则留空"
+          },
           "seed": {
             "anyOf": [
               {
@@ -3394,6 +3423,35 @@
                 "minLength": 2,
                 "type": "string"
               },
+              "record": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "fps": {
+                        "default": 8,
+                        "description": "每秒最多保存的录制帧数；画面不变时不重复保存",
+                        "maximum": 10,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "max_seconds": {
+                        "default": 20,
+                        "description": "从第一步操作开始最多录制的秒数，超出部分不录",
+                        "maximum": 20,
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "可选：录制操作过程的画面变化与帧时间，供 review_playtest(mode=temporal) 检查闪烁、跳变、卡顿和过渡；不录则留空"
+              },
               "seed": {
                 "anyOf": [
                   {
@@ -4143,6 +4201,36 @@
   },
   {
     "function": {
+      "description": "按跨项目搜索结果的 project_id、资产 ID 和 SHA-256 复制素材入库，之后可用 import_asset 接入工程。",
+      "name": "reuse_project_asset",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "pattern": "^ast_[A-Za-z0-9_]{1,64}$",
+            "type": "string"
+          },
+          "expected_sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          },
+          "source_project_id": {
+            "pattern": "^prj_[A-Za-z0-9_]{1,64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_project_id",
+          "asset_id",
+          "expected_sha256"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
       "description": "把每个动作的各帧拼成总览图请视觉模型评审：网格穿插、肢体变形、动作是否符合名称、循环是否连贯、各动作比例是否一致。",
       "name": "review_animation",
       "parameters": {
@@ -4216,7 +4304,7 @@
   },
   {
     "function": {
-      "description": "让视觉模型查看本任务试玩的实际截图，评价可读性、引导、反馈与布局；不能据静态截图证明操作手感或整体趣味性。",
+      "description": "让视觉模型查看本任务试玩的实际截图，评价可读性、引导、反馈与布局；不能据静态截图证明操作手感或整体趣味性。mode=temporal 改为查看 play_game(record=...) 的按时间排序录制帧与客观时序事实，检查闪烁、跳变、卡顿与过渡。",
       "name": "review_playtest",
       "parameters": {
         "properties": {
@@ -4245,6 +4333,15 @@
             },
             "maxItems": 8,
             "type": "array"
+          },
+          "mode": {
+            "default": "frames",
+            "description": "frames 检查关键截图；temporal 检查 play_game(record=...) 录制的按时间排序帧（最多 12 张，优先取异常候选附近的帧），评价动画连续性、闪烁、跳变、卡顿与过渡。temporal 自动选帧，frame_files 与 regions 须留空，且只评估显式传入的 criterion_ids",
+            "enum": [
+              "frames",
+              "temporal"
+            ],
+            "type": "string"
           },
           "regions": {
             "additionalProperties": {
@@ -4431,7 +4528,7 @@
   },
   {
     "function": {
-      "description": "搜索内置 CC0 游戏素材，返回 ID、用途、作者和许可。",
+      "description": "搜索内置 CC0 素材，或以 scope=projects 搜索其他本地项目的素材。",
       "name": "search_game_assets",
       "parameters": {
         "additionalProperties": false,
@@ -4440,9 +4537,10 @@
             "anyOf": [
               {
                 "enum": [
-                  "model",
                   "image",
-                  "audio"
+                  "model",
+                  "audio",
+                  "video"
                 ],
                 "type": "string"
               },
@@ -4455,6 +4553,14 @@
           "query": {
             "default": "",
             "maxLength": 120,
+            "type": "string"
+          },
+          "scope": {
+            "default": "builtin",
+            "enum": [
+              "builtin",
+              "projects"
+            ],
             "type": "string"
           }
         },
@@ -5022,6 +5128,86 @@
           "summary",
           "tasks"
         ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "读取或更新本任务的执行步骤。复杂任务先读工程，再列出可验证的步骤，实施中更新状态和剩余步骤。",
+      "name": "update_execution_plan",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "default": "",
+            "description": "增删、重排或遇到阻塞时简述原因",
+            "maxLength": 240,
+            "type": "string"
+          },
+          "steps": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "evidence": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "pattern": "^(engine_validate|engine_run|pt_[0-9a-f]{32})$",
+                            "type": "string"
+                          },
+                          "maxItems": 8,
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "引用通过的 engine_validate、engine_run 或 play_game 返回的 id。省略时保留同一步骤已有证据。"
+                    },
+                    "id": {
+                      "description": "同一项工作沿用原 ID",
+                      "pattern": "^[a-zA-Z0-9_-]{1,48}$",
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "pending",
+                        "in_progress",
+                        "completed",
+                        "blocked"
+                      ],
+                      "type": "string"
+                    },
+                    "title": {
+                      "maxLength": 160,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 12,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "按实施顺序提交完整清单。用原 ID 更新已有步骤。省略时读取当前计划。"
+          }
+        },
         "type": "object"
       }
     },

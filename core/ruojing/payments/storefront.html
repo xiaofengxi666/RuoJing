@@ -41,8 +41,22 @@
   <footer>由若境生成 · 游戏与售后由本商店创作者提供</footer>
   <script>
     const el = id => document.getElementById(id);
-    let state, working = false;
+    let state, working = false, pendingPaymentHtml = '';
     const money = cents => '¥' + (cents / 100).toFixed(2);
+    function submitAlipayForm(paymentHtml) {
+      const container = document.createElement('div');
+      container.innerHTML = paymentHtml;
+      container.style.position = 'fixed';
+      container.style.top = '0';
+      container.style.left = '0';
+      container.style.width = '100%';
+      container.style.height = '100%';
+      container.style.zIndex = '9999';
+      container.style.background = '#ffffff';
+      document.body.appendChild(container);
+      const form = container.querySelector('form');
+      if (form) form.submit();
+    }
     async function api(path, body) {
       const response = await fetch(path, {method: body === undefined ? 'GET' : 'POST', credentials:'same-origin',
         headers: body === undefined ? {} : {'Content-Type':'application/json','X-Ruojing-Store':'1'},
@@ -80,9 +94,16 @@
       const data = await api('/api/checkout', {}); showCode(data.recovery_code); await load();
       if (data.order.status === 'paid') return;
       el('checkout').hidden = false; el('order-price').textContent = money(data.order.price_cents);
-      el('demo').hidden = data.mode !== 'demo'; el('pay').hidden = !data.checkout_url;
+      el('demo').hidden = data.mode !== 'demo';
+      pendingPaymentHtml = data.payment_html || '';
+      el('pay').hidden = !(pendingPaymentHtml || data.checkout_url);
       if (data.checkout_url) el('pay').href = data.checkout_url;
     });
+    el('pay').onclick = event => {
+      if (!pendingPaymentHtml) return;
+      event.preventDefault();
+      submitAlipayForm(pendingPaymentHtml);
+    };
     const refresh = async () => { if (state?.order) await api('/api/orders/' + state.order.id + '/refresh', {}); await load(); };
     el('refresh').onclick = () => action(refresh);
     el('demo').onclick = () => action(async () => { await api('/api/orders/' + state.order.id + '/demo-complete', {}); await load(); });
@@ -97,7 +118,17 @@
       el('message').textContent = state.entitled ? '购买已恢复，可以进入游戏。' : '订单已恢复，尚未确认付款。';
     }); };
     el('retry').onclick = () => action(load);
-    action(async () => { await load(); if (new URLSearchParams(location.search).has('payment_return')) { history.replaceState(null,'','/'); await refresh(); } });
+    action(async () => {
+      const returned = new URLSearchParams(location.search).has('payment_return');
+      await load();
+      if (returned) {
+        history.replaceState(null, '', '/');
+        if (state?.order && state.order.status !== 'paid' && state.order.status !== 'closed') {
+          el('delivery').textContent = '正在确认支付结果，请稍候…';
+          await refresh();
+        }
+      }
+    });
   </script>
 </body>
 </html>

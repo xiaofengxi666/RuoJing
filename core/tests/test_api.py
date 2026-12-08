@@ -67,7 +67,7 @@ def test_engine_paths_detect_save_and_prefer_configured_paths(tmp_path, monkeypa
     expected = {}
     for key, env in {"godot_path": "GODOT", "blender_path": "BLENDER_EXE", "cocos_creator_path": "COCOS_CREATOR",
                      "unity_path": "UNITY_EDITOR", "unreal_path": "UE_EDITOR_CMD", "browser_path": "RUOJING_BROWSER",
-                     "node_path": "NODE"}.items():
+                     "node_path": "NODE", "ffmpeg_path": "RUOJING_FFMPEG", "ffprobe_path": "RUOJING_FFPROBE"}.items():
         executable = tmp_path / "本机工具" / f"{key}.exe"
         executable.parent.mkdir(exist_ok=True)
         executable.touch()
@@ -100,5 +100,7 @@ def test_engine_paths_return_null_for_missing_tools(tmp_path, monkeypatch):
         monkeypatch.setattr(svc.blender, "executable", lambda: None)
         monkeypatch.setattr(svc.engines["web"], "browser", lambda: None)
         monkeypatch.setattr(svc.engines["web"], "node", lambda: None)
+        monkeypatch.setattr("ruojing.trailer.media_tools", lambda _: (None, None))
         assert http.get("/api/engines/paths").json() == dict.fromkeys([
-            "godot_path", "blender_path", "cocos_creator_path", "unity_path", "unreal_path", "browser_path", "node_path"])
+            "godot_path", "blender_path", "cocos_creator_path", "unity_path", "unreal_path", "browser_path", "node_path",
+            "ffmpeg_path", "ffprobe_path"])

@@ -10,6 +10,7 @@ const families = [
   { pattern: /qwen|qwq/i, id: 'qwen', mark: 'Q', name: '通义千问' },
   { pattern: /deepseek/i, id: 'deepseek', mark: 'D', name: 'DeepSeek' },
   { pattern: /glm|chatglm/i, id: 'glm', mark: 'Z', name: '智谱 GLM' },
+  { pattern: /openpangu/i, id: 'pangu', mark: 'P', name: '华为盘古' },
   { pattern: /kimi|moonshot/i, id: 'kimi', mark: 'K', name: 'Kimi' },
   { pattern: /minimax|abab/i, id: 'minimax', mark: 'M', name: 'MiniMax' },
   { pattern: /claude/i, id: 'claude', mark: 'C', name: 'Claude' },

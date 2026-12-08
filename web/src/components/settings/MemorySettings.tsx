@@ -1,3 +1,4 @@
+import { useConfirm } from '../shared/ConfirmDialog'
 import { useEffect, useRef, useState } from 'react'
 import { Brain, Check, Download, Pencil, Plus, Search, Sparkles, Trash2, Upload, X } from 'lucide-react'
 import { errMsg } from '../../api'
@@ -43,6 +44,7 @@ function readMemories(content: string, filename: string): ImportedMemory[] {
 type Props = { value: Settings['memory']; onChange: (v: Settings['memory']) => void; onDraftChange?: (dirty: boolean) => void }
 
 export default function MemorySettings({ value, onChange, onDraftChange }: Props) {
+  const confirm = useConfirm()
   const [draft, setDraft] = useState('')
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
@@ -72,16 +74,16 @@ export default function MemorySettings({ value, onChange, onDraftChange }: Props
     if (!editing || !editing.text.trim() || editing.text.trim().length > MAX_LENGTH || duplicate(editing.text, editing.id)) return
     update(editing.id, { text: editing.text.trim() }); setEditing(null); setNotice('记忆已更新，保存设置后生效。'); setError('')
   }
-  const cancelEdit = () => {
-    if (editDirty && !window.confirm('这条记忆的编辑尚未完成，确定放弃吗？')) return false
+  const cancelEdit = async () => {
+    if (editDirty && !await confirm('这条记忆的编辑尚未完成，确定放弃吗？')) return false
     setEditing(null); return true
   }
-  const startEdit = (item: MemoryItem) => {
-    if (editing && !cancelEdit()) return
+  const startEdit = async (item: MemoryItem) => {
+    if (editing && !await cancelEdit()) return
     setEditing({ id: item.id, initial: item.text, text: item.text }); setError(''); setNotice('')
   }
-  const chooseSuggestion = (text: string) => {
-    if (draft.trim() && draft !== text && !window.confirm('用所选偏好替换当前未添加的内容吗？')) return
+  const chooseSuggestion = async (text: string) => {
+    if (draft.trim() && draft !== text && !await confirm('用所选偏好替换当前未添加的内容吗？')) return
     setDraft(text); setNotice('模板已填入输入框，可修改后添加。'); setError(''); draftInput.current?.focus()
   }
   const remove = (item: MemoryItem) => {
@@ -135,7 +137,7 @@ export default function MemorySettings({ value, onChange, onDraftChange }: Props
       {!visible.length && <div className="pref-empty"><Brain size={28}/><strong>{value.items.length ? '没有匹配的记忆' : '从一条偏好开始'}</strong><p>{value.items.length ? '调整搜索或启用状态，查看其他记忆。' : '记下喜欢的风格、交互方式或交付习惯，让下次协作更顺手。'}</p>{(query || filter !== 'all') && <button className="btn small" onClick={() => { setQuery(''); setFilter('all') }}>清除筛选</button>}</div>}
       <div className="memory-composer"><div className="memory-template-label"><Sparkles size={14}/><span>选一条偏好作为起点</span><small>选择后可自由修改</small></div><div className="memory-template-options">{suggestions.map(suggestion => <button key={suggestion.title} disabled={value.items.length >= MAX_MEMORIES} onClick={() => chooseSuggestion(suggestion.text)}>{suggestion.title}<Plus size={12}/></button>)}</div><Field label="添加一条长期偏好" hint={`${draft.length} / ${MAX_LENGTH} · Ctrl + Enter 添加，保存设置后生效`}><textarea ref={draftInput} rows={3} aria-label="新增记忆" maxLength={MAX_LENGTH} disabled={value.items.length >= MAX_MEMORIES} placeholder={value.items.length >= MAX_MEMORIES ? '已达到 50 条上限，删除不用的记忆后再添加。' : '例如：默认使用中文界面，交付时附上操作说明。'} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); add() } }}/></Field>
         {draft.trim() && duplicate(draft) && <p className="pref-hint">已有相同的记忆，请修改内容后添加。</p>}
-        <div className="pref-actions">{draft && <button className="btn" onClick={() => { if (!draft.trim() || window.confirm('清空尚未添加的记忆草稿吗？')) setDraft('') }}>清空草稿</button>}<button className="btn" disabled={!draft.trim() || duplicate(draft) || value.items.length >= MAX_MEMORIES} onClick={add}><Plus size={15}/>添加记忆</button></div>
+        <div className="pref-actions">{draft && <button className="btn" onClick={async () => { if (!draft.trim() || await confirm('清空尚未添加的记忆草稿吗？')) setDraft('') }}>清空草稿</button>}<button className="btn" disabled={!draft.trim() || duplicate(draft) || value.items.length >= MAX_MEMORIES} onClick={add}><Plus size={15}/>添加记忆</button></div>
       </div>
     </Group>
   </>

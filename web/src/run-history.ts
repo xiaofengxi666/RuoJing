@@ -43,7 +43,7 @@ export class RunHistoryPages<Page extends { next_cursor: string | null } = RunPa
 /** The selected run owns its events. Folding across a page boundary pairs tool outputs with earlier starts. */
 export class RunActivityHistory {
   private events = new Map<number, RuoEvent>()
-  private streamPrefixes: RuoEvent[] = []
+  private streamPrefixes: Extract<RuoEvent, { type: 'agent.delta' }>[] = []
   private trimmedThrough = -1
   private latest = -1
   readingHistory = false
@@ -72,7 +72,8 @@ export class RunActivityHistory {
       this.streamPrefixes = []
       for (const item of prefix) {
         if (item.kind !== 'text' || !item.streaming) continue
-        const frame = this.events.get(Number(item.id))!
+        const frame = this.events.get(Number(item.id))
+        if (frame?.type !== 'agent.delta') continue
         this.streamPrefixes.push({ ...frame, data: { ...frame.data, text: item.text } })
       }
       for (const frame of displaced) this.events.delete(frame.seq)

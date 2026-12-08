@@ -16,5 +16,6 @@ export const developmentApi = {
   cancel: (draft: DevelopmentDraft) => request<DevelopmentDraft>('POST', `${path(draft.id)}/cancel`, { expected_version: draft.version }),
   install: (draft: DevelopmentDraft) => request<DevelopmentDraft>('POST', `${path(draft.id)}/install`, { expected_version: draft.version }),
   restore: (draft: DevelopmentDraft, revision: number) => request<DevelopmentDraft>('POST', `${path(draft.id)}/restore`, { expected_version: draft.version, revision }),
-  trial: (draft: DevelopmentDraft, prompt: string, engine: EngineId, request_id: string) => request<DevelopmentDraft>('POST', `${path(draft.id)}/trials`, { expected_version: draft.version, prompt, engine, request_id }),
+  trial: (draft: DevelopmentDraft, prompt: string, engine: EngineId, request_id: string, shared_mcps = false) =>
+    request<DevelopmentDraft>('POST', `${path(draft.id)}/trials`, { expected_version: draft.version, prompt, engine, request_id, shared_mcps }),
 }

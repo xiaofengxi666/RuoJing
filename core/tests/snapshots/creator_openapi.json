@@ -1423,6 +1423,52 @@
         "title": "CanvasRunIn",
         "type": "object"
       },
+      "CanvasSaveResult": {
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "title": "CanvasSaveResult",
+        "type": "object"
+      },
+      "CanvasSnapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "doc": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CanvasDoc"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          }
+        },
+        "required": [
+          "doc",
+          "revision"
+        ],
+        "title": "CanvasSnapshot",
+        "type": "object"
+      },
       "CanvasWriteResult": {
         "additionalProperties": false,
         "properties": {
@@ -1474,6 +1520,100 @@
         "title": "CanvasWriteResult",
         "type": "object"
       },
+      "CapabilityCheck": {
+        "properties": {
+          "fallback": {
+            "default": "",
+            "title": "Fallback",
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 180,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "configuration",
+                  "disabled",
+                  "route",
+                  "expert",
+                  "workspace",
+                  "runtime"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "settings_section": {
+            "enum": [
+              "image",
+              "model3d",
+              "game_audio",
+              "tts",
+              "video",
+              "engines",
+              "extensions"
+            ],
+            "title": "Settings Section",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "status": {
+            "enum": [
+              "ready",
+              "fallback",
+              "blocked"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "source",
+          "required",
+          "status",
+          "settings_section"
+        ],
+        "title": "CapabilityCheck",
+        "type": "object"
+      },
       "CaptureIn": {
         "additionalProperties": false,
         "properties": {
@@ -1498,6 +1638,28 @@
         "title": "CaptureIn",
         "type": "object"
       },
+      "Checkout": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_price_cents": {
+            "maximum": 999999.0,
+            "minimum": 1.0,
+            "title": "Expected Price Cents",
+            "type": "integer"
+          },
+          "product_id": {
+            "pattern": "^sku_[0-9a-f]{24}$",
+            "title": "Product Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product_id",
+          "expected_price_cents"
+        ],
+        "title": "Checkout",
+        "type": "object"
+      },
       "CitationCheckIn": {
         "properties": {
           "expected_version": {
@@ -1510,6 +1672,79 @@
           "expected_version"
         ],
         "title": "CitationCheckIn",
+        "type": "object"
+      },
+      "CloudModelChoice": {
+        "properties": {
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model"
+        ],
+        "title": "CloudModelChoice",
+        "type": "object"
+      },
+      "CloudSelection": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "active"
+        ],
+        "title": "CloudSelection",
+        "type": "object"
+      },
+      "CloudStatus": {
+        "properties": {
+          "active": {
+            "default": false,
+            "title": "Active",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "model": {
+            "default": "",
+            "title": "Model",
+            "type": "string"
+          },
+          "offers": {
+            "items": {
+              "$ref": "#/components/schemas/ModelOffer"
+            },
+            "title": "Offers",
+            "type": "array"
+          },
+          "signed_in": {
+            "default": false,
+            "title": "Signed In",
+            "type": "boolean"
+          },
+          "username": {
+            "default": "",
+            "title": "Username",
+            "type": "string"
+          },
+          "vision_model": {
+            "default": "",
+            "title": "Vision Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "CloudStatus",
         "type": "object"
       },
       "CommentIn": {
@@ -2256,6 +2491,162 @@
         "title": "CreateRoom",
         "type": "object"
       },
+      "CreationCapabilityInput": {
+        "additionalProperties": false,
+        "properties": {
+          "engine": {
+            "maxLength": 7,
+            "title": "Engine",
+            "type": "string"
+          },
+          "expert_roles": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 12,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expert Roles"
+          },
+          "generation_options": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GenerationOptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mode": {
+            "default": "team",
+            "enum": [
+              "agent",
+              "auto",
+              "team",
+              "expert"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "production_route": {
+            "anyOf": [
+              {
+                "enum": [
+                  "auto",
+                  "engine",
+                  "html",
+                  "blender"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Production Route"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "runtime": {
+            "default": "native",
+            "enum": [
+              "native",
+              "codex",
+              "claude_code",
+              "jiuwenswarm",
+              "deepseek_harness"
+            ],
+            "title": "Runtime",
+            "type": "string"
+          },
+          "skill_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 186,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skill Ids"
+          },
+          "team_id": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Id"
+          },
+          "workflow": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "direct",
+              "default",
+              "custom"
+            ],
+            "title": "Workflow",
+            "type": "string"
+          },
+          "workflow_steps": {
+            "items": {
+              "enum": [
+                "design",
+                "model",
+                "viewer",
+                "audio"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Workflow Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "engine"
+        ],
+        "title": "CreationCapabilityInput",
+        "type": "object"
+      },
       "Credentials": {
         "additionalProperties": false,
         "properties": {
@@ -2636,6 +3027,11 @@
             "pattern": "^[A-Za-z0-9_-]+$",
             "title": "Request Id",
             "type": "string"
+          },
+          "shared_mcps": {
+            "default": false,
+            "title": "Shared Mcps",
+            "type": "boolean"
           }
         },
         "required": [
@@ -4649,6 +5045,34 @@
         "title": "FileIn",
         "type": "object"
       },
+      "FileSnapshot": {
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "content",
+          "revision",
+          "truncated"
+        ],
+        "title": "FileSnapshot",
+        "type": "object"
+      },
       "FitIn": {
         "additionalProperties": false,
         "properties": {
@@ -4881,6 +5305,44 @@
           "public_content_confirmed"
         ],
         "title": "GalleryIn",
+        "type": "object"
+      },
+      "GameAudioInput": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "music",
+              "sfx"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Name",
+            "type": "string"
+          },
+          "prompt": {
+            "maxLength": 800,
+            "minLength": 3,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "seconds": {
+            "default": 4,
+            "maximum": 45.0,
+            "minimum": 0.25,
+            "title": "Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "prompt"
+        ],
+        "title": "GameAudioInput",
         "type": "object"
       },
       "GameComponent": {
@@ -5168,6 +5630,24 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HealthStatus": {
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "version"
+        ],
+        "title": "HealthStatus",
         "type": "object"
       },
       "HeatmapCell": {
@@ -5839,6 +6319,66 @@
         "title": "ModelMaterial",
         "type": "object"
       },
+      "ModelOffer": {
+        "properties": {
+          "cached_points_per_1k": {
+            "maximum": 1000000000.0,
+            "minimum": 0.0,
+            "title": "Cached Points Per 1K",
+            "type": "integer"
+          },
+          "input_points_per_1k": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000000.0,
+            "title": "Input Points Per 1K",
+            "type": "integer"
+          },
+          "label": {
+            "default": "",
+            "title": "Label",
+            "type": "string"
+          },
+          "max_output_tokens": {
+            "maximum": 131072.0,
+            "minimum": 256.0,
+            "title": "Max Output Tokens",
+            "type": "integer"
+          },
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "output_points_per_1k": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000000.0,
+            "title": "Output Points Per 1K",
+            "type": "integer"
+          },
+          "run_limit_points": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000000.0,
+            "title": "Run Limit Points",
+            "type": "integer"
+          },
+          "vision": {
+            "default": true,
+            "title": "Vision",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "model",
+          "max_output_tokens",
+          "input_points_per_1k",
+          "cached_points_per_1k",
+          "output_points_per_1k",
+          "run_limit_points"
+        ],
+        "title": "ModelOffer",
+        "type": "object"
+      },
       "ModelPart": {
         "additionalProperties": false,
         "properties": {
@@ -6308,6 +6848,44 @@
           "max"
         ],
         "title": "ObservedRange",
+        "type": "object"
+      },
+      "OnboardingStatus": {
+        "properties": {
+          "completed": {
+            "title": "Completed",
+            "type": "boolean"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "required",
+          "completed"
+        ],
+        "title": "OnboardingStatus",
+        "type": "object"
+      },
+      "OrderAction": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "query",
+              "close",
+              "refund",
+              "refund-query"
+            ],
+            "title": "Action",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "OrderAction",
         "type": "object"
       },
       "OutputIn": {
@@ -6972,6 +7550,17 @@
             "title": "Name",
             "type": "string"
           },
+          "record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordOptions"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选：录制操作过程的画面变化与帧时间，供 review_playtest(mode=temporal) 检查闪烁、跳变、卡顿和过渡；不录则留空"
+          },
           "seed": {
             "anyOf": [
               {
@@ -7474,6 +8063,121 @@
         "title": "PluginToolServer",
         "type": "object"
       },
+      "PointEntry": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "integer"
+          },
+          "cached_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Tokens"
+          },
+          "completion_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion Tokens"
+          },
+          "kind": {
+            "enum": [
+              "credit",
+              "model"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "points": {
+            "title": "Points",
+            "type": "integer"
+          },
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Tokens"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run"
+          }
+        },
+        "required": [
+          "reference",
+          "kind",
+          "points",
+          "at"
+        ],
+        "title": "PointEntry",
+        "type": "object"
+      },
+      "PointPackage": {
+        "properties": {
+          "id": {
+            "pattern": "^[a-z0-9_-]{1,40}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "points": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000000.0,
+            "title": "Points",
+            "type": "integer"
+          },
+          "price_cents": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 100000000.0,
+            "title": "Price Cents",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "points",
+          "price_cents"
+        ],
+        "title": "PointPackage",
+        "type": "object"
+      },
       "PostIn": {
         "additionalProperties": false,
         "properties": {
@@ -7974,6 +8678,109 @@
         "title": "ProjectOpen",
         "type": "object"
       },
+      "ProjectRecord": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "creation_stage": {
+            "enum": [
+              "prototype",
+              "refine",
+              "deliver"
+            ],
+            "title": "Creation Stage",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "dimension": {
+            "enum": [
+              "2d",
+              "3d"
+            ],
+            "title": "Dimension",
+            "type": "string"
+          },
+          "directory": {
+            "title": "Directory",
+            "type": "string"
+          },
+          "engine": {
+            "title": "Engine",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "preview_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Url"
+          },
+          "quality": {
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "very_high",
+              "maximum",
+              "ultra"
+            ],
+            "title": "Quality",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "created",
+              "existing"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "workspace_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Path"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "engine",
+          "dimension",
+          "description",
+          "created_at",
+          "updated_at",
+          "preview_url"
+        ],
+        "title": "ProjectRecord",
+        "type": "object"
+      },
       "ProportionIn": {
         "additionalProperties": false,
         "properties": {
@@ -8196,6 +9003,69 @@
         "title": "Publish",
         "type": "object"
       },
+      "RechargeInput": {
+        "properties": {
+          "package": {
+            "pattern": "^[a-z0-9_-]{1,40}$",
+            "title": "Package",
+            "type": "string"
+          }
+        },
+        "required": [
+          "package"
+        ],
+        "title": "RechargeInput",
+        "type": "object"
+      },
+      "RechargeOrder": {
+        "properties": {
+          "checkout_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkout Url"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "package": {
+            "title": "Package",
+            "type": "string"
+          },
+          "points": {
+            "title": "Points",
+            "type": "integer"
+          },
+          "price_cents": {
+            "title": "Price Cents",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "paid",
+              "closed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "package",
+          "points",
+          "price_cents",
+          "status"
+        ],
+        "title": "RechargeOrder",
+        "type": "object"
+      },
       "RecommendEffectsIn": {
         "additionalProperties": false,
         "properties": {
@@ -8242,6 +9112,29 @@
           "presets"
         ],
         "title": "RecommendEffectsIn",
+        "type": "object"
+      },
+      "RecordOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "fps": {
+            "default": 8,
+            "description": "每秒最多保存的录制帧数；画面不变时不重复保存",
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Fps",
+            "type": "integer"
+          },
+          "max_seconds": {
+            "default": 20,
+            "description": "从第一步操作开始最多录制的秒数，超出部分不录",
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Max Seconds",
+            "type": "integer"
+          }
+        },
+        "title": "RecordOptions",
         "type": "object"
       },
       "RecordedBaselineIn": {
@@ -8899,6 +9792,24 @@
         "title": "ResolveInput",
         "type": "object"
       },
+      "ResourceGrant": {
+        "properties": {
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "expires_in"
+        ],
+        "title": "ResourceGrant",
+        "type": "object"
+      },
       "ResourceIn": {
         "properties": {
           "path": {
@@ -8970,6 +9881,33 @@
           "request_id"
         ],
         "title": "RetryIn",
+        "type": "object"
+      },
+      "ReuseProjectAsset": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "pattern": "^ast_[A-Za-z0-9_]{1,64}$",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "expected_sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Sha256",
+            "type": "string"
+          },
+          "source_project_id": {
+            "pattern": "^prj_[A-Za-z0-9_]{1,64}$",
+            "title": "Source Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_project_id",
+          "asset_id",
+          "expected_sha256"
+        ],
+        "title": "ReuseProjectAsset",
         "type": "object"
       },
       "RoutePoint": {
@@ -9158,6 +10096,60 @@
           "routes"
         ],
         "title": "RuleSuite",
+        "type": "object"
+      },
+      "RunCharge": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "integer"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "run": {
+            "title": "Run",
+            "type": "string"
+          },
+          "spent": {
+            "title": "Spent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run",
+          "calls",
+          "spent",
+          "at"
+        ],
+        "title": "RunCharge",
+        "type": "object"
+      },
+      "RunCharges": {
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/PointEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "spent": {
+            "title": "Spent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "spent",
+          "entries"
+        ],
+        "title": "RunCharges",
         "type": "object"
       },
       "RunInput": {
@@ -9535,6 +10527,26 @@
           "run_budget"
         ],
         "title": "RuntimeContract",
+        "type": "object"
+      },
+      "SaleStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "product_id": {
+            "pattern": "^sku_[0-9a-f]{24}$",
+            "title": "Product Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product_id",
+          "active"
+        ],
+        "title": "SaleStatus",
         "type": "object"
       },
       "SaveIn": {
@@ -11383,6 +12395,27 @@
         "title": "TemplateSelection",
         "type": "object"
       },
+      "TrailerIn": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence_id": {
+            "pattern": "^pt_[a-f0-9]{32}$",
+            "title": "Evidence Id",
+            "type": "string"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "evidence_id"
+        ],
+        "title": "TrailerIn",
+        "type": "object"
+      },
       "TuningRevision": {
         "additionalProperties": false,
         "properties": {
@@ -12156,6 +13189,133 @@
         "title": "VisualTarget",
         "type": "object"
       },
+      "Wallet": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "integer"
+          },
+          "cached_points_per_1k": {
+            "maximum": 1000000000.0,
+            "minimum": 0.0,
+            "title": "Cached Points Per 1K",
+            "type": "integer"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/PointEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "input_points_per_1k": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000000.0,
+            "title": "Input Points Per 1K",
+            "type": "integer"
+          },
+          "label": {
+            "default": "",
+            "title": "Label",
+            "type": "string"
+          },
+          "max_output_tokens": {
+            "maximum": 131072.0,
+            "minimum": 256.0,
+            "title": "Max Output Tokens",
+            "type": "integer"
+          },
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "offers": {
+            "items": {
+              "$ref": "#/components/schemas/ModelOffer"
+            },
+            "title": "Offers",
+            "type": "array"
+          },
+          "output_points_per_1k": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000000.0,
+            "title": "Output Points Per 1K",
+            "type": "integer"
+          },
+          "packages": {
+            "items": {
+              "$ref": "#/components/schemas/PointPackage"
+            },
+            "title": "Packages",
+            "type": "array"
+          },
+          "payment_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "sandbox",
+                  "production"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Mode"
+          },
+          "recharges": {
+            "items": {
+              "$ref": "#/components/schemas/RechargeOrder"
+            },
+            "title": "Recharges",
+            "type": "array"
+          },
+          "reserved": {
+            "title": "Reserved",
+            "type": "integer"
+          },
+          "run_limit_points": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000000.0,
+            "title": "Run Limit Points",
+            "type": "integer"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/RunCharge"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          },
+          "vision": {
+            "default": true,
+            "title": "Vision",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "model",
+          "max_output_tokens",
+          "input_points_per_1k",
+          "cached_points_per_1k",
+          "output_points_per_1k",
+          "run_limit_points",
+          "username",
+          "available",
+          "reserved",
+          "entries",
+          "runs"
+        ],
+        "title": "Wallet",
+        "type": "object"
+      },
       "WebCoverage": {
         "additionalProperties": false,
         "properties": {
@@ -12673,7 +13833,47 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceGrant"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/capabilities/creation": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreationCapabilityInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CapabilityCheck"
+                  },
+                  "title": "Response Creation Capabilities Api Capabilities Creation Post",
+                  "type": "array"
+                }
               }
             }
           },
@@ -12696,6 +13896,311 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cloud-model": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Refresh",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cloud-model/active": {
+      "put": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloudSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cloud-model/model": {
+      "put": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloudModelChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cloud-model/recharges": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RechargeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RechargeOrder"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cloud-model/recharges/{order_id}/refresh": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RechargeOrder"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cloud-model/runs/{run_id}/charges": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2000000000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCharges"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cloud-model/session": {
+      "delete": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudStatus"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "password": {
+                    "format": "password",
+                    "maxLength": 128,
+                    "minLength": 8,
+                    "title": "Password",
+                    "type": "string",
+                    "writeOnly": true
+                  },
+                  "username": {
+                    "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{2,39}$",
+                    "title": "Username",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "username",
+                  "password"
+                ],
+                "title": "Login",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cloud-model/wallet": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Wallet"
+                }
               }
             }
           }
@@ -13151,6 +14656,207 @@
         }
       }
     },
+    "/api/community/posts/{post_id}/sale": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "title": "Post Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaleStatus"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "title": "Post Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "release_id",
+            "required": true,
+            "schema": {
+              "pattern": "^rel_[0-9a-f]{12}$",
+              "title": "Release Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "price_cents",
+            "required": true,
+            "schema": {
+              "maximum": 999999,
+              "minimum": 1,
+              "title": "Price Cents",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "filename",
+            "required": true,
+            "schema": {
+              "maxLength": 180,
+              "minLength": 5,
+              "title": "Filename",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/community/posts/{post_id}/sale/orders/{oid}": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "title": "Post Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "oid",
+            "required": true,
+            "schema": {
+              "pattern": "^RJ[0-9a-f]{30}$",
+              "title": "Oid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/context/preview": {
       "post": {
         "requestBody": {
@@ -13511,6 +15217,83 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/development/drafts/{identity}/trial-capabilities": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity",
+            "required": true,
+            "schema": {
+              "title": "Identity",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "engine",
+            "required": false,
+            "schema": {
+              "default": "web",
+              "maxLength": 20,
+              "title": "Engine",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "shared_mcps",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Shared Mcps",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Expected Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CapabilityCheck"
+                  },
+                  "title": "Response Trial Capabilities Api Development Drafts  Identity  Trial Capabilities Get",
+                  "type": "array"
+                }
               }
             }
           },
@@ -14304,7 +16087,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/HealthStatus"
+                }
               }
             }
           }
@@ -14884,7 +16669,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingStatus"
+                }
               }
             }
           }
@@ -14897,7 +16684,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingStatus"
+                }
               }
             }
           }
@@ -14910,7 +16699,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectRecord"
+                  },
+                  "title": "Response 200 List Projects Api Projects Get",
+                  "type": "array"
+                }
               }
             }
           }
@@ -14931,7 +16726,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRecord"
+                }
               }
             }
           },
@@ -14963,7 +16760,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRecord"
+                }
               }
             }
           },
@@ -15040,7 +16839,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRecord"
+                }
               }
             }
           },
@@ -15081,7 +16882,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRecord"
+                }
               }
             }
           },
@@ -15119,6 +16922,115 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/asset-library": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 120,
+              "title": "Query",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "image",
+                    "model",
+                    "audio",
+                    "video"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/asset-library/reuse": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReuseProjectAsset"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -15401,7 +17313,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/CanvasSnapshot"
+                }
               }
             }
           },
@@ -15442,7 +17356,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/CanvasSaveResult"
+                }
               }
             }
           },
@@ -19142,7 +21058,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/FileSnapshot"
+                }
               }
             }
           },
@@ -19192,7 +21110,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/FileSnapshot"
+                }
               }
             }
           },
@@ -19223,6 +21143,49 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/game-audio": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GameAudioInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
             "content": {
               "application/json": {
                 "schema": {}
@@ -20518,6 +22481,78 @@
               "application/json": {
                 "schema": {}
               }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/promo/trailer": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrailerIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "video/mp4": {}
             }
           },
           "422": {
@@ -25184,6 +27219,203 @@
         ],
         "responses": {
           "204": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/community/play/{post_id}/player/shop": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/community/play/{post_id}/player/shop/checkout": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Checkout"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/community/play/{post_id}/player/shop/orders/{oid}/download": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "title": "Post Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "oid",
+            "required": true,
+            "schema": {
+              "pattern": "^RJ[0-9a-f]{30}$",
+              "title": "Oid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "title": "Post Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "oid",
+            "required": true,
+            "schema": {
+              "pattern": "^RJ[0-9a-f]{30}$",
+              "title": "Oid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/community/play/{post_id}/player/shop/orders/{oid}/query": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "title": "Post Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "oid",
+            "required": true,
+            "schema": {
+              "pattern": "^RJ[0-9a-f]{30}$",
+              "title": "Oid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
           "422": {
             "content": {
               "application/json": {

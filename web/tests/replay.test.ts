@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { advanceReplay, parseReplay, ReplayProjector, seekReplay, replayTime } from '../src/replay.ts'
 import { openReplayFile, PagedReplay } from '../src/paged-replay.ts'
+import { reduceRun } from '../src/feed.ts'
 import type { RuoEvent, Run } from '../src/types.ts'
 
 const event = (seq: number, type: string, data: Record<string, unknown>, task_id: string | null = null, ms = seq * 1000): RuoEvent => ({
@@ -23,6 +24,25 @@ const recording = [event(1, 'run.status', { status: 'queued' }),
   event(11, 'run.budget', { action: 'increased', used: 500, limit: 1000, blocked: false }),
   event(12, 'run.status', { status: 'running' }),
   event(13, 'run.status', { status: 'completed' })]
+
+test('execution plan updates appear at their own cursor and stale deliveries cannot rewind progress', () => {
+  const waiting = { id: 'work', title: '修复触控', status: 'pending', evidence: [] }
+  const first = { version: 1, reason: '', steps: [waiting] }
+  const second = { version: 2, reason: '手机触控已通过', steps: [{ ...waiting, status: 'completed' }] }
+  const update = (seq: number, plan: typeof first) => event(seq, 'task.execution_plan', { plan, project_revision: 'revision' }, 'a')
+  const events = [event(1, 'plan.created', { tasks: [task] }), update(2, first), update(3, second), update(4, first),
+    event(5, 'task.status', { status: 'completed' }, 'a')]
+  const projector = new ReplayProjector(parseReplay(log(...events)))
+  assert.equal(projector.at(1).tasks[0].execution_plan, undefined)
+  assert.equal(projector.at(2).tasks[0].execution_plan?.version, 1)
+  assert.equal(projector.at(5).tasks[0].execution_plan?.version, 2)
+  const initial = { tasks: [task] } as unknown as Run
+  const latest = reduceRun(initial, events[2])
+  assert.equal(latest.tasks.length, 1)
+  assert.equal(latest.tasks[0].status, 'pending')
+  assert.equal(latest.tasks[0].execution_plan?.version, 2)
+  assert.equal(reduceRun(latest, events[3]), latest)
+})
 
 test('child progress and results appear only at their event cursor', () => {
   const child = { id: 'sub_fixture', title: '只读复核', status: 'running', result: '', usage: {} }
@@ -124,7 +144,9 @@ test('unknown and malformed event payloads cannot inject markup, execute tools o
   assert.equal(frame.tasks.length, 1)
   assert.equal(frame.tasks[0].status, 'pending')
   assert.equal(frame.feed.filter(item => item.kind === 'tool')[0].arguments, '<script>fail()</script>')
-  assert.equal(doc.events[6].type, 'future.event', 'unknown events remain inspectable')
+  const future = doc.events[6]
+  assert.equal(future.type, 'unknown')
+  assert.equal(future.original_type, 'future.event', 'unknown events remain inspectable')
 })
 
 test('long recordings use the full log and cached seeks equal independent replay', () => {

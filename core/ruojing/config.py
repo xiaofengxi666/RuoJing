@@ -10,6 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from .agent_features import AGENT_FEATURES
+from .cloud_model.client import CloudConnection
 from .credentials import SecretFilter, settings_secrets
 from .model_protocols import MODEL_PROTOCOLS, ModelProtocol
 from .quality import Quality
@@ -53,8 +54,8 @@ DEFAULTS = {
         "qwentts": {"base_url": "https://dashscope.aliyuncs.com", "api_key": "", "model": "qwen3-tts-flash", "voice": "Cherry"},
     },
     "game_audio": {
-        "music": {"base_url": "", "api_key": "", "model": ""},
-        "sfx": {"base_url": "", "api_key": "", "model": ""},
+        "music": {"provider": "custom", "base_url": "", "api_key": "", "model": ""},
+        "sfx": {"provider": "custom", "base_url": "", "api_key": "", "model": ""},
     },
     "model3d": {
         "default": "parametric",
@@ -63,7 +64,7 @@ DEFAULTS = {
         "hunyuan3d_local": {"base_url": "http://127.0.0.1:8081"},
     },
     "engines": {"godot_path": "", "blender_path": "", "cocos_creator_path": "", "unity_path": "", "unreal_path": "",
-                "browser_path": "", "node_path": "",
+                "browser_path": "", "node_path": "", "ffmpeg_path": "", "ffprobe_path": "",
                 "wechat_cli_path": "", "wechat_automator_path": "",
                 "android_sdk_path": "", "android_java_path": "", "android_gradle_path": "", "android_studio_path": "",
                 "android_serial": "", "android_avd": "",
@@ -417,9 +418,12 @@ def validate_settings(data: dict) -> dict:
                 raise ValueError("语音服务地址须为不含凭据和查询参数的完整 HTTP(S) 地址") from None
         if any(ord(char) < 33 or ord(char) > 126 for char in cfg["api_key"]):
             raise ValueError("语音 API Key 须为不含空白的 ASCII 字符")
+    from .providers.game_audio import PROVIDERS as audio_providers
     for cfg in data["game_audio"].values():
         for key in cfg:
             cfg[key] = cfg[key].strip()
+        if cfg["provider"] not in audio_providers:
+            raise ValueError("未知的游戏音频服务商")
         if cfg["base_url"]:
             cfg["base_url"] = service_endpoint(cfg["base_url"])
         if any(ord(char) < 33 or ord(char) > 126 for char in cfg["api_key"]):
@@ -466,6 +470,8 @@ def _merge(base: dict, patch: dict, keep_masked: bool) -> dict:
                 out["vision_model"] = ""
     if keep_masked and "oauth_provider" in patch and patch["oauth_provider"] != base.get("oauth_provider") and "api_key" in base:
         out["api_key"] = ""
+    if keep_masked and "provider" in base and patch.get("provider", base["provider"]) != base["provider"] and "api_key" in base:
+        out["api_key"] = ""
     for key, value in patch.items():
         if keep_masked and key == "expert_connections" and isinstance(value, list):
             # Lists replace atomically. A masked or omitted key carries over only
@@ -501,18 +507,27 @@ class Settings:
         self._lock = threading.Lock()
         stored = json.loads(self.path.read_text("utf-8")) if self.path.is_file() else {}
         self._data = _merge(DEFAULTS, stored, keep_masked=False)
-        self.redact = SecretFilter(settings_secrets(self._data, SECRET_KEYS))
+        self._redact = SecretFilter(settings_secrets(self._data, SECRET_KEYS))
+        self.cloud = CloudConnection(self.path.parent)
+
+    def redact(self, text):
+        return self.cloud.redact(self._redact(text))
 
     def get(self, dotted: str, default=None):
         node = self._data
-        for part in dotted.split("."):
+        parts = dotted.split(".")
+        if parts[0] == "llm":
+            node = self.cloud.configure(node["llm"])
+            parts = parts[1:]
+        for part in parts:
             if not isinstance(node, dict) or part not in node:
                 return default
             node = node[part]
         return node
 
-    def section(self, name: str) -> dict:
-        return copy.deepcopy(self._data.get(name, {}))
+    def section(self, name: str, *, custom=False) -> dict:
+        section = self._data.get(name, {})
+        return copy.deepcopy(self.cloud.configure(section) if name == "llm" and not custom else section)
 
     def masked(self) -> dict:
         # Lists (including memory entries) must not expose mutable settings state.
@@ -525,7 +540,7 @@ class Settings:
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), "utf-8")
             os.replace(tmp, self.path)
-            self.redact = SecretFilter(settings_secrets(data, SECRET_KEYS))
+            self._redact = SecretFilter(settings_secrets(data, SECRET_KEYS))
             self._data = data
         return self.masked()
 

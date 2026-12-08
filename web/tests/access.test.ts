@@ -11,8 +11,11 @@ Object.assign(globalThis, { window: {
 const { api, resourceUrl } = await import('../src/api.ts')
 const { accessHeaders } = await import('../src/access.ts')
 const calls: { url: string; options: RequestInit }[] = []
-Object.assign(globalThis, { fetch: async (url: string, options: RequestInit) => {
-  calls.push({ url, options })
+Object.assign(globalThis, { fetch: async (input: string | Request, options: RequestInit) => {
+  if (input instanceof Request) {
+    calls.push({ url: input.url, options: { headers: input.headers, method: input.method,
+      body: input.body ? await input.text() : undefined } })
+  } else calls.push({ url: input, options })
   return new Response(JSON.stringify({ url: 'http://127.0.0.1:8765/files/p/file.png?__ticket=limited', expires_in: 300 }), { status: 200 })
 } })
 

@@ -1,15 +1,16 @@
+import { useConfirm } from '../shared/ConfirmDialog'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Archive, BookOpen, Check, ChevronRight, Download, Edit3, FileText, History, LoaderCircle, Plus, RotateCcw, Search, Sparkles, Trash2, Upload } from 'lucide-react'
 import { api, errMsg, fmtTime } from '../../api'
 import type { Knowledge, KnowledgeFields, KnowledgeStatus, KnowledgeVersion, Project, RunContext } from '../../types'
-import Modal from '../Modal'
+import Modal from '../shared/Modal'
 import { roleName, useMeta } from '../../meta'
 import { Failure, Field, Loading, useUnsaved } from './controls'
 import './knowledge-settings.css'
 import KnowledgeSources from './KnowledgeSources'
 import { KnowledgeTopics, KnowledgeRelations } from './KnowledgeOrganization'
 import type { KnowledgeSpace } from '../../types'
-import Markdown, { safeLink } from '../Markdown'
+import Markdown, { safeLink } from '../shared/Markdown'
 
 const labels: Record<KnowledgeStatus, string> = { draft: '草稿', published: '已发布', archived: '已归档' }
 const blank = (): KnowledgeFields => ({ title: '', content: '', source: '', tags: [], roles: [], engines: [], project_id: null, status: 'draft' })
@@ -24,6 +25,7 @@ const templates = [
 type Editor = { item?: Knowledge; form: KnowledgeFields; initial: KnowledgeFields }
 
 export default function KnowledgeSettings() {
+  const confirm = useConfirm()
   const { roles, engines } = useMeta()
   const [items, setItems] = useState<Knowledge[] | null>(null)
   const [space, setSpace] = useState<KnowledgeSpace | null>(null)
@@ -66,8 +68,8 @@ export default function KnowledgeSettings() {
   const tagsError = normalizedTags.length > 12 ? '最多添加 12 个标签' : normalizedTags.some(tag => tag.length > 40) ? '每个标签最多 40 字' : ''
   useUnsaved(dirty, true)
   const change = (patch: Partial<KnowledgeFields>) => setEditor(value => value ? { ...value, form: { ...value.form, ...patch } } : value)
-  const closeEditor = () => {
-    if (busy || (dirty && !window.confirm('有尚未保存的知识修改，确定关闭吗？'))) return
+  const closeEditor = async () => {
+    if (busy || (dirty && !await confirm('有尚未保存的知识修改，确定关闭吗？'))) return
     setEditor(null); setEditorError('')
   }
   const edit = (item?: Knowledge, template?: typeof templates[number]) => {
@@ -91,7 +93,7 @@ export default function KnowledgeSettings() {
     } catch (e) { setEditorError(errMsg(e)) } finally { setBusy(false) }
   }
   const remove = async (item: Knowledge) => {
-    if (!window.confirm(`永久删除「${item.title}」及其修订历史？已经启动的任务仍保留引用快照。`)) return
+    if (!await confirm(`永久删除「${item.title}」及其修订历史？已经启动的任务仍保留引用快照。`)) return
     setBusy(true); setEditorError('')
     try {
       await api.deleteKnowledge(item); setItems(list => list?.filter(value => value.id !== item.id) || [])
@@ -101,7 +103,7 @@ export default function KnowledgeSettings() {
   }
   const restore = async (version: KnowledgeVersion) => {
     if (!reader || busy || version.version === reader.version) return
-    if (!window.confirm(`将 v${version.version} 的内容、标签、适用范围与「${labels[version.status]}」状态恢复为新版本 v${reader.version + 1}？当前版本仍保留在修订历史中。`)) return
+    if (!await confirm(`将 v${version.version} 的内容、标签、适用范围与「${labels[version.status]}」状态恢复为新版本 v${reader.version + 1}？当前版本仍保留在修订历史中。`)) return
     setBusy(true); setReaderError('')
     try {
       const value = await api.restoreKnowledge(reader, version.version)

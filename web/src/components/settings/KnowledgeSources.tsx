@@ -1,10 +1,11 @@
+import { useConfirm } from '../shared/ConfirmDialog'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ExternalLink, FolderOpen, LoaderCircle, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { api, errMsg, fmtTime } from '../../api'
 import type { KnowledgeProvider, KnowledgeSource, KnowledgeSourceFields, Project } from '../../types'
 import { useMeta } from '../../meta'
-import DirectoryField from '../DirectoryField'
-import Modal from '../Modal'
+import DirectoryField from '../shared/DirectoryField'
+import Modal from '../shared/Modal'
 import { Failure, Field, useUnsaved } from './controls'
 
 const blank = (): KnowledgeSourceFields => ({ name: '', provider: 'local', root_dir: '', url: '', ref: '', subdir: '', article_urls: [], author_url: '', max_articles: 20, app_id: '', app_secret: '', token: '', interval_seconds: 0, project_id: null, roles: [], engines: [], tags: [], auto_publish: false, use_enabled: true })
@@ -58,6 +59,7 @@ function GameWiki() {
 }
 
 export default function KnowledgeSources({ projects, onChange }: { projects: Project[]; onChange: () => void }) {
+  const confirm = useConfirm()
   const { roles, engines } = useMeta()
   const [sources, setSources] = useState<KnowledgeSource[]>([])
   const [form, setForm] = useState<KnowledgeSourceFields | null>(null)
@@ -87,8 +89,8 @@ export default function KnowledgeSources({ projects, onChange }: { projects: Pro
   const dirty = !!form && (!!form.name || !!form.root_dir || !!form.url || !!form.article_urls.length || !!form.author_url || !!form.token || !!form.app_id || !!form.app_secret)
   useUnsaved(dirty || !!credential?.token || !!credential?.app_secret, true)
   const change = (patch: Partial<KnowledgeSourceFields>) => setForm(value => value ? { ...value, ...patch } : value)
-  const close = () => {
-    if (busy || (dirty && !window.confirm('放弃尚未添加的资料来源？'))) return
+  const close = async () => {
+    if (busy || (dirty && !await confirm('放弃尚未添加的资料来源？'))) return
     setForm(null)
   }
   const act = async (source: KnowledgeSource, action: () => Promise<unknown>, message: string) => {
@@ -113,8 +115,8 @@ export default function KnowledgeSources({ projects, onChange }: { projects: Pro
     {notice && <p className="pref-notice" role="status">{notice}</p>}
     {!sources.length && <p className="pref-hint">从策划案、美术规范或素材授权目录开始。首次同步默认生成草稿，发布后才用于任务。</p>}
     {sources.map(source => <article className="knowledge-source-card" key={source.id}>
-      <header><div><strong>{source.name}</strong><span>{source.project_id ? projects.find(p => p.id === source.project_id)?.name || '原项目已删除' : '所有项目'} · {source.document_count} 篇知识</span></div><button className="icon-btn" title="移除来源并归档知识" aria-label={`移除来源 ${source.name}`} disabled={!!busy || source.running} onClick={() => {
-        if (window.confirm(`移除「${source.name}」并归档该来源的知识？原始文件不受影响，已启动任务保留引用版本。`)) void act(source, () => api.deleteKnowledgeSource(source), '来源已移除，关联知识已归档。')
+      <header><div><strong>{source.name}</strong><span>{source.project_id ? projects.find(p => p.id === source.project_id)?.name || '原项目已删除' : '所有项目'} · {source.document_count} 篇知识</span></div><button className="icon-btn" title="移除来源并归档知识" aria-label={`移除来源 ${source.name}`} disabled={!!busy || source.running} onClick={async () => {
+        if (await confirm(`移除「${source.name}」并归档该来源的知识？原始文件不受影响，已启动任务保留引用版本。`)) void act(source, () => api.deleteKnowledgeSource(source), '来源已移除，关联知识已归档。')
       }}><Trash2 size={14}/></button></header>
       <p className="knowledge-source-path">{providers[source.provider]} · {source.provider === 'local' ? source.root_dir : source.provider === 'juejin' ? source.author_url ? `${source.author_url} · 最近 ${source.max_articles} 篇` : `${source.article_urls.length} 篇指定公开文章` : source.provider === 'feishu' ? `${source.article_urls.length} 篇指定文档` : `${source.url} · ${source.ref || '默认分支'}${source.subdir ? ` / ${source.subdir}` : ''}`}</p>
       {(source.provider === 'juejin' || source.provider === 'feishu') && !source.author_url && <details className="knowledge-source-result"><summary>文档链接</summary>{source.article_urls.map(url => <p key={url}><a href={url} target="_blank" rel="noreferrer">{url}</a></p>)}</details>}
@@ -129,11 +131,11 @@ export default function KnowledgeSources({ projects, onChange }: { projects: Pro
       {source.last_status === 'cancelled' && <p className="pref-hint">最近一次同步已停止，已有知识保留。</p>}
       {source.last_result && <div className="knowledge-source-result"><p>最近同步：{fmtTime(source.last_result.at)} · 新增 {source.last_result.created} 篇 · 更新 {source.last_result.updated} 篇 · 未变化 {source.last_result.unchanged} 个文件{source.last_result.detached > 0 && ` · 已停止同步 ${source.last_result.detached} 个文件`}{!!source.last_result.retained && ` · 保留窗口外 ${source.last_result.retained} 篇`}</p>
         {source.last_result.issues.length > 0 && <details open><summary>{source.last_result.issues.length} 个文件需要处理，相关知识暂不用于新任务</summary>{source.last_result.issues.map(issue => <div className="knowledge-source-issue" key={issue.path}><strong>{issue.path}</strong><p>{issue.message}</p><div>
-          {issue.kind === 'conflict' && <button className="btn small" disabled={!!busy || running} onClick={() => {
-            if (window.confirm(`用「${issue.path}」的源文件创建知识新版本？当前知识修改保留在修订历史中。`)) void act(source, () => api.resolveKnowledgeSource(source, issue.path, 'use_source'), '已按源文件更新，旧版保留在修订历史中。')
+          {issue.kind === 'conflict' && <button className="btn small" disabled={!!busy || running} onClick={async () => {
+            if (await confirm(`用「${issue.path}」的源文件创建知识新版本？当前知识修改保留在修订历史中。`)) void act(source, () => api.resolveKnowledgeSource(source, issue.path, 'use_source'), '已按源文件更新，旧版保留在修订历史中。')
           }}>采用源文件</button>}
-          <button className="btn small" disabled={!!busy || running} onClick={() => {
-            if (window.confirm(`保留「${issue.path}」的已有知识，并停止同步此文件？已有已发布知识将恢复用于新任务。`)) void act(source, () => api.resolveKnowledgeSource(source, issue.path, 'keep_local'), '已保留知识并停止同步此文件。')
+          <button className="btn small" disabled={!!busy || running} onClick={async () => {
+            if (await confirm(`保留「${issue.path}」的已有知识，并停止同步此文件？已有已发布知识将恢复用于新任务。`)) void act(source, () => api.resolveKnowledgeSource(source, issue.path, 'keep_local'), '已保留知识并停止同步此文件。')
           }}>保留知识并停止同步此文件</button>
         </div></div>)}</details>}
       </div>}
@@ -168,8 +170,8 @@ export default function KnowledgeSources({ projects, onChange }: { projects: Pro
         <p className="pref-hint">默认导入为草稿，阅读确认后可在知识编辑器发布。长文会分为多篇知识并保留同一出处，原始文件不会被修改。</p>
       </fieldset>
     </Modal>}
-    {credential && <Modal title={credential.source.provider === 'feishu' ? '配置飞书凭据' : '更新访问令牌'} onClose={() => { if (!busy && ((!credential.token && !credential.app_secret) || window.confirm('放弃尚未保存的凭据？'))) setCredential(null) }} footer={<>
-      <button className="btn" disabled={!!busy} onClick={() => { if (window.confirm('清除保存的凭据？需要授权的来源将无法继续同步。')) void act(credential.source, () => api.patchKnowledgeSource(credential.source, { token: '', app_id: '', app_secret: '' }).then(() => setCredential(null)), '已清除访问凭据。') }}>清除凭据</button>
+    {credential && <Modal title={credential.source.provider === 'feishu' ? '配置飞书凭据' : '更新访问令牌'} onClose={async () => { if (!busy && ((!credential.token && !credential.app_secret) || await confirm('放弃尚未保存的凭据？'))) setCredential(null) }} footer={<>
+      <button className="btn" disabled={!!busy} onClick={async () => { if (await confirm('清除保存的凭据？需要授权的来源将无法继续同步。')) void act(credential.source, () => api.patchKnowledgeSource(credential.source, { token: '', app_id: '', app_secret: '' }).then(() => setCredential(null)), '已清除访问凭据。') }}>清除凭据</button>
       <button className="btn primary" disabled={!!busy || !(credential.token.trim() || (credential.app_id.trim() && credential.app_secret.trim()))} onClick={() => void act(credential.source, () => api.patchKnowledgeSource(credential.source, credential.source.provider === 'feishu' ? credential.app_secret ? { app_id: credential.app_id, app_secret: credential.app_secret, token: '' } : { token: credential.token, app_id: '', app_secret: '' } : { token: credential.token }).then(() => setCredential(null)), '已更新访问凭据。')}>保存凭据</button>
     </>}>{credential.source.provider === 'feishu' && <><Field label="飞书 App ID"><input value={credential.app_id} onChange={e => setCredential({ ...credential, app_id: e.target.value })}/></Field><Field label="新的飞书 App Secret"><input type="password" autoComplete="new-password" value={credential.app_secret} onChange={e => setCredential({ ...credential, app_secret: e.target.value })}/></Field></>}<Field label={credential.source.provider === 'feishu' ? '或使用新的访问令牌' : '新的只读访问令牌'}><input type="password" autoComplete="new-password" value={credential.token} onChange={e => setCredential({ ...credential, token: e.target.value })}/></Field><p className="pref-hint">已保存的密钥不会回显。只影响后续同步，已有知识保留。</p>{error && <Failure error={error}/>}</Modal>}
   </section>

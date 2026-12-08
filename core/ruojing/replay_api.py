@@ -16,7 +16,7 @@ MAX_REPLAY_BYTES = 32 * 1024 * 1024  # V1 inline responses only
 PAGE_BYTES = 512 * 1024
 PAGE_EVENTS = 512
 MAX_SEQ = 2**53 - 1
-STATE_EVENTS = {"run.status", "run.budget", "plan.created", "plan.proposed", "task.status", "subagent.status"}
+STATE_EVENTS = {"run.status", "run.budget", "plan.created", "plan.proposed", "task.status", "subagent.status", "task.execution_plan"}
 
 
 def _invalid_constant(value):

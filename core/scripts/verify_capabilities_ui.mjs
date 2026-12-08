@@ -94,9 +94,8 @@ try {
   mark('桌面与手机状态页可显示四类边界，读取未触发模型或素材生成')
 
   await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: settingsScript.identifier })
-  await evaluate(`localStorage.setItem('ruojing.view','project');localStorage.setItem('ruojing.lastProject',${JSON.stringify(project.id)});localStorage.setItem('ruojing.tab','workspace')`)
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
-  await send('Page.navigate', { url: base })
+  await send('Page.navigate', { url: base + '/#/projects/' + project.id + '/workspace' })
   await waitFor(`!!document.querySelector('.workspace-panel select[aria-label="导出平台"]')`, '工程页导出平台选择')
   await evaluate(`(() => {const select=document.querySelector('.workspace-panel select');select.value='windows';select.dispatchEvent(new Event('change',{bubbles:true}));})()`)
   await evaluate(`Array.from(document.querySelectorAll('.workspace-panel .panel-toolbar button')).find(button=>button.textContent.trim()==='导出').click()`)

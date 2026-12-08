@@ -42,7 +42,7 @@ def test_suite_fixed_tasks_and_seed_fault(tmp_path):
 def test_mobile_and_module_tasks_have_independent_inputs_and_assertions(tmp_path):
     spec = suite()
     cases = {item['id']: item for item in spec['cases']}
-    assert len(cases) == 6 and spec['version'] == 5
+    assert len(cases) == 7 and spec['version'] == 6
     assert cases['fix-mobile-layout']['seed'] == 'broken-mobile-layout'
     seed_game(tmp_path / 'mobile', 'broken-mobile-layout')
     assert 'min-height:28px' in (tmp_path / 'mobile/style.css').read_text('utf-8')

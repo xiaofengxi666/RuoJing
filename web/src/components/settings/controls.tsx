@@ -1,5 +1,6 @@
-import { cloneElement, isValidElement, useEffect, useId, useState, type ReactNode } from 'react'
+import { cloneElement, isValidElement, useId, useState, type ReactNode } from 'react'
 import { AlertCircle, Eye, EyeOff, LoaderCircle } from 'lucide-react'
+export { useUnsavedWorkspace as useUnsaved } from '../../useWorkspaceRouter'
 
 export function Group({ title, description, children, aside }: { title: string; description?: string; children: ReactNode; aside?: ReactNode }) {
   return <section className="preferences-group"><div className="preferences-group-head"><div><h3>{title}</h3>{description && <p>{description}</p>}</div>{aside}</div><div className="preferences-fields">{children}</div></section>
@@ -19,23 +20,4 @@ export function Secret({ value, onChange, 'aria-labelledby': labelledBy }: { val
   const [show, setShow] = useState(false)
   const masked = value === '***'
   return <div className="pref-secret"><input aria-labelledby={labelledBy} type={show ? 'text' : 'password'} autoComplete="off" value={masked ? '' : value} placeholder={masked ? '已保存密钥，输入以替换' : '输入 API Key'} onChange={e => onChange(e.target.value)} />{masked && <span className="pref-secret-status">已保存</span>}<button type="button" aria-label={show ? '隐藏密钥' : '显示密钥'} onClick={() => setShow(!show)}>{show ? <EyeOff size={16}/> : <Eye size={16}/>}</button>{value && <button type="button" onClick={() => onChange('')}>清除</button>}</div>
-}
-const guardedClicks = new WeakSet<Event>()
-export function useUnsaved(dirty: boolean, guardCategories = false) {
-  useEffect(() => {
-    const onUnload = (event: BeforeUnloadEvent) => { if (dirty) { event.preventDefault(); event.returnValue = '' } }
-    window.addEventListener('beforeunload', onUnload)
-    const guard = (event: MouseEvent) => {
-      if (!dirty || guardedClicks.has(event) || !(event.target instanceof Element)) return
-      // Guard workspace navigation; settings categories preserve their shared form state.
-      if (event.target.closest('.rail button, .sidebar button, .main-top button, .ecosystem-nav button:not([aria-current="page"])' + (guardCategories ? ', [data-settings-tab]:not([aria-current="page"])' : ''))) {
-        guardedClicks.add(event)
-        if (!window.confirm('有尚未保存的修改，确定离开吗？')) {
-          event.preventDefault(); event.stopImmediatePropagation()
-        }
-      }
-    }
-    document.addEventListener('click', guard, true)
-    return () => { window.removeEventListener('beforeunload', onUnload); document.removeEventListener('click', guard, true) }
-  }, [dirty, guardCategories])
 }

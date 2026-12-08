@@ -16,7 +16,7 @@ from ..config import TeamFusionSettings
 from ..acceptance import acceptance_error, contract_hash, engine_actions, fallback_contract, normalize_contract
 from ..code_view import (extract_notes_from_text, load_project_map_notes, merge_project_map,
                          save_project_map_notes, scan_project_map, take_project_map_notes)
-from ..llm import LLMError
+from ..llm import LLMError, cloud_run_id
 from ..capabilities import BROWSER_ENGINES, SPECIALIST_SPECS, engineer_for
 from ..quality import quality_snapshot
 from ..iteration import STAGES, ValidationBrief, ensure_idle, resolve_feedback
@@ -34,6 +34,7 @@ from .task_worker import TaskSpec, TaskWorker
 from .agent_delivery import game_contract, verify_agent_delivery
 from ..game_production import SUPPORT as PRODUCTION_SUPPORT, TYPES as PRODUCTION_MEDIA, production_results
 from .budget import RunBudgetPause, RunTokenBudget
+from .capability_preflight import check_capabilities, declared_capabilities, require_capabilities, team_skill_ids
 from .harness import HarnessSnapshot, digest as harness_digest, runtime_fingerprint
 from .evolution import (DEFAULT_PATIENCE, check_saturation_stop, format_fix_instructions,
                         prioritize_owner_issues, record_champion_checkpoint, restore_checkpoint_snapshot)
@@ -96,6 +97,60 @@ class Team:
         self.gateway = TaskGateway(services, self)
 
     # ---- lifecycle ------------------------------------------------------------------------------
+    def preview_capabilities(self, body):
+        from ..workspaces import initial_workspace
+
+        project = (self.services.storage.get_project(body.project_id) if body.project_id else
+                   {"engine": body.engine, "source": "created"})
+        engine = project["engine"]
+        if engine not in self.services.engines:
+            raise ValueError("请选择有效的项目引擎。")
+        workspace = self.services.workspaces.get(body.project_id) if body.project_id else initial_workspace()
+        harness = self.services.load_harness()
+        harness_route = harness.content.get("web_route") if engine == "web" else None
+        scope = body.model_dump()
+        scope["production_route"] = (body.production_route or harness_route or project.get("production_route") or
+                                     ("engine" if body.mode == "agent" else "auto"))
+        if body.generation_options is None:
+            scope["generation_options"] = project.get("generation_options")
+        profile = self.services.library.team_snapshot(body.team_id, engine) if body.team_id else None
+        if body.mode in {"team", "auto"} and not profile and body.expert_roles is None:
+            scope["expert_roles"] = project.get("expert_roles")
+        if body.mode == "expert" and body.role:
+            scope["role"] = self._fit_role(body.role, project, {"harness": harness.to_dict()})
+        skill_ids = team_skill_ids(profile, body.skill_ids)
+        skills = self.services.library.select_skills(engine, skill_ids or [], workspace=workspace,
+                                                     role=scope["role"] if body.mode == "expert" else None)
+        return self._check_run_capabilities(project, scope, harness, profile, workspace, skills)
+
+    def _check_run_capabilities(self, project, scope, harness, profile, workspace, skills):
+        entries = declared_capabilities(skills, profile)
+        if not entries:
+            return []
+        engine, mode, route = project["engine"], scope["mode"], scope["production_route"]
+        if mode == "agent":
+            roles = [creator_role(harness.roles, engine)]
+        elif mode == "expert":
+            role = harness.roles.get(scope["role"])
+            roles = [role] if role else []
+        else:
+            roles = assignable_experts(harness.roles, engine, route, expert_roles=scope.get("expert_roles"), profile=profile)
+            workflow = scope["workflow"]
+            plan = None
+            if workflow == "custom" and scope["workflow_steps"]:
+                plan = _workflow_plan(project, "能力检查", scope["workflow_steps"], route)
+            elif engine == "web" and (workflow == "direct" or (workflow == "default" and route == "engine")):
+                plan = direct_plan(project, "能力检查", presentation=False, production_route=route)
+            if plan:
+                # Explicit workflows can hand a task to a different selected maker.
+                plan = constrain_plan(plan, scope, harness.roles, engine)
+                participants = {task["role"] for task in plan["tasks"]}
+                roles = [role for role in roles if role.id in participants]
+            elif "producer" in harness.roles:
+                roles.insert(0, harness.roles["producer"])
+        return check_capabilities(self.services, entries, roles, options=scope.get("generation_options"),
+                                  route=route, runtime=scope.get("runtime", "native"), workspace=workspace)
+
     def start(self, pid: str, prompt: str, mode: str = "team", role: str | None = None,
               skill_ids: list[str] | None = None, team_id: str | None = None, quality: str | None = None,
               review_plan: bool = False, goal_mode: bool = False, attachments: list[dict] | None = None,
@@ -219,8 +274,7 @@ class Team:
         if profile and project["engine"] in BROWSER_ENGINES and not any(m["role"] == "playtester" for m in profile["members"]):
             profile = {**profile, "members": [*profile["members"], {"role": "playtester", "instructions": ""}]}
         selected_skill_ids = set(skill_ids or [])
-        if profile and profile["skill_ids"] and skill_ids != []:
-            skill_ids = list(dict.fromkeys([*profile["skill_ids"], *(skill_ids or [])]))
+        skill_ids = team_skill_ids(profile, skill_ids)
         role_scope = {"harness": harness.to_dict()}
         if profile and (missing := {member["role"] for member in profile["members"]} - harness.roles.keys()):
             raise ValueError("当前 harness 未包含专家团成员：" + ", ".join(sorted(missing)))
@@ -281,6 +335,13 @@ class Team:
                    plan_summary="", tasks=[], notes=[], replans=[], summary="", error="", created_at=now(), finished_at=None,
                    usage={"prompt_tokens": 0, "completion_tokens": 0})
         run["context"] = context
+        if not verification and (skill_ids or (profile and profile.get("capabilities"))):
+            workspace = self.services.workspaces.get(pid)
+            chosen_skills = self.services.library.select_skills(project["engine"], skill_ids or [], workspace=workspace)
+            checks = self._check_run_capabilities(project, run, harness, profile, workspace, chosen_skills)
+            require_capabilities(checks)
+            if checks:
+                context["capability_checks"] = [check.model_dump() for check in checks]
         if mode in {"agent", "expert"}:
             freeze_task_rules(self.services, run, [dict(id="task", role=role if mode == "expert" else "agent", instructions=prompt)])
         elif canvas_plan and not fusion_enabled and not review_plan:
@@ -868,6 +929,7 @@ class Team:
         acquired = False
         project_lease = None
         persisted = False
+        cloud_task = cloud_run_id.set(run["id"])
         try:
             # Resolve before queue waits or model calls, outside the synchronous submission lock.
             # The persisted field (including None on failure) is final across checkpoint resumes.
@@ -1023,6 +1085,7 @@ class Team:
                     except (OSError, ValueError) as error:
                         self._emit(run, "log", {"level": "warning", "message": f"运行暂存副本清理失败：{error}"})
             finally:
+                cloud_run_id.reset(cloud_task)
                 if project_lease:
                     project_lease.close()
                 if acquired:
@@ -1462,6 +1525,7 @@ class Team:
                     previous: dict | None = None, complex_retry: bool = False) -> dict:
         role = self._roles(run)["producer"]
         automatic = run.get("requested_mode") == "auto"
+        uses_declared_capabilities = bool(run.get("context", {}).get("capability_checks"))
         complex_retry = complex_retry or bool(run.get("routing", {}).get("escalated"))
         if not previous and run.get("workflow") == "direct":
             self._set_route(run, "team" if run.get("production_route") == "blender" else "focused",
@@ -1485,7 +1549,7 @@ class Team:
         plan_complex_web = (automatic and project["engine"] == "web" and run.get("workflow") == "auto"
                             and not run.get("character_stage") and needs_web_planning(run["prompt"])
                             and not _is_presentation_request(run["prompt"]))
-        if not previous and not plan_complex_web and run.get("production_route") in {"html", "blender"}:
+        if not previous and not uses_declared_capabilities and not plan_complex_web and run.get("production_route") in {"html", "blender"}:
             route = run["production_route"]
             presentation = _is_presentation_request(run["prompt"])
             if project["engine"] == "web" and (run.get("workflow") != "default" or presentation):
@@ -1528,17 +1592,19 @@ class Team:
             return plan
         # Asset-only requests must not depend on a language model recognizing the
         # difference between a viewer and a full game template.
-        if (not previous and not run.get("team_id") and project["engine"] == "web"
+        if (not previous and not uses_declared_capabilities and not run.get("team_id") and project["engine"] == "web"
                 and _is_presentation_request(run["prompt"]) and not _requires_reference_model(run["prompt"])):
             self._set_route(run, "focused", "纯展示需求直接制作网页，可复用模型或采用程序化建模")
             return direct_plan(project, run["prompt"], presentation=True)
-        if automatic and not previous and _is_model_asset_request(run["prompt"]) and run.get("production_route") != "engine":
+        if (automatic and not previous and not uses_declared_capabilities and _is_model_asset_request(run["prompt"])
+                and run.get("production_route") != "engine"):
             plan = _model_asset_plan(project, run["prompt"])
             self._set_route(run, "team", "明确的角色资产/HTML 展示请求，使用窄范围资产流程")
             return plan
         # 实验开关：自动安排的 Web 需求由网页工程师直接制作，省去制作人规划和文档交接，试玩与 QA 照常执行。
         # 指定专家团、角色阶段和要求真实模型的需求仍交给制作人规划；未完成时按原规则升级并重新规划。
-        if (automatic and not previous and not plan_complex_web and project["engine"] == "web" and not run.get("team_id")
+        if (automatic and not previous and not uses_declared_capabilities and not plan_complex_web
+                and project["engine"] == "web" and not run.get("team_id")
                 and not run.get("character_stage") and not _requires_reference_model(run["prompt"])
                 and (run.get("runtime_settings") or {}).get("auto_direct_web")):
             self._set_route(run, "focused", "自动安排：Web 需求由网页工程师直接制作，保留实际试玩与最终验收")
@@ -1582,6 +1648,8 @@ class Team:
             # An unavailable router or an invalid contract is not permission to start
             # a guessed production plan. Credentials/quota/policy failures never switch models.
             raise LLMError(result.text or "自动规划未提交有效的任务与验收清单", code=result.termination_reason)
+        if not plan and uses_declared_capabilities:
+            raise LLMError(result.text or "制作人未能为所选能力提交有效计划", code=result.termination_reason)
         if not plan:
             self._emit(run, "log", {"level": "warning", "message": "制作人未提交计划，使用默认流程"})
             plan = (await self._plan(run, project) if run.get("production_route") in {"html", "blender"}
@@ -1687,22 +1755,6 @@ class Team:
         run["routing"] = dict(version=1, strategy=strategy, reason=reason, escalated=escalated, history=history)
         self._save(run)
         self._emit(run, "run.routing", {"routing": run["routing"]})
-
-    def _has_configured_model3d(self) -> bool:
-        """Return whether a real generative model backend is configured for this run."""
-        from ..providers import model3d as model3d_providers
-
-        # The local Hunyuan provider has a default URL, but that does not mean
-        # its server is running. Treat it as available only when explicitly selected.
-        default = self.services.settings.get("model3d.default")
-        if default == "hunyuan3d_local":
-            provider = model3d_providers.PROVIDERS[default]
-            return provider(self.services.settings.get(f"model3d.{default}", {})).configured()
-        for provider_id in ("tripo", "meshy"):
-            provider = model3d_providers.PROVIDERS[provider_id]
-            if provider(self.services.settings.get(f"model3d.{provider_id}", {})).configured():
-                return True
-        return False
 
     def _escalate_route(self, run, reason):
         if run.get("routing", {}).get("strategy") == "focused":
@@ -1931,16 +1983,11 @@ class Team:
         fresh_task = not task.get("started_at")
         task["started_at"] = task.get("started_at") or now()
         options = run.get("generation_options") or {}
-        disabled = [name for name in task.get("requires_capabilities", []) if options.get(name) is False]
-        if disabled:
-            reason = "用户已关闭生成能力：" + "、".join(CAPABILITY_LABELS.get(name, name) for name in disabled)
-            task.update(status="incomplete", termination_reason="generation_disabled", error=reason,
-                        result=reason, finished_at=now())
-            self._task_changed(run, task)
-            return
+        required_caps = task.get("requires_capabilities", [])
+        disabled = [name for name in required_caps if options.get(name) is False]
         workspace = run.get("context", {}).get("workspace")
-        missing = [
-            name for name in task.get("requires_capabilities", [])
+        missing = disabled or [
+            name for name in required_caps
             if not (self._capability_available(name, workspace=workspace)
                     if name.startswith("mcp:") and workspace is not None
                     else self._capability_available(name))
@@ -1955,10 +2002,11 @@ class Team:
                     info = mcp_meta.get(f"mcp:{server_id}")
                     return f"MCP · {info['name']}" if info else cid
                 return cid
-            reason = "未配置必需能力：" + "、".join(cap_name(name) for name in missing)
+            reason = ("用户已关闭生成能力：" if disabled else "未配置必需能力：") + "、".join(cap_name(name) for name in missing)
             can_skip = (task.get("optional") and task["role"] in {"artist", "modeler", "sound_designer", "motion_designer"}
                         and bool(task.get("fallback", "").strip()))
-            task.update(status="skipped" if can_skip else "incomplete", termination_reason="capability_unavailable",
+            task.update(status="skipped" if can_skip else "incomplete",
+                        termination_reason="generation_disabled" if disabled and not can_skip else "capability_unavailable",
                         error=reason, result=(f"已跳过可选任务：{reason}。下游替代方案：{task['fallback']}" if can_skip else reason),
                         finished_at=now())
             self._task_changed(run, task)
@@ -2112,6 +2160,8 @@ class Team:
         if entry["id"] == best_id or entry.get("revision") == state.get("best_revision"):
             return False
         try:
+            if entry["revision"] != self.services.storage.game_revision(run["project_id"]):
+                return False
             restored = restore_checkpoint_snapshot(self.services.storage, run["project_id"], run["id"], best_id)
             state.setdefault("restores", []).append({
                 "from_checkpoint": entry["id"], "to_checkpoint": best_id,
@@ -2161,12 +2211,27 @@ class Team:
             max_fixes = max(max_fixes, 4)
         recovery = run.setdefault("recovery", {"replans": 0, "fixes": 0})
         latest_checkpoint = None
-        if max_fixes > 0 and not (run.get("champion") or {}).get("checkpoints"):
-            latest_checkpoint = self._checkpoint_champion(run, "初始制作与验收", recovery["fixes"])
+        checkpoints = (run.get("champion") or {}).get("checkpoints") or []
+        previous = checkpoints[-1] if checkpoints else {}
+        coverage = (previous.get("metrics") or {}).get("coverage") or {}
+        contract = run.get("acceptance")
+        checksum = contract_hash(contract) if contract else None
+        if max_fixes > 0 and (not coverage or coverage["contract_hash"] != checksum or previous["round"] != recovery["fixes"]):
+            label = f"第 {recovery['fixes']} 轮修复后" if recovery["fixes"] else "初始制作与验收"
+            latest_checkpoint = self._checkpoint_champion(run, label, recovery["fixes"])
         patience = int(settings.get("champion_patience", DEFAULT_PATIENCE))
         while True:
             if self._pending_steering(run):
                 return
+            if run.get("goal_mode") and latest_checkpoint:
+                if latest_checkpoint["critical_regression"]:
+                    self._restore_champion_if_regressed(run, latest_checkpoint, "本轮修复引发严重退化")
+                stopped, stop_reason = check_saturation_stop(run, patience=patience)
+                if stopped:
+                    self._restore_champion_if_regressed(run, latest_checkpoint, "修复进入饱和且末轮弱于历史最佳版本")
+                    self._emit(run, "log", {"level": "warning", "message": stop_reason})
+                    self._save(run)
+                    return
             if any(t.get("termination_reason") in {"stalled_tool_errors", "repeated_tool_errors"}
                    for t in self._active_tasks(run)):
                 self._emit(run, "log", {"level": "warning",
@@ -2204,15 +2269,6 @@ class Team:
             await self._run_tasks(run)
             if max_fixes > 0:
                 latest_checkpoint = self._checkpoint_champion(run, f"第 {recovery['fixes']} 轮修复后", recovery["fixes"])
-                if run.get("goal_mode") and latest_checkpoint:
-                    if latest_checkpoint.get("critical_regression"):
-                        self._restore_champion_if_regressed(run, latest_checkpoint, "本轮修复引发严重退化")
-                    stopped, stop_reason = check_saturation_stop(run, patience=patience)
-                    if stopped:
-                        self._restore_champion_if_regressed(run, latest_checkpoint, "修复进入饱和且末轮弱于历史最佳版本")
-                        self._emit(run, "log", {"level": "warning", "message": stop_reason})
-                        self._save(run)
-                        return
 
     def _resume_sessions(self, run: dict, settings: dict) -> bool:
         """步数用完且有新进展的任务回到原会话追加步数；开启原会话切模型开关时，能力受限的制作任务原地切换更强模型继续。"""
@@ -2577,8 +2633,6 @@ class Team:
         return roles
 
     def _capability_available(self, name: str, *, workspace: dict | None = None) -> bool:
-        if name == "model3d":
-            return self._has_configured_model3d()
         from ..capability_status import capability_availability, capability_is_available
         availability = capability_availability(
             self.services.settings,
@@ -2644,6 +2698,9 @@ class Team:
             ctx.state["tool_profile"] = run["tool_profile"]
         ctx.state["generation_options"] = run.get("generation_options")
         ctx.state["single_agent"] = run.get("mode") == "agent"
+        if (task and role == "agent" and ctx.state["single_agent"] and run.get("runtime", "native") == "native"
+                and ctx.state["runtime_settings"].get("execution_plan") is True):
+            ctx.publish_execution_plan = lambda plan: self._publish_execution_plan(run, task, plan)
         if fusion := run.get("team_fusion"):
             ctx.state["team_fusion"] = dict(fusion)
             ctx.state["fusion_supervision"] = bool(task and (task.get("peer_review") or task.get("fusion_escalated")))
@@ -2775,6 +2832,32 @@ class Team:
         self._save(run)
         if change := self._queue_changes.pop(run["project_id"], None):
             change.set()
+
+    def execution_plan_revision(self, run: dict, *, plan: dict | None = None) -> str | None:
+        plans = (plan,) if plan is not None else (task.get("execution_plan") for task in run.get("tasks", ()))
+        if not any(step.get("evidence") for item in plans if item for step in item["steps"]):
+            return None
+        store, pid = self.services.storage, run["project_id"]
+        if run["status"] != "completed":
+            candidate = (godot_staging.staged_dir(store, pid, run["id"]) if run.get("godot_candidate") else
+                         run_staging.staged_dir(store, pid, run["id"]) if run.get("staged_candidate") else None)
+            if candidate is not None and candidate.is_dir():
+                with store.use_game_dir(pid, candidate):
+                    return store.game_revision(pid)
+        return store.game_revision(pid)
+
+    def _publish_execution_plan(self, run: dict, task: dict, plan: dict) -> None:
+        if plan["version"] <= (task.get("execution_plan") or {}).get("version", 0):
+            return
+        # The run log can commit before its snapshot. Restore the projection without duplicating that event.
+        published = any(event["type"] == "task.execution_plan" and event["task_id"] == task["id"]
+                        and event["data"]["plan"]["version"] == plan["version"]
+                        for event in self.services.bus.history(run["id"]))
+        if not published:
+            self._emit(run, "task.execution_plan", {"plan": plan, "project_revision": self.execution_plan_revision(run, plan=plan)},
+                       task_id=task["id"], agent=task["role"])
+        task["execution_plan"] = plan
+        self._save(run)
 
     def _task_changed(self, run, task):
         if task["status"] in {"completed", "incomplete", "failed", "cancelled", "skipped"} and not task["finished_at"]:

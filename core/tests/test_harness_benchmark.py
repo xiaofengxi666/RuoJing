@@ -473,7 +473,7 @@ def test_strategy_catalog_preserves_web_comparison_defaults_and_help(capsys):
         "on_demand_tools": False, "auto_direct_web": False, "producer_handoff_review": False, "max_session_resumes": 0,
         "session_resume_escalate_model": False, "directed_team_notes": False, "staged_run_workspace": False,
         "max_replans": 1, "max_continuations": 1, "web_wrap_up_limits": True, "reuse_regression_playtests": True,
-        "status_line": False, "window_scaled_limits": False,
+        "status_line": False, "window_scaled_limits": False, "execution_plan": False, "native_image_input": False,
     }
     with pytest.raises(SystemExit) as exited:
         main(["--help"])
@@ -551,6 +551,7 @@ def test_cached_input_stays_unknown_when_any_trial_lacks_provider_cache_counts()
     ({"compare_agent_settings": {"max_session_resumes": 1}, "max_run_tokens": 0}, "max-run-tokens"),
     ({"compare_agent_settings": {"max_session_resumes": 1}, "compare_harness": "unused"}, "固定同一个 Harness"),
     ({"compare_agent_settings": {"auto_direct_web": True}, "knowledge": "compare"}, "knowledge"),
+    ({"aa_report": "unused"}, "--aa-report 需要 --compare-harness 或 --compare-agent-setting"),
 ])
 def test_agent_setting_comparison_rejects_unbounded_or_mixed_experiments(tmp_path, changes, match):
     args = options(tmp_path, **changes)
@@ -729,7 +730,7 @@ def test_delivery_uses_weighted_budget_and_independent_raw_ceiling():
 
 def test_aa_run_measures_spread_and_feeds_later_ab(tmp_path, monkeypatch):
     from ruojing.harness_benchmark import aa_reference, check_options
-    outcomes = iter([True, False, True, True])
+    outcomes = iter([True, False, True, True, False, True, True, False])
 
     async def model(self, messages, tools=None, **kwargs):
         return ChatResult(content="受控测试响应", usage={"prompt_tokens": 30, "completion_tokens": 8})
@@ -740,8 +741,9 @@ def test_aa_run_measures_spread_and_feeds_later_ab(tmp_path, monkeypatch):
 
     monkeypatch.setattr("ruojing.llm.OpenAICompatible.chat", model)
     monkeypatch.setattr("ruojing.benchmark.evaluate", grade)
+    config = {"model": "test-model"}
     args = options(tmp_path, aa=True, repeat=2, max_requests=12, execution_mode="agent", creation_stage="deliver")
-    report = asyncio.run(execute(args, {"model": "test-model"}))
+    report = asyncio.run(execute(args, config))
     compared = report["harness_comparison"]
     assert compared["complete"], compared["problems"]
     assert compared["identical_content"]
@@ -750,11 +752,33 @@ def test_aa_run_measures_spread_and_feeds_later_ab(tmp_path, monkeypatch):
     effect = compared["assertion_effect"]
     assert effect["complete"] and effect["pair_spread"] == 0.25  # one pair differs by 1/2, one by 0.
     assert "AA" in (args.output / "report.md").read_text("utf-8")
-    reference = aa_reference(args.output / "report.json")
+    aa_report = args.output / "report.json"
+    reference = aa_reference(aa_report)
     assert reference["noise"] == 0.25 and reference["conditions_sha"] == report["conditions_sha"]
     assert reference["runtime"] == report["runtime"]
     assert reference["harness_sha"] == report["harnesses"]["baseline"]["harness_sha"]
     assert reference["cases"] == [args.case[0]]
+
+    ab = SimpleNamespace(**dict(vars(args), aa=False, aa_report=aa_report, aa_reference=reference,
+                                compare_agent_settings={"execution_plan": True}, output=tmp_path / "settings-ab"))
+    changed_budget = SimpleNamespace(**dict(vars(ab), max_run_tokens=100000))
+    with pytest.raises(ValueError, match="波动阈值不适用"):
+        asyncio.run(execute(changed_budget, config))
+    assert not ab.output.exists()
+
+    calibrated = asyncio.run(execute(ab, config))
+    settings_result = calibrated["settings_comparison"]
+    assert settings_result["complete"], settings_result["problems"]
+    assert calibrated["conditions_sha"] != reference["conditions_sha"]
+    assert all(row["conditions_sha"] == calibrated["conditions_sha"] for row in calibrated["records"])
+    assert settings_result["aa_reference"] == reference
+    effect = settings_result["assertion_effect"]
+    assert effect["noise_threshold"] == 0.25
+    assert effect["rate_delta"] == 0.5
+    assert effect["verdict"] == "改善"
+    markdown = (ab.output / "report.md").read_text("utf-8")
+    assert "AA 波动阈值 25.0%" in markdown and "独立断言通过率）**改善**" in markdown
+
     compared["usage_complete"] = False
     interrupted = args.output / "interrupted-aa.json"
     interrupted.write_text(json.dumps(report), encoding="utf-8")

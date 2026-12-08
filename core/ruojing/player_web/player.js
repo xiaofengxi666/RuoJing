@@ -23,7 +23,7 @@
       const timer = setTimeout(() => {
         pending.delete(id)
         reject(new Error('玩家服务响应超时，请检查连接'))
-      }, 15000)
+      }, method === 'telemetry.setConsent' && args.granted === true ? 125000 : 15000)
       pending.set(id, { resolve, reject, timer })
       try {
         parent.postMessage({ type: 'ruojing.player.call', id, method, args }, endpoint)

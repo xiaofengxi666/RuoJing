@@ -12,8 +12,9 @@ from pathlib import Path
 
 from ..config import find_executable
 from ..process_env import child_environment
+from ..sandbox import kill_tree, start_process
 from ..storage import safe_join
-from .base import BuildResult, _kill_tree, run_process
+from .base import BuildResult, run_process
 from .toolchain import LocalToolchain, capture, command, component, output_path, read_object, write_sources
 
 ANDROID_URL = "https://developer.android.com/studio"
@@ -157,7 +158,7 @@ public class MainActivity extends Activity {{
     async def detect(self, game_dir):
         result = await super().detect(game_dir)
         if self.sdk_tool("adb"):
-            code, log = await run_process([self.sdk_tool("adb"), "devices", "-l"], timeout=20)
+            code, log = await run_process([self.sdk_tool("adb"), "devices", "-l"], timeout=20, detach=True)
             result.details["devices"] = self.parse_devices(log) if not code else []
             result.log += "\n\nADB 设备：\n" + log
         if self.sdk_tool("emulator"):
@@ -226,7 +227,8 @@ public class MainActivity extends Activity {{
     async def select_device(self, game_dir):
         """Return serial + only the emulator process owned by this invocation."""
         adb = self.sdk_tool("adb")
-        code, log = await run_process([adb, "devices", "-l"], timeout=20)
+        # ADB may start an SDK daemon shared with Android Studio and later device commands.
+        code, log = await run_process([adb, "devices", "-l"], timeout=20, detach=True)
         if code == -1:
             raise TimeoutError(log)
         if code:
@@ -272,7 +274,7 @@ public class MainActivity extends Activity {{
         log_path = output_path(game_dir, "emulator", ".log")
         options = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32" else {"start_new_session": True}
         with log_path.open("wb") as output:
-            process = await asyncio.create_subprocess_exec(emulator, "-avd", avd, "-port", str(port), "-no-snapshot-save",
+            process = await start_process(emulator, "-avd", avd, "-port", str(port), "-no-snapshot-save",
                 stdin=asyncio.subprocess.DEVNULL, stdout=output, stderr=output, env=child_environment(), **options)
         try:
             deadline = asyncio.get_running_loop().time() + 120
@@ -280,13 +282,13 @@ public class MainActivity extends Activity {{
                 if process.returncode is not None:
                     raise DeviceUnavailable(f"模拟器启动失败，日志：{log_path.relative_to(game_dir).as_posix()}")
                 code, boot = await run_process([adb, "-s", serial, "shell", "getprop", "sys.boot_completed"],
-                    timeout=min(5, max(.1, deadline - asyncio.get_running_loop().time())))
+                    timeout=min(5, max(.1, deadline - asyncio.get_running_loop().time())), detach=True)
                 if code == 0 and boot.strip() == "1":
                     return serial, process
                 await asyncio.sleep(2)
             raise TimeoutError("模拟器启动超时，请检查硬件虚拟化和镜像架构。")
         except BaseException:
-            _kill_tree(process.pid)
+            await kill_tree(process)
             await process.wait()
             raise
 
@@ -324,7 +326,7 @@ public class MainActivity extends Activity {{
         try:
             serial, owned = await self.select_device(game_dir)
             async def device(*args):
-                code, text = await run_process([adb, "-s", serial, *args], timeout=90)
+                code, text = await run_process([adb, "-s", serial, *args], timeout=90, detach=True)
                 logs.append(" ".join(args[:3]) + "\n" + text)
                 if code == -1:
                     raise TimeoutError(text)
@@ -347,7 +349,7 @@ public class MainActivity extends Activity {{
             if not any(("mResumedActivity" in line or "topResumedActivity" in line) and package + "/" in line
                        for line in activity_state.splitlines()):
                 raise RuntimeError("应用已离开前台，无法确认当前画面属于本次运行。")
-            code, error = await capture([adb, "-s", serial, "exec-out", "screencap", "-p"], screenshot)
+            code, error = await capture([adb, "-s", serial, "exec-out", "screencap", "-p"], screenshot, detach=True)
             if code or not screenshot.is_file() or not screenshot.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
                 raise RuntimeError("未取得设备截图：" + error)
             success = True
@@ -357,7 +359,7 @@ public class MainActivity extends Activity {{
             result.error_code = "TIMEOUT" if isinstance(error, TimeoutError) else getattr(error, "error_code", "RUNTIME_CHECK_FAILED")
         finally:
             if owned and not success:
-                _kill_tree(owned.pid)
+                await kill_tree(owned)
                 await owned.wait()
             log_path.write_text("\n\n".join(logs), "utf-8")
         result.ok = success

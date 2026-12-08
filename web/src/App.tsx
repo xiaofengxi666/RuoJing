@@ -1,57 +1,41 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, Blocks, CheckCircle2, ChevronRight, Code2, PanelLeft, Users, X } from 'lucide-react'
-import { API_BASE, api, errMsg } from './api'
+import { AlertCircle, Blocks, CheckCircle2, ChevronRight, Code2, PanelLeft, Puzzle, Users, X } from 'lucide-react'
+import { API_BASE, api, errMsg, type CloudModelStatus } from './api'
 import { MetaContext, modelConnectionReady, type LlmInfo, type Meta } from './meta'
-import type { Engine, Project, ProjectChatSelection, Providers, Role, Settings, TeamProfile } from './types'
+import type { Engine, Project, ProjectChatSelection, Providers, Role, Settings } from './types'
 import { useProjectEvents } from './events'
+import { draftStore } from './drafts'
 import { TAB_LABEL, ToastContext, nameFromPrompt, type Tab } from './ui'
-import Rail from './components/Rail'
-import Sidebar from './components/Sidebar'
-import ProjectsPage from './components/ProjectsPage'
-import UpdatesPage from './components/UpdatesPage'
-import GuidePage from './components/GuidePage'
-import NewProjectDialog from './components/NewProjectDialog'
-import HomePage, { HOME_DRAFT_KEY, type CreationRequest } from './components/HomePage'
-import { uploadAttachments } from './components/ComposerAttachments'
-import CommunityPage from './components/CommunityPage'
-import type { SettingsTab } from './components/SettingsPage'
-import ModelSelector from './components/ModelSelector'
-import TaskInbox from './components/TaskInbox'
-import FloatingPet from './components/FloatingPet'
-import CapabilityPage, { type CapabilityKind, type CapabilitySection } from './components/CapabilityPage'
-import type { DevelopmentKind } from './development'
+import Rail from './components/shell/Rail'
+import Sidebar from './components/shell/Sidebar'
+import ProjectsPage from './components/project/ProjectsPage'
+import UpdatesPage from './components/settings/UpdatesPage'
+import GuidePage from './components/shell/GuidePage'
+import NewProjectDialog from './components/project/NewProjectDialog'
+import HomePage, { HOME_DRAFT_KEY, type CreationRequest } from './components/home/HomePage'
+import { uploadAttachments } from './components/team/ComposerAttachments'
+import CommunityPage from './components/community/CommunityPage'
+import ModelSelector from './components/shell/ModelSelector'
+import TaskInbox from './components/team/TaskInbox'
+import FloatingPet from './components/shell/FloatingPet'
+import CapabilityPage from './components/ecosystem/CapabilityPage'
 import type { EffectFamily } from './pixel-effects'
 import { continueCreation, creationRequestKey, readCreations, removeCreation, saveCreation, type CreationAttempt } from './creation-recovery'
-import type { SourceLocation } from './components/RuntimeEntityTrace'
-import './components/creation-recovery.css'
+import type { SourceLocation } from './components/canvas/RuntimeEntityTrace'
+import { LAST_PROJECT_KEY } from './workspace-routes'
+import { useWorkspaceRouter, WorkspaceGuards } from './useWorkspaceRouter'
+import './components/home/creation-recovery.css'
 
-const PixelEffectsPage = lazy(() => import('./components/PixelEffectsPage'))
-const GameEffectsPage = lazy(() => import('./components/GameEffectsPage'))
-const EffectArenaPage = lazy(() => import('./components/EffectArenaPage'))
-const DevelopmentPage = lazy(() => import('./components/DevelopmentPage'))
-const FirstRunSetup = lazy(() => import('./components/FirstRunSetup'))
-const ProjectView = lazy(() => import('./components/ProjectView'))
-const SettingsPage = lazy(() => import('./components/SettingsPage'))
-const CanvasPage = lazy(() => import('./components/CanvasPage'))
-const GameComponentsPage = lazy(() => import('./components/GameComponentsPage'))
+const PixelEffectsPage = lazy(() => import('./components/effects/PixelEffectsPage'))
+const GameEffectsPage = lazy(() => import('./components/effects/GameEffectsPage'))
+const EffectArenaPage = lazy(() => import('./components/effects/EffectArenaPage'))
+const DevelopmentPage = lazy(() => import('./components/ecosystem/DevelopmentPage'))
+const FirstRunSetup = lazy(() => import('./components/shell/FirstRunSetup'))
+const ProjectView = lazy(() => import('./components/project/ProjectView'))
+const SettingsPage = lazy(() => import('./components/settings/SettingsPage'))
+const CanvasPage = lazy(() => import('./components/canvas/CanvasPage'))
+const GameComponentsPage = lazy(() => import('./components/project/GameComponentsPage'))
 
-export type View =
-  | { kind: 'home'; team?: TeamProfile }
-  | { kind: 'projects' }
-  | { kind: CapabilityKind; section?: CapabilitySection }
-  | { kind: 'project'; tab: Tab; runId?: string; chatFocused?: boolean; source?: SourceLocation }
-  | { kind: 'settings'; tab?: SettingsTab }
-  | { kind: 'updates' }
-  | { kind: 'guide' }
-  | { kind: 'community'; projectId?: string; scope?: 'full' | 'trial' }
-  | { kind: 'canvas'; node?: { pid: string; id: string } }
-  | { kind: 'components' }
-  | { kind: 'effects'; category?: EffectFamily | 'arena' }
-  | { kind: 'development'; resource?: DevelopmentKind }
-
-const LAST_PROJECT_KEY = 'ruojing.lastProject'
-const TAB_KEY = 'ruojing.tab'
-const VIEW_KEY = 'ruojing.view'
 const SIDEBAR_KEY = 'ruojing.sidebarCollapsed'
 const CREATION_SCOPE = API_BASE || window.location.origin
 // 特效页按需加载，面包屑只取分类名，不在首屏引入特效渲染代码。
@@ -60,35 +44,18 @@ const ECOSYSTEM_SECTIONS = [
   { kind: 'development', label: '生态开发', icon: Code2 },
   { kind: 'experts', label: '专家中心', icon: Users },
   { kind: 'skills', label: '技能中心', icon: Blocks },
+  { kind: 'extensions', label: '扩展中心', icon: Puzzle },
 ] as const
-
-const storedTab = (): Tab => {
-  const t = localStorage.getItem(TAB_KEY)
-  return t === 'assets' || t === 'workspace' || t === 'play' || t === 'commerce' || t === 'history' || t === 'context' ? t : 'team'
-}
-
-const storedView = (): View => {
-  const kind = localStorage.getItem(VIEW_KEY)
-  if (kind === 'project') {
-    return localStorage.getItem(LAST_PROJECT_KEY) ? { kind, tab: storedTab() } : { kind: 'projects' }
-  }
-  if (kind === 'storage') return { kind: 'settings', tab: 'storage' }
-  const family = (Object.keys(EFFECT_FAMILY_LABEL) as (EffectFamily | 'arena')[]).find(key => kind === `effects/${key}`)
-  if (family) return { kind: 'effects', category: family }
-  if (kind === 'projects' || kind === 'settings' || kind === 'updates' || kind === 'guide' || kind === 'community' || kind === 'canvas' || kind === 'components' || kind === 'experts' || kind === 'skills' || kind === 'extensions' || kind === 'effects' || kind === 'development') {
-    return { kind }
-  }
-  // Remembering a project alone must not bypass the creation home page.
-  return { kind: 'home' }
-}
 
 export default function App() {
   const [projects, setProjects] = useState<Project[]>([])
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [selectedPid, setSelectedPid] = useState<string | null>(() => localStorage.getItem(LAST_PROJECT_KEY))
+  const [rememberedPid, setRememberedPid] = useState<string | null>(() => localStorage.getItem(LAST_PROJECT_KEY))
   const [selectedChat, setSelectedChat] = useState<ProjectChatSelection | null>(null)
-  const [view, setView] = useState<View>(storedView)
+  const { view, navigate: setView, register } = useWorkspaceRouter()
+  const routePid = view.kind === 'project' || view.kind === 'canvas' || view.kind === 'components' ? view.pid : undefined
+  const selectedPid = routePid ?? rememberedPid
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) === '1')
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 1100px)').matches)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
@@ -105,6 +72,14 @@ export default function App() {
   const toastTimer = useRef<number | undefined>(undefined)
 
   useEffect(() => {
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (draftStore.writing) { event.preventDefault(); event.returnValue = '' }
+    }
+    window.addEventListener('beforeunload', beforeUnload)
+    return () => window.removeEventListener('beforeunload', beforeUnload)
+  }, [])
+
+  useEffect(() => {
     const media = window.matchMedia('(max-width: 1100px)')
     const update = () => { setCompact(media.matches); setMobileNavOpen(false) }
     media.addEventListener('change', update)
@@ -117,7 +92,7 @@ export default function App() {
     if (!compact || !mobileNavOpen) return
     const previous = document.activeElement as HTMLElement | null
     const sidebar = document.getElementById('workspace-sidebar')
-    const focusable = () => Array.from(sidebar?.querySelectorAll<HTMLElement>('button:not(:disabled), input') ?? [])
+    const focusable = () => Array.from(sidebar?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input') ?? [])
     focusable()[0]?.focus()
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setMobileNavOpen(false)
@@ -134,23 +109,26 @@ export default function App() {
   const [roles, setRoles] = useState<Role[]>([])
   const [engines, setEngines] = useState<Engine[]>([])
   const [providers, setProviders] = useState<Providers>({ image: [], video: [], model3d: [], tts: [] })
-  const [llm, setLlm] = useState<LlmInfo>(null)
+  const [cloudModel, setCloudModel] = useState<CloudModelStatus | null>(null)
   const [settings, setSettings] = useState<Settings | null>(null)
   const [onboardingRequired, setOnboardingRequired] = useState(false)
   const [showModelSetup, setShowModelSetup] = useState(false)
   const [changingModel, setChangingModel] = useState(false)
   const modelSavePending = useRef(false)
+  const llm = useMemo<LlmInfo>(() => {
+    if (cloudModel?.active) return { model: cloudModel.model ?? '', configured: !!cloudModel.signed_in }
+    return settings ? { model: settings.llm.model, configured: modelConnectionReady(settings.llm) } : null
+  }, [cloudModel, settings])
 
   const applySettings = useCallback((s: Settings) => {
     setSettings(s)
-    setLlm({ model: s.llm.model, configured: modelConnectionReady(s.llm) })
   }, [])
 
   const promptForModel = useCallback(() => {
-    if (!onboardingRequired || !settings || llm?.configured !== false) return false
+    if (!(onboardingRequired || cloudModel?.enabled) || !settings || llm?.configured !== false) return false
     setShowModelSetup(true)
     return true
-  }, [onboardingRequired, settings, llm])
+  }, [onboardingRequired, cloudModel?.enabled, settings, llm])
 
   const reloadMeta = useCallback(() => {
     api.roles().then(setRoles).catch(() => {})
@@ -187,6 +165,7 @@ export default function App() {
   useEffect(() => {
     reloadMeta()
     reloadProjects()
+    api.cloudModel().then(setCloudModel).catch(() => {})
     api.onboarding().then(result => setOnboardingRequired(result.required)).catch(() => {})
   }, [reloadMeta, reloadProjects])
 
@@ -195,22 +174,21 @@ export default function App() {
   const changeChatFocus = useCallback((focused: boolean) => {
     setView(current => current.kind === 'project' && current.tab === 'team'
       ? { ...current, chatFocused: focused } : current)
-  }, [])
+  }, [setView])
   // 当前项目的事件连接放在这里：离开项目页也保持，悬浮星灵才能继续播报进展。
   const events = useProjectEvents(project?.id ?? null)
 
-  // A remembered project that no longer exists falls back to the project list.
   useEffect(() => {
-    if (!loaded || loadError || !selectedPid || project) return
-    setSelectedPid(null)
-    localStorage.removeItem(LAST_PROJECT_KEY)
-    setView((v) => (v.kind === 'project' ? { kind: 'projects' } : v))
-  }, [loaded, loadError, selectedPid, project])
-
-  useEffect(() => {
-    localStorage.setItem(VIEW_KEY, view.kind === 'effects' && view.category ? `effects/${view.category}` : view.kind)
-    if (view.kind === 'project') localStorage.setItem(TAB_KEY, view.tab)
-  }, [view])
+    if (!loaded || loadError || !selectedPid) return
+    if (project) {
+      if (routePid) { setRememberedPid(routePid); localStorage.setItem(LAST_PROJECT_KEY, routePid) }
+      return
+    }
+    if (rememberedPid === selectedPid) { setRememberedPid(null); localStorage.removeItem(LAST_PROJECT_KEY) }
+    if (view.kind === 'project') setView({ kind: 'projects' }, true)
+    if (view.kind === 'canvas' && routePid) setView({ kind: 'canvas' }, true)
+    if (view.kind === 'components' && routePid) setView({ kind: 'components' }, true)
+  }, [loaded, loadError, selectedPid, project, routePid, rememberedPid, view.kind, setView])
 
   const notify = useCallback((text: string) => {
     setToast(text)
@@ -246,12 +224,20 @@ export default function App() {
   }
 
   const changeModel = useCallback(async (model: string, effort?: Settings['llm']['reasoning_effort']) => {
-    if (!settings || (model === settings.llm.model && (effort === undefined || effort === settings.llm.reasoning_effort))) return
+    if (!settings) return
+    if (cloudModel?.active ? model === cloudModel.model :
+        model === settings.llm.model && (effort === undefined || effort === settings.llm.reasoning_effort)) return
     if (modelSavePending.current) throw new Error('模型正在切换，请稍后重试')
     modelSavePending.current = true
     setChangingModel(true)
     setError('')
     try {
+      if (cloudModel?.active) {
+        const status = await api.selectCloudModel(model)
+        setCloudModel(status)
+        notify(`已切换到 ${status.offers?.find(offer => offer.model === model)?.label || model}`)
+        return
+      }
       const saved = await api.putSettings({ llm: { model, ...(effort === undefined ? {} : { reasoning_effort: effort }) } })
       applySettings(saved)
       // Reasoning changes keep the picker open and show their confirmation inside it.
@@ -262,27 +248,21 @@ export default function App() {
       modelSavePending.current = false
       setChangingModel(false)
     }
-  }, [settings, applySettings, notify])
+  }, [settings, cloudModel, applySettings, notify])
 
   const toggleSidebar = (v: boolean) => {
     setCollapsed(v)
     localStorage.setItem(SIDEBAR_KEY, v ? '1' : '0')
   }
 
-  const selectProject = useCallback((pid: string) => {
-    setSelectedPid(pid)
-    localStorage.setItem(LAST_PROJECT_KEY, pid)
-  }, [])
-
   const openProject = (pid: string, tab?: Tab, runId?: string) => {
-    selectProject(pid)
-    setView((v) => ({ kind: 'project', tab: tab ?? (v.kind === 'project' ? v.tab : 'team'), runId }))
+    setView((v) => ({ kind: 'project', pid, tab: tab ?? (v.kind === 'project' ? v.tab : 'team'), runId }))
   }
 
   const openSource = (pid: string, source: SourceLocation) => {
-    selectProject(pid)
-    setView({ kind: 'project', tab: 'workspace', source })
+    setView({ kind: 'project', pid, tab: 'workspace', source })
   }
+  const openCanvas = useCallback((pid: string, replace = false) => setView({ kind: 'canvas', pid }, replace), [setView])
 
   const openTask = (pid: string, runId?: string) => openProject(pid, runId ? 'team' : 'context', runId)
 
@@ -333,8 +313,8 @@ export default function App() {
 
   const blender = providers.model3d.some((p) => p.id === 'parametric' && p.configured)
   const meta = useMemo<Meta>(
-    () => ({ roles, engines, providers, llm, settings, changingModel, changeModel, blender, reloadMeta, promptForModel }),
-    [roles, engines, providers, llm, settings, changingModel, changeModel, blender, reloadMeta, promptForModel],
+    () => ({ roles, engines, providers, llm, cloudModel, setCloudModel, settings, changingModel, changeModel, blender, reloadMeta, promptForModel }),
+    [roles, engines, providers, llm, cloudModel, settings, changingModel, changeModel, blender, reloadMeta, promptForModel],
   )
 
   const openGameEffects = () => setView({ kind: 'effects' })
@@ -380,7 +360,7 @@ export default function App() {
         <button onClick={() => setView({ kind: 'home' })}>创作首页</button>
         <ChevronRight size={12} />
         {ecosystemSection ? <>
-          <button onClick={openEcosystem}>生态</button>
+          <button onClick={openEcosystem}>生态与扩展</button>
           <ChevronRight size={12} />
           <span>{ecosystemSection.label}</span>
         </> : <span>{view.kind === 'settings' ? '设置' : view.kind === 'updates' ? '应用更新' : view.kind === 'extensions' ? '扩展中心' : view.kind === 'community' ? '社区' : view.kind === 'canvas' ? '创作画布' : view.kind === 'components' ? '游戏组件' : '使用指南'}</span>}
@@ -389,6 +369,7 @@ export default function App() {
   }
 
   return (
+    <WorkspaceGuards.Provider value={register}>
     <MetaContext.Provider value={meta}>
       <ToastContext.Provider value={notify}>
         <div className={'app-shell' + (view.kind === 'canvas' ? ' canvas-mode' : '') + (!sidebarVisible ? ' sidebar-collapsed' : '') + (compact && mobileNavOpen ? ' sidebar-open' : '') + (chatFocused ? ' is-chat-focused' : '')}>
@@ -397,12 +378,8 @@ export default function App() {
             onHome={() => setView({ kind: 'home' })}
             onProjects={() => setView({ kind: 'projects' })}
             onSettings={() => setView({ kind: 'settings' })}
-            onUpdates={() => setView({ kind: 'updates' })}
-            onGuide={() => setView({ kind: 'guide' })}
             onCommunity={() => setView({ kind: 'community' })}
             onCanvas={() => setView({ kind: 'canvas' })}
-            onComponents={() => setView({ kind: 'components' })}
-            onExtensions={() => setView({ kind: 'extensions' })}
             onEffects={openGameEffects}
             ecosystemActive={!!ecosystemSection}
             onEcosystem={openEcosystem}
@@ -414,6 +391,7 @@ export default function App() {
             loaded={loaded}
             selected={view.kind === 'project' ? project : null}
             loadError={loadError}
+            projectTab={view.kind === 'project' ? view.tab : 'team'}
             onOpen={openProject}
             onProjects={() => setView({ kind: 'projects' })}
             onNew={() => { setMobileNavOpen(false); setShowNew('create') }}
@@ -465,7 +443,7 @@ export default function App() {
             </div>}
 
             {ecosystemSection && (
-              <nav className="ecosystem-nav" aria-label="生态导航">
+              <nav className="ecosystem-nav" aria-label="生态与扩展导航">
                 {ECOSYSTEM_SECTIONS.map(({ kind, label, icon: Icon }) => (
                   <button key={kind} aria-current={ecosystemSection.kind === kind ? 'page' : undefined}
                     onClick={() => { if (view.kind !== kind) setView({ kind }) }}><Icon size={15} aria-hidden="true" />{label}</button>
@@ -475,27 +453,30 @@ export default function App() {
 
             {view.kind === 'settings' ? (
               <Suspense fallback={<div className="page-loading muted">正在打开设置…</div>}>
-                <SettingsPage initialTab={view.tab} onSaved={reloadMeta} />
+                <SettingsPage tab={view.tab ?? 'overview'} onTab={tab => setView({ kind: 'settings', tab })}
+                  onUpdates={() => setView({ kind: 'updates' })} onSaved={reloadMeta} />
               </Suspense>
             ) : view.kind === 'updates' ? (
               <UpdatesPage />
             ) : view.kind === 'guide' ? (
-              <GuidePage onStart={() => setView({ kind: 'home' })} onSettings={(tab) => setView({ kind: 'settings', tab })} />
+              <GuidePage onStart={() => setView({ kind: 'home' })} onSkills={() => setView({ kind: 'skills', section: 'mine' })}
+                onSettings={(tab) => setView({ kind: 'settings', tab })} />
             ) : view.kind === 'community' ? (
               <CommunityPage projects={projects} onOpenProject={openProject} initialProjectId={view.projectId} initialScope={view.scope} />
             ) : view.kind === 'canvas' ? (
               <Suspense fallback={<div className="page-loading muted">正在打开规则画布…</div>}>
-                <CanvasPage projects={projects} loaded={loaded} initialPid={selectedPid} initialNode={view.node?.pid === selectedPid ? view.node?.id : undefined}
-                  onOpenProject={openProject} onOpenSource={openSource} onSelectProject={selectProject} onProjectCreated={p => {
+                <CanvasPage projects={projects} loaded={loaded} initialPid={selectedPid} routePid={view.pid} initialNode={view.nodeId}
+                  onOpenProject={openProject} onOpenSource={openSource} onSelectProject={openCanvas}
+                  onOpenComponents={pid => setView({ kind: 'components', pid })} onProjectCreated={p => {
                   setProjects(ps => [p, ...ps.filter(x => x.id !== p.id)])
-                  selectProject(p.id)
+                  openCanvas(p.id)
                   notify(`已${p.source === 'existing' ? '打开' : '创建'}项目「${p.name}」，可以开始编排画布`)
                 }} />
               </Suspense>
             ) : view.kind === 'components' ? (
               <Suspense fallback={<div className="page-loading muted">正在打开游戏组件…</div>}>
                 <GameComponentsPage projects={projects} initialPid={selectedPid}
-                  onOpenCanvas={pid => { selectProject(pid); setView({ kind: 'canvas' }) }}
+                  onOpenCanvas={openCanvas}
                   onStartAgent={(pid, prompt) => { setTemplateDraft({ pid, text: prompt }); openProject(pid, 'team') }} />
               </Suspense>
             ) : view.kind === 'effects' ? (
@@ -508,13 +489,15 @@ export default function App() {
               </Suspense>
             ) : view.kind === 'development' ? (
               <Suspense fallback={<div className="page-loading muted">正在打开生态开发…</div>}>
-                <DevelopmentPage key={view.resource ?? 'all'} initialKind={view.resource} onSettings={() => setView({ kind: 'settings', tab: 'llm' })}
+                <DevelopmentPage key={view.resource ?? 'all'} initialKind={view.resource}
+                  onSettings={tab => setView(tab === 'extensions' ? { kind: 'extensions', section: 'mcp' } : { kind: 'settings', tab })}
                   onProjectsChanged={() => { void reloadProjects() }}
-                  onLibrary={kind => setView({ kind, section: 'mine' })}
+                  onLibrary={kind => setView(kind === 'extensions' ? { kind } : { kind, section: 'mine' })}
                   onOpenProject={(pid, runId) => { void reloadProjects().then(() => openProject(pid, 'team', runId)) }}/>
               </Suspense>
             ) : view.kind === 'experts' || view.kind === 'skills' || view.kind === 'extensions' ? (
-              <CapabilityPage key={`${view.kind}-${view.section ?? 'square'}`} kind={view.kind} initialSection={view.section} onUseTeam={team => setView({ kind: 'home', team })} onEffects={openPixelEffects} onDevelop={resource => setView({ kind: 'development', resource })}/>
+              <CapabilityPage key={view.kind} view={view} onNavigate={setView}
+                onUseTeam={team => setView({ kind: 'home', team })} onEffects={openPixelEffects} onDevelop={resource => setView({ kind: 'development', resource })}/>
             ) : view.kind === 'project' && project ? (
               <Suspense fallback={<div className="page-loading muted">正在打开项目…</div>}>
                 <ProjectView
@@ -527,15 +510,16 @@ export default function App() {
                   initialRunId={view.runId}
                   source={view.source}
                   onOpenSource={source => openSource(project.id, source)}
-                  onOpenCanvasNode={id => setView({ kind: 'canvas', node: { pid: project.id, id } })}
+                  onOpenCanvasNode={nodeId => setView({ kind: 'canvas', pid: project.id, nodeId })}
+                  onOpenComponents={() => setView({ kind: 'components', pid: project.id })}
                   onChatSelected={setSelectedChat}
-                  onInitialRunConsumed={rid => setView(current => current.kind === 'project' && current.runId === rid
-                    ? { ...current, runId: undefined } : current)}
+                  onOpenRun={rid => setView(current => current.kind === 'project' && (current.tab !== 'team' || current.runId !== rid)
+                    ? { kind: 'project', tab: 'team', pid: current.pid, runId: rid, chatFocused: current.chatFocused } : current)}
                   initialDraft={templateDraft?.pid === project.id ? templateDraft.text : undefined}
                   onInitialDraftConsumed={() => setTemplateDraft(null)}
-                  onTab={(tab) => setView({ kind: 'project', tab })}
+                  onTab={(tab) => setView({ kind: 'project', pid: project.id, tab })}
                   onPublishToCommunity={(projectId, scope) => setView({ kind: 'community', projectId, scope })}
-                  onConfigure={tab => setView(tab === 'extensions' ? { kind: 'extensions' } : { kind: 'settings', tab })}
+                  onConfigure={tab => setView(tab === 'extensions' ? { kind: 'extensions', section: 'mcp' } : { kind: 'settings', tab })}
                   onForked={child => {
                     setProjects(items => [child, ...items.filter(p => p.id !== child.id)])
                     openProject(child.id, 'history')
@@ -544,8 +528,8 @@ export default function App() {
                   onError={setError}
                   onDeleted={async () => {
                     localStorage.removeItem(LAST_PROJECT_KEY)
-                    setSelectedPid(null)
-                    setView({ kind: 'projects' })
+                    setRememberedPid(null)
+                    setView({ kind: 'projects' }, true)
                     notify('项目已从列表移除')
                     await reloadProjects()
                   }}
@@ -579,9 +563,8 @@ export default function App() {
                 onOpenProject={(pid) => openProject(pid, 'team')}
                 onProjects={() => setView({ kind: 'projects' })}
                 onNewProject={() => setShowNew('create')}
-                onSettings={(tab) => setView({ kind: 'settings', tab })}
-                onGuide={() => setView({ kind: 'guide' })}
-                onCapability={(kind, section) => setView({ kind, section })}
+                onSettings={tab => setView(tab === 'extensions' ? { kind: 'extensions', section: 'mcp' } : { kind: 'settings', tab })}
+                onCapability={(kind, section) => setView(kind === 'extensions' ? { kind } : { kind, section })}
                 onExampleCreated={(p, prompt) => {
                   setProjects((ps) => [p, ...ps.filter((x) => x.id !== p.id)])
                   setTemplateDraft(prompt ? { pid: p.id, text: prompt } : null)
@@ -632,6 +615,7 @@ export default function App() {
         )}
       </ToastContext.Provider>
     </MetaContext.Provider>
+    </WorkspaceGuards.Provider>
   )
 }
 

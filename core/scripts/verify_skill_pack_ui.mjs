@@ -38,36 +38,34 @@ try {
     if (child.exitCode !== null) throw Error(log)
     await sleep(100)
   }
-  const pack = (await skills()).filter(item => item.pack)
+  const builtin = (await skills()).filter(item => item.builtin)
+  const pack = builtin.filter(item => item.pack)
   const gamedev = pack.filter(item => item.pack.id === 'awesome-gamedev')
   const studio = pack.filter(item => item.pack.id === 'claude-code-game-studios')
   const craft = pack.filter(item => item.pack.id === 'ruojing-craft')
   const long = pack.find(item => item.instructions.length > 8000)
   browser = await openBrowser({ executable: process.argv[2] || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', profile: path.join(output, 'edge') })
-  const { evaluate, waitFor, click, send } = browser
+  const { evaluate, waitFor, send } = browser
   const press = async (text, scope = 'document') => {
-    await waitFor(`[...(${scope}?.querySelectorAll('button') ?? [])].some(b=>b.textContent.trim().startsWith(${JSON.stringify(text)})&&!b.disabled)`, text)
-    await evaluate(`(() => {document.querySelector('[data-pack-click]')?.removeAttribute('data-pack-click');[...${scope}.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith(${JSON.stringify(text)})).dataset.packClick='1'})()`)
-    await click('[data-pack-click]')
+    const button = `[...((${scope})?.querySelectorAll('button:enabled') ?? [])].find(item => item.textContent.trim().startsWith(${JSON.stringify(text)}))`
+    await waitFor(`!!(${button})`, text)
+    await evaluate(`(${button}).click()`)
   }
   const confirmPress = async text => {
-    const clicking = press(text)
-    let handled = false
-    for (let i = 0; i < 40 && !handled; i++) {
-      await sleep(100)
-      try { await send('Page.handleJavaScriptDialog', { accept: true }); handled = true } catch {}
-    }
-    await clicking
-    assert.ok(handled, `点击「${text}」应弹出未保存确认框`)
+    await press(text)
+    await browser.confirm()
+  }
+  const closeDetails = async () => {
+    await press('关闭', `document.querySelector('.modal-footer')`)
+    await waitFor(`!document.querySelector('.modal')`, '技能详情关闭')
   }
   const cards = `[...document.querySelectorAll('.skill-card')]`
   const search = async text => {
     await evaluate(`(() => { const input = document.querySelector('[aria-label="搜索 Skill"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, ${JSON.stringify(text)}); input.dispatchEvent(new Event('input', { bubbles: true })) })()`)
   }
   const reload = async () => {
-    await evaluate('window.__skillPackBeforeReload = true')
-    await send('Page.reload')
-    await waitFor(`!window.__skillPackBeforeReload && !!document.querySelector('.skill-pack-banner') && ${cards}.length > 0`, '刷新后的技能广场')
+    await browser.reload()
+    await waitFor(`!!document.querySelector('.skill-pack-banner') && ${cards}.length > 0`, '刷新后的技能广场')
   }
   const { identifier: initialViewScript } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('ruojing.session:'+location.origin,${JSON.stringify(token)});localStorage.setItem('ruojing.view','skills')` })
   await send('Page.navigate', { url: base })
@@ -79,7 +77,7 @@ try {
   const craftBanner = await evaluate(`document.querySelector('[aria-label="若境实战技能包"]').innerText`)
   assert.ok(craftBanner.includes(`${craft.length} 个技能`) && craftBanner.includes('若境实战方法') && craftBanner.includes('Apache-2.0') && craftBanner.includes('由若境团队编写'))
   assert.equal(await evaluate(`document.querySelectorAll('.skill-pack-banner').length`), 3)
-  assert.equal(await evaluate(`${cards}.length`), 6 + pack.length)
+  assert.equal(await evaluate(`${cards}.length`), builtin.length)
   assert.ok(await evaluate(`${cards}.some(card => card.innerText.includes('若境 · 动作战斗'))`))
   mark(`技能广场分别展示 ${gamedev.length} 个开发技能、${studio.length} 个工作室技能与 ${craft.length} 个若境原创技能的来源、数量和许可`)
   const design = (await skills()).find(item => item.id === 'game-design')
@@ -89,7 +87,7 @@ try {
   await waitFor(`!!document.querySelector('.builtin-method')`, '打开常驻方法正文')
   const method = await evaluate(`document.querySelector('.builtin-method').innerText`)
   assert.ok(method.includes(`v${design.version}`) && method.includes(design.instructions.split('\n')[0].split('：')[1]))
-  await press('关闭')
+  await closeDetails()
   await search('')
   mark('可从技能广场读到当前常驻玩法方法')
   await press('Godot', `document.querySelector('.skill-filter-row')`)
@@ -121,7 +119,7 @@ try {
   await waitFor(`!!document.querySelector('.skill-editor-status')`, '中文交接技能详情')
   assert.ok(await evaluate(`document.querySelector('.skill-instructions').value.includes('正文为适配若境的中文改编') && document.querySelector('.skill-instructions').value.includes('references/handoff-checklist.md')`))
   assert.ok(await evaluate(`![...document.querySelectorAll('button')].find(b => b.textContent.includes('复制为自定义')).disabled`))
-  await press('关闭')
+  await closeDetails()
   await search('')
   await waitFor(`${cards}.length === ${studio.length}`, '恢复工作室列表')
   await browser.screenshot(path.join(output, 'studio-pack-desktop.png'))
@@ -144,7 +142,7 @@ try {
   await waitFor(`!!document.querySelector('.skill-instructions')`, '打开专项正文')
   assert.equal(await evaluate(`document.querySelector('.skill-instructions').value`), narrative.instructions)
   assert.ok(narrative.references.includes('references/branch-ledger.md'))
-  await press('关闭')
+  await closeDetails()
   await search('')
   await waitFor(`${cards}.length === ${craft.length}`, '恢复专项列表')
   mark('叙事专项可独立检索，查看指令与运行时提供的正文一致')
@@ -187,7 +185,7 @@ try {
   mark('详情显示原文路径与适配说明；超过 8000 字的技能不能直接复制为自定义')
   await sleep(500)
   await browser.screenshot(path.join(output, 'skill-pack-detail.png'))
-  await press('关闭')
+  await closeDetails()
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
   await reload()
   await press('Unity', `document.querySelector('.skill-filter-row')`)
@@ -210,8 +208,7 @@ try {
   mark('若境原创技能包在 390px 手机视口正常显示')
   await send('Emulation.clearDeviceMetricsOverride')
   await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: initialViewScript })
-  await evaluate(`localStorage.setItem('ruojing.view','experts')`)
-  await send('Page.reload')
+  await send('Page.navigate', { url: base + '/#/ecosystem/experts' })
   const templates = [['资源经营小组', ['系统与数值策划', '游戏交互设计师']], ['分支关卡小组', ['关卡设计师', '互动叙事设计师']]]
   for (const [name, members] of templates) {
     const card = `[...document.querySelectorAll('.capability-card')].find(card => card.querySelector('h3')?.textContent === ${JSON.stringify(name)})`

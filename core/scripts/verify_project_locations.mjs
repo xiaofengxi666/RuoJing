@@ -49,9 +49,9 @@ try {
   await send('Page.navigate', { url: base })
   await waitFor(`!!document.querySelector('.app-shell')`)
   const navigate = async view => {
-    await evaluate(`localStorage.setItem('ruojing.view', ${JSON.stringify(view)}); localStorage.setItem('ruojing.settingsTab','general'); document.documentElement.dataset.locationTestOld='yes'`)
-    await send('Page.reload')
-    await waitFor(`!document.documentElement.dataset.locationTestOld && !!document.querySelector('.app-shell')`)
+    const hash = view === 'settings' ? '#/settings/general' : '#/projects'
+    await send('Page.navigate', { url: base + '/' + hash })
+    await waitFor(`location.hash === ${JSON.stringify(hash)} && !!document.querySelector('.app-shell')`)
   }
   const fill = async (selector, text) => {
     await waitFor(`!!document.querySelector(${JSON.stringify(selector)}) && !document.querySelector(${JSON.stringify(selector)}).disabled`, 'input ready')
@@ -128,13 +128,8 @@ try {
   assert.equal(await readFile(path.join(existing, 'index.html'), 'utf8'), '<h1>Existing game unchanged</h1>')
   project = (await request('GET', '/api/projects')).find(p => p.name === '接入已有工程')
   await browser.screenshot(path.join(output, 'existing-desktop.png'))
-  const dialog = new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(Error('Missing removal confirmation')), 10000)
-    // The helper owns CDP events; a normal browser confirm can be accepted with this command after it opens.
-    setTimeout(() => send('Page.handleJavaScriptDialog', { accept: true }).then(() => { clearTimeout(timer); resolve() }, reject), 400)
-  })
   await click('[aria-label="移除项目"]')
-  await dialog
+  await browser.confirm()
   await waitFor(`!!document.querySelector('.projects-header')`)
   assert.ok(!(await request('GET', '/api/projects')).some(p => p.id === project.id))
   assert.equal(await readFile(path.join(existing, 'index.html'), 'utf8'), '<h1>Existing game unchanged</h1>')

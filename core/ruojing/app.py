@@ -16,16 +16,18 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.background import BackgroundTask
+from typing_extensions import TypedDict
 
 from . import __version__
 from .config import home
-from .creation_requests import ProjectDetails, ProjectIn
+from .creation_requests import ProjectDetails, ProjectIn, ProjectRecord
 from .events import Ping, Pong
 from . import tools as _tools  # noqa: F401 — registers the built-in tools
 from .modeling.spec import ModelSpec
 from .library import LibraryConflict
 from .pixel_effects import PixelEffectSheet
 from .library_api import router as library_router
+from .cloud_model.local_api import router as cloud_model_router
 from .skill_market_api import router as skill_market_router
 from .development_api import router as development_router
 from .capability_api import router as capability_router
@@ -42,6 +44,7 @@ from .example_tuning import router as example_tuning_router
 from .game_tuning import router as game_tuning_router
 from .templates_api import router as templates_router
 from .community_api import public_router as community_public_router, router as community_router
+from .community_commerce_api import public_router as community_shop_router, router as community_sales_router
 from .player_api import router as player_router
 from .canvas_api import require_canvas_revision, router as canvas_router
 from .effects_api import router as effects_router
@@ -65,7 +68,7 @@ from .submissions import AttachmentIn, PlanDecisionIn, ResumeIn, Submission as R
 from .always_on import AlwaysOn
 from .providers import image as image_providers
 from .providers import model3d as model3d_providers
-from .providers import tts, video
+from .providers import game_audio, tts, video
 from .runtime.team import Team
 from .runtime.rollout import RecoveryRequired, RunLease
 from .quality import Quality
@@ -75,6 +78,7 @@ from .onboarding import OnboardingState
 from .visual import VisualDecision
 from .security import Access, CreatorBoundary, RESOURCE_API
 from .preview import ordinary_file
+from .project_assets import MediaKind, ReuseProjectAsset, copy_project_asset, search_project_assets
 from .storage import FileConflictError, PathError, TEXT_SUFFIXES, _atomic_write, safe_join, write_archive
 from .tools import builtin as _builtin  # noqa: F401
 
@@ -140,6 +144,7 @@ app.include_router(development_router)
 app.include_router(capability_router)
 app.include_router(game_components_router)
 app.include_router(model_router)
+app.include_router(cloud_model_router)
 app.include_router(storage_router)
 app.include_router(commerce_router)
 app.include_router(publishing_router)
@@ -151,7 +156,9 @@ app.include_router(example_tuning_router)
 app.include_router(game_tuning_router)
 app.include_router(templates_router)
 app.include_router(community_router)
+app.include_router(community_sales_router)
 app.include_router(player_router)
+app.include_router(community_shop_router)
 app.include_router(community_public_router)
 app.include_router(blockout_router)
 app.include_router(page_layout_router)
@@ -188,8 +195,23 @@ async def path_error(_, error: PathError):
 
 # ---- basics -------------------------------------------------------------------------------------
 
+class HealthStatus(TypedDict):
+    ok: bool
+    version: str
+
+
+class OnboardingStatus(TypedDict):
+    required: bool
+    completed: bool
+
+
+class ResourceGrant(TypedDict):
+    url: str
+    expires_in: int
+
+
 @app.get("/api/health")
-async def health():
+async def health() -> HealthStatus:
     return {"ok": True, "version": __version__}
 
 
@@ -210,7 +232,7 @@ class ResourceIn(BaseModel):
 
 
 @app.post("/api/access/url")
-async def resource_url(request: Request, body: ResourceIn):
+async def resource_url(request: Request, body: ResourceIn) -> ResourceGrant:
     try:
         parsed = urlsplit(body.path)
     except ValueError:
@@ -245,12 +267,12 @@ async def get_settings(request: Request):
 
 
 @app.get("/api/onboarding")
-async def get_onboarding(request: Request):
+async def get_onboarding(request: Request) -> OnboardingStatus:
     return request.app.state.onboarding.status()
 
 
 @app.post("/api/onboarding/complete")
-async def complete_onboarding(request: Request):
+async def complete_onboarding(request: Request) -> OnboardingStatus:
     return request.app.state.onboarding.complete()
 
 
@@ -283,11 +305,13 @@ def engines(request: Request):
 
 @app.get("/api/engines/paths")
 def engine_paths(request: Request):
+    from .trailer import media_tools
     svc = services(request)
     paths = {f"{engine_id if engine_id != 'cocos' else 'cocos_creator'}_path": svc.engines[engine_id].executable()
              for engine_id in ("godot", "cocos", "unity", "unreal")}
+    ffmpeg, ffprobe = media_tools(svc.settings)
     paths.update(blender_path=svc.blender.executable(), browser_path=svc.engines["web"].browser(),
-                 node_path=svc.engines["web"].node())
+                 node_path=svc.engines["web"].node(), ffmpeg_path=ffmpeg, ffprobe_path=ffprobe)
     return {key: str(Path(value).resolve()) if value else None for key, value in paths.items()}
 
 
@@ -324,12 +348,15 @@ class ProjectOpen(ProjectDetails):
     creation_stage: CreationStage = "refine"
 
 
-@app.get("/api/projects")
+PROJECT_RESPONSE = {200: {"model": ProjectRecord}}
+
+
+@app.get("/api/projects", responses={200: {"model": list[ProjectRecord]}})
 async def list_projects(request: Request):
     return services(request).storage.list_projects()
 
 
-@app.post("/api/projects")
+@app.post("/api/projects", responses=PROJECT_RESPONSE)
 async def create_project(request: Request, body: ProjectIn):
     from . import creation_requests
     svc = services(request)
@@ -358,7 +385,7 @@ async def create_project(request: Request, body: ProjectIn):
     return svc.storage.get_project(project["id"])
 
 
-@app.post("/api/projects/open")
+@app.post("/api/projects/open", responses=PROJECT_RESPONSE)
 async def open_project(request: Request, body: ProjectOpen):
     svc = services(request)
     if body.dimension not in svc.engines[body.engine].dimensions:
@@ -373,12 +400,12 @@ async def open_project(request: Request, body: ProjectOpen):
         raise HTTPException(400, "无法打开工程，请检查文件夹位置与访问权限") from error
 
 
-@app.get("/api/projects/{pid}")
+@app.get("/api/projects/{pid}", responses=PROJECT_RESPONSE)
 async def get_project(request: Request, pid: str):
     return _project(request, pid)
 
 
-@app.patch("/api/projects/{pid}")
+@app.patch("/api/projects/{pid}", responses=PROJECT_RESPONSE)
 async def edit_project(request: Request, pid: str, body: ProjectDetails):
     _project(request, pid)
     svc = services(request)
@@ -452,14 +479,42 @@ async def assets(request: Request, pid: str):
     return services(request).storage.list_assets(pid)
 
 
+@app.get("/api/projects/{pid}/asset-library")
+def asset_library(request: Request, pid: str, query: str = Query("", max_length=120), kind: MediaKind | None = None):
+    _project(request, pid)
+    return {"assets": search_project_assets(services(request).storage, pid, query, kind)}
+
+
+@app.post("/api/projects/{pid}/asset-library/reuse")
+def reuse_asset(request: Request, pid: str, body: ReuseProjectAsset):
+    _project(request, pid)
+    svc = services(request)
+    try:
+        asset, created = copy_project_asset(svc.storage, pid, body)
+    except KeyError:
+        raise HTTPException(404, "源项目或素材不存在") from None
+    except (OSError, ValueError) as error:
+        raise HTTPException(409, str(error)) from None
+    if created:
+        svc.publish_asset(pid, asset)
+    return asset
+
+
 @app.get("/api/projects/{pid}/files")
 async def files(request: Request, pid: str):
     _project(request, pid)
     return services(request).storage.file_tree(pid)
 
 
+class FileSnapshot(TypedDict):
+    path: str
+    content: str
+    revision: str
+    truncated: bool
+
+
 @app.get("/api/projects/{pid}/file")
-async def file(request: Request, pid: str, path: str):
+async def file(request: Request, pid: str, path: str) -> FileSnapshot:
     _project(request, pid)
     try:
         return _file_snapshot(services(request), pid, path)
@@ -470,7 +525,7 @@ async def file(request: Request, pid: str, path: str):
 EDITOR_LIMIT = 200_000
 
 
-def _file_snapshot(svc: Services, pid: str, path: str) -> dict:
+def _file_snapshot(svc: Services, pid: str, path: str) -> FileSnapshot:
     if Path(path).suffix.lower() not in TEXT_SUFFIXES:
         raise HTTPException(415, "该文件不支持文本编辑，请下载后使用对应软件打开")
     data, revision = svc.storage.read_game_bytes_snapshot(pid, path)
@@ -488,7 +543,7 @@ class FileIn(BaseModel):
 
 
 @app.put("/api/projects/{pid}/file")
-async def save_file(request: Request, pid: str, path: str, body: FileIn):
+async def save_file(request: Request, pid: str, path: str, body: FileIn) -> FileSnapshot:
     _project(request, pid)
     svc = services(request)
     try:
@@ -551,6 +606,19 @@ async def create_speech(request: Request, pid: str, body: tts.SpeechInput):
         asset = await svc.generate_speech(pid, body)
     except tts.SpeechError as error:
         raise HTTPException(400, str(error)) from None
+    svc.publish_asset(pid, asset)
+    return asset
+
+
+@app.post("/api/projects/{pid}/game-audio", status_code=201)
+async def create_game_audio(request: Request, pid: str, body: game_audio.GameAudioInput):
+    _project(request, pid)
+    svc = services(request)
+    try:
+        asset = await svc.generate_game_audio(pid, body)
+    except game_audio.GameAudioError as error:
+        status = {"NOT_CONFIGURED": 409, "INVALID_ARGUMENTS": 422}.get(error.error_code, 502)
+        raise HTTPException(status, str(error)) from None
     svc.publish_asset(pid, asset)
     return asset
 
@@ -849,6 +917,8 @@ async def get_run(request: Request, rid: str):
     run.pop("canvas_plan", None)
     run["mcp_apps"] = list_apps(services(request).storage, run)
     run["plan_proposal"] = request.app.state.team.proposal_view(run)
+    if revision := await asyncio.to_thread(request.app.state.team.execution_plan_revision, run):
+        run["execution_plan_revision"] = revision
     return run
 
 

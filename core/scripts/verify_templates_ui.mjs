@@ -74,8 +74,7 @@ try {
   assert.equal(template?.name, '星海跑酷模板')
   assert.equal(template.skills.length, 1)
   assert.equal(template.source.version_id, fixture.version_id)
-  await evaluate("localStorage.setItem('ruojing.view','home')")
-  await send('Page.reload')
+  await send('Page.navigate', { url: base + '/#/' })
   const useSaved = `button[aria-label=${JSON.stringify(`使用模板「${template.name}」`)}]`
   await waitFor(`!!document.querySelector(${JSON.stringify(useSaved)})`)
   await evaluate('document.querySelector(".template-shelf").scrollIntoView({block:"center"})')
@@ -104,8 +103,7 @@ try {
   mark('创建独立项目并复制所选 Skill，改造要求进入输入框，无自动模型制作或验收通过标记')
 
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
-  await evaluate("localStorage.setItem('ruojing.view','home')")
-  await send('Page.reload')
+  await send('Page.navigate', { url: base + '/#/' })
   await waitFor(`!!document.querySelector(${JSON.stringify(useSaved)})`)
   await evaluate('document.querySelector(".template-shelf").scrollIntoView({block:"center"})')
   assert.equal(await evaluate('document.documentElement.scrollWidth <= 390'), true)
@@ -120,7 +118,11 @@ try {
   mark('390px 手机布局无横向溢出，模板弹窗支持 Esc 关闭')
 
   const harbor = templates.find(item => item.id === 'tpl_00000000a11a')
-  await click(`button[aria-label=${JSON.stringify(`使用模板「${harbor.name}」`)}]`, true)
+  await click('input[aria-label="搜索游戏模板"]', true)
+  await send('Input.insertText', { text: harbor.name })
+  const useHarbor = `button[aria-label=${JSON.stringify(`使用模板「${harbor.name}」`)}]`
+  await waitFor(`!!document.querySelector(${JSON.stringify(useHarbor)})`, 'harbor template is visible')
+  await click(useHarbor, true)
   await waitFor('!!document.querySelector(".template-remix select option[value=cocos]")')
   assert.equal(await evaluate('document.querySelector(".template-remix select").value'), 'godot')
   const chooseEngine = value => evaluate(`(() => {const select = document.querySelector(".template-remix select"); select.value = ${JSON.stringify(value)}; select.dispatchEvent(new Event("change", {bubbles: true}))})()`)
@@ -130,7 +132,7 @@ try {
   await fill('新项目名称', '雨港 Cocos 版')
   await evaluate('Promise.all(document.querySelector(".modal-backdrop").getAnimations({subtree:true}).map(animation => animation.finished))')
   await browser.screenshot(path.join(output, 'template-engine-mobile.png'))
-  await clickText('创建独立项目')
+  await click('.template-modal .modal-footer .primary:enabled', true)
   await waitFor('[...document.querySelectorAll("textarea")].some(el => el.value.includes("Cocos Creator") && el.value.includes("Godot 4"))')
   const port = (await json('/api/projects')).find(item => item.name === '雨港 Cocos 版')
   assert.equal(port.engine, 'cocos')

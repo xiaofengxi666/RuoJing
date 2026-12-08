@@ -223,8 +223,7 @@ try {
   await waitFor('document.querySelectorAll(".activity-content .log-line").length === 705 && !document.querySelector(".activity-earlier")')
   assert.equal(await evaluate('new Set([...document.querySelectorAll(".activity-content [data-feed-id]")].map(row => row.dataset.feedId)).size'), 705)
   mark('chat search paginates and opens a matching run; prepending two event pages preserves the visible row')
-  await evaluate(`localStorage.setItem('ruojing.view', 'project'); localStorage.setItem('ruojing.tab', 'team'); localStorage.setItem('ruojing.lastProject', ${JSON.stringify(manifest.retry_project)})`)
-  await send('Page.reload')
+  await send('Page.navigate', { url: `${base}/#/projects/${manifest.retry_project}/team` })
   await waitFor('!!document.querySelector("textarea[aria-label=给专家团的需求]:enabled") && document.querySelector(".run-prompt")?.textContent.includes("已完成的起始任务")')
   await evaluate(`(() => {
     const original = window.fetch.bind(window); let drop = true; window.fixtureRequestIds = [];

@@ -2,9 +2,21 @@ import { edgePath, inputAnchor, nodeSummary, outputAnchor } from './canvas.ts'
 import { resolveReference, ruleReferences } from './canvas-rules.ts'
 import type { CanvasDoc, CanvasEdge, CanvasNode } from './types.ts'
 
-export type GraphView = 'all' | 'influence' | 'dependency'
+export type GraphView = 'all' | 'influence' | 'dependency' | 'story'
 export type PathDirection = 'off' | 'upstream' | 'downstream' | 'both'
-export const edgeInView = (edge: CanvasEdge, view: GraphView) => view === 'all' || (edge.kind ?? 'legacy') === 'legacy' || edge.kind === view
+type StoryEdge = Omit<CanvasEdge, 'kind'> & { kind: 'story' }
+type GraphEdge = CanvasEdge | StoryEdge
+export const edgeInView = (edge: GraphEdge, view: GraphView) =>
+  view === 'all' || edge.kind === view || (view !== 'story' && (edge.kind ?? 'legacy') === 'legacy')
+
+/** The quest list owns story order. These edges are display-only. */
+export function storyEdges(nodes: CanvasNode[]): StoryEdge[] {
+  const quests = nodes.filter(node => node.type === 'rule' && node.data.quest)
+  const ids = new Set(quests.map(node => node.id))
+  return quests.flatMap(node => node.type === 'rule' && node.data.quest
+    ? node.data.quest.next.filter(to => ids.has(to)).map(to => ({ id: `story:${node.id}:${to}`, from: node.id, to, kind: 'story' as const }))
+    : [])
+}
 
 /** Reference links affect design impact, never task scheduling or saved edges. */
 export function referenceEdges(nodes: CanvasNode[]): CanvasEdge[] {
@@ -12,10 +24,10 @@ export function referenceEdges(nodes: CanvasNode[]): CanvasEdge[] {
 }
 
 /** Directional traversal, including cycles, visits each node once per direction. */
-export function relatedPath(edges: CanvasEdge[], seeds: Set<string>, direction: PathDirection, view: GraphView = 'all') {
+export function relatedPath(edges: GraphEdge[], seeds: Set<string>, direction: PathDirection, view: GraphView = 'all') {
   const nodes = new Set(seeds), links = new Set<string>()
   for (const backwards of direction === 'both' ? [true, false] : direction === 'off' ? [] : [direction === 'upstream']) {
-    const adjacency = new Map<string, CanvasEdge[]>()
+    const adjacency = new Map<string, GraphEdge[]>()
     for (const e of edges.filter(e => edgeInView(e, view))) {
       const key = backwards ? e.to : e.from
       adjacency.set(key, [...(adjacency.get(key) ?? []), e])
@@ -30,7 +42,7 @@ export function relatedPath(edges: CanvasEdge[], seeds: Set<string>, direction: 
   return { nodes, edges: links }
 }
 
-export function routedPath(edge: CanvasEdge, from: CanvasNode, to: CanvasNode) {
+export function routedPath(edge: GraphEdge, from: CanvasNode, to: CanvasNode) {
   const points = [outputAnchor(from), ...(edge.points ?? []), inputAnchor(to)]
   return points.slice(1).map((p, i) => {
     const segment = edgePath(points[i].x, points[i].y, p.x, p.y)

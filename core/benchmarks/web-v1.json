@@ -1,7 +1,7 @@
 {
   "id": "web-grid-v1",
-  "version": 5,
-  "description": "六个独立、固定输入的 Web 游戏任务；覆盖新建、状态变更、缺陷修复、知识查阅、移动端布局与模块交接。",
+  "version": 6,
+  "description": "固定输入的 Web 游戏任务，覆盖新建、状态变更、缺陷修复、知识查阅、移动端布局、模块交接和旧档兼容。",
   "contract": "只使用本地 HTML/CSS/JS。实现中文 3×3 网格小游戏《星格寻路》：初始 menu；开始后从 (0,0) 出发，到 (2,2) 胜利 won，进入 (1,1) 障碍格失败 lost；出界不移动、不计步。用方向键及四个方向按钮移动，胜负后禁止继续移动；重开回到 playing、(0,0)、moves=0。按钮使用 data-action=start/restart/up/down/left/right；移动键盘使用 ArrowUp/Down/Left/Right。HUD 的 #phase 显示 menu/playing/won/lost，#moves 显示步数纯数字。提供无副作用 window.__ruojingInspect() 返回 {phase,x,y,moves}，必须与真实画面一致。支持 390×844 触屏和桌面；按钮至少 44px，全部关键操作在首屏，无横向溢出。游戏目录保留 index.html、style.css、src/main.js。",
   "knowledge": [
     {
@@ -65,6 +65,14 @@
       "seed": "broken-mobile-layout",
       "prompt": "修复现有游戏在 390×844 手机竖屏中的横向溢出与触屏按钮过小问题。所有按钮至少 44×44 CSS 像素，关键操作保持在首屏；保留桌面布局、现有胜负状态、方向键和触屏行为。请检查样式中的窄屏规则，不要删掉操作按钮或改变玩法来规避布局问题。",
       "acceptance": ["core"]
+    },
+    {
+      "id": "portrait-tower-save",
+      "kind": "feature",
+      "seed": "portrait-tower",
+      "prompt": "把已有《河口守卫》改成真正适合手机竖屏的塔防。布防位置、波次和金币应易读，建造、升级和迎击都能单手触控。增加赢下一波后自动保存，玩家读回旧档、继续一波后直接刷新也能接上。保留桌面的鼠标操作、N 键迎击和手动保存入口。请检查当前布局、输入和存档实现，按真实操作验证整个流程。",
+      "contract": "390×844 下全部布防和操作位于视口内，无横向滚动，按钮至少 44×44 CSS 像素。保留 data-action=build-west/upgrade-east/wave/save 入口与实际效果。旧 localStorage 键为 ruojing-tower-v1，存档字段为 wave、coins、towers.west、towers.east，塔等级按原位置还原。建造西塔耗费 25 金币，升级东塔耗费 35，赢一波后波次加 1、金币加 35，自动保存此时的波次、金币和全部塔等级。保留返回真实状态的 window.__ruojingInspect() 以及可见的塔位置、等级、波次和金币。手动保存后仍有可见保存反馈。",
+      "acceptance": ["tower-save"]
     },
     {
       "id": "extend-input-module",

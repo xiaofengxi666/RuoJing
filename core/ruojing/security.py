@@ -184,6 +184,8 @@ class CreatorBoundary:
                     extra += [(b"access-control-allow-origin", request_origin.encode("latin1")), (b"vary", b"Origin"),
                               (b"access-control-expose-headers", b"Content-Disposition")]
                 if community_play:
+                    trusted_landing = re.fullmatch(r"/community/play/post_[a-f0-9]{12}/releases/rel_[a-f0-9]{12}/index\.html", scope["path"])
+                    form_action = b"'self' https://*.alipay.com https://*.alipaydev.com" if trusted_landing else b"'none'"
                     extra += [(b"access-control-allow-origin", b"*"),
                               (b"cross-origin-resource-policy", b"cross-origin"),
                               (b"content-security-policy", b"default-src http: https: data: blob:; "
@@ -191,8 +193,8 @@ class CreatorBoundary:
                                b"style-src http: https: data: 'unsafe-inline'; img-src http: https: data: blob:; "
                                b"media-src http: https: data: blob:; font-src http: https: data:; "
                                b"connect-src http: https: ws: wss: data: blob:; worker-src http: https: blob:; "
-                               b"frame-src http: https: data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'; "
-                               b"frame-ancestors 'none'")]
+                               b"frame-src http: https: data: blob:; object-src 'none'; base-uri 'none'; form-action "
+                               + form_action + b"; frame-ancestors 'none'")]
                 # Artifacts may contain active HTML/SVG. Never execute them with creator authority,
                 # even when opened directly instead of through the Play panel.
                 game_asset = community_play and bool(re.search(

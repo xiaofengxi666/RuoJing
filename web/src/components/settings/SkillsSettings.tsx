@@ -1,3 +1,4 @@
+import { useConfirm } from '../shared/ConfirmDialog'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Blocks, Check, Copy, Download, ExternalLink, FileText, Plus, Search, Sparkles, Trash2, Upload, Zap } from 'lucide-react'
 import { api, errMsg } from '../../api'
@@ -5,11 +6,10 @@ import { normalizeCapabilityId } from '../../capabilities'
 import { useMeta } from '../../meta'
 import { inSkillCategory, skillGalleryCategories, visibleSkillPacks } from '../../skill-packs'
 import type { CapabilityCatalogItem, Skill, SkillActivation, SkillCapability, SkillFields } from '../../types'
-import { CapabilityBadges, SkillCapabilityPicker } from '../CapabilityBindings'
-import Modal from '../Modal'
-import SkillVersions from '../SkillVersions'
+import { CapabilityBadges, SkillCapabilityPicker } from '../ecosystem/CapabilityBindings'
+import Modal from '../shared/Modal'
+import SkillVersions from '../ecosystem/SkillVersions'
 import SkillHubExport from './SkillHubExport'
-import SkillMarket from './SkillMarket'
 import { Failure, Field, Loading, Toggle, useUnsaved } from './controls'
 import './skills-memory.css'
 
@@ -88,6 +88,7 @@ function importedSkill(content: string, filename: string): SkillFields {
 }
 
 export default function SkillsSettings({ initialFilter = 'all', startCreating = false, gallery = false }: { initialFilter?: string; startCreating?: boolean; gallery?: boolean } = {}) {
+  const confirm = useConfirm()
   const { roles, engines } = useMeta()
   const [items, setItems] = useState<Skill[] | null>(null)
   const [capCatalog, setCapCatalog] = useState<CapabilityCatalogItem[] | null>(null)
@@ -102,8 +103,6 @@ export default function SkillsSettings({ initialFilter = 'all', startCreating = 
   const [editor, setEditor] = useState<Editor | null>(() => startCreating ? { form: blank(), initial: fingerprint(blank()) } : null)
   const [busy, setBusy] = useState(false)
   const [showTemplates, setShowTemplates] = useState(false)
-  const [showMarket, setShowMarket] = useState(false)
-  const [marketDirty, setMarketDirty] = useState(false)
   const file = useRef<HTMLInputElement>(null)
   const load = useCallback(() => {
     setError('')
@@ -114,12 +113,12 @@ export default function SkillsSettings({ initialFilter = 'all', startCreating = 
   const dirty = !!editor && !editor.item?.builtin && fingerprint(editor.form) !== editor.initial
   useUnsaved(dirty, true)
   const change = (patch: Partial<SkillFields>) => setEditor(e => e ? { ...e, form: { ...e.form, ...patch } } : e)
-  const mayDiscard = () => !dirty || window.confirm('有尚未保存的 Skill 修改，确定放弃吗？')
-  const openEditor = (form: SkillFields, item?: Skill) => {
-    if (busy || !mayDiscard()) return
+  const mayDiscard = async () => !dirty || await confirm('有尚未保存的 Skill 修改，确定放弃吗？')
+  const openEditor = async (form: SkillFields, item?: Skill) => {
+    if (busy || !await mayDiscard()) return
     setError(''); setNotice(''); setEditor({ item, form: fields(form), initial: fingerprint(item ? fields(item) : blank()) })
   }
-  const close = () => { if (!busy && mayDiscard()) { setEditor(null); setError('') } }
+  const close = async () => { if (!busy && await mayDiscard()) { setEditor(null); setError('') } }
   const replace = (item: Skill) => setItems(list => list?.some(s => s.id === item.id) ? list.map(s => s.id === item.id ? item : s) : [item, ...(list || [])])
   const toggle = async (item: Skill, enabled: boolean) => {
     setBusy(true); setError(''); setNotice('')
@@ -131,7 +130,7 @@ export default function SkillsSettings({ initialFilter = 'all', startCreating = 
     try { replace(await api.saveSkill(editor.form, editor.item)); setEditor(null); setNotice('Skill 已保存，新任务将按适用范围使用') } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
   }
   const remove = async (item: Skill) => {
-    if (!window.confirm(`删除「${item.name}」？历史任务保留已使用的内容。`)) return
+    if (!await confirm(`删除「${item.name}」？历史任务保留已使用的内容。`)) return
     setBusy(true); setError(''); setNotice('')
     try { await api.deleteSkill(item); setItems(list => list?.filter(s => s.id !== item.id) || []); setEditor(null); setNotice('Skill 已删除') } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
   }
@@ -170,11 +169,6 @@ export default function SkillsSettings({ initialFilter = 'all', startCreating = 
     } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
   }
   return <>
-    <div className="library-filters skill-source-tabs" role="group" aria-label="技能来源">
-      <button className={!showMarket ? 'active' : ''} aria-pressed={!showMarket} onClick={() => { if (!marketDirty || window.confirm('市场连接尚未保存，确定离开吗？')) setShowMarket(false) }}>本地技能</button>
-      <button className={showMarket ? 'active' : ''} aria-pressed={showMarket} onClick={() => setShowMarket(true)}>在线市场</button>
-    </div>
-    {showMarket ? <SkillMarket skills={items ?? []} onChanged={load} onDirtyChange={setMarketDirty}/> : <>
     {!gallery && <div className="pref-callout"><Blocks size={20}/><div><strong>我的技能库</strong><p>启用的 Skill 会按专家与引擎用于新任务。你可以复制定制，或导入自己的 SKILL.md。</p></div></div>}
     {!gallery && <div className="capability-stats" aria-label="Skill 统计">
       <div><Blocks size={17}/><span>全部技能</span><strong>{items?.length ?? '—'}</strong></div>
@@ -217,6 +211,5 @@ export default function SkillsSettings({ initialFilter = 'all', startCreating = 
       {editor.item?.marketplace && <p className="pref-hint market-description">市场来源：{editor.item.marketplace.market_url} · 资产 {editor.item.marketplace.asset_id} · 版本 {editor.item.marketplace.version}{editor.item.marketplace.locally_modified ? ' · 已在本地修改' : ''}{editor.item.references?.length ? ' · 附带 ' + editor.item.references.length + ' 份可按需读取的资料' : ''}</p>}
       {!editor.item?.builtin && <SkillHubExport key={editor.item?.id ?? 'draft'} skill={editor.form} disabled={busy}/>}
     </Modal>}
-    </>}
   </>
 }

@@ -10,7 +10,7 @@ from typing import Literal
 from ..library import catalog_for, knowledge_for, indexed_knowledge_for
 from ..llm import (ChatModel, LLMError, ToolCall, cache_creation_tokens, cached_tokens, prompt_cache_session,
                    supports_reasoning_control, tracked_chat)
-from ..model_policy import ModelCapabilityError, connection_config, prepare_request, select_model, window_margin
+from ..model_policy import ModelCapabilityError, connection_config, prepare_request, request_model, select_model, window_margin
 from ..pricing import price_snapshot
 from ..quality import PROFILES
 from ..skill_context import request_skill_inputs
@@ -18,6 +18,8 @@ from .roles import Role
 from .hooks import HookBlocked, dispatch as dispatch_hook, remember_notes, require as require_hook
 from .tools import ToolContext, ToolOutput, ToolRegistry
 from .source_context import batch_model_texts
+from .native_images import (REFS_KEY as NATIVE_IMAGES_KEY, attach_native_images, native_vision_supported,
+                            retire_native_images)
 from .jobs import BACKGROUND_GUIDANCE, SessionJobs
 from .inbox import DIRECTED_NOTE_HEADER, steering_text
 from .routing import IN_SESSION_ESCALATION_REASONS, REOPEN_REASON_LABELS
@@ -25,7 +27,7 @@ from .budget import RunBudgetPause
 from .context import (STEERING_HEADER, ContextLimitError, ContextWindow, estimate_tokens, model_context_window, model_output_ceiling,
                       model_messages, model_output_limit, request_size)
 from .production_routes import route_allows_tool
-from .creation_policy import generation_allows_tool
+from .creation_policy import expert_generation_tools, generation_allows_tool
 from .rollout import JournalError, RecoveryRequired, RunPaused, SessionJournal, TaskQuestion, restore_state, rollout_dir, saved_state
 
 
@@ -101,9 +103,10 @@ class Agent:
         self.base_max_steps = max_steps
         self.stop_tools = stop_tools
         self.allowed_tools = [name for name in role.tools if name != "discover_tools"]
-        if role.id.endswith("_engineer") and ctx.state.get("generation_options") is not None:
-            self.allowed_tools.extend(name for name in ("generate_image", "prepare_sprite", "generate_3d_model", "rig_and_animate")
-                                      if name in registry.names() and name not in self.allowed_tools)
+        if ctx.publish_execution_plan is not None and "update_execution_plan" in registry.names():
+            self.allowed_tools.append("update_execution_plan")
+        self.allowed_tools.extend(name for name in expert_generation_tools(role, ctx.state.get("generation_options"))
+                                  if name in registry.names() and name not in self.allowed_tools)
         if ctx.permission_mode == "full" and role.id != "producer":
             from .permissions import HOST_TOOLS
             self.allowed_tools.extend(name for name in sorted(HOST_TOOLS)
@@ -134,6 +137,7 @@ class Agent:
         self.context = ContextWindow(int(settings.get("context_budget", 160_000)), model_limits=self.model_limits,
                                      scale_to_window=settings.get("window_scaled_limits") is True)
         self.status_line = settings.get("status_line") is True
+        self.native_images = settings.get("native_image_input") is True
         self.token_factor = 1.0
         self._route_token_factors = {}
         self.max_parallel_tools = int(settings.get("max_parallel_tools", 4))
@@ -227,7 +231,10 @@ class Agent:
         return model_messages(self._history)
 
     def append_tool_result(self, message, call, ok, output):
-        self._history.append({**message, "_tool_outcome": output.summary_outcome(call, ok)})
+        images = {NATIVE_IMAGES_KEY: output.images} if ok and output.images else {}
+        self._history.append({**message, **images, "_tool_outcome": output.summary_outcome(call, ok)})
+        if images:
+            retire_native_images(self._history)
 
     async def run(self, task: str) -> AgentResult:
         self.journal = None
@@ -248,6 +255,11 @@ class Agent:
             system += "\n" + DELEGATION_GUIDANCE
         if any(self.registry.supports_background(name) for name in self.allowed_tools):
             system += "\n" + BACKGROUND_GUIDANCE
+        if "update_execution_plan" in self.allowed_tools:
+            system += ("\n跨模块需求先查看工程，再用 update_execution_plan 列出几个可验证的步骤，在同一会话继续制作。"
+                       "单处文案、样式或数值等局部修改直接执行。发现依赖变化、验证失败或收到补充要求时，调整剩余步骤并说明原因。"
+                       "每项工作沿用原 ID，只在计划实际变化时更新。用 update_execution_plan({}) 回读最新计划。"
+                       "验证成功后引用实际引擎检查或试玩报告，再按本轮要求完成交付。")
         self._history = [{"role": "system", "content": system}, {"role": "user", "content": task}]
         self._journaled: list[str] = []  # 已写入日志的消息（逐条序列化），用于只追加变化的后缀
         if self.journal:
@@ -255,6 +267,7 @@ class Agent:
             reopening = finished is not None and self._reopens(finished)
             if finished and not reopening:
                 restore_state(self.ctx, finished["state"])
+                self._publish_execution_plan()
                 return AgentResult(**finished["result"])
             snapshot = self.journal.snapshot()
             if snapshot:
@@ -293,10 +306,13 @@ class Agent:
                     self._reopen(result)
             elif self.journal.events:
                 raise JournalError("执行日志缺少初始检查点，无法推断已执行步骤")
+        self._publish_execution_plan()
         self.result = result
         self.ctx.delegation_tools = frozenset(self.allowed_tools) - {"delegate_task"}
         self.ctx.record_permission = (lambda record: self.journal.append("permission.decided", record)) if self.journal else None
         self.ctx.record_model_call = self._record_tool_model_call
+        # Look-only tools may hand images straight to this expert instead of the separate vision model.
+        self.ctx.native_image_input = self.native_images
         self._elapsed_base = float(self.execution.get("elapsed_seconds", 0))
         self._started = time.monotonic()
         if self.journal and (pending := self.journal.pending(self.registry)):
@@ -1355,11 +1371,19 @@ class Agent:
         if notes:
             messages.append({"role": "user", "content": "运行时检查提醒：\n" + "\n".join(notes[-8:])})
             self._drop_stale_reasoning(messages)
-        messages = model_messages(messages)
         tier = self.ctx.state.get("model_tier")
         name, source, settings = self._model_route(purpose)
         selected = None if source == "llm.model" else name
         cfg = connection_config(settings, source)
+        if cfg.get("managed_cloud"):
+            name = selected = request_model(cfg, model_messages(messages))
+        # Attach native image references to the agent's own request when the resolved model declares vision.
+        if purpose == "summary":
+            messages = model_messages(messages)  # Summaries read text; image references are dropped silently.
+        else:
+            native = self.native_images and native_vision_supported(cfg, selected or cfg["model"], self.model_limits)
+            messages = model_messages(attach_native_images(messages, self.ctx.services.storage, self.ctx.project_id,
+                                                            enabled=native))
         connection = cfg["base_url"] if cfg is not settings else None
         window_key = self._window_key(name, connection)
         self.token_factor = self._route_token_factors.get(window_key, 1.0)
@@ -1470,6 +1494,10 @@ class Agent:
                 remember_notes(self.ctx, await dispatch_hook(self.ctx, "after_model", purpose=purpose,
                     status=record["status"], model=record["model"], elapsed_ms=record["elapsed_ms"]))
 
+    def _publish_execution_plan(self):
+        if self.ctx.publish_execution_plan is not None and (plan := self.ctx.state.get("execution_plan")):
+            self.ctx.publish_execution_plan(plan)
+
     async def _call(self, call, key):
         self._check_pause()
         recorded = self.journal.tool_record(key) if self.journal else None
@@ -1479,7 +1507,8 @@ class Agent:
             output = ToolOutput(text, data["artifacts"], data.get("usage", {}),
                                 data.get("timed_out", False), data.get("error_code"),
                                 error_category=data.get("error_category"), elapsed_ms=data.get("elapsed_ms", 0),
-                                receipt=data.get("receipt"), source_spans=data.get("source_spans", []) if text == data["text"] else [])
+                                receipt=data.get("receipt"), source_spans=data.get("source_spans", []) if text == data["text"] else [],
+                                images=list(data.get("images") or []))
             self.ctx.emit("tool.completed", {"call_id": call.id, "tool": call.name, "ok": data["ok"],
                                             "output": output.text[:4000], "artifacts": output.artifacts, "replayed": True,
                                             "timed_out": output.timed_out, "error_code": output.error_code,
@@ -1563,7 +1592,10 @@ class Agent:
                                                    "error_category": output.error_category, "elapsed_ms": output.elapsed_ms,
                                                    "uncertain": uncertain, "approval_target": approval_target,
                                                    "state": saved_state(self.ctx), **receipt,
-                                                   **({"source_spans": output.source_spans} if output.source_spans else {})})
+                                                   **({"source_spans": output.source_spans} if output.source_spans else {}),
+                                                   **({"images": output.images} if output.images else {})})
+        if ok and call.name == "update_execution_plan":
+            self._publish_execution_plan()
         self.ctx.emit("tool.completed", {"call_id": call.id, "tool": call.name, "ok": ok, "output": output.text[:4000],
                                          "artifacts": output.artifacts, "timed_out": output.timed_out,
                                          "uncertain": uncertain, "error_code": output.error_code,

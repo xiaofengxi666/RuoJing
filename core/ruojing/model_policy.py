@@ -7,6 +7,8 @@ CANVAS_MODEL_TIERS = {"fast": "routing", "balanced": "focused", "quality": "comp
 
 def select_model(cfg, role, purpose="task", *, tier=None, override=None, fusion=None, supervision=False):
     """Return the request model and the setting responsible for it."""
+    if cfg.get("managed_cloud"):
+        return cfg["model"], "llm.model"
     if fusion:
         if purpose == "summary":
             return fusion["executor_model"], "llm.team_fusion.executor_model"
@@ -68,6 +70,8 @@ def message_tokens(message) -> int:
                 total += (1500 if part.get("type") in {"image_url", "image", "input_image"}
                           else estimate_text_tokens(str(part.get("text") or "")))
     total += estimate_text_tokens(str(message.get("reasoning_content") or ""))
+    # Native image references are attached at send time; reserve their cost while they are still in history.
+    total += 1500 * len(message.get("_images") or ())
     for call in message.get("tool_calls") or []:
         function = call.get("function") or {}
         total += estimate_text_tokens(str(function.get("name", ""))) + estimate_text_tokens(str(function.get("arguments", "")))
@@ -139,9 +143,17 @@ def has_images(messages):
         for part in message["content"]) for message in messages)
 
 
+def request_model(config, messages, model=None):
+    if config.get("managed_cloud"):
+        if config.get("vision_model") and has_images(messages):
+            return config["vision_model"]
+        return config["model"]
+    return model or config["model"]
+
+
 def prepare_request(config, messages, tools=None, *, model=None, max_tokens=None, reasoning_effort=None,
                     escalated=False, token_factor=1.0, reported_window=None):
-    name = model or config["model"]
+    name = request_model(config, messages, model)
     profile = model_profile(name, config.get("model_limits")) or {}
     has_tools = tools or any(message.get("role") == "tool" or message.get("tool_calls") for message in messages)
     if has_tools and profile.get("tools") is False:

@@ -1,4 +1,5 @@
-import { TERMINAL_RUN_STATUSES, TERMINAL_TASK_STATUSES, type KnowledgeRead, type Run, type RunStatus, type RuoEvent, type SkillLoad, type SteeringInput, type Task, type TaskStatus, type TeamNote } from './types.ts'
+import { TERMINAL_RUN_STATUSES, TERMINAL_TASK_STATUSES, type KnowledgeRead, type Run, type RunStatus, type RuoEvent, type SteeringInput, type TaskStatus, type TeamNote } from './types.ts'
+import { applyExecutionPlan } from './execution-plan.ts'
 
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   pending: '等待',
@@ -79,14 +80,14 @@ function finishPending(feed: FeedItem[], taskId?: string | null, subagentId?: st
 /** Fold one event into the activity feed. Deltas are aggregated per task_id. */
 export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: string) => string, push = pushRecent): FeedItem[] {
   const base: Base = { id: String(ev.seq), ts: ev.ts, task_id: ev.task_id, agent: ev.agent }
-  const d = ev.data ?? {}
+  const { type, data: d } = ev
   if (d.subagent_id) base.subagent_id = d.subagent_id
   const sameSession = (x: FeedItem) => x.task_id === ev.task_id && x.subagent_id === base.subagent_id
   const isOpenStream = (x: FeedItem) => x.kind === 'text' && x.streaming && sameSession(x)
 
-  switch (ev.type) {
+  switch (type) {
     case 'subagent.status': {
-      const status = d.status as TaskStatus
+      const status = d.status
       const settled = TERMINAL_TASK_STATUSES.includes(status)
       return push(settled ? finishPending(feed, ev.task_id, d.id) : feed, { ...base, subagent_id: d.id,
         kind: 'status', tone: status === 'completed' ? 'ok' : settled ? 'warn' : 'info',
@@ -99,7 +100,7 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
     case 'job.delivered':
       return push(feed, { ...base, kind: 'status', tone: d.ok ? 'info' : 'warn', text: d.ok ? '后台任务结果已交给专家继续处理。' : '后台任务未成功，已将结果交给专家处理。' })
     case 'run.routing':
-      return push(feed, { ...base, kind: 'status', tone: 'info', text: d.routing.reason })
+      return push(feed, { ...base, kind: 'status', tone: 'info', text: d.routing?.reason ?? '' })
     case 'acceptance.updated':
       return push(feed, { ...base, kind: 'status', tone: 'info', text: '本次验收清单已保存，后续制作与修复按此检查。' })
     case 'agent.delta': {
@@ -191,7 +192,7 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
     case 'agent.resumed':
       return push(finishPending(feed), { ...base, kind: 'status', tone: 'info', text: `已恢复执行，继续第 ${d.step} 步。` })
     case 'run.status': {
-      const st = d.status as RunStatus
+      const st = d.status
       const tone = st === 'failed' ? 'bad' : st === 'incomplete' ? 'warn' : st === 'completed' ? 'ok' : 'info'
       const text = `运行状态：${RUN_STATUS_LABEL[st] ?? st}` + (d.error ? ` — ${d.error}` : '')
       const routine = !d.error && (st === 'queued' || st === 'planning' || st === 'running' || st === 'completed')
@@ -215,7 +216,7 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
       })
     }
     case 'task.status': {
-      const st = d.status as TaskStatus
+      const st = d.status
       const tone = st === 'failed' ? 'bad' : st === 'incomplete' ? 'warn' : st === 'completed' ? 'ok' : 'info'
       const title = ev.task_id ? taskTitle(ev.task_id) : ''
       const text = `任务「${title}」${TASK_STATUS_LABEL[st] ?? st}` + (d.error ? ` — ${d.error}` : '')
@@ -227,8 +228,8 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
     case 'knowledge.read':
       return push(feed, { ...base, kind: 'status', tone: 'info', text: `查阅知识：${String(d.title ?? d.knowledge_id ?? '')} · v${String(d.version ?? '')} · ${String(d.chars ?? 0)} 字` })
     case 'team.note': {
-      const label = NOTE_KIND_LABEL[d.kind as TeamNote['kind']] ?? '笔记'
-      const mentions = d.mentions as TeamNote['mentions'] | undefined
+      const label = NOTE_KIND_LABEL[d.kind] ?? '笔记'
+      const mentions = d.mentions
       const targets = [...(mentions?.task_ids ?? []).map(id => `@${id}`), ...(mentions?.roles ?? []).map(role => `@${role}`)]
       const suffix = targets.length ? `（→ ${targets.join('、')}）` : ''
       return push(feed, { ...base, kind: 'status', text: `团队笔记·${label}${suffix}：${String(d.text ?? '')}`, tone: d.kind === 'issue' ? 'warn' : 'info' })
@@ -253,11 +254,15 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
 
 /** Apply an event to the run snapshot (status, plan, task status). */
 export function reduceRun(run: Run, ev: RuoEvent): Run {
-  const d = ev.data ?? {}
-  switch (ev.type) {
+  const { type, data: d } = ev
+  switch (type) {
+    case 'task.execution_plan': {
+      const tasks = applyExecutionPlan(run.tasks, ev.task_id, d.plan)
+      return tasks === run.tasks ? run : { ...run, tasks, execution_plan_revision: d.project_revision }
+    }
     case 'tool.completed': {
       const search = d.receipt?.game_wiki_search
-      if (!d.ok || !['search_game_wiki', 'search_godot_wiki'].includes(d.tool) || !search?.id || !Array.isArray(search.sources)) return run
+      if (!d.ok || !['search_game_wiki', 'search_godot_wiki'].includes(d.tool ?? '') || !search?.id || !Array.isArray(search.sources)) return run
       const searches = run.game_wiki_searches ?? []
       return searches.some(item => item.id === search.id) ? run : { ...run, game_wiki_searches: [...searches, search] }
     }
@@ -273,14 +278,14 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
       return { ...run, tasks: run.tasks.map(task => {
         if (task.id !== ev.task_id) return task
         const children = task.subagents ?? []
-        const child = d as NonNullable<Task['subagents']>[number]
+        const child = d
         return { ...task, subagents: children.some(item => item.id === child.id)
           ? children.map(item => item.id === child.id ? child : item) : [...children, child] }
       }) }
     case 'run.routing':
       return { ...run, routing: d.routing }
     case 'producer.handoff_review': {
-      const review = d as NonNullable<Run['handoff_reviews']>[number]
+      const review = d
       if (!review.id || !Array.isArray(review.findings)) return run
       const reviews = run.handoff_reviews ?? []
       return { ...run, handoff_reviews: reviews.some(item => item.id === review.id)
@@ -308,17 +313,17 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
     }
     case 'skill.loaded': {
       const loads = run.skill_loads ?? []
-      return loads.some(item => item.session_id === d.session_id && item.skill_id === d.skill_id) ? run : { ...run, skill_loads: [...loads, d as SkillLoad] }
+      return loads.some(item => item.session_id === d.session_id && item.skill_id === d.skill_id) ? run : { ...run, skill_loads: [...loads, d] }
     }
     case 'knowledge.read': {
       // 同一会话重复读取同一段不会产生新事件；重连回放时按会话、知识与区间去重。
       const reads = run.knowledge_reads ?? []
       const same = (item: KnowledgeRead) => item.session_id === d.session_id && item.knowledge_id === d.knowledge_id && JSON.stringify(item.ranges) === JSON.stringify(d.ranges)
-      return reads.some(same) ? run : { ...run, knowledge_reads: [...reads, d as KnowledgeRead] }
+      return reads.some(same) ? run : { ...run, knowledge_reads: [...reads, d] }
     }
     case 'team.note': {
       if (typeof d.text !== 'string' || !d.text.trim()) return run
-      const note = d as TeamNote
+      const note = d
       const notes = run.notes ?? []
       const duplicate = typeof note.seq === 'number'
         ? notes.some(item => item.seq === note.seq)
@@ -343,7 +348,7 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
       return changed ? { ...run, note_receipts: next } : run
     }
     case 'run.status': {
-      const status = (d.status ?? run.status) as RunStatus
+      const status = d.status ?? run.status
       return {
         ...run,
         status,
@@ -370,7 +375,7 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
     case 'run.cost':
       return { ...run, cost_summary: d.cost_summary ?? run.cost_summary }
     case 'plan.proposed':
-      return { ...run, plan_proposal: d as Run['plan_proposal'] }
+      return { ...run, plan_proposal: d }
     case 'plan.created':
       return {
         ...run,
@@ -380,13 +385,13 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
         fusion_escalations: d.fusion_escalations ?? run.fusion_escalations,
         acceptance: d.acceptance ?? run.acceptance,
         plan_summary: d.summary ?? run.plan_summary,
-        tasks: Array.isArray(d.tasks) ? (d.tasks as Task[]) : run.tasks,
+        tasks: Array.isArray(d.tasks) ? d.tasks : run.tasks,
       }
     case 'task.status': {
       if (!ev.task_id) return run
       const tasks = run.tasks.map((t) => {
         if (t.id !== ev.task_id) return t
-        const status = (d.status ?? t.status) as TaskStatus
+        const status = d.status ?? t.status
         return {
           ...t,
           status,

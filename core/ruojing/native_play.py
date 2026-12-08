@@ -7,6 +7,7 @@ from pathlib import Path
 from .preview import ordinary_file
 from .process_env import child_environment
 from .runtime.rollout import RunLease
+from .sandbox import popen
 
 
 def _packaged_game(root: Path) -> Path:
@@ -62,8 +63,8 @@ class NativePlay:
             lease = RunLease(self.storage.project_dir(pid) / "runtime" / "project")
             try:
                 executable = self._target(project)
-                process = subprocess.Popen([str(executable)], cwd=executable.parent, env=child_environment(),
-                                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                process = popen([str(executable)], cwd=executable.parent, env=child_environment(),
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 self.processes[pid] = process
             finally:
                 lease.close()

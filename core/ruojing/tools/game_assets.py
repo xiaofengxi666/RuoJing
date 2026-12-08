@@ -1,20 +1,21 @@
-"""Search and import audited CC0 assets and generate game audio through configured services."""
+"""Find reusable game assets and generate game audio through configured services."""
+import asyncio
 import json
 import re
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
-import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..game_production import production_results
+from ..project_assets import MediaKind, ReuseProjectAsset, copy_project_asset, search_project_assets
+from ..providers.game_audio import GameAudioError, GameAudioInput
 from ..runtime.tools import ToolContext, ToolFailure, ToolOutput, registry
-from ..storage import _atomic_write, content_revision
+from ..storage import content_revision
 from .builtin import _file_versions, NoArgs
 from .playtest import verify_playtest_files
 
 CATALOG = Path(__file__).resolve().parents[1] / "game_assets"
-AUDIO_BYTES = 12 * 1024 * 1024
 
 
 def catalog():
@@ -24,11 +25,15 @@ def catalog():
 class SearchAssets(BaseModel):
     model_config = ConfigDict(extra="forbid")
     query: str = Field("", max_length=120)
-    kind: Literal["model", "image", "audio"] | None = None
+    kind: MediaKind | None = None
+    scope: Literal["builtin", "projects"] = "builtin"
 
 
-@registry.register("search_game_assets", "搜索内置 CC0 游戏素材，返回 ID、用途、作者和许可。", SearchAssets, parallel_safe=True)
+@registry.register("search_game_assets", "搜索内置 CC0 素材，或以 scope=projects 搜索其他本地项目的素材。", SearchAssets, parallel_safe=True)
 async def search_game_assets(ctx: ToolContext, args: SearchAssets):
+    if args.scope == "projects":
+        return {"assets": await asyncio.to_thread(search_project_assets, ctx.services.storage, ctx.project_id,
+                                                 args.query, args.kind)}
     words = re.findall(r"[\w-]+", args.query.casefold())
     return {"assets": [item for item in catalog() if args.kind in (None, item["kind"])
                        and all(word in " ".join([item["id"], item["name"], *item["tags"]]).casefold() for word in words)]}
@@ -61,53 +66,31 @@ async def import_game_asset(ctx: ToolContext, args: ImportGameAsset):
     return {**item, "path": target}
 
 
-class GenerateGameAudio(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    kind: Literal["music", "sfx"]
-    prompt: str = Field(min_length=3, max_length=800)
-    seconds: float = Field(4, ge=.25, le=45)
-    name: str = Field("", max_length=64)
+@registry.register("reuse_project_asset", "按跨项目搜索结果的 project_id、资产 ID 和 SHA-256 复制素材入库，之后可用 import_asset 接入工程。",
+                   ReuseProjectAsset)
+async def reuse_project_asset(ctx: ToolContext, args: ReuseProjectAsset):
+    try:
+        asset, created = copy_project_asset(ctx.services.storage, ctx.project_id, args)
+    except (KeyError, OSError, ValueError) as error:
+        raise ToolFailure(f"无法复用素材。{error}") from None
+    if created:
+        ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
+    return ToolOutput(json.dumps(asset, ensure_ascii=False), [asset["id"]])
 
 
-@registry.register("generate_game_audio", "使用已配置的音乐或音效服务生成 WAV、MP3 或 Ogg 到项目资产库。", GenerateGameAudio,
+@registry.register("generate_game_audio", "使用已配置的音乐或音效服务生成 WAV、MP3 或 Ogg 到项目资产库。", GameAudioInput,
                    timeout=150, background_safe=True)
-async def generate_game_audio(ctx: ToolContext, args: GenerateGameAudio):
+async def generate_game_audio(ctx: ToolContext, args: GameAudioInput):
     options = ctx.state.get("generation_options") or {}
     if options.get(args.kind) is False:
         raise ToolFailure("用户已关闭此音频生成能力，请记录原因并使用本地素材或程序化合成", error_code="PERMISSION_DENIED")
-    config = ctx.services.settings.get("game_audio." + args.kind, {})
     policy = ctx.state.get("game_production") or {}
-    if (not config.get("base_url") or policy.get("capabilities", {}).get(args.kind) is False
-            or policy.get("silent")):
+    if policy.get("capabilities", {}).get(args.kind) is False or policy.get("silent"):
         raise ToolFailure("音频生成槽未启用，请记录原因并使用本地素材或 WebAudio")
-    body = {"kind": args.kind, "prompt": args.prompt, "duration_seconds": args.seconds, "model": config["model"]}
-    headers = {"Authorization": "Bearer " + config["api_key"]} if config["api_key"] else {}
-    formats = {"audio/wav": ".wav", "audio/x-wav": ".wav", "audio/mpeg": ".mp3", "audio/ogg": ".ogg"}
     try:
-        async with ctx.lane("tts"), httpx.AsyncClient(timeout=110, follow_redirects=False) as http:
-            async with http.stream("POST", config["base_url"], headers=headers, json=body) as response:
-                if response.status_code != 200:
-                    raise ToolFailure(f"音频生成返回 HTTP {response.status_code}，请记录原因并降级")
-                suffix = formats.get(response.headers.get("content-type", "").split(";")[0].strip().lower())
-                if not suffix:
-                    raise ToolFailure("音频服务须返回 WAV、MP3 或 Ogg 二进制响应")
-                data = bytearray()
-                async for chunk in response.aiter_bytes(chunk_size=65536):
-                    data.extend(chunk)
-                    if len(data) > AUDIO_BYTES:
-                        raise ToolFailure("音频服务返回的文件超过 12 MiB")
-    except httpx.HTTPError:
-        raise ToolFailure("音频服务连接失败，请记录原因并降级") from None
-    valid = {".wav": data[:4] == b"RIFF" and data[8:12] == b"WAVE",
-             ".mp3": data[:3] == b"ID3" or len(data) >= 2 and data[0] == 255 and data[1] & 224 == 224,
-             ".ogg": data[:4] == b"OggS"}
-    if not valid[suffix]:
-        raise ToolFailure("音频文件格式与响应头不符")
-    store = ctx.services.storage
-    output = store.new_asset_path(ctx.project_id, "audio", suffix, args.name or args.kind)
-    _atomic_write(output, bytes(data))
-    asset = store.add_asset(ctx.project_id, "audio", output, name=args.name or args.kind, source="game_audio",
-                            prompt=args.prompt, meta={"kind": args.kind, "model": config["model"]})
+        asset = await ctx.services.generate_game_audio(ctx.project_id, args)
+    except GameAudioError as error:
+        raise ToolFailure(str(error), error_code=error.error_code, uncertain=error.uncertain) from None
     ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
     return ToolOutput(json.dumps({"id": asset["id"], "name": asset["name"], "kind": args.kind}, ensure_ascii=False), [asset["id"]])
 

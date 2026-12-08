@@ -72,7 +72,8 @@ async def host_run_command(ctx: ToolContext, args: HostCommandArgs):
     cwd = store.run_host_path(ctx.project_id, host_path(args.cwd)) if args.cwd else store.game_dir(ctx.project_id).resolve()
     if not cwd.is_dir():
         raise ToolFailure("工作目录不存在或不是文件夹")
-    returncode, output = await run_process(args.command, cwd=cwd, timeout=args.timeout)
+    returncode, output = await run_process(args.command, cwd=cwd, timeout=args.timeout,
+                                          restricted="host-command", sandbox_root=store.root.parent)
     if returncode == -1 and output.startswith("进程超时"):
         raise ToolFailure(output, error_code="TOOL_TIMEOUT", uncertain=True)
     return {"returncode": returncode, "cwd": str(cwd), "output": output}

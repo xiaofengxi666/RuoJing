@@ -1,4 +1,4 @@
-import type { PlaytestEvidence, VisualIssue, VisualFrame, PixelComparison, RecheckVerdict, StaticFacts } from './types'
+import type { PlaytestEvidence, VisualIssue, VisualFrame, PixelComparison, RecheckVerdict, StaticFacts, LpipsResult, RecordingFrame } from './types'
 
 export const RECHECK_VERDICT_LABEL: Record<RecheckVerdict['verdict'], string> = {
   fixed: '已确认修复',
@@ -59,4 +59,44 @@ export function previousVisualEvidence(current: PlaytestEvidence, earlier: Playt
     visual_setup: entry.scenario?.visual_setup ?? null,
   }))
   return [...earlier].reverse().find(entry => entry.id !== current.id && entry.revision !== current.revision && key(entry) === key(current))
+}
+
+export function lpipsSummary(result?: LpipsResult): string {
+  if (!result) return ''
+  if (!result.available) return `LPIPS 不可用：${result.reason ?? '未说明原因'}`
+  const size = result.input_size?.length === 2 ? ` · 输入 ${result.input_size[0]}×${result.input_size[1]}` : ''
+  return `LPIPS 感知距离 ${(result.distance ?? 0).toFixed(4)}（${result.net ?? 'alex'} · ${result.device ?? 'cpu'}${size}；越小越接近，不代表好坏）`
+}
+
+export function formatRange(start?: number | null, end?: number | null): string {
+  if (start == null) return ''
+  const s = (value: number) => (value / 1000).toFixed(2) + ' s'
+  return end == null || end === start ? s(start) : `${s(start)}–${s(end)}`
+}
+
+export type TemporalFlag = { kind: 'flicker' | 'jump' | 'unchanged_input'; label: string; start_ms: number; end_ms: number; frames: string[] }
+
+/** Objective anomaly candidates from the recording, in time order. */
+export function temporalFlags(evidence: PlaytestEvidence): TemporalFlag[] {
+  const facts = evidence.recording?.facts
+  if (!facts) return []
+  return [
+    ...facts.flicker.map(item => ({ kind: 'flicker' as const, label: '闪烁（A→B→A）', start_ms: item.start_ms, end_ms: item.end_ms, frames: item.frames })),
+    ...facts.jumps.map(item => ({ kind: 'jump' as const, label: `突变（亮度差 ${item.mad?.toFixed(1) ?? '?'}）`, start_ms: item.start_ms, end_ms: item.end_ms, frames: item.frames })),
+    ...facts.unchanged_inputs.map(item => ({ kind: 'unchanged_input' as const, label: `操作后画面无变化：${item.label}`, start_ms: item.start_ms, end_ms: item.end_ms, frames: item.frames })),
+  ].sort((a, b) => a.start_ms - b.start_ms)
+}
+
+/** Frames shown to the temporal reviewer, or a bounded uniform sample before any temporal review. */
+export function temporalStrip(evidence: PlaytestEvidence, limit = 12): RecordingFrame[] {
+  const frames = evidence.recording?.frames ?? []
+  const reviewed = evidence.visual_review?.temporal?.frames
+  if (reviewed?.length) return frames.filter(frame => reviewed.includes(frame.file))
+  if (frames.length <= limit) return frames
+  const step = (frames.length - 1) / (limit - 1)
+  return Array.from({ length: limit }, (_, index) => frames[Math.round(index * step)])
+}
+
+export function isTemporalIssue(issue: VisualIssue): boolean {
+  return issue.start_ms != null
 }

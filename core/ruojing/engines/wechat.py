@@ -113,7 +113,8 @@ class WechatEngine(LocalToolchain):
         cli = self.executable()
         if not cli:
             return self.missing("open", "未找到微信开发者工具 CLI，请在设置中配置。")
-        code, log = await run_process(command(cli, "open", "--project", str(game_dir)), cwd=game_dir, timeout=90)
+        # The CLI may start the interactive IDE, which the user continues to use.
+        code, log = await run_process(command(cli, "open", "--project", str(game_dir)), cwd=game_dir, timeout=90, detach=True)
         if code:
             return self.failed("open", code, log + "\n请检查开发者工具登录状态和 设置 → 安全设置 → 服务端口。")
         return BuildResult(True, "open", log + "\n已请求打开工程；请在开发者工具中查看。", usage={"processes": 1},
@@ -135,7 +136,7 @@ class WechatEngine(LocalToolchain):
             return self.missing("export", "预览编译需要微信开发者工具、已登录账号及项目 AppID。")
         qr = output_path(game_dir, "preview", ".png")
         code, log = await run_process(command(cli, "preview", "--project", str(game_dir),
-            "--qr-format", "image", "--qr-output", str(qr)), cwd=game_dir, timeout=180)
+            "--qr-format", "image", "--qr-output", str(qr)), cwd=game_dir, timeout=180, detach=True)
         if code or not qr.is_file() or not qr.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
             return self.failed("export", code, log + "\n未取得本次预览二维码；请检查 AppID、登录与服务端口。")
         return BuildResult(True, "export", log + "\n平台预览编译完成；扫码后仍需真机复核。",
@@ -159,7 +160,7 @@ class WechatEngine(LocalToolchain):
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         code, log = await run_process(command(cli, "auto", "--project", str(game_dir), "--auto-port", str(port)),
-                                      cwd=game_dir, timeout=90)
+                                      cwd=game_dir, timeout=90, detach=True)
         if code:
             return self.failed("run", code, log + "\n请先登录开发者工具并开启服务端口。")
         report = output_path(game_dir, "wechat-run", ".json")

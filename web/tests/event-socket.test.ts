@@ -31,13 +31,14 @@ class Socket {
 Object.assign(globalThis, { WebSocket: Socket })
 const { EventSocket, wsUrl } = await import('../src/api.ts')
 let grants = 0
-Object.assign(globalThis, { fetch: async (_url: string, options: RequestInit) => {
-  const path = JSON.parse(String(options.body)).path
+Object.assign(globalThis, { fetch: async (request: Request) => {
+  const { path } = await request.json()
   const url = new URL(path, 'http://127.0.0.1:8765')
   url.protocol = 'ws:'; url.searchParams.set('__ticket', 'fixture-' + (++grants))
   return new Response(JSON.stringify({ url: url.href, expires_in: 30 }), { status: 200 })
 } })
 const settled = () => new Promise(resolve => setImmediate(resolve))
+const eventFrame = { ts: '2026-01-01T00:00:00Z', project_id: 'prj_one', run_id: null, task_id: null, agent: null, data: {} }
 
 beforeEach(() => { intervals.clear(); timeouts.clear(); Socket.all = [] })
 
@@ -79,7 +80,7 @@ test('resumes with the last delivered sequence and refreshes once only when a sn
   const first = Socket.all[0]
   first.open()
   first.message({ type: 'connection.ready', instance: 'first', cursor: 7, refresh: 'initial' })
-  first.message({ seq: 12, type: 'asset.created' })
+  first.message({ ...eventFrame, seq: 12, type: 'asset.created' })
   first.close()
   ;[...timeouts.values()][0]()
   await settled()
@@ -89,8 +90,8 @@ test('resumes with the last delivered sequence and refreshes once only when a sn
   assert.equal(params.get('instance'), 'first')
   next.open()
   next.message({ type: 'connection.ready', instance: 'first', cursor: 12, refresh: null })
-  next.message({ seq: 12, type: 'asset.created' })
-  next.message({ seq: 15, type: 'run.status' })
+  next.message({ ...eventFrame, seq: 12, type: 'asset.created' })
+  next.message({ ...eventFrame, seq: 15, type: 'run.status' })
   assert.deepEqual(seen, ['connection.restored', 'asset.created', 'run.status'])
   next.close()
   ;[...timeouts.values()].at(-1)!()
@@ -98,7 +99,7 @@ test('resumes with the last delivered sequence and refreshes once only when a sn
   const restarted = Socket.all[2]
   restarted.open()
   restarted.message({ type: 'connection.ready', instance: 'new', cursor: 3, refresh: 'instance_changed' })
-  restarted.message({ seq: 4, type: 'run.status' })
+  restarted.message({ ...eventFrame, seq: 4, type: 'run.status' })
   assert.deepEqual(seen.slice(3), ['connection.restored', 'run.status'])
   client.close()
 })
@@ -114,7 +115,7 @@ test('pong acknowledges liveness and events continue to arrive', async () => {
   socket.message({ type: 'pong' })
   tick()
   assert.equal(socket.readyState, 1)
-  const event = { seq: 1, type: 'run.status', data: { status: 'completed' } }
+  const event = { ...eventFrame, seq: 1, type: 'run.status', data: { status: 'completed' } }
   socket.message(event)
   assert.deepEqual(received, [event])
   client.close()
@@ -127,10 +128,10 @@ test('overflow requests a snapshot refresh without disconnecting or discarding l
   await settled()
   const socket = Socket.all[0]
   socket.open()
-  const marker = { seq: 9, type: 'connection.resync', project_id: 'prj_one', run_id: null,
+  const marker = { ...eventFrame, seq: 9, type: 'connection.resync',
     data: { reason: 'subscriber_overflow' } }
   socket.message(marker)
-  const next = { seq: 10, type: 'run.status', data: { status: 'completed' } }
+  const next = { ...eventFrame, seq: 10, type: 'run.status', data: { status: 'completed' } }
   socket.message(next)
   assert.deepEqual(received, [{ ...marker, type: 'connection.restored' }, next])
   assert.deepEqual(statuses, [true])

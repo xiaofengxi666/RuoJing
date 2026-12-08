@@ -1,3 +1,4 @@
+import { useConfirm } from '../shared/ConfirmDialog'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Download, ExternalLink, Globe, RefreshCw, Search } from 'lucide-react'
 import { api, errMsg } from '../../api'
@@ -7,7 +8,7 @@ import { MARKET_EXPERTS, MARKET_PLUGINS, MARKET_TYPES, installedMarketAsset, mar
 import type { MarketAccount, MarketAsset, MarketConfig, MarketEquipment, MarketInstalled, MarketKind, MarketPage, MarketPreview, MarketUpdate } from '../../skill-market'
 import { marketApi, saveMarketBlob } from '../../skill-market-api'
 import { engineerFor } from '../../ui'
-import Modal from '../Modal'
+import Modal from '../shared/Modal'
 import { Failure, Field, Loading, Secret, useUnsaved } from './controls'
 import './skill-market.css'
 
@@ -30,9 +31,10 @@ function initialRoles(members: MarketEquipment['members'], available: string[]) 
   })
 }
 
-type Props = { scope?: MarketKind; skills?: Skill[]; onChanged?: () => void; onDirtyChange?: (value: boolean) => void }
+type Props = { scope?: MarketKind; onChanged?: () => void }
 
-export default function SkillMarket({ scope = 'skill', skills = [], onChanged, onDirtyChange }: Props) {
+export default function SkillMarket({ scope = 'skill', onChanged }: Props) {
+  const confirm = useConfirm()
   const market = markets[scope]
   const { engines, roles, settings } = useMeta()
   const defaultEngine = settings?.creation.engine ?? 'web'
@@ -60,6 +62,7 @@ export default function SkillMarket({ scope = 'skill', skills = [], onChanged, o
   const [detail, setDetail] = useState<MarketAsset | null>(null)
   const [preview, setPreview] = useState<(MarketPreview & { expected_version?: number }) | null>(null)
   const [equipment, setEquipment] = useState<MarketInstalled[] | null>(null)
+  const [skills, setSkills] = useState<Skill[]>([])
   const [equipmentError, setEquipmentError] = useState('')
   const [expertEngine, setExpertEngine] = useState<EngineId>(defaultEngine)
   const [memberRoles, setMemberRoles] = useState<string[]>([])
@@ -68,16 +71,15 @@ export default function SkillMarket({ scope = 'skill', skills = [], onChanged, o
   const loginRef = useRef('')
   const dirty = !!config && !!saved && JSON.stringify(config) !== JSON.stringify(saved)
   useUnsaved(dirty, true)
-  useEffect(() => { onDirtyChange?.(dirty); return () => onDirtyChange?.(false) }, [dirty, onDirtyChange])
   const loadConfig = useCallback(async () => {
     try { const value = await marketApi.config(); setConfig(value); setSaved(value) } catch (e) { setError(errMsg(e)) }
   }, [])
   useEffect(() => { void loadConfig() }, [loadConfig])
   const loadEquipment = useCallback(async () => {
-    if (scope === 'skill') return
     setEquipmentError('')
     try {
-      setEquipment(await (scope === 'expert' ? api.teams() : api.plugins()))
+      if (scope === 'skill') { setSkills(await api.skills()); setEquipment([]) }
+      else setEquipment(await (scope === 'expert' ? api.teams() : api.plugins()))
     } catch (e) {
       setEquipmentError(errMsg(e))
     }
@@ -179,7 +181,9 @@ export default function SkillMarket({ scope = 'skill', skills = [], onChanged, o
   const install = async () => {
     if (!preview) return
     const item = await marketApi.install(preview, preview.expected_version, scope === 'expert' ? { engine: expertEngine, roles: mapping } : undefined)
-    if (scope !== 'skill') {
+    if (scope === 'skill') {
+      void loadEquipment()
+    } else {
       setEquipment(current => [item, ...(current ?? []).filter(entry => entry !== installed)])
     }
     onChanged?.()
@@ -187,7 +191,7 @@ export default function SkillMarket({ scope = 'skill', skills = [], onChanged, o
     setSelected(null)
     setNotice(scope === 'expert' ? '已添加到“我的专家团”，可在创作时选择使用。'
       : scope === 'plugin' ? '插件已保存。请到“插件”页启用后使用。'
-        : '技能已保存，暂未启用。请到“本地技能”查看并启用，更新前的版本已保留。')
+        : '技能已保存，暂未启用。请到“我的 Skill”查看并启用，更新前的版本已保留。')
   }
 
   return <section className="skill-market" aria-label={'在线' + market.label + '市场'}>
@@ -287,8 +291,8 @@ export default function SkillMarket({ scope = 'skill', skills = [], onChanged, o
         <details><summary>完整文件清单 · {preview.files.length} 个文件</summary><ul>{preview.files.map(file => <li key={file}>{file}</li>)}</ul></details>
         <p className="pref-hint market-checksum">SHA-256：{preview.sha256}</p>
       </section>}
-      {mode === 'mine' && <div className="pref-actions"><button className="btn danger" disabled={busy || !saved || !version} onClick={() => {
-        if (!saved || !window.confirm('确认从市场删除“' + (selected.display_name || selected.name) + '”的 ' + version + ' 版本？此操作会影响市场中的该版本。')) return
+      {mode === 'mine' && <div className="pref-actions"><button className="btn danger" disabled={busy || !saved || !version} onClick={async () => {
+        if (!saved || !await confirm('确认从市场删除“' + (selected.display_name || selected.name) + '”的 ' + version + ' 版本？此操作会影响市场中的该版本。')) return
         void modalAction(async () => { await marketApi.deleteVersion(saved.base_url, selected.asset_id, version); setSelected(null); setRefresh(n => n + 1); setNotice('市场已确认删除此版本') })
       }}>删除市场中的此版本</button></div>}
     </Modal>}

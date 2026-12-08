@@ -3,11 +3,37 @@ import io
 
 from PIL import Image, ImageChops, ImageOps, ImageStat
 
+from . import visual_lpips
 from .storage import _atomic_write
 from .visual import digest, read_image
 
 
-def pixel_comparison(storage, pid, before, current, directory, name, *, threshold=16):
+def luma_ssim(old, new):
+    """Area-weighted SSIM across 8×8 luma blocks after a bounded downsample."""
+    before, current = old.convert("L"), new.convert("L")
+    for image in (before, current):
+        image.thumbnail((320, 320), Image.Resampling.BOX)
+    width, height = current.size
+    c1, c2 = (.01 * 255) ** 2, (.03 * 255) ** 2
+    weighted = 0.0
+    for top in range(0, height, 8):
+        for left in range(0, width, 8):
+            box = (left, top, min(left + 8, width), min(top + 8, height))
+            first = before.crop(box).tobytes()
+            second = current.crop(box).tobytes()
+            count = len(first)
+            mean_a, mean_b = sum(first) / count, sum(second) / count
+            variance_a = sum(value * value for value in first) / count - mean_a ** 2
+            variance_b = sum(value * value for value in second) / count - mean_b ** 2
+            covariance = sum(a * b for a, b in zip(first, second)) / count - mean_a * mean_b
+            score = ((2 * mean_a * mean_b + c1) * (2 * covariance + c2)
+                     / ((mean_a ** 2 + mean_b ** 2 + c1) * (variance_a + variance_b + c2)))
+            weighted += score * count
+    return round(max(-1.0, min(1.0, weighted / (width * height))), 6)
+
+
+def pixel_comparison(storage, pid, before, current, directory, name, *, threshold=16, lpips_model=None):
+    """Blocking (PIL + optional LPIPS); async callers run it in a worker thread."""
     old_data, old_meta = read_image(before)
     new_data, new_meta = read_image(current)
     if (old_meta["width"], old_meta["height"]) != (new_meta["width"], new_meta["height"]):
@@ -40,7 +66,8 @@ def pixel_comparison(storage, pid, before, current, directory, name, *, threshol
     return dict(available=True, method="pixel_delta", threshold=threshold,
         before_sha256=old_meta["sha256"], current_sha256=new_meta["sha256"],
         changed_pixels=changed, total_pixels=width * height, changed_ratio=changed / (width * height),
-        mean_absolute_error=sum(ImageStat.Stat(delta).mean) / 3,
+        mean_absolute_error=sum(ImageStat.Stat(delta).mean) / 3, ssim_luma=luma_ssim(old, new),
+        lpips=visual_lpips.compare(old_data, new_data, model=lpips_model),
         region=None if bounds is None else dict(x=bounds[0] / width, y=bounds[1] / height,
             width=(bounds[2] - bounds[0]) / width, height=(bounds[3] - bounds[1]) / height),
         heatmap=dict(file=path.name, path=relative, url=f"/files/{pid}/{relative}", sha256=digest(data), width=width, height=height),

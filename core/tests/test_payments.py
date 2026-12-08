@@ -3,9 +3,12 @@ import base64
 import asyncio
 import io
 import json
+import re
+import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -18,7 +21,7 @@ from fastapi.testclient import TestClient
 
 from ruojing.payments.alipay import Alipay, PayConfig, PaymentError, canonical, cents
 from ruojing.payments.orders import Orders
-from ruojing.payments.public_app import create_storefront
+from ruojing.payments.public_app import DemoPay, create_storefront
 
 HEADERS = {'X-Ruojing-Store': '1'}
 PRODUCT = dict(id='prj_paid', title='夜航游戏', description='独立冒险', price_cents=990, support='support@example.com')
@@ -79,7 +82,7 @@ def signed_response(keys, result, *, raw=None):
 def test_pagepay_signs_exact_amount_and_callbacks(keys):
     config, merchant, _ = keys
     provider = Alipay(config)
-    url = provider.checkout_url(dict(id='RJ123', title='游戏/&=,测试', price_cents=999999))
+    url = provider.checkout_url(dict(id='RJ123', title='游戏/&=,测试', price_cents=999999, created=1700000000.0))
     parsed = urlsplit(url)
     assert parsed.hostname == 'openapi-sandbox.dl.alipaydev.com'
     params = {k: v[0] for k, v in parse_qs(parsed.query).items()}
@@ -88,6 +91,13 @@ def test_pagepay_signs_exact_amount_and_callbacks(keys):
     assert biz['total_amount'] == '9999.99' and biz['product_code'] == 'FAST_INSTANT_TRADE_PAY'
     assert biz['subject'] == '游戏测试' and biz['out_trade_no'] == 'RJ123'
     assert params['notify_url'] == 'https://store.example/api/pay/notify'
+    assert params['return_url'] == 'https://store.example/?payment_return=1'
+    # Only the business parameters listed by the Vibe Pay page.pay document are sent.
+    assert set(biz) == {'out_trade_no', 'total_amount', 'subject', 'product_code', 'time_expire'}
+    assert re.fullmatch(r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d', biz['time_expire'])
+    expire = datetime.strptime(biz['time_expire'], '%Y-%m-%d %H:%M:%S').replace(tzinfo=timezone(timedelta(hours=8)))
+    # The absolute expiry follows the order's creation time, matching the local pending period.
+    assert expire.timestamp() == 1700000000 + 1800
 
 
 @pytest.mark.parametrize('value', ['NaN', 'Infinity', '-0.01', '0.001', None, 'bad'])
@@ -285,7 +295,54 @@ def test_demo_env_does_not_read_merchant_keys_or_reuse_public_domain(monkeypatch
     monkeypatch.setenv('RUOJING_PUBLIC_URL', 'https://production.example')
     config = PayConfig.from_env()
     assert config.mode == 'demo' and config.public_url == '' and config.private_key == ''
-    assert Alipay(config).ready
+    assert DemoPay().ready
+    # The verified provider has no demo branch: without keys it is never ready, whatever the mode says.
+    assert not Alipay(replace(config, mode='sandbox')).ready
+    assert not Alipay(config).ready
+
+
+def sandbox_document(keys, tmp_path, **patch):
+    """Mirror the bare base64 layout written by the official Alipay AI Pay CLI."""
+    config, merchant, alipay = keys
+    data = dict(appIds=[dict(appId=config.app_id, appPrivateKey=base64.b64encode(merchant.private_bytes(
+        serialization.Encoding.DER, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())).decode(),
+        alipayPublicKey=base64.b64encode(alipay.public_key().public_bytes(
+            serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)).decode())],
+        sandboxAccounts=dict(partner=dict(userId=config.seller_id), user=dict(email='buyer@example.com')))
+    for target, value in patch.items():
+        data['appIds'][0][target] = value
+    path = tmp_path / '.alipay-sandbox.json'
+    path.write_text(json.dumps(data), encoding='utf-8')
+    return path
+
+
+def test_official_sandbox_file_loads_bare_base64_keys_and_stays_sandbox(root, keys, tmp_path, monkeypatch):
+    monkeypatch.setenv('RUOJING_PAY_MODE', 'sandbox')
+    monkeypatch.setenv('RUOJING_PUBLIC_URL', 'https://store.example')
+    monkeypatch.setenv('RUOJING_SANDBOX_CONFIG', str(sandbox_document(keys, tmp_path)))
+    provider = Alipay(PayConfig.from_env())
+    assert provider.ready and provider.config.mode == 'sandbox' and provider.config.seller_id == keys[0].seller_id
+    assert urlsplit(provider.checkout_url(dict(id='RJ1', title='游戏', price_cents=990, created=1.0))).hostname == (
+        'openapi-sandbox.dl.alipaydev.com')
+    monkeypatch.setenv('RUOJING_PAY_MODE', 'production')
+    with pytest.raises(PaymentError, match='只能用于 sandbox'):
+        PayConfig.from_env()
+    for broken in (sandbox_document(keys, tmp_path, alipayPublicKey=''), tmp_path / 'missing.json'):
+        monkeypatch.setenv('RUOJING_SANDBOX_CONFIG', str(broken))
+        with pytest.raises(PaymentError, match='沙箱配置文件无效'):
+            PayConfig.from_sandbox_file(broken)
+
+
+def test_key_formats_and_public_url_rules_follow_environment(keys):
+    config, merchant, _ = keys
+    pkcs1 = merchant.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
+                                   serialization.NoEncryption()).decode()
+    assert Alipay(replace(config, private_key=pkcs1)).ready
+    assert Alipay(replace(config, private_key='not a key')).issue
+    for url in ('http://store.example', 'https://user@store.example', 'https://store.example/shop', 'https://store.example?x=1'):
+        assert 'HTTPS' in Alipay(replace(config, public_url=url)).issue
+    local = replace(config, public_url='http://127.0.0.1:8080')
+    assert Alipay(local).ready and not Alipay(replace(local, mode='production')).ready
 
 
 def test_local_demo_cannot_be_completed_from_remote_address(root):
@@ -345,7 +402,8 @@ def test_store_export_is_independent_and_contains_only_publishable_snapshot(tmp_
         destination = tmp_path / 'store'
         with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
             names = set(archive.namelist())
-            assert {'game/full/index.html','game/full/src/main.js','game/trial/index.html','payments/alipay.py','README.md',
+            assert {'game/full/index.html','game/full/src/main.js','game/trial/index.html','payments/alipay.py',
+                    'payments/manage.py','README.md',
                     'game/full/data/levels.json','game/full/vendor/library/build/runtime.js'} <= names
             assert 'game/full/trial/index.html' not in names
             assert not any(b'TOP SECRET' in archive.read(name) for name in names)
@@ -358,3 +416,155 @@ def test_store_export_is_independent_and_contains_only_publishable_snapshot(tmp_
             assert http.post('/api/orders/' + order['id'] + '/demo-complete').status_code == 200
             assert http.get('/game/index.html').status_code == 200
             assert http.get('/trial/index.html').text == '<h1>FREE TRIAL</h1>'
+
+
+def test_refund_and_royalty_notifications_never_grant_or_restore_access(root, keys):
+    with client(root, keys[0]) as http:
+        order = checkout(http)['order']
+        event = dict(out_biz_no='HZRF001', gmt_refund='2026-12-07 10:00:00', refund_fee='9.90')
+        # A refund or royalty notification still says TRADE_SUCCESS; it is not a new payment.
+        assert http.post('/api/pay/notify', data=notification(keys, order, **event)).text == 'success'
+        assert not http.get('/api/store').json()['entitled']
+        assert http.post('/api/pay/notify', data=notification(keys, order)).text == 'success'
+        assert http.get('/api/store').json()['entitled']
+        assert http.post('/api/pay/notify', data=notification(keys, order, trade_status='TRADE_CLOSED', **event)).text == 'success'
+        state = http.get('/api/store').json()
+        assert not state['entitled'] and state['order']['status'] == 'closed'
+        assert http.post('/api/pay/notify', data=notification(keys, order)).text == 'success'
+        assert not http.get('/api/store').json()['entitled']
+
+
+def test_new_order_waits_for_the_alipay_verdict_on_the_expired_one(root, keys):
+    with client(root, keys[0]) as http:
+        pending = checkout(http)['order']
+        provider, calls, closed = http.app.state.provider, [], []
+        answer = {}
+        async def query(order):
+            calls.append(order['id'])
+            return provider.decode_response(signed_response(keys, answer), 'alipay.trade.query')
+        async def close(order):
+            closed.append(order['id'])
+            return dict(out_trade_no=order['id'], trade_status='TRADE_CLOSED')
+        provider.query, provider.close = query, close
+        # A pending order inside its payment window is reused without contacting Alipay.
+        assert http.post('/api/checkout').json()['order']['id'] == pending['id'] and not calls
+        def age(oid):
+            with http.app.state.orders.connect() as db:
+                db.execute('UPDATE orders SET created=? WHERE id=?', (time.time() - 1900, oid))
+        answer.clear(), answer.update(code='40004', sub_code='ACQ.TRADE_NOT_EXIST')
+        age(pending['id'])
+        never_opened = http.post('/api/checkout').json()
+        assert never_opened['order']['id'] != pending['id'] and not closed
+        assert http.app.state.orders.get(pending['id'])['status'] == 'closed'
+        waiting = never_opened['order']
+        answer.clear(), answer.update(code='10000', out_trade_no=waiting['id'], total_amount='9.90', trade_status='WAIT_BUYER_PAY', trade_no='T1')
+        age(waiting['id'])
+        unpaid = http.post('/api/checkout').json()
+        assert unpaid['order']['id'] != waiting['id'] and closed == [waiting['id']]
+        assert urlsplit(unpaid['checkout_url']).path.endswith('gateway.do')
+        paid = unpaid['order']
+        answer.clear(), answer.update(code='10000', out_trade_no=paid['id'], total_amount='9.90', trade_status='TRADE_SUCCESS', trade_no='T2')
+        age(paid['id'])
+        settled = http.post('/api/checkout').json()
+        assert settled['order']['id'] == paid['id'] and settled['order']['status'] == 'paid'
+        assert settled['checkout_url'] is None and closed == [waiting['id']]
+        assert http.get('/game/index.html').status_code == 200
+
+
+def test_operator_refund_and_close_commands_are_bounded_and_idempotent(root, keys, monkeypatch, capsys):
+    config = keys[0]
+    for name in ('RUOJING_PAY_MODE', 'RUOJING_PUBLIC_URL', 'ALIPAY_APP_ID', 'ALIPAY_SELLER_ID'):
+        monkeypatch.setenv(name, {'RUOJING_PAY_MODE': 'sandbox', 'RUOJING_PUBLIC_URL': 'https://store.example',
+                                  'ALIPAY_APP_ID': config.app_id, 'ALIPAY_SELLER_ID': config.seller_id}[name])
+    for name in ('RUOJING_SANDBOX_CONFIG', 'ALIPAY_PRIVATE_KEY_FILE', 'ALIPAY_PUBLIC_KEY_FILE'):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv('ALIPAY_PRIVATE_KEY', config.private_key.replace('\n', '\\n'))
+    monkeypatch.setenv('ALIPAY_PUBLIC_KEY', config.alipay_public_key.replace('\n', '\\n'))
+    monkeypatch.setenv('RUOJING_ORDERS_DIR', str(root / 'data'))
+    from ruojing.payments import manage
+    calls, answer = [], {}
+    class FakeAlipay:
+        def require_ready(self):
+            pass
+        async def refund(self, order, request, amount):
+            calls.append(('refund', request, amount))
+            return dict(code='10000', fund_change=answer['fund_change'])
+        async def refund_query(self, order, request):
+            calls.append(('refund-query', request))
+            return dict(code='10000', refund_status=answer['refund_status'])
+        async def query(self, order):
+            return dict(out_trade_no=order['id'], total_amount='9.90', trade_status='WAIT_BUYER_PAY', trade_no='T5')
+        async def close(self, order):
+            calls.append(('close', order['id']))
+            return dict(out_trade_no=order['id'], trade_status='TRADE_CLOSED')
+    monkeypatch.setattr(manage, 'Alipay', lambda config: FakeAlipay())
+    def run(*argv):
+        code = manage.main(['--root', str(root), *argv])
+        return code, json.loads(capsys.readouterr().out)
+    with client(root, config) as http:
+        paid = checkout(http)['order']
+        assert http.post('/api/pay/notify', data=notification(keys, paid)).text == 'success'
+        orders = http.app.state.orders
+        waiting = orders.checkout(orders.session()[0])[0]
+    assert run('orders')[1]['result'][0]['id'] in {paid['id'], waiting['id']}
+    # An accepted request without fund change stays pending; retrying reuses the same refund number.
+    answer.update(fund_change='N')
+    code, first = run('refund', paid['id'])
+    assert code == 0 and first['result']['status'] == 'pending' and calls[-1][2] == 990
+    assert run('refund', paid['id'])[1]['result']['request'] == first['result']['request']
+    assert len(calls) == 2 and orders.get(paid['id'])['status'] == 'paid'
+    answer.update(fund_change='Y', refund_status='REFUND_SUCCESS')
+    code, settled = run('refund-query', paid['id'], first['result']['request'])
+    assert code == 0 and settled['result'][0]['status'] == 'success'
+    assert orders.get(paid['id'])['status'] == 'closed'
+    assert run('refund', paid['id'])[0] == 1
+    # Partial refunds keep access until the whole price has been returned.
+    order = orders.checkout(orders.session()[0])[0]
+    orders.apply(dict(out_trade_no=order['id'], trade_status='TRADE_SUCCESS', total_amount='9.90', trade_no='T9'))
+    assert run('refund', order['id'], '--amount', '4.00')[0] == 0
+    assert orders.get(order['id'])['status'] == 'paid'
+    assert run('refund', order['id'], '--amount', '6.00')[0] == 1
+    assert run('refund', order['id'], '--amount', '5.90')[0] == 0
+    assert orders.get(order['id'])['status'] == 'closed'
+    code, result = run('close', waiting['id'])
+    assert code == 0 and result['result']['status'] == 'closed' and calls[-1] == ('close', waiting['id'])
+    assert run('close', order['id'])[1]['result']['status'] == 'closed' and calls[-1] == ('close', waiting['id'])
+
+
+def test_page_execute_form_pkcs1_sandbox_and_notify_id_idempotency(root, keys, tmp_path):
+    config, merchant, alipay = keys
+    pkcs1_der = base64.b64encode(merchant.private_bytes(
+        serialization.Encoding.DER, serialization.PrivateFormat.TraditionalOpenSSL, serialization.NoEncryption()
+    )).decode()
+    pkcs8_der = base64.b64encode(merchant.private_bytes(
+        serialization.Encoding.DER, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    )).decode()
+    pub_der = base64.b64encode(alipay.public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+    )).decode()
+    sandbox_file = tmp_path / '.alipay-sandbox.json'
+    sandbox_file.write_text(json.dumps(dict(
+        appIds=[dict(appId=config.app_id, appPrivateKey=pkcs8_der, appPrivatePkcsKey=pkcs1_der, alipayPublicKey=pub_der)],
+        sandboxAccounts=dict(partner=dict(userId=config.seller_id), user=dict(email='buyer@example.com')),
+    )), encoding='utf-8')
+    local_cfg = PayConfig.from_sandbox_file(sandbox_file, public_url='http://127.0.0.1:8080')
+    assert local_cfg.private_key == pkcs1_der
+    provider = Alipay(local_cfg)
+    assert provider.ready
+    order = dict(id='RJFORM1', title='表单测试', price_cents=990, created=1700000000.0)
+    params = provider.page_pay_params(order)
+    assert 'notify_url' not in params
+    assert params['return_url'] == 'http://127.0.0.1:8080/?payment_return=1'
+    form_html = provider.page_execute(order)
+    assert '<form name="punchout_form" method="post"' in form_html
+    assert 'name="biz_content"' in form_html
+    with client(root, config) as http:
+        res = checkout(http)
+        assert '<form name="punchout_form" method="post"' in res['payment_html']
+        bad = dict(notification(keys, res['order']), sign='AAAA')
+        rejected = http.post('/api/pay/notify', data=bad)
+        assert rejected.status_code == 400 and rejected.text == 'fail'
+        payload = notification(keys, res['order'], notify_id='NID-2026-001')
+        assert http.post('/api/pay/notify', data=payload).text == 'success'
+        assert http.post('/api/pay/notify', data=payload).text == 'success'
+        assert http.get('/api/store').json()['entitled']

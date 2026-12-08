@@ -4,9 +4,7 @@ The experts only ever write files; validation and builds go through the adapter 
 problems the same way (a log plus ok/failed) and the QA loop can work engine-agnostically."""
 import asyncio
 import concurrent.futures
-import os
 import re
-import signal
 import subprocess
 import sys
 from dataclasses import asdict, dataclass, field
@@ -14,6 +12,7 @@ from pathlib import Path
 
 from ..operations import OperationError
 from ..process_env import child_environment
+from ..sandbox import kill_tree, start_process
 from .capabilities import export_targets, verification_label
 
 
@@ -70,8 +69,10 @@ class EngineUnavailable(OperationError):
 
 
 async def run_process(args: list[str] | str, cwd: Path | None = None, timeout: float = 600,
-                      env: dict | None = None, input: bytes | None = None) -> tuple[int, str]:
+                      env: dict | None = None, input: bytes | None = None, *, detach: bool = False,
+                      restricted: str | None = None, sandbox_root: Path | None = None) -> tuple[int, str]:
     """Run a child process, merging stdout/stderr; kill the whole tree on timeout or cancellation."""
+    policy = dict(detach=detach, restricted=restricted, sandbox_root=sandbox_root)
     if sys.platform == "win32" and isinstance(asyncio.get_running_loop(), asyncio.SelectorEventLoop):
         # Uvicorn's Windows reload loop cannot spawn processes. Keep its policy for the web
         # server and create a private I/O completion port in a worker for this invocation.
@@ -79,7 +80,7 @@ async def run_process(args: list[str] | str, cwd: Path | None = None, timeout: f
 
         def worker():
             with asyncio.Runner(loop_factory=asyncio.ProactorEventLoop) as runner:
-                return runner.run(_run_process(args, cwd, timeout, env, input, cancel))
+                return runner.run(_run_process(args, cwd, timeout, env, input, cancel, **policy))
 
         job = asyncio.create_task(asyncio.to_thread(worker))
         try:
@@ -94,10 +95,10 @@ async def run_process(args: list[str] | str, cwd: Path | None = None, timeout: f
                 except asyncio.CancelledError:
                     continue
             raise
-    return await _run_process(args, cwd, timeout, env, input)
+    return await _run_process(args, cwd, timeout, env, input, **policy)
 
 
-async def _run_process(args, cwd, timeout, env, input, cancel=None):
+async def _run_process(args, cwd, timeout, env, input, cancel=None, **policy):
     if cancel is not None and cancel.cancelled():
         raise asyncio.CancelledError
     kwargs = {}
@@ -106,12 +107,13 @@ async def _run_process(args, cwd, timeout, env, input, cancel=None):
     else:
         kwargs["start_new_session"] = True
     # 字符串按原样交给系统 Shell：Windows 上列表参数会被重新转义，命令里的双引号到 cmd.exe 就坏了。
-    spawn, args = (asyncio.create_subprocess_shell, [args]) if isinstance(args, str) else (asyncio.create_subprocess_exec, args)
-    process = await spawn(
-        *args, cwd=str(cwd) if cwd else None, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+    shell = isinstance(args, str)
+    process = await start_process(
+        *([args] if shell else args), shell=shell, cwd=str(cwd) if cwd else None,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
         stdin=asyncio.subprocess.PIPE if input is not None else asyncio.subprocess.DEVNULL,
         # env 中值为 None 的键会从子进程环境里移除（例如 ELECTRON_RUN_AS_NODE 会让 Electron 应用退化成 Node）
-        env=child_environment(env), **kwargs)
+        env=child_environment(env), **policy, **kwargs)
     # Deliver even an early cross-thread cancellation after the PID is available.
     if cancel is not None:
         task = asyncio.current_task()
@@ -125,7 +127,7 @@ async def _run_process(args, cwd, timeout, env, input, cancel=None):
         out, _ = await asyncio.wait_for(process.communicate(input), timeout)
         return process.returncode, out.decode("utf-8", "replace")
     except (asyncio.TimeoutError, asyncio.CancelledError) as error:
-        _kill_tree(process.pid)
+        await kill_tree(process)
         await process.wait()
         if isinstance(error, asyncio.CancelledError):
             raise
@@ -134,17 +136,6 @@ async def _run_process(args, cwd, timeout, env, input, cancel=None):
         if cancel is not None:
             cancellation.remove_done_callback(cancel_process)
             cancellation.cancel()
-
-
-def _kill_tree(pid: int) -> None:
-    try:
-        if sys.platform == "win32":
-            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, env=child_environment())
-        else:
-            os.killpg(pid, signal.SIGKILL)
-    except (OSError, ProcessLookupError):
-        pass
-
 
 class Engine:
     id = "base"

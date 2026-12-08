@@ -23,12 +23,13 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from websockets.asyncio.client import connect
 from websockets.exceptions import WebSocketException
 
-from .engines.base import _kill_tree
 from .preview import game_content_type
 from .process_env import child_environment
+from .sandbox import kill_tree, start_process, stop_job
 from .storage import safe_join
 from .playtest_diagnostics import PerformanceProbe, tracked_profile
 from .game_capture import blank_canvas, burst_pixel_change, compose_burst
+from .visual_temporal import TemporalRecorder
 
 Area = Literal["start", "controls", "progress", "ending", "restart", "layout", "feedback"]
 CORE_AREAS = {"start", "controls", "progress", "ending", "restart"}
@@ -120,6 +121,12 @@ class VisualSetup(BaseModel):
     time_ms: int = Field(ge=0, le=3600000, description="项目模拟/动画时间点，毫秒")
 
 
+class RecordOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fps: int = Field(8, ge=1, le=10, description="每秒最多保存的录制帧数；画面不变时不重复保存")
+    max_seconds: int = Field(20, ge=1, le=20, description="从第一步操作开始最多录制的秒数，超出部分不录")
+
+
 class PlayScenario(BaseModel):
     model_config = ConfigDict(extra="forbid")
     max_step_ms: ClassVar[int] = 60000
@@ -132,6 +139,7 @@ class PlayScenario(BaseModel):
     width: int | None = Field(None, ge=320, le=1920, description="可选视口宽度；默认桌面1440、手机390")
     height: int | None = Field(None, ge=320, le=1200, description="可选视口高度；默认桌面900、手机844")
     visual_setup: VisualSetup | None = Field(None, description="仅供支持 __ruojingVisualCheckpoint 的可控项目固定场景/状态/镜头/时点；需 seed，不可用作真实操作验收证据")
+    record: RecordOptions | None = Field(None, description="可选：录制操作过程的画面变化与帧时间，供 review_playtest(mode=temporal) 检查闪烁、跳变、卡顿和过渡；不录则留空")
 
     @model_validator(mode="after")
     def bounded(self):
@@ -183,6 +191,8 @@ def scenario_key(scenario: dict | None) -> str:
         for key in ("seed", "width", "height", "visual_setup"):
             if normalized.get(key) is None:
                 normalized.pop(key, None)
+        # Recording changes what is captured, not the scripted route, so it never forks scenario identity.
+        normalized.pop("record", None)
     return json.dumps(canonical(normalized), ensure_ascii=False, sort_keys=True)
 
 
@@ -321,6 +331,7 @@ class CDP:
         self.blocked = []
         self.origin = ""
         self.session = None
+        self.screencast_frame = None
         self.reader = asyncio.create_task(self._read())
 
     async def send(self, method, params=None, *, session=True):
@@ -357,6 +368,13 @@ class CDP:
                             future.set_exception(ValueError(message["error"].get("message", "浏览器操作失败")))
                         else:
                             future.set_result(message.get("result", {}))
+                elif message.get("method") == "Page.screencastFrame" and message.get("sessionId") == self.session:
+                    params = message["params"]
+                    self.sequence += 1
+                    await self.socket.send(json.dumps({"id": self.sequence, "sessionId": self.session,
+                        "method": "Page.screencastFrameAck", "params": {"sessionId": params["sessionId"]}}))
+                    if self.screencast_frame is not None:
+                        self.screencast_frame(params["data"])
                 elif message.get("method") == "Fetch.requestPaused":
                     params = message["params"]
                     url = params["request"]["url"]
@@ -653,6 +671,20 @@ def _spawn_options() -> dict:
     return {"start_new_session": True}
 
 
+async def _stop_browser(process):
+    if process is None:
+        return
+    try:
+        if process.returncode is None:
+            try:
+                await asyncio.wait_for(process.wait(), 3)
+            except TimeoutError:
+                await kill_tree(process)
+                await process.wait()
+    finally:
+        await stop_job(process)
+
+
 async def _debug_port(profile: Path, process, browser: str, log: Path) -> list[str]:
     """Wait for DevToolsActivePort, tolerating a launcher that hands off and exits first."""
     loop = asyncio.get_running_loop()
@@ -698,7 +730,9 @@ def _browser_start_error(browser: str, log: Path, code: int | None) -> str:
 
 
 async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: PlayScenario, *,
-                       allowed_files=None, first_screen_only=False, production=False, dependency_trace=None) -> dict:
+                       allowed_files=None, first_screen_only=False, production=False, dependency_trace=None,
+                       recording=None, initial_storage: dict[str, str] | None = None,
+                       reload_before: str | None = None) -> dict:
     steps = scenario.steps
     entry = safe_join(game_dir, scenario.entry).relative_to(game_dir.resolve()).as_posix()
     output.mkdir(parents=True, exist_ok=True)
@@ -709,9 +743,9 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
     with tracked_profile(result) as profile, game_server(game_dir, only_file=entry if scenario.standalone else None,
             allowed_files=allowed_files, dependency_trace=dependency_trace) as origin, (output / "browser.log").open("wb") as browser_log:
         try:
-            process = await asyncio.create_subprocess_exec(
+            process = await start_process(
                 *_launch_args(browser, profile, tuple(PROBE_ARGS)), stdout=asyncio.subprocess.DEVNULL, stderr=browser_log,
-                env=child_environment(), **_spawn_options())
+                env=child_environment(), keep_descendants=True, **_spawn_options())
             timeout = SCENARIO_TIMEOUT_SECONDS
             if isinstance(scenario, ReplayScenario):
                 # Slow 3D replays spend time loading WebGL and capturing frames in addition to the scripted waits.
@@ -722,6 +756,7 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                     cdp = CDP(socket, dependency_trace)
                     cdp.origin = origin
                     performance = PerformanceProbe(cdp)
+                    temporal = None
                     try:
                         target = await cdp.send("Target.createTarget", {"url": "about:blank"}, session=False)
                         session = await cdp.send("Target.attachToTarget", {"targetId": target["targetId"], "flatten": True}, session=False)
@@ -745,6 +780,13 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                         if production:
                             await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
                                 "source": Path(__file__).with_name("game_probe.js").read_text("utf-8")})
+                        storage_script = None
+                        if initial_storage:
+                            # Only fixed, trusted benchmark inputs can seed the isolated origin.
+                            source = (f"if (self === top && location.origin === {json.dumps(origin)}) "
+                                      f"for (const [key, value] of Object.entries({json.dumps(initial_storage)})) "
+                                      "localStorage.setItem(key, value);")
+                            storage_script = (await cdp.send("Page.addScriptToEvaluateOnNewDocument", {"source": source}))["identifier"]
                         if dependency_trace is not None:
                             result["capture_environment"]["dependency_trace"] = True
                             deadline = scenario_timeout.when()
@@ -756,12 +798,17 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                                 scenario_timeout.reschedule(deadline + time.monotonic() - sampling_started)
                         await cdp.send("Page.navigate", {"url": origin + "/" + quote(entry, safe="/")})
                         result["evaluated"] = True
-                        for _ in range(100):
-                            if await cdp.evaluate("document.readyState") == "complete" and await cdp.evaluate("location.origin") == origin:
-                                break
-                            await asyncio.sleep(0.1)
-                        else:
+                        async def wait_for_document(previous_origin=None):
+                            for _ in range(100):
+                                ready = await cdp.evaluate("document.readyState") == "complete"
+                                if ready and await cdp.evaluate("location.origin") == origin:
+                                    if previous_origin is None or await cdp.evaluate("performance.timeOrigin") != previous_origin:
+                                        return
+                                await asyncio.sleep(0.1)
                             raise ValueError("游戏页面未能完成加载")
+                        await wait_for_document()
+                        if storage_script:
+                            await cdp.send("Page.removeScriptToEvaluateOnNewDocument", {"identifier": storage_script})
                         async def wait_ready():
                             for _ in range(100):
                                 ready = await cdp.evaluate("document.fonts.status === 'loaded' && Array.from(document.images).every(i => i.complete && i.naturalWidth > 0) && window.__ruojingReady !== false")
@@ -854,12 +901,25 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                             steps = hint_steps(screen, scenario.device)
                         await capture("初始画面")
                         await observe_models()
+                        if recording is not None:
+                            await recording.start(cdp)
+                        elif getattr(scenario, "record", None) is not None:
+                            # Opt-in temporal recording shares the single screencast slot with trailers.
+                            temporal = TemporalRecorder(output, fps=scenario.record.fps,
+                                                        max_seconds=scenario.record.max_seconds)
+                            await temporal.start(cdp, started)
                         capture_indices = planned_captures(steps)
                         failed_assertion = False
                         for index, step in enumerate(steps):
                             entry = {"index": index, "action": step.model_dump()}
                             result["steps"].append(entry)
                             try:
+                                if step.label == reload_before:
+                                    previous_origin = await cdp.evaluate("performance.timeOrigin")
+                                    await cdp.send("Page.reload")
+                                    await wait_for_document(previous_origin)
+                                    await wait_ready()
+                                    entry["reloaded"] = True
                                 before_frame = None
                                 if production and step.burst and step.purpose == "core":
                                     elapsed = round((time.monotonic() - started) * 1000)
@@ -868,11 +928,15 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                                 if production:
                                     spec = step.expect.model_dump() if step.expect else None
                                     await cdp.evaluate("window.__rjProductionProbe.arm(" + json.dumps(spec) + ")")
+                                if temporal is not None:
+                                    temporal.step(index, step)
                                 await performance.interval(True)
                                 blocked = await perform(cdp, step)
                                 if not await settle_controls(cdp):
                                     result["control_settle_timeouts"] = result.get("control_settle_timeouts", 0) + 1
                                 after = await cdp.evaluate(OBSERVE)
+                                if temporal is not None:
+                                    temporal.step_done(index)
                                 await performance.interval(False)
                                 if production:
                                     entry["runtime"] = await cdp.evaluate("window.__rjProductionProbe.result()")
@@ -909,9 +973,22 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                                 await capture("操作失败：" + step.label, final=True, step_index=index)
                                 break
                         result["checks"].extend(await cdp.evaluate(SELF_TESTS))
+                        if recording is not None and not result["errors"] and all(c["passed"] for c in result["checks"]):
+                            await recording.finish(cdp)
                     finally:
                         if not scenario_timeout.expired():
                             scenario_timeout.reschedule(None)
+                        if temporal is not None:
+                            try:
+                                async with asyncio.timeout(5):
+                                    result["recording"] = await temporal.finish(cdp)
+                            except Exception as error:  # A failed recording never changes the gameplay verdict.
+                                temporal.error = temporal.error or "结束录制失败：" + str(error)[:200]
+                                result["recording"] = temporal.manifest()
+                            finally:
+                                if temporal.ticker is not None:
+                                    temporal.ticker.cancel()
+                        cdp.screencast_frame = None
                         try:
                             result["performance"] = await performance.finish()
                             if dependency_trace is not None:
@@ -932,12 +1009,7 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
         except ValueError as error:
             result["errors"].append(str(error) or "试玩超时")
         finally:
-            if process and process.returncode is None:
-                try:
-                    await asyncio.wait_for(process.wait(), 3)
-                except TimeoutError:
-                    _kill_tree(process.pid)
-                    await process.wait()
+            await _stop_browser(process)
     if burst := result.get("burst"):
         result["screenshots"].append(burst)
     if any(frame.get("blank_canvas") for frame in result["screenshots"]):
@@ -962,9 +1034,9 @@ async def probe_page(browser: str, url: str, *, local_only=False):
         process = None
         try:
             with log.open("wb") as browser_log:
-                process = await asyncio.create_subprocess_exec(
+                process = await start_process(
                     *_launch_args(browser, folder, tuple(PROBE_ARGS)), stdout=asyncio.subprocess.DEVNULL,
-                    stderr=browser_log, env=child_environment(), **_spawn_options())
+                    stderr=browser_log, env=child_environment(), keep_descendants=True, **_spawn_options())
                 lines = await _debug_port(profile, process, browser, log)
                 parts = urlsplit(url)
                 async with connect(f"ws://127.0.0.1:{int(lines[0])}{lines[1]}", max_size=16_000_000, proxy=None) as socket:
@@ -986,12 +1058,7 @@ async def probe_page(browser: str, url: str, *, local_only=False):
                             await cdp.send("Browser.close", session=False)
                         await cdp.close()
         finally:
-            if process and process.returncode is None:
-                try:
-                    await asyncio.wait_for(process.wait(), 3)
-                except TimeoutError:
-                    _kill_tree(process.pid)
-                    await process.wait()
+            await _stop_browser(process)
 
 
 async def probe_document(browser: str, url: str, seconds: float = 6) -> tuple[str, str]:

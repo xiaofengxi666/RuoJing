@@ -86,7 +86,7 @@ try {
   }
   const reloadCanvas = async () => {
     const before = await evaluate('performance.timeOrigin')
-    await send('Page.reload')
+    await browser.reload()
     await waitFor(`performance.timeOrigin !== ${before} && !!document.querySelector('.cv-stage')`, 'reloaded canvas mounted')
   }
   const selectProject = async pid => {
@@ -194,7 +194,7 @@ try {
   const failedIdea = '失败后保留的宝石收集游戏请求'
   await fill('[aria-label="游戏创意"]', failedIdea)
   await evaluate(`(() => { const real=fetch.bind(window); let once=true; window.fetch=async(input,init)=>{
-    if(once && init?.method==='POST' && new URL(input instanceof Request?input.url:input,location.href).pathname==='/api/projects') {
+    if(once && (init?.method ?? input.method)==='POST' && new URL(input instanceof Request?input.url:input,location.href).pathname==='/api/projects') {
       once=false;return new Response(JSON.stringify({detail:'Isolated project creation failure'}),{status:503,headers:{'Content-Type':'application/json'}})
     } return real(input,init)
   } })()`)
@@ -202,7 +202,7 @@ try {
   await clickReady('[aria-label="开始制作"]')
   await waitFor(`document.querySelector('.creation-recovery')?.textContent.includes('Isolated project creation failure') && !document.querySelector('.creation-recovery .primary').disabled`, 'failed request preserved')
   assert.equal((await call('GET', '/api/projects')).length, beforeFailure)
-  await send('Page.reload')
+  await browser.reload()
   await waitFor(`document.querySelector('[aria-label="游戏创意"]')?.value === ${JSON.stringify(failedIdea)} && !!document.querySelector('.creation-recovery')`, 'draft and request survive reload')
   await retry()
   await waitFor(`!!document.querySelector('#project-tab-team') && !document.querySelector('.creation-recovery')`, 'creation recovered')
@@ -255,7 +255,7 @@ try {
   assert.ok(await evaluate(`document.documentElement.scrollWidth <= innerWidth + 1`))
   await screenshot(path.join(output, '03-recovery-mobile.png'))
   await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1050, deviceScaleFactor: 1, mobile: false })
-  await send('Page.reload')
+  await browser.reload()
   await waitFor(`!!document.querySelector('.creation-recovery') && !!document.querySelector('#project-tab-team')`, 'durable attachment recovery')
   await evaluate(`(() => { const real=fetch.bind(window); window.fetch=async(input,init)=>{
     const response=await real(input,init);
@@ -274,7 +274,7 @@ try {
   mark('Partial upload recovery keeps the original project and local File bytes across reload, uploading only the unfinished attachment')
 
   await evaluate(`Object.keys(sessionStorage).filter(key=>key.startsWith('ruojing.pendingRun.v1:')).forEach(key=>sessionStorage.removeItem(key));localStorage.setItem('ruojing.homeDraft','另一份正在编辑的新想法')`)
-  await send('Page.reload')
+  await browser.reload()
   await waitFor(`!!document.querySelector('.creation-recovery') && !!document.querySelector('#project-tab-team')`, 'request restored after session identity loss')
   await retry()
   // Retrying hides the recovery banner before the server has acknowledged the original run.

@@ -1830,6 +1830,21 @@ select option {
   background: var(--surface);
 }
 
+.confirm-dialog {
+  width: min(480px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  margin: auto;
+  padding: 0;
+  color: var(--text);
+  overflow: hidden;
+  animation-name: fadeIn;
+}
+.confirm-dialog::backdrop {
+  background: rgba(21, 21, 21, 0.55);
+  backdrop-filter: blur(4px);
+}
+.confirm-dialog .modal-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+
 .engine-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));

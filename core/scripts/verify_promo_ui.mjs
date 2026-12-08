@@ -41,9 +41,10 @@ try {
     if (server.exitCode !== null) throw Error(log)
     await sleep(150)
   }
-  browser = await openBrowser({ executable: process.argv[2] || process.env.RUOJING_BROWSER,
+  const executable = process.argv[2] || process.env.RUOJING_BROWSER
+  browser = await openBrowser({ executable,
     profile: path.join(output, 'browser'), width: 1440, height: 1000 })
-  const { send, evaluate, waitFor, click } = browser
+  let { send, evaluate, waitFor, click } = browser
   const clickText = async (text, scope = 'document') => {
     await evaluate(`(() => { const button=[...${scope}.querySelectorAll('button')].find(el=>el.textContent.trim()===${JSON.stringify(text)}&&el.getClientRects().length); if(!button)throw Error('Missing button: '+${JSON.stringify(text)}); document.querySelector('[data-verify-click]')?.removeAttribute('data-verify-click'); button.setAttribute('data-verify-click','true'); })()`)
     await click('[data-verify-click]')
@@ -59,7 +60,7 @@ try {
   const project = await json('/api/examples/fog-tide/remix', 'POST')
   await evaluate(`sessionStorage.setItem(${JSON.stringify('ruojing.session:' + base)},${JSON.stringify(token)});
     localStorage.setItem('ruojing.view','project');localStorage.setItem('ruojing.lastProject',${JSON.stringify(project.id)});localStorage.setItem('ruojing.tab','play')`)
-  await send('Page.reload')
+  await browser.reload()
   await waitFor('!!document.querySelector(".play-frame")?.src', '打开复制的项目', 20000)
 
   await clickText('发布作品')
@@ -114,8 +115,7 @@ try {
   mark('界面导出的部署包包含 1200×630 封面，并写入版本清单和校验值')
 
   await click('button[aria-label="关闭弹窗"]')
-  await evaluate('localStorage.setItem("ruojing.view","projects")')
-  await send('Page.reload')
+  await send('Page.navigate', { url: base + '/#/projects' })
   await waitFor('!!document.querySelector(".projects-page .project-card")')
   await clickText('导出作品画廊')
   await click(`input[aria-label=${JSON.stringify('收录：' + project.name)}]`)
@@ -139,8 +139,12 @@ try {
   await new Promise(resolve => siteServer.listen(0, '127.0.0.1', resolve))
   const siteUrl = `http://127.0.0.1:${siteServer.address().port}/`
   // 停掉创作后台，确认站点独立可用。
-  await send('Page.navigate', { url: 'about:blank' })
+  const creatorErrors = [...browser.errors, ...browser.consoleErrors]
+  await browser.close()
+  browser = null
   await new Promise(resolve => { server.once('exit', resolve); server.kill() })
+  browser = await openBrowser({ executable, profile: path.join(output, 'site-browser') })
+  ;({ send, evaluate, waitFor, click } = browser)
   await send('Page.navigate', { url: siteUrl })
   await waitFor(loaded('.poster img'), '落地页封面', 10000)
   assert.equal(await evaluate('document.querySelector(".game iframe").hasAttribute("src")'), false)
@@ -153,7 +157,7 @@ try {
   mark('关闭创作后台后，部署站点先显示封面，点击后才加载游戏并把焦点交给游戏')
 
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
-  await send('Page.reload')
+  await browser.reload()
   await waitFor(loaded('.poster img'), '手机落地页封面')
   assert.equal(await evaluate('document.documentElement.scrollWidth <= 390'), true)
   await browser.screenshot(path.join(output, 'site-cover-mobile.png'))
@@ -161,6 +165,7 @@ try {
   await waitFor('typeof document.querySelector(".game iframe").contentWindow.__ruojingInspect === "function"', '手机触屏开始', 15000)
   mark('390px 落地页封面无横向溢出，触屏点击封面可开始')
 
+  assert.deepEqual(creatorErrors, [])
   assert.deepEqual(browser.errors, [])
   assert.deepEqual(browser.consoleErrors, [])
   await writeFile(path.join(output, 'report.json'), JSON.stringify({ ok: true, checks,

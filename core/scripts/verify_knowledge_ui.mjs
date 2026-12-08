@@ -53,7 +53,7 @@ try {
 
   await send('Page.navigate', { url: base })
   await waitFor('document.readyState === "complete"')
-  await evaluate(`sessionStorage.setItem(${JSON.stringify('ruojing.session:' + base)},${JSON.stringify(token)});localStorage.setItem('ruojing.view','settings');localStorage.setItem('ruojing.settingsTab','knowledge')`)
+  await evaluate(`sessionStorage.setItem(${JSON.stringify('ruojing.session:' + base)},${JSON.stringify(token)});history.replaceState(history.state, '', '#/settings/knowledge')`)
   await send('Page.reload')
   await waitFor('document.querySelectorAll(".knowledge-card").length === 4')
   const card = title => `[...document.querySelectorAll('.knowledge-card')].find(el => el.innerText.includes(${JSON.stringify(title)}))?.querySelector('.knowledge-meta')?.innerText ?? ''`
@@ -155,10 +155,8 @@ try {
   await evaluate(`document.querySelector('.knowledge-sources').scrollIntoView({block:'start'})`)
   await browser.screenshot(path.join(output, 'knowledge-sources-conflict.png'))
   const confirmClick = async (selector, label) => {
-    const pending = clickText(selector, label)
-    await sleep(150)
-    await send('Page.handleJavaScriptDialog', { accept: true })
-    await pending
+    await clickText(selector, label)
+    await browser.confirm()
   }
   await confirmClick('.knowledge-source-issue button', '采用源文件')
   await waitFor('!document.querySelector(".knowledge-source-controls button").disabled && !document.querySelector(".knowledge-source-issue")')
@@ -317,7 +315,7 @@ try {
   await clickText('.modal-header button', '')
   mark('duplicate views collapse and expand; topic filtering, multiple provenance and internal/external citation states are visible')
 
-  await evaluate(`localStorage.setItem('ruojing.view','project');localStorage.setItem('ruojing.tab','team');localStorage.setItem('ruojing.lastProject',${JSON.stringify(manifest.project_id)})`)
+  await evaluate(`history.replaceState(history.state, '', ${JSON.stringify('#/projects/' + manifest.project_id + '/team')})`)
   await send('Page.reload')
   // WebSocket 连上时面板会重新拉取运行详情（connection.restored），先等详情稳定再断言。
   const opened = `(() => { const el = document.querySelector('details.run-context'); if (!el) return ''; el.open = true; return el.innerText })()`

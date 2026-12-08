@@ -1,5 +1,5 @@
-import type { CreationRequest } from './components/HomePage'
-import type { DraftAttachment } from './components/ComposerAttachments'
+import type { CreationRequest } from './components/home/HomePage'
+import type { DraftAttachment } from './components/team/ComposerAttachments'
 import type { AttachmentRef, Project, Run } from './types.ts'
 
 export type CreationRunBody = Omit<CreationRequest, 'engine' | 'dimension' | 'attachments'> & { attachments: AttachmentRef[] }

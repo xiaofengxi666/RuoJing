@@ -163,8 +163,13 @@ def parse_summary_output(text: str) -> dict[str, str]:
     return {key: parsed[key].strip() for key in SUMMARY_FIELDS}
 
 
+_LOCAL_KEYS = ("_tool_outcome", "_images")
+
+
 def _model_message(message: dict) -> dict:
-    return {k: v for k, v in message.items() if k != "_tool_outcome"} if "_tool_outcome" in message else message
+    # _images holds native image references attached only by the agent's own request path.
+    return ({k: v for k, v in message.items() if k not in _LOCAL_KEYS}
+            if any(k in message for k in _LOCAL_KEYS) else message)
 
 
 def model_messages(messages: list[dict]) -> list[dict]:

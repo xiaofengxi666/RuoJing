@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buildTextExpectation, formatRecordedEvent, summarizeStateDiff } from '../src/playtest-recorder-utils.ts'
-import { checkpointStatus } from '../src/run-champion.ts'
+import { checkpointChecks, checkpointStatus } from '../src/run-champion.ts'
 
 test('recorder helpers summarize state diffs, format actions, and construct text assertions', () => {
   assert.equal(
@@ -32,4 +32,13 @@ test('champion checkpoint status maps promoted, critical regression, regression,
   assert.equal(checkpointStatus({ promoted: false, regressed: true, critical_regression: true }), '触发回退退化')
   assert.equal(checkpointStatus({ promoted: false, regressed: true, critical_regression: false }), '质量退化')
   assert.equal(checkpointStatus({ promoted: false, regressed: false, critical_regression: false }), '未超越最佳')
+  assert.equal(checkpointStatus({ promoted: false, regressed: false, critical_regression: false,
+    metrics: { evaluated: false } }), '待补验收证据')
+})
+
+test('champion checks distinguish a missing replay from a confirmed failure', () => {
+  assert.equal(checkpointChecks({ engine_ok: false, baselines_ok: false, coverage: {
+    scope_hash: 'scope', contract_hash: 'contract', engine: { validate: 'passed', run: 'failed' },
+    baselines: { restart: 'unverified' }, criteria: {},
+  } }), '引擎失败 · 基线待验证')
 })

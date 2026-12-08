@@ -14,10 +14,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from websockets.asyncio.client import connect
 from ruojing.config import Settings
-from ruojing.engines.base import _kill_tree
 from ruojing.engines.web import WebEngine
 from ruojing.playtest_diagnostics import tracked_profile
-from ruojing.playtesting import CDP, PlayStep, _debug_port, _launch_args, _spawn_options, game_server, perform
+from ruojing.playtesting import CDP, PlayStep, _debug_port, _launch_args, _spawn_options, _stop_browser, game_server, perform
+from ruojing.process_env import child_environment
+from ruojing.sandbox import start_process
 
 
 @contextlib.asynccontextmanager
@@ -26,8 +27,8 @@ async def launched(browser, output, cleanup):
     with tracked_profile(cleanup) as profile, (output / 'browser.log').open('wb') as log:
         try:
             started = time.perf_counter()
-            process = await asyncio.create_subprocess_exec(*_launch_args(browser, profile),
-                stdout=asyncio.subprocess.DEVNULL, stderr=log, **_spawn_options())
+            process = await start_process(*_launch_args(browser, profile), stdout=asyncio.subprocess.DEVNULL,
+                stderr=log, env=child_environment(), keep_descendants=True, **_spawn_options())
             port = await _debug_port(Path(profile), process, browser, output / 'browser.log')
             endpoint = f'ws://127.0.0.1:{port[0]}{port[1]}'
             async with connect(endpoint, proxy=None) as socket:
@@ -41,12 +42,7 @@ async def launched(browser, output, cleanup):
                         await control.send('Browser.close', session=False)
                     await control.close()
         finally:
-            if process and process.returncode is None:
-                try:
-                    await asyncio.wait_for(process.wait(), 3)
-                except TimeoutError:
-                    _kill_tree(process.pid)
-                    await process.wait()
+            await _stop_browser(process)
 
 
 async def case(endpoint, origin, version, output):

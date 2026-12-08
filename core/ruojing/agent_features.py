@@ -13,6 +13,7 @@ class AgentFeature:
 
 
 AGENT_FEATURES = {
+    "execution_plan": AgentFeature(False, "实验", "单智能体为跨模块需求维护步骤，比较独立试玩断言、耗时和返工"),
     "on_demand_tools": AgentFeature(False, "实验", "可在相同任务、模型和预算下比较工具发现轮数、总输入与交付", dsl_comparison=True),
     "auto_direct_web": AgentFeature(False, "实验", "已有三轮真实配对，预算暂停和缺少规范使结论不完整"),
     "producer_handoff_review": AgentFeature(False, "实验", "对照跨岗位交接的问题发现时间、返工任务数和额外 Token"),
@@ -25,7 +26,9 @@ AGENT_FEATURES = {
     "web_wrap_up_limits": AgentFeature(True, "实验", "11-20 固定版本开启组 6/6 交付，6 次均未触发收尾提醒，节省量未知"),
     "reuse_regression_playtests": AgentFeature(True, "实验", "复用同一运行中清单、工程版本、场景和产物一致的自动回归试玩，可配对比较浏览器执行次数"),
     "status_line": AgentFeature(False, "实验", "每步工具结果末尾附一行步数、上下文、用量、预算与耗时，只陈述事实。可配对比较预算暂停、请求数与交付，真实配对待完成"),
-    "window_scaled_limits": AgentFeature(False, "实验", "按模型窗口放宽上下文字符预算和单条工具结果上限。可配对比较上下文裁剪次数、缓存命中、回读翻页与总用量，真实配对待完成"),
+    "native_image_input": AgentFeature(False, "实验", "主模型在能力表中声明支持图片时，view_image、blender_rt_see 把原图直接附给主专家，不经视觉模型代看。"
+                                       "每次请求最多附最新 4 张；可配对比较视觉问题发现、返工轮次与输入 Token，真实配对待完成"),
+    "window_scaled_limits": AgentFeature(False, "实验","按模型窗口放宽上下文字符预算和单条工具结果上限。可配对比较上下文裁剪次数、缓存命中、回读翻页与总用量，真实配对待完成"),
     "llm_compaction": AgentFeature(True, "稳定", "已有压缩与恢复回归，独立配对待完成", web_comparison=False),
     "dsl_check_source_context": AgentFeature(False, "实验", "受控修复省一次读取。统一编辑提示后，真实单步复测中开关组唯一有效响应仍读文件。整次用量待验证",
                                              web_comparison=False, dsl_comparison=True),

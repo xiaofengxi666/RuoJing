@@ -22,12 +22,13 @@ from .modeling.blender_gui import BlenderGUI
 from .modeling.spec import ModelSpec
 from .providers import image as image_providers
 from .providers import model3d as model3d_providers
-from .providers import task_receipts, tts, video as video_providers
+from .providers import game_audio, task_receipts, tts, video as video_providers
 from .runtime.roles import Role, load_roles
 from .runtime.harness import HarnessSnapshot
 from .runtime.tools import Lanes
 from .preview import PreviewServer
 from .native_play import NativePlay
+from .payments.community import CommunityPayments
 from .storage import Storage, _atomic_write, content_revision, safe_join
 from .operations import ObservedModel, OperationMonitor
 
@@ -65,6 +66,7 @@ class Services:
     library: Library = field(init=False)
     preview: PreviewServer = field(init=False)
     native_play: NativePlay = field(init=False)
+    community_payments: CommunityPayments = field(init=False, repr=False)
     console: dict[str, list] = field(default_factory=dict)  # web game runtime errors per project
     operations: OperationMonitor = field(default_factory=OperationMonitor)
     mcp_app_requests: dict = field(default_factory=dict, init=False, repr=False)
@@ -99,6 +101,7 @@ class Services:
                 lease.close()
         self.preview = PreviewServer(self.storage)
         self.native_play = NativePlay(self.storage)
+        self.community_payments = CommunityPayments(self.settings.path.parent / "community_commerce")
         self.blender_gui = BlenderGUI(self.settings)
         self.library = Library(self.settings.path.parent)
         from .skill_market_login import MarketLogin
@@ -256,6 +259,34 @@ class Services:
         return self.storage.add_asset(pid, "audio", path, name=body.text[:40], source=provider,
                                       prompt=body.text, meta=meta)
 
+    async def generate_game_audio(self, pid: str, body: game_audio.GameAudioInput) -> dict:
+        store = self.storage
+        store.get_project(pid)
+        capability = f"game_audio.{body.kind}"
+        config = self.settings.get(capability, {})
+        with self.operations.track(capability, "generate", config, remote=True, project_id=pid) as observation:
+            url, payload, headers, params, model = game_audio.request_spec(config, body)
+            async with self.lanes.use("tts"):
+                observation["invoked"] = True
+                data, suffix, request_id = await game_audio.generate(url, payload, headers, params)
+            observation["connected"] = True
+            name = body.name or " ".join(body.prompt.split())[:64]
+            metadata = dict(kind=body.kind, model=model, provider=config.get("provider", "custom"),
+                            requested_seconds=body.seconds, sha256=content_revision(data))
+            if request_id and request_id != config.get("api_key"):
+                metadata["provider_request_id"] = request_id
+            try:
+                with store._lock:
+                    store.get_project(pid)
+                    path = store.new_asset_path(pid, "audio", suffix, name)
+                    _atomic_write(path, data)
+                    asset = store.add_asset(pid, "audio", path, name=name, source="game_audio",
+                                            prompt=body.prompt, meta=metadata)
+            except (KeyError, OSError, ValueError) as error:
+                raise game_audio.GameAudioError("已收到生成音频，项目资产登记失败", uncertain=True) from error
+            observation["artifacts"].append(asset["id"])
+            return asset
+
     async def generate_video(self, pid: str, prompt: str, *, size: str = "1280x720", seconds: int = 5,
                              image_asset_id: str | None = None, provider: str | None = None, name: str = "") -> dict:
         with task_receipts.tracking(), task_receipts.guard():
@@ -396,18 +427,13 @@ class Services:
                              provider: str | None = None, name: str = "", image_asset_ids: list[str] | None = None) -> dict:
         if image_asset_ids and (image_asset_id or not 2 <= len(image_asset_ids) <= 4 or len(set(image_asset_ids)) != len(image_asset_ids)):
             raise model3d_providers.Model3DError("多视图需要 2–4 个不同图片资产，不能同时指定单图输入", error_code="INVALID_INPUT")
-        provider_id = task_receipts.recovery_provider(provider, kind="model3d") or self.settings.get("model3d.default")
-        if provider_id == "parametric":
-            # Parametric Blender is a separate low-poly path. For a generative
-            # request, choose a configured provider instead of silently falling
-            # back to primitives when the default setting is still parametric.
-            provider_id = next((candidate for candidate, cls in model3d_providers.PROVIDERS.items()
-                                if cls(self.settings.get(f"model3d.{candidate}", {})).configured()), None)
-            if provider_id is None:
-                raise model3d_providers.Model3DError(
-                    "未配置生成式 3D 服务。请在设置 → 3D 生成配置 Tripo、Meshy 或混元 3D；"
-                    "参数化 Blender 仅适合低模道具，不能替代角色模型。", error_code="NOT_CONFIGURED"
-                )
+        provider_id = model3d_providers.generation_provider(
+            self.settings, task_receipts.recovery_provider(provider, kind="model3d"))
+        if provider_id is None:
+            raise model3d_providers.Model3DError(
+                "未配置生成式 3D 服务。请在设置 → 3D 生成配置 Tripo、Meshy 或选择混元 3D；"
+                "参数化 Blender 仅适合低模道具，不能替代角色模型。", error_code="NOT_CONFIGURED"
+            )
         with task_receipts.tracking(), self.operations.track(f"model3d.{provider_id}", "multiview_to_3d" if image_asset_ids else "image_to_3d" if image_asset_id else "text_to_3d",
                                    self.settings.get(f"model3d.{provider_id}"), remote=True,
                                    project_id=pid) as observation, task_receipts.guard():

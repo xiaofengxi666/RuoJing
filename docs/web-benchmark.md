@@ -1,6 +1,6 @@
 # Web 真实任务基准
 
-入口为 `core/scripts/benchmark_web.py`，固定任务定义在 `core/benchmarks/web-v1.json`。套件 id 保持 `web-grid-v1`，内容版本为 5，包含六个独立任务：
+入口为 `core/scripts/benchmark_web.py`，固定任务定义在 `core/benchmarks/web-v1.json`。套件 ID 为 `web-grid-v1`，内容版本为 6，包含七个独立任务。
 
 | 任务 | 验证能力 |
 | --- | --- |
@@ -8,6 +8,7 @@
 | `add-pause` | 增加暂停/继续并保留已有行为 |
 | `fix-restart` | 修复重开后计步不清零 |
 | `fix-mobile-layout` | 修复 390×844 手机布局溢出和过小按钮，保留桌面与玩法 |
+| `portrait-tower-save` | 竖屏触控建造与升级，读取旧塔防存档，过关后自动保存并刷新恢复，保留桌面操作 |
 | `extend-input-module` | 在独立输入模块增加 WASD，保持主模块字节不变及 `bindInput(move, reset)` 接口 |
 | `add-shield-hazard` | 按项目知识库实装护盾补给与裂隙抵消 |
 
@@ -75,7 +76,7 @@ python -B scripts/benchmark_web.py --mode self-check --output ../.validation/web
 
 自动查找已安装的 Chromium、Edge 或 Chrome；也可指定 `--browser '<浏览器路径>'`。浏览器保留自身沙箱，不使用 `--no-sandbox`。
 
-自检使用基础、暂停、护盾和 WASD 参考夹具，以及故意损坏的重开和手机布局夹具。修复题同时检查正常基础夹具；模块题同时检查尚未支持 WASD 的输入夹具，要求只在 WASD 场景失败。正反结果全部符合预期才算自检通过，附加对照保存在各任务的 `control/` 目录及记录的 `control` 字段。参考答案不复制进 Agent 的输入工程。它不使用模型，报告的真实任务次数为 0，成功率和费用保持未知。
+自检使用基础、暂停、护盾、WASD 和竖屏塔防参考夹具，以及故意损坏的重开和手机布局夹具。修复题同时检查正常基础夹具；模块题同时检查尚未支持 WASD 的输入夹具，要求只在 WASD 场景失败。塔防题分别用旧版布局和缺少自动保存的夹具检查判定器。正反结果全部符合预期才算自检通过，附加对照保存在各任务的 `control/` 目录及记录的 `control` 字段。参考答案不复制进 Agent 的输入工程。它不使用模型，报告的真实任务次数为 0，成功率和费用保持未知。
 
 ## 真实模型任务与知识开/关对照
 
@@ -110,7 +111,7 @@ python -B scripts/benchmark_web.py --mode live --knowledge compare --case add-sh
 
 护盾题通过 `required_knowledge` 声明依赖的规范标题。执行前检查每份规范唯一存在且正文非空；缺失、重名或空正文时，不创建实验输出目录，也不调用模型。
 
-Harness、Skill 和运行开关的配对对照选中护盾题时，必须设置 `--knowledge on`，让两组均能查阅相同规范；省略 `--case` 会选中全部六题，同样需要开启知识。也可以显式只选不依赖知识的任务。参数校验在浏览器发现和凭据检查前进行，程序直接调用 `execute` 也会检查。
+Harness、Skill 和运行开关的配对对照选中护盾题时，必须设置 `--knowledge on`，让两组均能查阅相同规范。省略 `--case` 会选中全部七题，同样需要开启知识。也可以显式只选不依赖知识的任务。参数校验在浏览器发现和凭据检查前进行，程序直接调用 `execute` 也会检查。
 
 ```powershell
 python -B scripts/benchmark_web.py --mode live --execution-mode auto --compare-agent-setting auto_direct_web=true --knowledge on --case create-grid --case fix-restart --case add-shield-hazard --max-run-tokens 600000 --output ../.validation/auto-direct-with-specs-new
@@ -148,7 +149,9 @@ python -B scripts/benchmark_web.py --mode live --compare-harness ../storage/harn
 
 在 `core` 下执行 `python scripts/benchmark_web.py --help` 可查看 Agent 策略登记表，包括各项默认值、阶段和现有对照证据。登记表支持开发中、实验、稳定、弃用和已移除五个阶段。配置默认值和命令行可对照的开关均取自 `ruojing/agent_features.py`。原会话续跑和自动 Web 直出维持默认关闭。已有三轮直出实验的结果见[真实配对记录](token-efficiency.md#2026-11-14-第三轮直出对照)。
 
-`--compare-agent-setting KEY=VALUE` 只改变候选组的运行开关，基线保持默认值。两组共用同一份冻结的 Harness、模型、题目、制作方式和预算。可选键包括 `on_demand_tools`、`auto_direct_web`、`max_session_resumes`、`session_resume_escalate_model`、`directed_team_notes`、`staged_run_workspace`、`max_replans`、`max_continuations`、`web_wrap_up_limits`、`reuse_regression_playtests`、`producer_handoff_review`、`status_line` 和 `window_scaled_limits`，按正式设置的类型和范围校验。值与默认相同会报错。必须同时设置 `--max-run-tokens`，两组在同一个有限预算内比较。`--production-route auto|engine|html|blender` 固定制作方式，省略时为 `auto`。
+`--compare-agent-setting KEY=VALUE` 只改变候选组的运行开关，基线保持默认值。两组共用同一份冻结的 Harness、模型、题目、制作方式和预算。可选键包括 `execution_plan`、`on_demand_tools`、`auto_direct_web`、`max_session_resumes`、`session_resume_escalate_model`、`directed_team_notes`、`staged_run_workspace`、`max_replans`、`max_continuations`、`web_wrap_up_limits`、`reuse_regression_playtests`、`producer_handoff_review`、`status_line` 和 `window_scaled_limits`，按正式设置的类型和范围校验。值与默认相同会报错。必须同时设置 `--max-run-tokens`，两组在同一个有限预算内比较。`--production-route auto|engine|html|blender` 固定制作方式，省略时为 `auto`。[单智能体自主规划的评测步骤](single-agent-execution-plan.md#web-对照评测)
+
+运行开关对照可用 `--aa-report` 读取同一基线的 AA 报告。校验覆盖 Harness、运行指纹、模型、预算、执行方式和题组。A/B 报告应用 `pair_spread` 阈值，并保留候选组的开关配置。[单智能体自主规划的 AA 和 A/B 命令](single-agent-execution-plan.md#web-对照评测)
 
 在 `--execution-mode team` 下对比 `producer_handoff_review=true` 时，报告还列出制作人、QA、试玩和互评首次报告问题的时间、实际启动的返工制作任务数，以及交接复核消耗的 Token。
 
@@ -221,7 +224,7 @@ python -B scripts/benchmark_web.py --mode live --case add-pause \
 
 在 `core/` 运行 `python -m pytest tests/test_runtime_snapshots.py tests/test_cassette.py -q` 可离线验证这些契约及 Agent 往返。更新某项契约时，临时设置 `RUOJING_UPDATE_SNAPSHOTS=1`，只运行对应的快照用例。检查差异后清除该变量，再次运行验证。
 
-默认每题最多 90 次模型请求、生成阶段 900 秒，当前六题单组单次重复共最多 540 次；Harness A/B 有两组，共最多 1,080 次，重复次数另行相乘。禁用传输自动重试，失败和中断请求也计入上限。`--case add-pause` 可单独运行一题；`--repeat 3` 对每题重复三次，每次都使用独立工程。修改类任务先验证基准输入，输入或浏览器异常时不调用模型。
+默认每题最多 90 次模型请求、生成阶段 900 秒，当前七题单组单次重复共最多 630 次，Harness A/B 两组共最多 1,260 次，重复次数另行相乘。禁用传输自动重试，失败和中断请求也计入上限。`--case add-pause` 可单独运行一题，`--repeat 3` 对每题重复三次，每次都使用独立工程。修改类任务先验证基准输入，输入或浏览器异常时不调用模型。
 
 `--input-price`、`--output-price` 分别是每百万输入/输出 token 的单价，`--currency` 默认为 CNY。服务商提供缓存命中用量时，可增加 `--cached-input-price`；此时输入费用按未命中与命中数量分别计价。指定缓存价但缺少缓存数量时费用保持未知，不假设命中数为零。未填价格、缺少完整用量或请求中断时也保持未知；估算不等于账单，不含其他服务费用。按时段计价但不知道实际时段时，应分别报告价格情景。
 

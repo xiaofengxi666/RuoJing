@@ -19,8 +19,8 @@ from ..acceptance import contract_hash, engine_actions
 from ..events import now
 from ..history import manifest_revision
 from ..paths import filesystem_path
-from ..project_baselines import baseline_problems
-from ..storage import _atomic_write, _write_json, content_revision, safe_join
+from ..project_baselines import baseline_problems, baseline_result_status, current_result
+from ..storage import FileConflictError, _atomic_write, _write_json, content_revision, safe_join
 from .failures import issue_identity
 from .peer_review import open_findings as peer_findings
 from .rollout import rollout_dir
@@ -149,51 +149,65 @@ def format_fix_instructions(plan: dict) -> str:
     return "\n".join(lines)
 
 
-def _latest_verdicts(run: dict) -> tuple[dict | None, dict | None]:
-    final_qa = next((t.get("qa") for t in run.get("tasks", []) if t["id"] == run.get("final_qa_id")), None)
-    final_exp = next((t.get("experience") for t in run.get("tasks", []) if t["id"] == run.get("final_playtest_id")), None)
-    return final_qa, final_exp
+def _missing_evidence(coverage: dict) -> list[str]:
+    missing = []
+    for key, label in (("engine", "引擎检查"), ("baselines", "项目回归基线"), ("criteria", "必需验收项")):
+        ids = [identity for identity, status in coverage[key].items() if status == "unverified"]
+        if ids:
+            missing.append(f"{label}待验证（{'、'.join(ids)}）")
+    return missing
+
+
+def _same_requirements(champion: dict, candidate: dict) -> bool:
+    scope = (champion.get("coverage") or {}).get("scope_hash")
+    return scope is not None and scope == (candidate.get("coverage") or {}).get("scope_hash")
 
 
 def evaluate_checkpoint(run: dict, storage, pid: str, *, delivery_passed: bool = False) -> dict:
     """Compute an objective, deterministic quality record for the current project revision."""
     revision = storage.game_revision(pid)
-    qa, experience = _latest_verdicts(run)
     active = [t for t in run.get("tasks", []) if not t.get("superseded")]
+    qa = next((t.get("qa") for t in active if t["id"] == run.get("final_qa_id")), None) or {}
+    experience = next((t.get("experience") for t in active if t["id"] == run.get("final_playtest_id")), None) or {}
+    contract = run.get("acceptance")
+    checksum = contract_hash(contract) if contract else None
+    if experience.get("revision") != revision or experience.get("contract_hash") != checksum:
+        experience = {}
 
-    # Engine health: inspect validate/run checks recorded against current revision.
-    required_actions = tuple(engine_actions(run.get("acceptance")))
-    latest_checks: dict[str, dict] = {}
+    latest_checks: dict[str, str] = {}
     for task in active:
         for source in (task.get("engine_checks") or {}, (task.get("qa") or {}).get("checks") or {}):
             for action, check in source.items():
-                if isinstance(check, dict) and check.get("revision") == revision:
-                    latest_checks[action] = check
-    if required_actions and latest_checks:
-        engine_ok = all(latest_checks.get(action, {}).get("ok") is True for action in required_actions if action in latest_checks)
-        if not any(action in latest_checks for action in required_actions):
-            engine_ok = False
-    elif latest_checks:
-        engine_ok = all(check.get("ok") is True for check in latest_checks.values())
-    else:
-        # No engine check at this revision yet: fall back to whether QA/experience reports crash-free playtests.
-        engine_ok = bool(experience and experience.get("revision") == revision and any(e.get("ok") for e in experience.get("evidence", [])))
+                if isinstance(check, dict) and check.get("revision") == revision and isinstance(check.get("ok"), bool):
+                    latest_checks[action] = "passed" if check["ok"] else "failed"
+    engine = {action: latest_checks.get(action, "unverified") for action in engine_actions(contract)}
 
-    # Project baselines.
-    failed_baselines = baseline_problems(run, revision, failed_only=True) if run.get("project_baselines") else []
-    baselines_ok = not failed_baselines
-    baseline_passed_count = sum(
-        1 for item in (run.get("baseline_results") or {}).values()
-        if isinstance(item, dict) and item.get("status") == "passed" and item.get("revision") == revision
+    baselines = run.get("project_baselines") or []
+    replay = {baseline["id"]: baseline_result_status(baseline, current_result(run, baseline, revision))
+              for baseline in baselines}
+
+    if qa.get("revision", revision) != revision or qa.get("contract_hash") != checksum:
+        qa = {}
+    observed_rows = {row["id"]: row["status"] for row in qa.get("acceptance_results", [])
+                     if row.get("revision") == revision and row.get("status") in {"passed", "failed"}}
+    required_ids = [criterion["id"] for criterion in (contract or {}).get("criteria", []) if criterion["required"]]
+    if contract and contract["scope"] == "game":
+        required_ids.extend("production_" + gate for gate in (run.get("game_production") or {}).get("gates", []))
+    criteria = {identity: observed_rows.get(identity, "unverified") for identity in required_ids}
+    coverage = dict(
+        scope_hash=contract_hash(dict(contract_hash=checksum, engine=sorted(engine), criteria=sorted(criteria),
+                                      baselines={row["id"]: row["revision"] for row in baselines})),
+        contract_hash=checksum, engine=engine, baselines=replay, criteria=criteria,
     )
 
     # Current unresolved issues from QA, experience, peer review, and failed baselines.
-    verdict = qa if qa else experience
-    if experience and not experience.get("passed"):
-        verdict = experience
+    current_qa = qa.get("revision") == revision or any(
+        row.get("revision") == revision for row in qa.get("acceptance_results", [])) or any(
+        check.get("revision") == revision for check in qa.get("checks", {}).values())
+    verdict = qa if current_qa and (not experience or experience.get("passed")) else experience
     combined_issues = list(peer_findings(run, storage))
-    if failed_baselines:
-        combined_issues.extend(dict(severity="major", detail="项目回归：" + text) for text in failed_baselines)
+    combined_issues.extend(dict(severity="major", detail="项目回归：" + problem)
+                           for problem in baseline_problems(run, revision, failed_only=True))
     if verdict and not verdict.get("passed"):
         combined_issues.extend(verdict.get("issues") or [])
 
@@ -204,7 +218,7 @@ def evaluate_checkpoint(run: dict, storage, pid: str, *, delivery_passed: bool =
 
     # Playtest positive assertions & visual production rubric scores at current revision.
     playtests = []
-    if experience and experience.get("revision") == revision:
+    if experience:
         playtests = experience.get("evidence") or []
     else:
         for task in active:
@@ -223,32 +237,19 @@ def evaluate_checkpoint(run: dict, storage, pid: str, *, delivery_passed: bool =
             rubric_by_device[entry.get("device", "unknown")] = sum(v["score"] for v in rubric.values())
     visual_rubric_score = sum(rubric_by_device.values())
 
-    acceptance_passed = 0
-    if qa:
-        acceptance_passed = sum(
-            1 for row in (qa.get("acceptance_results") or [])
-            if row.get("status") == "passed" and row.get("revision") == revision
-        )
-
-    evaluated = bool(
-        delivery_passed
-        or (qa and (qa.get("revision") == revision or bool(qa.get("issues")) or qa.get("passed") is not None))
-        or (experience and experience.get("revision") == revision)
-        or bool(latest_checks)
-    )
-
     metrics = {
         "revision": revision,
-        "evaluated": evaluated,
+        "evaluated": not _missing_evidence(coverage),
+        "coverage": coverage,
         "delivery_passed": bool(delivery_passed),
-        "engine_ok": bool(engine_ok),
-        "baselines_ok": bool(baselines_ok),
-        "baseline_passed_count": baseline_passed_count,
+        "engine_ok": all(status == "passed" for status in engine.values()),
+        "baselines_ok": all(status == "passed" for status in replay.values()),
+        "baseline_passed_count": sum(status == "passed" for status in replay.values()),
         "blocker_count": blockers,
         "major_count": majors,
         "minor_count": minors,
         "visual_rubric_score": visual_rubric_score,
-        "acceptance_passed": acceptance_passed,
+        "acceptance_passed": sum(status == "passed" for status in observed_rows.values()),
         "playtest_checks_passed": playtest_checks_passed,
         "issue_ids": issue_ids,
     }
@@ -271,26 +272,33 @@ def rank_tuple(metrics: dict) -> tuple:
     )
 
 
-def classify_transition(champion: dict, candidate: dict) -> dict:
+def classify_transition(champion: dict | None, candidate: dict) -> dict:
     """Compare candidate against retained champion under a strict regression floor."""
+    coverage = candidate["coverage"]
+    gaps = _missing_evidence(coverage)
+    if not champion or not _same_requirements(champion, candidate):
+        return dict(promoted=not gaps, regressed=False, critical_regression=False, reasons=gaps)
+
     floor_reasons = []
-    if champion.get("engine_ok") and not candidate.get("engine_ok"):
-        floor_reasons.append("原本可运行的工程校验或运行检查失败")
-    if champion.get("baselines_ok") and not candidate.get("baselines_ok"):
-        floor_reasons.append("原有项目回归基线退化")
+    for key, label in (("engine", "引擎检查退化"), ("baselines", "项目回归基线退化")):
+        previous = champion["coverage"][key]
+        failures = [identity for identity, status in coverage[key].items()
+                    if status == "failed" and previous.get(identity) == "passed"]
+        if failures:
+            floor_reasons.append(f"{label}（{'、'.join(failures)}）")
     if candidate.get("blocker_count", 0) > champion.get("blocker_count", 0):
         floor_reasons.append(f"blocker 问题从 {champion.get('blocker_count', 0)} 个增至 {candidate.get('blocker_count', 0)} 个")
 
     floor_regressed = bool(floor_reasons)
     champ_rank = rank_tuple(champion)
     cand_rank = rank_tuple(candidate)
-    promoted = (not floor_regressed) and (cand_rank > champ_rank)
-    regressed = floor_regressed or (cand_rank < champ_rank)
+    promoted = not gaps and not floor_regressed and cand_rank > champ_rank
+    regressed = floor_regressed or (not gaps and cand_rank < champ_rank)
     return {
         "promoted": promoted,
         "regressed": regressed,
         "critical_regression": floor_regressed,
-        "reasons": floor_reasons,
+        "reasons": [*floor_reasons, *gaps],
     }
 
 
@@ -298,7 +306,7 @@ def _checkpoints_dir(storage, pid: str, run_id: str) -> Path:
     return rollout_dir(storage, pid, run_id) / "checkpoints"
 
 
-def capture_checkpoint_snapshot(storage, pid: str, run_id: str, checkpoint_id: str) -> dict:
+def capture_checkpoint_snapshot(storage, pid: str, run_id: str, checkpoint_id: str, *, expected_revision: str | None = None) -> dict:
     """Snapshot the current authoring game files into the run's private checkpoint store."""
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", checkpoint_id):
         raise ValueError("检查点标识无效")
@@ -307,16 +315,21 @@ def capture_checkpoint_snapshot(storage, pid: str, run_id: str, checkpoint_id: s
     blobs.mkdir(parents=True, exist_ok=True)
     files: dict[str, dict] = {}
     checked_revision = storage.game_revision(pid)
+    if expected_revision is not None and checked_revision != expected_revision:
+        raise FileConflictError("工程已改变，请重新验收后保存检查点")
     for rel in storage.revision_files(pid, authoring_only=True):
         data, digest = storage.read_game_bytes_snapshot(pid, rel)
         blob = safe_join(blobs, digest)
         if not blob.is_file():
             _atomic_write(blob, data)
         files[rel] = {"hash": digest, "size": len(data)}
+    source_revision = manifest_revision(files)
+    if source_revision != storage.source_revision(pid) or checked_revision != storage.game_revision(pid):
+        raise FileConflictError("保存检查点期间工程已改变，请重新验收")
     manifest = {
         "id": checkpoint_id,
         "revision": checked_revision,
-        "source_revision": manifest_revision(files),
+        "source_revision": source_revision,
         "files": files,
         "created_at": now(),
     }
@@ -390,7 +403,7 @@ def record_champion_checkpoint(
 ) -> dict:
     """Evaluate current state, capture a run-local snapshot, and update `run['champion']`."""
     metrics = evaluate_checkpoint(run, storage, pid, delivery_passed=delivery_passed)
-    state = run.setdefault("champion", {
+    state = run.get("champion") or {
         "best_id": None,
         "best_round": None,
         "best_revision": None,
@@ -402,12 +415,19 @@ def record_champion_checkpoint(
         "checkpoints": [],
         "stopped_reason": "",
         "stop_vetoes": [],
-    })
+    }
     checkpoint_id = f"cp_{len(state['checkpoints']):02d}_r{round_no}"
-    capture_checkpoint_snapshot(storage, pid, run["id"], checkpoint_id)
+    capture_checkpoint_snapshot(storage, pid, run["id"], checkpoint_id, expected_revision=metrics["revision"])
+    run["champion"] = state
 
-    if state["best_metrics"] is None:
-        transition = {"promoted": True, "regressed": False, "critical_regression": False, "reasons": []}
+    champion = state.get("best_metrics")
+    if champion and not _same_requirements(champion, metrics):
+        state.update(best_id=None, best_round=None, best_revision=None, best_qa_id=None,
+                     best_playtest_id=None, best_metrics=None)
+        state.pop("pending_restored_verdict", None)
+        champion = None
+    transition = classify_transition(champion, metrics)
+    if transition["promoted"]:
         state.update(
             best_id=checkpoint_id,
             best_round=round_no,
@@ -415,22 +435,7 @@ def record_champion_checkpoint(
             best_qa_id=run.get("final_qa_id"),
             best_playtest_id=run.get("final_playtest_id"),
             best_metrics=metrics,
-            stale_checkpoints=0,
         )
-    else:
-        transition = classify_transition(state["best_metrics"], metrics)
-        if transition["promoted"]:
-            state.update(
-                best_id=checkpoint_id,
-                best_round=round_no,
-                best_revision=metrics["revision"],
-                best_qa_id=run.get("final_qa_id"),
-                best_playtest_id=run.get("final_playtest_id"),
-                best_metrics=metrics,
-                stale_checkpoints=0,
-            )
-        else:
-            state["stale_checkpoints"] = int(state.get("stale_checkpoints", 0)) + 1
 
     entry = {
         "id": checkpoint_id,
@@ -443,24 +448,53 @@ def record_champion_checkpoint(
         "critical_regression": transition["critical_regression"],
         "reasons": transition["reasons"],
         "champion_after": state["best_id"],
-        "stale_checkpoints": state["stale_checkpoints"],
         "at": now(),
     }
     state["checkpoints"].append(entry)
+    stale, _ = _consecutive_rounds(state)
+    state.update(stale_checkpoints=stale, stopped_reason="")
+    entry["stale_checkpoints"] = stale
     return entry
+
+
+def _consecutive_rounds(state: dict) -> tuple[int, dict | None]:
+    """Count the latest evaluated checkpoint in each consecutive repair round after the champion."""
+    checkpoints = state.get("checkpoints") or []
+    champion = state.get("best_metrics")
+    best_round = state.get("best_round")
+    if not checkpoints or not champion or best_round is None:
+        return 0, None
+    expected = checkpoints[-1]["round"]
+    count = 0
+    for entry in reversed(checkpoints):
+        round_no = entry["round"]
+        if round_no > expected:
+            continue  # A replan or task resume may have recorded this same round again.
+        if round_no <= best_round or round_no != expected:
+            break
+        metrics = entry.get("metrics") or {}
+        if metrics.get("evaluated") is not True or not _same_requirements(champion, metrics):
+            return count, entry
+        count += 1
+        expected -= 1
+    return count, None
 
 
 def check_saturation_stop(run: dict, *, patience: int = DEFAULT_PATIENCE) -> tuple[bool, str]:
     """Decide whether iterative repair has saturated, enforcing a code-level evaluation veto."""
     state = run.get("champion") or {}
     checkpoints = state.get("checkpoints") or []
-    stale = int(state.get("stale_checkpoints", 0))
-    if patience <= 0 or stale < patience or len(checkpoints) <= patience:
+    if patience <= 0 or not state.get("best_id") or not checkpoints:
         return False, ""
-    latest = checkpoints[-1]
-    if not (latest.get("metrics") or {}).get("evaluated"):
-        reason = "最新检查点缺少有效验收结果，否决饱和早停"
-        state.setdefault("stop_vetoes", []).append({"checkpoint_id": latest["id"], "reason": reason, "at": now()})
+    stale, gap = _consecutive_rounds(state)
+    state["stale_checkpoints"] = stale
+    if stale < patience:
+        if not gap or checkpoints[-1]["round"] - state["best_round"] < patience:
+            return False, ""
+        reason = f"检查点 {gap['id']} 缺少同组必需项的当前版本证据，否决饱和早停"
+        vetoes = state.setdefault("stop_vetoes", [])
+        if not any(row["checkpoint_id"] == gap["id"] for row in vetoes):
+            vetoes.append({"checkpoint_id": gap["id"], "reason": reason, "at": now()})
         return False, reason
     reason = (
         f"连续 {stale} 轮修复未超越最佳检查点 {state['best_id']}"

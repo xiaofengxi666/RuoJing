@@ -125,13 +125,15 @@ def new_session(db, player):
     return {"token": token, "player": {"id": player["id"], "name": player["name"]}}
 
 
+def session_player(db, digest):
+    return db.execute("""SELECT p.id, p.name, s.digest FROM sessions s JOIN players p ON p.id=s.player
+                         WHERE s.digest=? AND s.expires>?""", (digest, int(time.time()))).fetchone()
+
+
 def authenticated(db, request):
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
     if scheme.lower() == "bearer" and len(token) == 43 and token.isascii():
-        digest = hashlib.sha256(token.encode()).digest()
-        player = db.execute("""SELECT p.id, p.name, s.digest FROM sessions s JOIN players p ON p.id=s.player
-                               WHERE s.digest=? AND s.expires>?""", (digest, int(time.time()))).fetchone()
-        if player:
+        if player := session_player(db, hashlib.sha256(token.encode()).digest()):
             return player
     raise HTTPException(401, "请先登录本作品的玩家账号")
 

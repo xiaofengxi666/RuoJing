@@ -70,6 +70,11 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
             "必须写明 fallback 让下游继续；必需成果、实现和验收不能标可选。程序化绘图、Three.js 建模与 WebAudio 不依赖生成服务。")
         from ..capability_status import planning_status
         dynamic.append(planning_status(team.services))
+        checks = ((run or {}).get("context") or {}).get("capability_checks", [])
+        if fallback := [item for item in checks if item["status"] == "fallback"]:
+            dynamic.append("# 本次可选能力的替代方案\n对以下用途直接安排替代方案，勿将原能力列为必需依赖。\n" +
+                           "\n".join(f"- {item['source']} · {item['label']}。{item['message']} 使用{item['fallback']}。"
+                                     for item in fallback))
     if run:
         if project["engine"] == "godot" and run.get("permission_mode") == "full":
             workdir = team.services.storage.game_dir(run["project_id"])

@@ -11,3 +11,4 @@ from . import dsl  # noqa: F401 — dsl_check / dsl_outline for .rj projects
 from . import sprite_prep  # noqa: F401 — deterministic background removal for generated sprites
 from . import discovery  # noqa: F401
 from . import game_assets  # noqa: F401
+from . import execution_plan  # noqa: F401

@@ -1,3 +1,4 @@
+import { useConfirm } from '../shared/ConfirmDialog'
 import { useEffect, useState } from 'react'
 import { Download, ExternalLink } from 'lucide-react'
 import { api, errMsg } from '../../api'
@@ -8,6 +9,7 @@ import { Failure, Field } from './controls'
 import './skill-market.css'
 
 export default function SkillHubExport({ skill, disabled }: { skill: SkillFields; disabled: boolean }) {
+  const confirm = useConfirm()
   const [slug, setSlug] = useState(() => skill.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64).replace(/-+$/g, ''))
   const [author, setAuthor] = useState('')
   const [version, setVersion] = useState('1.0.0')
@@ -43,7 +45,7 @@ export default function SkillHubExport({ skill, disabled }: { skill: SkillFields
       setMarket(connection)
       if (!connection.api_key) throw new Error('请先在“在线市场 → 市场连接”中登录。')
       const target = assetId.trim() ? '更新资产 ' + assetId.trim() : '创建新资产'
-      if (!window.confirm('将当前编辑器中的技能指令发布到 ' + connection.base_url + '？\n' + target + '\n版本：' + version.trim() + '\n可见性：' + (visibility === 'public' ? '公开' : '私有') + '\n仅发送当前指令和填写的发布信息，不附带工程或运行记录。')) return
+      if (!await confirm('将当前编辑器中的技能指令发布到 ' + connection.base_url + '？\n' + target + '\n版本：' + version.trim() + '\n可见性：' + (visibility === 'public' ? '公开' : '私有') + '\n仅发送当前指令和填写的发布信息，不附带工程或运行记录。')) return
       const result = await marketApi.publish({
         skill, slug: slug.trim(), author: author.trim(), version: version.trim(), market_url: connection.base_url,
         asset_id: assetId.trim(), visibility, version_desc: versionDesc.trim(),

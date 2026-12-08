@@ -8,6 +8,7 @@ from .library import PluginInput
 from .library_api import library, mutate
 from .mcp_client import MCPError, exchange
 from .modeling.blender_rt import BlenderRT, BlenderRTError, backend_url
+from .runtime.capability_preflight import CapabilityCheck, CreationCapabilityInput
 
 router = APIRouter(prefix="/api")
 
@@ -16,6 +17,11 @@ router = APIRouter(prefix="/api")
 def capability_status(request: Request):
     from .capability_status import snapshot
     return snapshot(request.app.state.services)
+
+
+@router.post("/capabilities/creation")
+def creation_capabilities(request: Request, body: CreationCapabilityInput) -> list[CapabilityCheck]:
+    return mutate(lambda: request.app.state.team.preview_capabilities(body))
 
 
 @router.get("/teams")

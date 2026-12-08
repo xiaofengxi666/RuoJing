@@ -77,9 +77,29 @@ export async function openBrowser({ executable, profile, width = 1440, height = 
       throw Error(`Browser assertion timed out: ${label}\n${await evaluate('document.body.innerText')}`)
     }
     return { send, evaluate, waitFor, errors, consoleErrors, close,
+      async reload() {
+        const { frameTree } = await send('Page.getFrameTree')
+        const { loaderId } = frameTree.frame
+        await send('Page.reload', { loaderId })
+        const deadline = Date.now() + 10000
+        while (Date.now() < deadline) {
+          const { frameTree: current } = await send('Page.getFrameTree')
+          if (current.frame.loaderId !== loaderId) return
+          await sleep(100)
+        }
+        throw Error('Browser did not reload the document')
+      },
       async screenshot(filename) {
         const shot = await send('Page.captureScreenshot', { format: 'png' })
         await writeFile(filename, Buffer.from(shot.data, 'base64'))
+      },
+      async confirm(accepted = true) {
+        const selector = '.confirm-dialog[open]'
+        await waitFor(`!!document.querySelector('${selector}')`, 'confirmation dialog')
+        const message = await evaluate(`document.querySelector('${selector} .modal-body').textContent`)
+        await this.click(`${selector} .modal-footer button${accepted ? '.primary' : ':not(.primary)'}`)
+        await waitFor(`!document.querySelector('${selector}')`, 'confirmation resolved')
+        return message
       },
       async click(selector, touch = false) {
         const point = await evaluate(`(() => { const el=document.querySelector(${JSON.stringify(selector)}); if (!el) throw Error('Missing control'); el.scrollIntoView({block:'center'}); const r=el.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`)

@@ -152,6 +152,8 @@ npm --prefix web run build
 
 在「设置 → 大语言模型」选择 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 或 Google Gemini 协议，填写服务地址、API Key 和模型名称，测试连接后保存。Qwen、DeepSeek、GLM、Kimi、Doubao 等兼容端点可选 Chat Completions。专家独立连接也可单独选择协议。
 
+配置了若境云模型网关的版本支持登录后直接创作，并在「设置 → 大语言模型」查看积分余额、任务扣费和充值订单。[若境云模型部署说明](docs/cloud-model.md)
+
 在「设置 → 语音生成」选择 Fish Audio、MiniMax、火山引擎或阿里云百炼 Qwen-TTS，保存密钥和音色后可输入台词试听。在项目资产库的「生成资产 → 语音」生成的台词和旁白会保存为音频素材。
 
 主模型需要支持工具调用。截图与参考图评审使用同一服务地址下配置的视觉模型；连接成功不代表所有图片、工具和长任务能力都已验证。模型连接测试会发送少量请求，相关能力与用户单价可在设置中维护。

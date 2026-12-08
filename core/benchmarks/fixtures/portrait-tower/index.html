@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>河口守卫</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="src/main.js" type="module"></script>
+  </head>
+  <body>
+    <main class="game">
+      <section class="command" aria-label="指挥台">
+        <h1>河口守卫</h1>
+        <p id="supplies" aria-live="polite"></p>
+        <div class="orders">
+          <button data-action="build-west">建造西塔</button>
+          <button data-action="upgrade-east">升级东塔</button>
+          <button data-action="wave">迎击一波 (N)</button>
+          <button data-action="save">保存进度</button>
+        </div>
+        <p id="dispatch" aria-live="polite"></p>
+      </section>
+      <section class="river" aria-label="布防位置">
+        <div id="west" class="position"></div>
+        <p>河道</p>
+        <div id="east" class="position"></div>
+      </section>
+    </main>
+  </body>
+</html>

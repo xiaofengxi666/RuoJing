@@ -133,16 +133,14 @@ try {
   assert.equal(await evaluate('document.querySelector("#project-tab-play").getAttribute("aria-selected")'), 'true')
   mark('390px 创作与试玩各自显示，均无横向溢出，刷新保留选中的试玩标签页')
 
-  await evaluate('localStorage.setItem("ruojing.view","home")')
-  await send('Page.reload')
+  await send('Page.navigate', { url: base + '/#/' })
   await waitFor('document.querySelectorAll(".example-card").length===3')
   assert.equal(await evaluate('document.documentElement.scrollWidth <= 390'), true)
   await browser.screenshot(path.join(output, 'home-mobile.png'))
   mark('390px 首页与模板无横向溢出')
 
   const dsl = await json('/api/projects', 'POST', { name: 'DSL 网页交付样例', engine: 'dsl', dimension: '2d' })
-  await evaluate(`localStorage.setItem('ruojing.view','project');localStorage.setItem('ruojing.tab','play');localStorage.setItem('ruojing.lastProject',${JSON.stringify(dsl.id)})`)
-  await send('Page.reload')
+  await send('Page.navigate', { url: `${base}/#/projects/${dsl.id}/play` })
   await waitFor("document.querySelector('.verification-panel')?.innerText.includes('生成网页版本')")
   await clickText('生成网页版本')
   await waitFor("document.querySelector('.verification-panel')?.innerText.includes('验证当前版本') && !!document.querySelector('.play-frame')?.src", 'DSL 网页快照', 30000)
@@ -193,10 +191,7 @@ try {
   const collection = [project]
   for (const example of examples.slice(1)) collection.push(await json(`/api/examples/${example.id}/remix`, 'POST'))
   await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1050, deviceScaleFactor: 1, mobile: false })
-  await send('Page.navigate', { url: base })
-  await waitFor('document.readyState === "complete"')
-  await evaluate('localStorage.setItem("ruojing.view","projects")')
-  await send('Page.reload')
+  await send('Page.navigate', { url: base + '/#/projects' })
   await waitFor('!!document.querySelector(".projects-page .project-card")')
   await clickText('导出作品画廊')
   const dslChoice = `input[aria-label=${JSON.stringify('收录：' + dsl.name)}]`

@@ -101,13 +101,13 @@ def export_storefront(pid: str, request: Request):
     archive_path = Path(name)
     try:
         with zipfile.ZipFile(archive_path, 'w', zipfile.ZIP_DEFLATED) as archive:
-            for filename in ('__init__.py', 'alipay.py', 'orders.py', 'public_app.py', 'storefront.html'):
+            for filename in ('__init__.py', 'alipay.py', 'orders.py', 'operations.py', 'public_app.py', 'manage.py', 'storefront.html'):
                 archive.write(RUNTIME / filename, 'payments/' + filename)
             archive.write(RUNTIME / 'DEPLOY.md', 'README.md')
             archive.write(RUNTIME / 'env.example', '.env.example')
             archive.writestr('product.json', json.dumps(product, ensure_ascii=False, indent=2))
             archive.writestr('requirements.txt', 'fastapi>=0.115,<1\nuvicorn[standard]>=0.30,<1\nhttpx>=0.27,<1\npydantic>=2.8,<3\ncryptography>=43\n')
-            archive.writestr('.gitignore', '.env\n*.pem\n*.key\ndata/\n.venv/\n__pycache__/\n')
+            archive.writestr('.gitignore', '.env\n*.pem\n*.key\ndata/\n.venv/\n__pycache__/\n/.alipay-sandbox.json\n/.alipay-sandbox.*\n')
             add_game(archive, storage.game_dir(pid))
     except Exception:
         archive_path.unlink(missing_ok=True)

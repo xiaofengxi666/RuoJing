@@ -53,6 +53,25 @@ def test_capability_inventory_covers_all_external_apis_and_hunyuan_opt_in(servic
     assert len(builtins_summary) == len(CAPABILITY_IDS)
 
 
+@pytest.mark.parametrize(("capability", "default", "alternative", "config"), [
+    ("model3d", "tripo", "meshy", {"api_key": "test-key"}),
+    ("model3d", "tripo", "hunyuan3d_local", {"base_url": "http://127.0.0.1:8081"}),
+    ("tts", "fishaudio", "minimax", {"api_key": "test-key"}),
+    ("video", "openai", "kling", {"api_key": "test-key"}),
+])
+def test_capability_readiness_tracks_the_selected_provider(services, capability, default, alternative, config):
+    svc = services(lambda *_: reply())
+    svc.settings.update({capability: {"default": default, alternative: config}})
+    before = next(item for item in capability_summary(svc) if item["id"] == capability)
+    assert not before["configured"]
+    assert before["provider"] is None
+
+    svc.settings.update({capability: {"default": alternative}})
+    after = next(item for item in capability_summary(svc) if item["id"] == capability)
+    assert after["configured"]
+    assert after["provider"]
+
+
 def test_skill_and_team_capability_validation_crud_and_export(tmp_path, monkeypatch):
     with client(tmp_path, monkeypatch) as http:
         skill_body = {
@@ -103,6 +122,171 @@ def test_skill_and_team_capability_validation_crud_and_export(tmp_path, monkeypa
         assert "ruojing-capabilities:" in skill_md
         assert "image" in skill_md
         assert "secret-image-key" not in skill_md
+
+
+def test_creation_preflight_and_submission_respect_experts_route_and_generation_choices(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch) as http:
+        svc = http.app.state.services
+        svc.model = FakeModel(lambda *_: reply("未提交计划"))
+        definition = {
+            "name": "道具参考原画与音效",
+            "description": "生成道具原画，缺少音效服务时使用合成音效。",
+            "instructions": "原画师生成参考图，音效师制作拾取音效。",
+            "roles": ["artist", "sound_designer"],
+            "capabilities": [{"id": "image", "required": True}, {"id": "sfx", "fallback": "使用 WebAudio 合成"}],
+        }
+        saved = http.post("/api/skills", json=definition).json()
+        project = http.post("/api/projects", json={"name": "道具", "engine": "web", "dimension": "3d"}).json()
+        pid = project["id"]
+        run_path = f"/api/projects/{pid}/runs"
+        request = dict(skill_ids=[saved["id"]], generation_options=dict(image=False, model3d=False), production_route="auto")
+
+        def preview(**changes):
+            response = http.post("/api/capabilities/creation", json={"engine": "web", "project_id": pid, **request, **changes})
+            assert response.status_code == 200, response.text
+            return {row["id"]: row for row in response.json()}
+
+        def launch(**changes):
+            return http.post(run_path, json={"prompt": "做一个带拾取音效的 3D 道具", "review_plan": True, **request, **changes})
+
+        assert preview()["image"]["reason"] == "configuration"
+        assert launch().status_code == 400
+        svc.settings.update({"image": {"default": "openai", "openai": {"api_key": "sk-img", "base_url": "https://img.test/v1", "model": "gpt-image-1"}}})
+        assert preview()["image"]["reason"] == "disabled"
+        assert launch().status_code == 400
+        assert http.get(run_path).json() == []
+        assert svc.model.requests == []
+
+        enabled = dict(image=True, model3d=False)
+        assert preview(generation_options=enabled, production_route="html")["image"]["reason"] == "route"
+        assert preview(generation_options=enabled, expert_roles=["qa", "sound_designer"])["image"]["reason"] == "expert"
+        assert launch(generation_options=enabled, expert_roles=["qa", "sound_designer"]).status_code == 400
+        assert preview(generation_options=enabled, workflow="direct")["image"]["reason"] == "expert"
+
+        preset = http.post("/api/teams", json={
+            "name": "道具资产专家团", "description": "协作制作道具资产", "engine": "web",
+            "members": [{"role": role} for role in ("producer", "artist", "sound_designer", "web_engineer", "qa")],
+            "skill_ids": [saved["id"]],
+        }).json()
+        assert preview(team_id=preset["id"], skill_ids=None)["image"]["reason"] == "disabled"
+        assert preview(team_id=preset["id"], skill_ids=[]) == {}
+        ready = preview(generation_options=enabled)
+        assert ready["image"]["status"] == "ready"
+        assert ready["sfx"]["status"] == "fallback"
+        assert ready["sfx"]["fallback"] == "使用 WebAudio 合成"
+        response = launch(generation_options=enabled)
+        assert response.status_code == 200, response.text
+        run = response.json()
+        assert run["generation_options"] == enabled
+        assert run["context"]["capability_checks"] == list(ready.values())
+
+
+def test_image_to_3d_asset_handoff_and_pickup_sound_in_web_preview(services, tmp_path, monkeypatch):
+    import base64
+    from pathlib import Path
+
+    from PIL import Image
+
+    from ruojing.playtesting import PlayScenario, run_scenario
+    from ruojing.providers import model3d
+
+    svc = services(lambda *_: pytest.fail("The fixture must not call a language model"))
+    browser = svc.engines["web"].browser()
+    if browser is None:
+        pytest.skip("Chromium is required for the pickup scenario")
+    monkeypatch.setattr(svc.blender, "executable", lambda: None)
+    svc.settings.update({
+        "image": {"default": "openai", "openai": {"api_key": "sk-img", "base_url": "https://img.test/v1", "model": "gpt-image-1"}},
+        "model3d": {"default": "tripo", "tripo": {"api_key": "sk-3d"}},
+    })
+    project = svc.storage.create_project("道具拾取验收", "web", "3d")
+    pid = project["id"]
+    svc.ensure_scaffold(pid)
+    source = io.BytesIO()
+    Image.new("RGB", (128, 128), "#3764c0").save(source, "PNG")
+    original_client = httpx.AsyncClient
+
+    def image_response(request):
+        assert request.url.host == "img.test" and request.url.path == "/v1/images/generations"
+        return httpx.Response(200, json={"data": [{"b64_json": base64.b64encode(source.getvalue()).decode()}]})
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: original_client(transport=httpx.MockTransport(image_response), **kwargs))
+    model_fixture = Path(model3d.__file__).resolve().parents[2] / "game_assets" / "Knight.glb"
+
+    async def generate_model(self, *, prompt="", image=None):
+        assert image and image.read_bytes() == source.getvalue()
+        return model3d.GeneratedModel(model_fixture.read_bytes())
+
+    monkeypatch.setattr(model3d.Tripo, "generate", generate_model)
+
+    async def call_tool(role, name, args):
+        context = ToolContext(svc, pid, role=role)
+        ok, output = await registry.call(context, name, args, svc.roles[role].tools)
+        assert ok, output.text
+        return output
+
+    async def scenario():
+        art = await call_tool("artist", "generate_image", {"prompt": "Knight collectible reference", "name": "拾取道具原画"})
+        image_id, = art.artifacts
+        model = await call_tool("modeler", "generate_3d_model", {"image_asset_id": image_id, "name": "拾取道具"})
+        model_id, = model.artifacts
+        assert svc.storage.get_asset(pid, model_id)["meta"]["image_asset_id"] == image_id
+        imported = await call_tool("web_engineer", "import_asset", {"asset_id": model_id, "target": "assets/models/pickup.glb"})
+        assert json.loads(imported.text)["path"] == "assets/models/pickup.glb"
+        assert not capability_availability(svc.settings)["sfx"]
+        svc.storage.write_game_file(pid, "index.html", """<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
+<button id="pickup" disabled>拾取道具</button><script type="module" src="src/main.js"></script></html>""")
+        svc.storage.write_game_file(pid, "src/main.js", """import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+const state = {triangles: 0, picked: false, heard: false};
+window.__ruojingInspect = () => ({...state});
+const renderer = new THREE.WebGLRenderer();
+renderer.setSize(320, 240);
+document.body.append(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x253653);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x586579, 2));
+const camera = new THREE.PerspectiveCamera(38, 4/3, 0.01, 10);
+camera.position.set(1.5, 0.8, 2);
+camera.lookAt(0, 0, 0);
+const {scene: asset} = await new GLTFLoader().loadAsync('./assets/models/pickup.glb');
+const bounds = new THREE.Box3().setFromObject(asset);
+const scale = 1 / Math.max(...bounds.getSize(new THREE.Vector3()).toArray());
+asset.scale.setScalar(scale);
+asset.position.copy(bounds.getCenter(new THREE.Vector3()).multiplyScalar(-scale));
+scene.add(asset);
+renderer.render(scene, camera);
+state.triangles = renderer.info.render.triangles;
+const pickup = document.querySelector('#pickup');
+pickup.disabled = false;
+pickup.onclick = async () => {
+  pickup.disabled = true;
+  state.picked = true;
+  scene.remove(asset);
+  renderer.render(scene, camera);
+  const audio = new AudioContext();
+  await audio.resume();
+  const oscillator = audio.createOscillator();
+  const gain = audio.createGain();
+  oscillator.connect(gain).connect(audio.destination);
+  gain.gain.setValueAtTime(0.15, audio.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.14);
+  oscillator.frequency.value = 660;
+  oscillator.onended = () => { state.heard = audio.state === 'running'; void audio.close(); };
+  oscillator.start();
+  oscillator.stop(audio.currentTime + 0.16);
+};""")
+        replay = PlayScenario(name="导入 3D 道具并播放拾取音效", steps=[
+            dict(action="wait", duration_ms=800, label="3D 模型已渲染",
+                 expect=dict(area="progress", path="triangles", operator="greater_than", value=0)),
+            dict(action="click", selector="#pickup", label="实际拾取", expect=dict(area="controls", path="picked", value=True)),
+            dict(action="wait", duration_ms=500, label="WebAudio 完成合成播放", expect=dict(area="progress", path="heard", value=True)),
+        ])
+        result = await run_scenario(browser, svc.storage.game_dir(pid), tmp_path / "pickup", replay)
+        assert result["ok"], (result["errors"], result["checks"])
+
+    asyncio.run(scenario())
 
 
 def test_runtime_prompts_and_use_skill_reflect_live_capability_state(services):
@@ -277,6 +461,18 @@ def test_development_catalog_generation_trial_and_distillation_fuse_capabilities
 
         team = Team(svc)
         try:
+            checks = {check.id: check for check in dev.trial_capabilities(doc["id"], "web", False)}
+            assert checks["image"].status == "ready"
+            assert checks["sfx"].status == "blocked"
+            projects_before = svc.storage.list_projects()
+            with pytest.raises(ValueError, match="AI 音效生成"):
+                dev.trial(doc["id"], DraftTrial(expected_version=finished["version"], prompt="测试角色贴图与音效",
+                                                engine="web", request_id="cap-trial-1"), team)
+            assert dev.get(doc["id"])["trials"] == []
+            assert svc.storage.list_projects() == projects_before
+            optional = {**finished["artifact"], "capabilities": [generated["capabilities"][0],
+                        {**generated["capabilities"][1], "required": False}]}
+            finished = dev.save(doc["id"], DraftSave(expected_version=finished["version"], artifact=optional))
             trial_doc = dev.trial(doc["id"], DraftTrial(
                 expected_version=finished["version"], prompt="测试角色生图与音效", engine="web", request_id="cap-trial-1",
             ), team)
@@ -452,6 +648,7 @@ def test_mcp_capabilities_fusion_security_workspace_boundary_and_trial(tmp_path,
     async def run_trial():
         team = Team(svc)
         try:
+            assert dev.trial_capabilities(draft["id"], "web", False)[0].reason == "workspace"
             trial_doc = dev.trial(draft["id"], DraftTrial(
                 expected_version=draft["version"], prompt="测试 MCP 能力", engine="web", request_id="mcp-trial-1",
             ), team)
@@ -459,6 +656,11 @@ def test_mcp_capabilities_fusion_security_workspace_boundary_and_trial(tmp_path,
             assert any("默认隔离共享 MCP" in msg for msg in trial.get("capability_warnings", []))
             trial_ws = svc.workspaces.get(trial["project_id"])
             assert trial_ws["policy"]["shared_mcps"] is False
+            assert dev.trial_capabilities(draft["id"], "web", True)[0].status == "ready"
+            shared = dev.trial(draft["id"], DraftTrial(expected_version=trial_doc["version"], prompt="测试共享 MCP",
+                               engine="web", request_id="mcp-trial-2", shared_mcps=True), team)["trials"][0]
+            assert svc.workspaces.get(shared["project_id"])["policy"]["shared_mcps"] is True
+            assert team.get(shared["run_id"])["context"]["capability_checks"][0]["status"] == "ready"
         finally:
             await team.shutdown()
 

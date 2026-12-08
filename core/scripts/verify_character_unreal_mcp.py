@@ -1,5 +1,6 @@
 """Discover the installed Unreal MCP through the real extension API; no tools/call."""
 import argparse
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -27,16 +28,18 @@ def verify(editor, output):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from fastapi.testclient import TestClient
     from ruojing.app import app
-    from ruojing.engines.base import _kill_tree
+    from ruojing.process_env import child_environment
+    from ruojing.sandbox import kill_tree, popen
 
     with TestClient(app, headers={"Authorization": f"Bearer {token}"}) as client, (output / "stdout.log").open("wb") as log:
         entry = client.post("/api/extensions/mcp", json=dict(name="Unreal MCP", description="Isolated discovery proof", roles=["modeler"],
             transport="http", url=f"http://127.0.0.1:{port}/mcp", enabled=False, trusted=False))
         assert entry.status_code == 201, entry.text
         server_id = entry.json()["id"]
-        child = subprocess.Popen([str(editor), str(project), "-unattended", "-nullrhi", "-nosplash", "-nosound", "-RenderOffscreen",
+        child = popen([str(editor), str(project), "-unattended", "-nullrhi", "-nosplash", "-nosound", "-RenderOffscreen",
             "-NoSourceControl", "-ModelContextProtocolStartServer", f"-ModelContextProtocolPort={port}", f"-abslog={output / 'editor.log'}"],
-            stdout=log, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), start_new_session=os.name != "nt")
+            stdout=log, stderr=subprocess.STDOUT, env=child_environment(),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), start_new_session=os.name != "nt")
         try:
             deadline = time.monotonic() + 180
             while True:
@@ -58,8 +61,8 @@ def verify(editor, output):
             (output / "proof.json").write_text(json.dumps(proof, indent=2), encoding="utf-8")
             print(json.dumps(proof))
         finally:
-            if child.poll() is None:
-                _kill_tree(child.pid)
+            if os.name == "nt" or child.poll() is None:
+                asyncio.run(kill_tree(child))
             child.wait(timeout=30)
 
 

@@ -61,29 +61,46 @@ try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: virtualKey, modifiers: 0 })
   }
   const confirmPress = async (text, accept, scope) => {
-    const clicking = press(text, scope)
-    const deadline = Date.now() + 5000
-    try {
-      while (true) {
-        try {
-          await send('Page.handleJavaScriptDialog', { accept })
-          break
-        } catch (error) {
-          if (!String(error).includes('No dialog is showing') || Date.now() >= deadline) throw error
-          await sleep(100)
-        }
-      }
-      await clicking
-    } catch (error) {
-      clicking.catch(() => {})
-      throw error
-    }
+    await press(text, scope)
+    await browser.confirm(accept)
   }
   const scrollTop = () => evaluate("document.querySelectorAll('.main-workspace,.development-page').forEach(node=>node.scrollTop=0)")
+  await api('/api/settings', 'PUT', { image: { default: 'openai', openai: {
+    api_key: 'isolated-image-key', base_url: 'http://127.0.0.1:1/v1', model: 'gpt-image-1',
+  } } })
+  const capabilitySkill = await api('/api/skills', 'POST', {
+    name: '合成生图能力验收', description: '原画必需，拾取音效可用 WebAudio 合成。', instructions: '制作道具的参考图和拾取音效。',
+    roles: ['artist', 'sound_designer'], engines: ['web'], capabilities: [
+      { id: 'image', required: true }, { id: 'sfx', required: false, fallback: 'WebAudio 合成' },
+    ],
+  })
   await send('Page.addScriptToEvaluateOnNewDocument', { source: "sessionStorage.setItem('ruojing.session:'+location.origin," + JSON.stringify(token) + ")" })
   await send('Page.navigate', { url: base })
-  const ecosystemEntry = '.rail button[aria-label="生态"]'
+  const ecosystemEntry = '.rail button[aria-label="生态与扩展"]'
   await waitFor("!!document.querySelector('.home')", 'creation home')
+  const selectCapabilitySkill = async () => {
+    await fill('#home-idea', '/' + capabilitySkill.name)
+    const option = `document.getElementById('home-skill-option-${capabilitySkill.id}')`
+    await waitFor(`(${option})?.disabled === false`, 'select generated media skill')
+    await evaluate(`${option}.click()`)
+    await waitFor(`!!document.querySelector('button[aria-label="移除技能 ${capabilitySkill.name}"]')`, 'media skill attached')
+    await fill('#home-idea', '制作带拾取音效的 3D 道具。')
+  }
+  await selectCapabilitySkill()
+  await waitFor("!!document.querySelector('.home .capability-check-status.is-blocked')", 'required capability stays off')
+  assert.equal(await evaluate("document.querySelector('.creation-start').disabled"), true)
+  assert.ok(await evaluate("document.querySelector('.home .capability-checks').innerText.includes('WebAudio 合成')"))
+  await press('开启AI 图像生成', '.home .capability-checks')
+  await waitFor("!!document.querySelector('.home .capability-check-status.is-ready') && !document.querySelector('.creation-start').disabled", 'explicitly enable image generation')
+  await press('高级设置', '.home')
+  await click('#home-advanced-options .creation-generators label:first-of-type input')
+  await press(`移除技能 ${capabilitySkill.name}`, '.home .composer-skill')
+  await selectCapabilitySkill()
+  await waitFor("!!document.querySelector('.home .capability-check-status.is-blocked')", 'reselecting skill preserves explicit off')
+  assert.equal(await evaluate("document.querySelector('#home-advanced-options .creation-generators label:first-of-type input').checked"), false)
+  await press('高级设置', '.home')
+  mark('正式创作显示必需项缺口和音效降级，手动开启生图后可提交，关闭再选择 Skill 仍保持关闭')
+
   assert.equal(await evaluate(`document.querySelectorAll('.rail [aria-label="专家中心"], .rail [aria-label="技能中心"]').length`), 0)
   await click(ecosystemEntry)
   for (const label of ['专家中心', '技能中心']) {

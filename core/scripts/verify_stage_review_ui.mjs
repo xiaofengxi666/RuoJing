@@ -42,9 +42,8 @@ async function api(route, method = 'GET', body) {
 const checks = []
 function pass(label) { checks.push(label); console.log('PASS ' + label) }
 async function openProject(id, ready = '.stage-review[aria-labelledby$="-hero"]') {
-  await browser.evaluate(`localStorage.setItem('ruojing.view', 'project'); localStorage.setItem('ruojing.tab', 'team');
-    localStorage.setItem('ruojing.lastProject', ${JSON.stringify(id)})`)
-  await browser.send('Page.reload')
+  await browser.evaluate(`history.replaceState(null, '', ${JSON.stringify(`#/projects/${id}/team`)})`)
+  await browser.reload()
   await browser.waitFor(`!!document.querySelector(${JSON.stringify(ready)})`)
 }
 const card = '.stage-review'

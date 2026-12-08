@@ -1,4 +1,4 @@
-import type { DraftAttachment } from './components/ComposerAttachments'
+import type { DraftAttachment } from './components/team/ComposerAttachments'
 import type { IterationFeedbackInput, SkillInputValues } from './types'
 
 export type DraftRecord<T = unknown> = { version: 1; id: string; value: T }
@@ -10,7 +10,7 @@ export interface DraftBackend {
 }
 
 /** The server origin, project and conversation/content revision all belong to the identity. */
-export function draftKey(server: string, projectId: string, kind: 'chat' | 'playtest' | 'steering', identity: string): string {
+export function draftKey(server: string, projectId: string, kind: 'chat' | 'playtest' | 'steering' | 'canvas' | 'file', identity: string): string {
   return JSON.stringify([server.replace(/\/+$/, ''), projectId, kind, identity])
 }
 
@@ -80,6 +80,7 @@ export class DraftStore {
   private backend: DraftBackend
 
   constructor(backend: DraftBackend) { this.backend = backend }
+  get writing(): boolean { return this.pending.size > 0 }
   state(key: string): DraftState { return this.states.get(key) ?? EMPTY }
   subscribe(key: string, listener: () => void): () => void {
     const listeners = this.listeners.get(key) ?? new Set()
@@ -119,7 +120,11 @@ export class DraftStore {
     const record: DraftRecord<T> = { version: 1, id: crypto.randomUUID(), value }
     this.epochs.set(key, this.epoch(key) + 1)
     this.publish(key, { record, ready: true, status: 'saving' })
-    this.persist(key, () => this.backend.write(key, record))
+    this.persist(key, async () => {
+      const latest = this.state(key).record
+      // A newer write supersedes this value. A queued clear still needs its record ID.
+      if (!latest || latest.id === record.id) await this.backend.write(key, record)
+    })
     return record
   }
   clearIfUnchanged(key: string, expected: DraftRecord): boolean {

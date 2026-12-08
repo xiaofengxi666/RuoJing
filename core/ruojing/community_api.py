@@ -376,6 +376,8 @@ def unpublish(post_id: str, request: Request):
         with _lock:
             data = _read(path)
             _post(data, post_id)
+            if request.app.state.services.community_payments.orders.blocks_withdrawal(post_id):
+                raise HTTPException(409, "请先停售，并处理已付款和待付款订单。停售后玩家仍可下载已购版本。")
             data["posts"] = [post for post in data["posts"] if post["id"] != post_id]
             data["comments"] = [comment for comment in data["comments"] if comment["post_id"] != post_id]
             _write_json(path, data)

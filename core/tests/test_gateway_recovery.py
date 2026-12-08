@@ -70,7 +70,7 @@ def settled(http, rid):
         response = http.get(f"/api/runs/{rid}")
         response.raise_for_status()
         run = response.json()
-        if run["status"] in {"completed", "failed", "interrupted", "cancelled"}:
+        if run["status"] in {"completed", "incomplete", "failed", "interrupted", "cancelled"}:
             return run
         time.sleep(0.04)
     pytest.fail(f"Run did not settle: {run['status']}")

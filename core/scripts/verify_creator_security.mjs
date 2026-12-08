@@ -90,7 +90,7 @@ try {
     const content = await readFile(path.join(root, 'core/benchmarks/fixtures/grid', relative), 'utf8')
     await json(route, 'PUT', { content, expected_revision: snapshot.revision })
   }
-  await evaluate(`localStorage.setItem('ruojing.view','project');localStorage.setItem('ruojing.lastProject',${JSON.stringify(pid)});localStorage.setItem('ruojing.tab','play');location.reload()`)
+  await send('Page.navigate', { url: `${uiBase}/#/projects/${pid}/play` })
   await waitFor('!!document.querySelector("iframe.play-frame")')
   const frameSrc = await evaluate('document.querySelector("iframe.play-frame").src')
   assert.notEqual(new URL(frameSrc).origin, base)

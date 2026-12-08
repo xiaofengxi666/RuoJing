@@ -268,22 +268,21 @@ async def test_model(request: Request, body: ModelTest):
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         raise HTTPException(422, "请填写完整的 HTTP 服务地址")
     cfg = body.model_dump(exclude={"role"})
+    svc = request.app.state.services
+    saved = svc.settings.section("llm", custom=True)
     if cfg["api_key"] == "***":
-        settings = request.app.state.services.settings
         if body.role:
-            saved = next((item for item in settings.get("llm.expert_connections", [])
+            expert = next((item for item in saved["expert_connections"]
                           if item["role"] == body.role), None)
-            if not saved or body.base_url.strip().rstrip("/") != saved["base_url"].strip().rstrip("/"):
+            if not expert or body.base_url.strip().rstrip("/") != expert["base_url"].strip().rstrip("/"):
                 raise HTTPException(422, "专家服务地址已变化，请重新填写该专家的 API Key 后再测试")
-            cfg["api_key"] = saved.get("api_key", "")
+            cfg["api_key"] = expert.get("api_key", "")
         else:
-            if body.base_url.rstrip("/") != settings.get("llm.base_url", "").rstrip("/"):
+            if body.base_url.rstrip("/") != saved["base_url"].rstrip("/"):
                 raise HTTPException(422, "服务地址已变化，请重新填写该服务的 API Key 后再测试")
-            cfg["api_key"] = settings.get("llm.api_key", "")
+            cfg["api_key"] = saved["api_key"]
     cfg.update(temperature=0, max_tokens=256 if body.protocol in {"google", "openai_responses"} else 32)
     started = time.perf_counter()
-    svc = request.app.state.services
-    saved = svc.settings.section("llm")
     cfg["use_environment_proxy"] = saved.get("use_environment_proxy", True)
     # Unsaved form tests must never validate the currently saved endpoint/model.
     observed_config = saved if all(cfg[key] == saved[key] for key in ("protocol", "base_url", "api_key", "model")) else cfg

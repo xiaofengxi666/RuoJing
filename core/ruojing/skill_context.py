@@ -32,18 +32,21 @@ def _describe_capability(cid: str, mcp_capabilities: dict[str, dict] | None = No
 
 def skill_capability_summary(item: dict, capabilities: dict[str, bool] | None = None,
                              generation_options: dict | None = None,
-                             mcp_capabilities: dict[str, dict] | None = None) -> str:
+                             mcp_capabilities: dict[str, dict] | None = None, checks: list[dict] | tuple = ()) -> str:
     """Compact one-line summary of external API capabilities declared by a skill."""
     declared = item.get("capabilities") or []
     if not declared:
         return ""
     options = generation_options or {}
+    states = {check["id"]: check["status"] for check in checks if check.get("source_id") == item.get("id")}
     parts = []
     for entry in declared:
         cid = entry["id"]
         label, _, _, mcp_meta = _describe_capability(cid, mcp_capabilities)
         kind = "必需" if entry.get("required") else "可选"
-        if options.get(cid) is False:
+        if cid in states:
+            state = {"ready": "本次可用", "fallback": "本次采用替代方案", "blocked": "本次缺少必需能力"}[states[cid]]
+        elif options.get(cid) is False:
             state = "本次已关闭"
         elif capabilities is not None:
             if capability_is_available(capabilities, cid):
@@ -60,23 +63,29 @@ def skill_capability_summary(item: dict, capabilities: dict[str, bool] | None = 
 
 def skill_prompt_block(item: dict, capabilities: dict[str, bool] | None = None,
                        generation_options: dict | None = None,
-                       mcp_capabilities: dict[str, dict] | None = None) -> str:
+                       mcp_capabilities: dict[str, dict] | None = None, checks: list[dict] | tuple = ()) -> str:
     """Render full skill instructions plus live API capability guidance without altering skill_section."""
     base = skill_section(item)
     declared = item.get("capabilities") or []
     if not declared:
         return base
     options = generation_options or {}
+    by_id = {check["id"]: check for check in checks if check.get("source_id") == item.get("id")}
     lines = ["### 融合外部 API 能力与降级指引"]
     for entry in declared:
         cid = entry["id"]
         label, tools, default_fallback, mcp_meta = _describe_capability(cid, mcp_capabilities)
         fallback = (entry.get("fallback") or "").strip() or default_fallback
         requirement = "必需" if entry.get("required") else "可选"
-        if options.get(cid) is False:
-            lines.append(f"- {label}（{requirement}）：本次运行已被用户关闭，禁止调用 {tools}；请改为：{fallback}。")
+        check = by_id.get(cid)
+        if check and check["status"] != "ready":
+            action = "报告必需能力缺口。" if entry.get("required") else f"请按降级方案执行：{fallback}。"
+            lines.append(f"- {label}（{requirement}）：{check['message']} {action}")
+        elif options.get(cid) is False:
+            action = "报告必需能力缺口。" if entry.get("required") else f"请按降级方案执行：{fallback}。"
+            lines.append(f"- {label}（{requirement}）：本次运行已被用户关闭。{action}")
         elif capabilities is None or capability_is_available(capabilities, cid):
-            lines.append(f"- {label}（{requirement}·已配置）：优先使用对应工具（{tools}）直接产出真实结果；调用失败时记录原因并按降级方案处理（{fallback}）。")
+            lines.append(f"- {label}（{requirement}·已配置）：按任务需要使用对应工具（{tools}）产出真实结果。调用失败时报告原因并按工具错误处理。")
         elif mcp_meta and mcp_meta.get("enabled") and not mcp_meta.get("workspace_enabled"):
             action = "需用户在项目工作空间设置开启共享 MCP，当前不得假装已调用" if entry.get("required") else f"请按降级方案执行：{fallback}"
             lines.append(f"- {label}（{requirement}·项目未共享 MCP）：该 MCP 已在扩展中心启用，但当前项目未开启共享 MCP；{action}。")

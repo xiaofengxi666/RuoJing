@@ -21,7 +21,7 @@ export function useDraft<T>(key: string | null, blank: () => T, valid: (value: u
     return record && valid(record.value) ? record as DraftRecord<T> : null
   }
   return {
-    value, setValue, ready: state.ready,
+    value, setValue, ready: state.ready, writing: state.status === 'saving',
     capture,
     clearIfUnchanged: (record: DraftRecord<T> | null) => !!key && !!record && draftStore.clearIfUnchanged(key, record),
     clearMatching: (submitted: T) => !!key && draftStore.clearMatching(key, submitted),

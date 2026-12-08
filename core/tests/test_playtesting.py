@@ -110,7 +110,7 @@ def test_browser_start_failure_reports_exit_code_and_bounded_log(tmp_path, monke
         kwargs["stderr"].flush()
         return SimpleNamespace(returncode=23)
 
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", failed_browser)
+    monkeypatch.setattr("ruojing.playtesting.start_process", failed_browser)
     root = tmp_path / "game"
     root.mkdir()
     result = asyncio.run(run_scenario("fixture-browser.exe", root, tmp_path / "evidence", scenario("desktop")))

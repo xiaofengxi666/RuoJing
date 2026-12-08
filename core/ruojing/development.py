@@ -11,13 +11,16 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .capabilities import CAPABILITY_SPEC_MAP, ENGINE_IDS, TeamInput, parse_mcp_capability
-from .capability_status import capability_availability, capability_is_available, capability_summary, mcp_capability_metadata
+from .capabilities import CAPABILITY_SPEC_MAP, ENGINE_IDS, TeamInput
+from .capability_status import capability_summary
 from .events import now
 from .library import LibraryConflict, PluginInput, SkillInput
 from .llm import LLMError, cached_tokens, parse_json
 from .pricing import price_snapshot
+from .runtime.capability_preflight import check_capabilities, declared_capabilities, require_capabilities
+from .runtime.creation_policy import assignable_experts
 from .storage import _write_json, new_id
+from .workspaces import WorkspaceUpdate, initial_workspace
 
 Kind = Literal["skill", "expert", "plugin"]
 MODELS = {"skill": SkillInput, "expert": TeamInput, "plugin": PluginInput}
@@ -61,6 +64,7 @@ class DraftRestore(DraftVersion):
 
 class DraftTrial(DraftGenerate):
     engine: str = Field(default="web", max_length=20)
+    shared_mcps: bool = Field(False, strict=True)
 
 
 def digest(artifact):
@@ -449,82 +453,62 @@ class Development:
                 self._commit(doc)
             return self.present(doc)
 
+    def _trial_preparation(self, doc, engine, shared_mcps):
+        if engine not in ENGINE_IDS or engine not in self.services.engines:
+            raise ValueError("请选择有效的试运行引擎。")
+        kind = doc["kind"]
+        artifact = self.normalize(kind, doc["artifact"])
+        profile = artifact if kind == "expert" else None
+        if profile and profile["engine"] != engine:
+            raise ValueError("试运行引擎须与专家预设一致。")
+        if kind != "plugin" and not artifact["enabled"]:
+            raise ValueError("请先启用草稿中的 Skill 或专家预设，再试运行。")
+        if profile:
+            skills = self.services.library.select_skills(engine, profile["skill_ids"])
+        else:
+            candidates = artifact["skills"] if kind == "plugin" else [artifact]
+            skills = [skill for skill in candidates if skill["enabled"] and (not skill["engines"] or engine in skill["engines"])]
+            if not skills:
+                raise ValueError("此草稿没有适用于所选引擎的已启用 Skill。")
+        entries = declared_capabilities(skills, profile)
+        builtin = {binding["id"] for _, binding in entries if binding["id"] in CAPABILITY_SPEC_MAP}
+        generation = None
+        if builtin:
+            generation = {"image": "image" in builtin, "model3d": "model3d" in builtin}
+            generation.update({key: True for key in ("sfx", "music", "tts", "video") if key in builtin})
+        harness = self.services.load_harness()
+        route = (harness.content.get("web_route") if engine == "web" else None) or "auto"
+        roles = [harness.roles["producer"], *assignable_experts(harness.roles, engine, route, profile=profile)]
+        workspace = initial_workspace()
+        workspace["policy"]["shared_mcps"] = shared_mcps
+        checks = check_capabilities(self.services, entries, roles, options=generation, route=route, workspace=workspace)
+        for check in checks:
+            if check.reason == "workspace":
+                check.message = "试运行项目默认隔离共享 MCP。可为本次试运行开启共享 MCP。"
+        return artifact, skills, generation, checks
+
+    def trial_capabilities(self, identity, engine, shared_mcps, expected_version=None):
+        with self._lock:
+            doc = self._read(identity)
+            if expected_version is not None:
+                self._check(doc, expected_version)
+            return self._trial_preparation(doc, engine, shared_mcps)[3]
+
     def trial(self, identity, body: DraftTrial, team):
         with self._lock:
             doc = self._read(identity)
             prior = next((row for row in doc["trials"] if row["request_id"] == body.request_id), None)
             if prior:
-                if prior["prompt"] != body.prompt or prior["engine"] != body.engine:
+                if (prior["prompt"] != body.prompt or prior["engine"] != body.engine
+                        or prior.get("shared_mcps", False) != body.shared_mcps):
                     raise LibraryConflict("此试运行请求编号已用于其他内容。")
                 return self.present(doc)
             self._check(doc, body.expected_version)
-            artifact = self.normalize(doc["kind"], doc["artifact"])
             engine = body.engine
-            if engine not in ENGINE_IDS or engine not in self.services.engines:
-                raise ValueError("请选择有效的试运行引擎。")
-            if doc["kind"] == "expert" and artifact["engine"] != engine:
-                raise ValueError("试运行引擎须与专家预设一致。")
-            if doc["kind"] != "plugin" and not artifact["enabled"]:
-                raise ValueError("请先启用草稿中的 Skill 或专家预设，再试运行。")
-            if doc["kind"] == "expert":
-                by_id = {s["id"]: s for s in self.services.library.skills()}
-                skills = [by_id[sid] for sid in artifact["skill_ids"]]
-            else:
-                skills = artifact["skills"] if doc["kind"] == "plugin" else [artifact]
-                skills = [s for s in skills if s["enabled"] and (not s["engines"] or engine in s["engines"])]
-                if not skills:
-                    raise ValueError("此草稿没有适用于所选引擎的已启用 Skill。")
-            declared_caps: dict[str, dict] = {}
-            if doc["kind"] == "expert":
-                for cid in artifact.get("capabilities", []):
-                    default_fb = CAPABILITY_SPEC_MAP[cid]["fallback"] if cid in CAPABILITY_SPEC_MAP else "改用内置工具或已有素材"
-                    declared_caps.setdefault(cid, {"id": cid, "required": False, "fallback": default_fb})
-            for skill in skills:
-                for entry in skill.get("capabilities", []):
-                    cid = entry["id"]
-                    existing_cap = declared_caps.get(cid)
-                    if existing_cap is None:
-                        declared_caps[cid] = dict(entry)
-                    elif entry.get("required") and not existing_cap.get("required"):
-                        declared_caps[cid] = {**existing_cap, "required": True}
-            available_caps = capability_availability(
-                self.services.settings,
-                blender_available=bool(self.services.blender.executable()),
-                library=self.services.library,
-            )
-            mcp_meta = mcp_capability_metadata(self.services.library)
-            capability_warnings = []
-            for cid, entry in declared_caps.items():
-                if (parsed := parse_mcp_capability(cid)) is not None:
-                    server_id, tool = parsed
-                    info = mcp_meta.get(f"mcp:{server_id}")
-                    label = f"MCP · {info['name']}" if info else cid
-                    if tool:
-                        label = f"{label}/{tool}"
-                    if not capability_is_available(available_caps, cid):
-                        if entry.get("required"):
-                            capability_warnings.append(f"缺少必需外部 MCP「{label}」，请先在扩展中心配置并启用。")
-                        else:
-                            fallback = (entry.get("fallback") or "").strip() or "改用内置工具或已有素材"
-                            capability_warnings.append(f"外部 MCP「{label}」未启用，试运行将按降级方案处理（{fallback}）。")
-                    else:
-                        capability_warnings.append(f"试运行项目默认隔离共享 MCP；如需在测试项目中实际调用「{label}」，请在该项目工作空间设置中开启共享 MCP。")
-                    continue
-                if not capability_is_available(available_caps, cid):
-                    spec = CAPABILITY_SPEC_MAP.get(cid)
-                    label = spec["label"] if spec else cid
-                    if entry.get("required"):
-                        capability_warnings.append(f"缺少必需外部 API「{label}」，试运行中相关步骤可能无法执行，请先在设置中配置。")
-                    else:
-                        fallback = (entry.get("fallback") or "").strip() or (spec["fallback"] if spec else "降级方案")
-                        capability_warnings.append(f"外部 API「{label}」未配置，试运行将按降级方案处理（{fallback}）。")
-            trial_generation = None
-            builtin_declared = [cid for cid in declared_caps if cid in CAPABILITY_SPEC_MAP]
-            if builtin_declared:
-                trial_generation = {"image": "image" in builtin_declared, "model3d": "model3d" in builtin_declared}
-                for key in ("sfx", "music", "tts", "video"):
-                    if key in builtin_declared:
-                        trial_generation[key] = True
+            artifact, skills, trial_generation, checks = self._trial_preparation(doc, engine, body.shared_mcps)
+            require_capabilities(checks)
+            capability_warnings = [f"{check.label}。{check.message} 替代方案：{check.fallback}。"
+                                   for check in checks if check.status == "fallback"]
             # Keep the complete trial record: do not discard request IDs and later
             # recreate an expensive run when an old request is replayed.
             if len(doc["trials"]) >= 40:
@@ -536,7 +520,7 @@ class Development:
             run_id = "run_" + hashlib.sha256(f"{identity}:{body.request_id}".encode()).hexdigest()[:32]
             trial = dict(request_id=body.request_id, project_id=project["id"], run_id=run_id, revision=doc["revision"],
                          digest=doc["digest"], prompt=body.prompt, engine=engine, at=now(), status="preparing", error="",
-                         skills=[s["name"] for s in skills])
+                         skills=[s["name"] for s in skills], shared_mcps=body.shared_mcps)
             if capability_warnings:
                 trial["capability_warnings"] = capability_warnings
             doc["trials"].insert(0, trial)
@@ -544,6 +528,10 @@ class Development:
             self._commit(doc)
             try:
                 self.services.ensure_scaffold(project["id"])
+                if body.shared_mcps:
+                    workspace = self.services.workspaces.get(project["id"])
+                    policy = {**workspace["policy"], "shared_mcps": True}
+                    self.services.workspaces.update(project["id"], WorkspaceUpdate(expected_version=workspace["version"], **policy))
                 copied = []
                 for skill in skills:
                     fields = {key: skill[key] for key in SkillInput.model_fields if key in skill and key != "expected_version"}

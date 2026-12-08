@@ -22,7 +22,7 @@ from .rollout import JournalError, RecoveryRequired, RunPaused
 from .budget import OptionalRequestSkipped, RunBudgetPause, RunTokenBudget
 from .hooks import dispatch as dispatch_hook, remember_notes, require as require_hook
 from ..llm import LLMError, cached_tokens, cache_creation_tokens, supports_reasoning_control, tracked_chat
-from ..model_policy import ModelCapabilityError, connection_config, has_images, model_profile, prepare_request, select_model
+from ..model_policy import ModelCapabilityError, connection_config, has_images, model_profile, prepare_request, request_model, select_model
 from ..pricing import price_snapshot
 from ..task_changes import capture as capture_changes, record_change
 from ..operations import error_code, error_category
@@ -62,6 +62,8 @@ class ToolOutput:
     receipt: dict | None = None
     source_spans: list[dict] = field(default_factory=list)
     background_pending: bool = False
+    # Hashed references to prepared images; the agent attaches them to its own next model request.
+    images: list[dict] = field(default_factory=list)
 
     def summary_outcome(self, call, ok):
         status = "成功" if ok else "失败"
@@ -188,6 +190,7 @@ class ToolContext:
     budget_stage_id: str | None = None
     budget_phase: str | None = None  # build / repair / verify; None derives it from the role
     report_usage: Callable[[dict, list[dict]], None] | None = None
+    publish_execution_plan: Callable[[dict], None] | None = None
     active_call_key: str | None = None  # durable step/index; provider call IDs may repeat
     record_model_call: Callable[[dict], None] | None = None
     model_request_index: int = 0
@@ -205,6 +208,8 @@ class ToolContext:
     output_model_key: str | None = None
     reported_windows: dict[str, int] = field(default_factory=dict)
     review_runtime: str | None = None
+    # Set only by the built-in Agent, which can attach ToolOutput.images to its own requests.
+    native_image_input: bool = False
 
     @property
     def deduplicate_source(self):
@@ -229,7 +234,10 @@ class ToolContext:
             return
         if error.code == "quota_exceeded":
             reason = error.code
-            message = "模型服务商余额或额度不足。请充值或在设置中更换 API Key，再从检查点继续。"
+            message = (str(error) if self.services.settings.get("llm.managed_cloud") else
+                       "模型服务商余额或额度不足。请充值或在设置中更换 API Key，再从检查点继续。")
+        elif error.code == "cloud_login_required":
+            reason, message = "model_connection", str(error)
         elif error.connection_interrupted:
             reason = "model_connection"
             message = "模型连接中断。连接恢复后，可从当前步骤继续。"
@@ -271,7 +279,7 @@ class ToolContext:
                 if bind := getattr(provider, "for_connection", None):
                     provider = bind(routed)
             cfg, kwargs["model"] = routed, model
-        kwargs["model"] = kwargs.get("model") or cfg["model"]
+        kwargs["model"] = request_model(cfg, messages, kwargs.get("model"))
         try:
             limit, effort = prepare_request(cfg, messages, tools, model=kwargs["model"],
                 max_tokens=kwargs.get("max_tokens"), reasoning_effort=kwargs.get("reasoning_effort"))

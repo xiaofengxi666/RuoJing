@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Check, Download, FileJson, HardDrive, Upload } from 'lucide-react'
 import type { Settings } from '../../types'
 import { errMsg } from '../../api'
-import Modal from '../Modal'
+import Modal from '../shared/Modal'
 import { Failure, Group } from './controls'
 import { makeSettingsBackup, readSettingsBackup, SETTING_LABELS } from './settings-transfer'
 

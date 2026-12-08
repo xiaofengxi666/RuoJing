@@ -1,14 +1,22 @@
+import createClient from 'openapi-fetch'
 import { accessHeaders, accessExpired } from './access.ts'
 import type { components, paths } from './generated/creator-api'
 import { RunSubmissions } from './run-submission.ts'
+import { decodeRuoEvent, decodeRuoEvents } from './ruo-events.ts'
 import type { UndoDecisions, UndoPreview } from './undo-run'
 import type { RuntimeOverview } from './runtime-overview.ts'
 import type { ConversationList, RunPage, RunSummary } from './types'
-import type { CreationStage, ValidationBrief, IterationFeedback, IterationFeedbackInput, IterationDraft, PlaytestRegression, ExampleTuning, ExampleTuningPreview } from './types'
+import type { IterationFeedback, IterationFeedbackInput, IterationDraft, PlaytestRegression, ExampleTuning, ExampleTuningPreview } from './types'
 import type { GameTuning } from './types'
+
+export type CloudModelStatus = components['schemas']['CloudStatus']
+export type CloudWallet = components['schemas']['Wallet']
+export type CloudRechargeOrder = components['schemas']['RechargeOrder']
+export type CloudRunCharges = components['schemas']['RunCharges']
 import type {
   CapabilityInventory, DoctorScope, DoctorTask, ProjectDoctorReport,
-  CanvasApplyInput, CanvasApplyResult, CanvasCompile, CanvasDoc, CanvasExtract, CanvasModelPolicy, CanvasNode, CanvasProposal, CanvasRunResult,
+  CanvasApplyInput, CanvasCompile, CanvasDoc, CanvasExtract, CanvasModelPolicy, CanvasNode, CanvasProposal, CanvasRunResult,
+  CreationCapabilityInput,
   CommerceProduct,
   CommerceState,
   Asset,
@@ -16,17 +24,18 @@ import type {
   BuildAction,
   BuildResult,
   CommunityPost,
+  CommunitySale,
+  CommunitySaleAction,
+  CommunitySaleOrder,
   Comment,
   GameComponent,
   InstalledGameComponent,
-  Dimension,
   ExampleGame,
   GameQuality,
   Engine,
   EnginePaths,
   ToolchainEnvironment,
   FileNode,
-  FileSnapshot,
   NativePlayStatus,
   Project,
   ProjectVersion, VersionDetail, ProjectMemory, ProjectBaseline, RecordedBaselinePayload, RecordedBaselineResponse, WorkspaceContext, WorkspacePolicy, WorkspaceSchedule, ScheduleFields,
@@ -40,6 +49,8 @@ import type {
   Settings,
   SettingsPatch,
   SpeechProvider,
+  MediaKind,
+  ProjectAssetMatch,
   SteeringInput,
   StorageInfo,
   Skill, SkillFields, Knowledge, KnowledgeFields, RunContext, KnowledgeSource, KnowledgeSourceFields, KnowledgeSpace,
@@ -67,13 +78,7 @@ export class ApiError extends Error {
   }
 }
 
-async function requestResponse(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
-  const res = await fetch(API_BASE + path, {
-    method,
-    signal,
-    headers: { ...accessHeaders(), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  })
+async function ensureOk(res: Response, path: string): Promise<Response> {
   if (!res.ok) {
     if (res.status === 401) accessExpired()
     let msg = `${res.status} ${res.statusText}`
@@ -91,6 +96,32 @@ async function requestResponse(method: string, path: string, body?: unknown, sig
     throw new ApiError(res.status, msg)
   }
   return res
+}
+
+const creator = createClient<paths>({
+  baseUrl: API_BASE || window.location?.origin,
+  fetch: request => fetch(request),
+})
+creator.use({
+  onRequest({ request }) {
+    for (const [key, value] of Object.entries(accessHeaders())) request.headers.set(key, value)
+  },
+  onResponse({ response, request }) { return ensureOk(response, new URL(request.url).pathname) },
+})
+
+function responseData<T>({ data, response }: { data?: T; response: Response }): T {
+  if (data === undefined) throw new ApiError(response.status, '接口响应缺少数据')
+  return data
+}
+
+function requestResponse(method: string, path: string, body?: unknown, signal?: AbortSignal) {
+  const contentType = body instanceof Blob ? body.type : 'application/json'
+  return fetch(API_BASE + path, {
+    method,
+    signal,
+    headers: { ...accessHeaders(), ...(body !== undefined ? { 'Content-Type': contentType } : {}) },
+    body: body instanceof Blob ? body : body !== undefined ? JSON.stringify(body) : undefined,
+  }).then(response => ensureOk(response, path))
 }
 
 export async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
@@ -111,7 +142,7 @@ export async function resourceUrl(path: string): Promise<{ url: string; expires_
     if (!['http:', 'https:', 'blob:'].includes(resolved.protocol)) throw new Error('不支持的资源地址')
     return { url: resolved.href, expires_in: 3600 }
   }
-  return request('POST', '/api/access/url', { path: resolved.pathname + resolved.search })
+  return creator.POST('/api/access/url', { body: { path: resolved.pathname + resolved.search } }).then(responseData)
 }
 
 export async function resourceBlob(path: string) {
@@ -211,11 +242,30 @@ export const api = {
   undoRun: (pid: string, preview: UndoPreview, decisions: UndoDecisions) =>
     request<{ version: ProjectVersion; backup_id: string }>('POST', `/api/projects/${enc(pid)}/undo-run`,
       { version_id: preview.version_id, expected_revision: preview.revision, decisions }),
-  health: () => request<{ ok: boolean; version: string }>('GET', '/api/health'),
+  health: () => creator.GET('/api/health').then(responseData),
   runtimeOverview: () => request<RuntimeOverview>('GET', '/api/runtime/overview'),
   getSettings: () => request<Settings>('GET', '/api/settings'),
-  onboarding: () => request<{ required: boolean; completed: boolean }>('GET', '/api/onboarding'),
-  completeOnboarding: () => request<{ required: boolean; completed: boolean }>('POST', '/api/onboarding/complete'),
+  cloudModel: (refresh = false, signal?: AbortSignal) =>
+    creator.GET('/api/cloud-model', { params: { query: { refresh } }, signal }).then(responseData),
+  cloudLogin: (username: string, password: string) =>
+    creator.POST('/api/cloud-model/session', { body: { username, password } }).then(responseData),
+  cloudLogout: () => creator.DELETE('/api/cloud-model/session').then(responseData),
+  cloudModelActive: (active: boolean) => creator.PUT('/api/cloud-model/active', { body: { active } }).then(responseData),
+  selectCloudModel: (model: string) => creator.PUT('/api/cloud-model/model', { body: { model } }).then(responseData),
+  cloudWallet: (signal?: AbortSignal) => creator.GET('/api/cloud-model/wallet', { signal }).then(responseData),
+  cloudRunCharges: (runId: string, offset: number, limit: number, signal?: AbortSignal) =>
+    creator.GET('/api/cloud-model/runs/{run_id}/charges', { params: { path: { run_id: runId }, query: { offset, limit } }, signal }).then(responseData),
+  cloudRecharge: (pack: string) => creator.POST('/api/cloud-model/recharges', { body: { package: pack } }).then(responseData),
+  refreshCloudRecharge: (id: string) =>
+    creator.POST('/api/cloud-model/recharges/{order_id}/refresh', { params: { path: { order_id: id } } }).then(responseData),
+  onboarding: () => creator.GET('/api/onboarding').then(responseData),
+  completeOnboarding: () => creator.POST('/api/onboarding/complete').then(responseData),
+  creationCapabilities: (body: CreationCapabilityInput, signal: AbortSignal) =>
+    creator.POST('/api/capabilities/creation', { body, signal }).then(responseData),
+  trialCapabilities: (identity: string, engine: string, expected_version: number, shared_mcps: boolean, signal: AbortSignal) =>
+    creator.GET('/api/development/drafts/{identity}/trial-capabilities', {
+      params: { path: { identity }, query: { engine, expected_version, shared_mcps } }, signal,
+    }).then(responseData),
   defaultSettings: () => request<Settings>('GET', '/api/settings/defaults'),
   models: () => request<{ models: string[] }>('GET', '/api/settings/models'),
   putSettings: (patch: SettingsPatch) => request<Settings>('PUT', '/api/settings', patch),
@@ -224,6 +274,8 @@ export const api = {
     (await requestResponse('POST', '/api/settings/tts/preview', { text, provider }, signal)).blob(),
   generateSpeech: (pid: string, text: string, provider?: SpeechProvider) =>
     request<Asset>('POST', `/api/projects/${pid}/speech`, { text, provider }),
+  generateGameAudio: (pid: string, kind: 'music' | 'sfx', prompt: string, seconds: number) =>
+    request<Asset>('POST', `/api/projects/${enc(pid)}/game-audio`, { kind, prompt, seconds, name: prompt.slice(0, 32) }),
   skills: (pid?: string) => request<Skill[]>('GET', pid ? `/api/skills?project_id=${enc(pid)}` : '/api/skills'),
   exportSkillHub: async (body: { skill: SkillFields; slug: string; author: string; version: string }): Promise<Blob> => {
     const response = await fetch(coreUrl('/api/skills/skillhub-export'), {
@@ -292,15 +344,15 @@ export const api = {
   toolchains: () => request<Record<string, ToolchainEnvironment>>('GET', '/api/engines/toolchains'),
   providers: () => request<Providers>('GET', '/api/providers'),
 
-  projects: () => request<Project[]>('GET', '/api/projects'),
+  projects: (): Promise<Project[]> => creator.GET('/api/projects').then(responseData),
   iterations: (pid: string) => request<{ current_revision: string; items: IterationFeedback[] }>('GET', '/api/projects/' + enc(pid) + '/iterations'),
   addIteration: (pid: string, body: IterationFeedbackInput) => request<IterationFeedback>('POST', '/api/projects/' + enc(pid) + '/iterations', body),
   iterationDraft: (pid: string, id: string) => request<IterationDraft>('GET', '/api/projects/' + enc(pid) + '/iterations/' + enc(id) + '/draft'),
-  createProject: (body: { name: string; engine: string; dimension: Dimension; description?: string; quality?: GameQuality; parent_directory?: string; creation_stage?: CreationStage; validation_brief?: ValidationBrief | null; request_id?: string; plugin_type?: string }) =>
-    request<Project>('POST', '/api/projects', body),
-  openProject: (body: { name: string; engine: string; dimension: Dimension; description?: string; quality?: GameQuality; directory: string; creation_stage?: CreationStage }) =>
-    request<Project>('POST', '/api/projects/open', body),
-  project: (pid: string) => request<Project>('GET', `/api/projects/${enc(pid)}`),
+  createProject: (body: components['schemas']['ProjectIn']): Promise<Project> =>
+    creator.POST('/api/projects', { body }).then(responseData),
+  openProject: (body: components['schemas']['ProjectOpen']): Promise<Project> =>
+    creator.POST('/api/projects/open', { body }).then(responseData),
+  project: (pid: string): Promise<Project> => creator.GET('/api/projects/{pid}', { params: { path: { pid } } }).then(responseData),
   nativePlayStatus: (pid: string) => request<NativePlayStatus>('GET', `/api/projects/${enc(pid)}/native-play`),
   launchNativePlay: (pid: string) => request<{ ok: boolean; already_running: boolean; pid: number }>('POST', `/api/projects/${enc(pid)}/native-play`),
   preview: (pid: string, snapshot = false) => request<{ url: string; revision?: string; source_revision?: string; accepted?: boolean; snapshot?: boolean }>('GET', `/api/projects/${enc(pid)}/preview${snapshot ? '?snapshot=true' : ''}`),
@@ -318,7 +370,7 @@ export const api = {
     return response.blob()
   },
   editProject: (pid: string, body: Pick<Project, 'name' | 'description'>) =>
-    request<Project>('PATCH', `/api/projects/${enc(pid)}`, body),
+    creator.PATCH('/api/projects/{pid}', { params: { path: { pid } }, body }).then(responseData),
   previewCanvasOffice: async (pid: string, file: File) => {
     const response = await fetch(API_BASE + `/api/projects/${enc(pid)}/canvas/office-preview?filename=${enc(file.name)}`, {
       method: 'POST', headers: accessHeaders(), body: file,
@@ -352,6 +404,15 @@ export const api = {
     (await archiveResponse(`/api/community/posts/${enc(postId)}/releases/${enc(releaseId)}/download`)).blob(),
   deleteProject: (pid: string) => request<void>('DELETE', `/api/projects/${enc(pid)}`),
   assets: (pid: string) => request<Asset[]>('GET', `/api/projects/${enc(pid)}/assets`),
+  searchProjectAssets: (pid: string, query: string, kind: MediaKind | '') => {
+    const params = new URLSearchParams({ query })
+    if (kind) params.set('kind', kind)
+    return request<{ assets: ProjectAssetMatch[] }>('GET', `/api/projects/${enc(pid)}/asset-library?${params}`)
+  },
+  reuseProjectAsset: (pid: string, match: ProjectAssetMatch) =>
+    request<Asset>('POST', `/api/projects/${enc(pid)}/asset-library/reuse`, {
+      source_project_id: match.project_id, asset_id: match.id, expected_sha256: match.sha256,
+    }),
   files: (pid: string) => request<FileNode[]>('GET', `/api/projects/${enc(pid)}/files`),
   /** data 为 base64（不含 data: 前缀）。 */
   uploadAsset: (pid: string, name: string, data: string, request_id?: string) => request<Asset>('POST', `/api/projects/${enc(pid)}/uploads`, { name, data, request_id }),
@@ -369,9 +430,9 @@ export const api = {
   composeCanvasEffect: (pid: string, body: { prompt: string; composition?: import('./effect-composition').EffectComposition | null; model_policy?: CanvasModelPolicy }) =>
     request<{ composition: import('./effect-composition').EffectComposition; summary: string }>('POST', `/api/projects/${enc(pid)}/canvas/effects/compose`, body),
   file: (pid: string, path: string) =>
-    request<FileSnapshot>('GET', `/api/projects/${enc(pid)}/file?path=${enc(path)}`),
+    creator.GET('/api/projects/{pid}/file', { params: { path: { pid }, query: { path } } }).then(responseData),
   saveFile: (pid: string, path: string, content: string, revision: string) =>
-    request<FileSnapshot>('PUT', `/api/projects/${enc(pid)}/file?path=${enc(path)}`, { content, expected_revision: revision }),
+    creator.PUT('/api/projects/{pid}/file', { params: { path: { pid }, query: { path } }, body: { content, expected_revision: revision } }).then(responseData),
   generateImage: (pid: string, body: { prompt: string; purpose?: string; size?: string; provider?: string }) =>
     request<Asset>('POST', `/api/projects/${enc(pid)}/images`, body),
   generateModel: (
@@ -397,10 +458,12 @@ export const api = {
   runsPage: (pid: string, cursor?: string | null, limit = 30, conversationId?: string | null) => request<RunPage>('GET',
     `/api/projects/${enc(pid)}/runs/page?limit=${limit}${cursor ? `&cursor=${enc(cursor)}` : ''}${conversationId ? `&conversation_id=${enc(conversationId)}` : ''}`),
   activeRuns: (pid: string) => request<RunSummary[]>('GET', `/api/projects/${enc(pid)}/runs/active`),
-  run: (rid: string) => request<Run>('GET', `/api/runs/${enc(rid)}`),
+  run: (rid: string): Promise<Run> => request<Omit<Run, 'events'> & { events?: unknown[] }>('GET', `/api/runs/${enc(rid)}`)
+    .then(run => ({ ...run, events: run.events && decodeRuoEvents(run.events) })),
   runEventsPage: (rid: string, beforeSeq: number, limit = 200) =>
-    request<{ items: RuoEvent[]; next_before_seq: number | null }>('GET',
-      `/api/runs/${enc(rid)}/events?before_seq=${beforeSeq}&limit=${limit}`),
+    request<{ items: unknown[]; next_before_seq: number | null }>('GET',
+      `/api/runs/${enc(rid)}/events?before_seq=${beforeSeq}&limit=${limit}`)
+      .then(page => ({ ...page, items: decodeRuoEvents(page.items) })),
   pauseRun: (rid: string) => request<{ ok: boolean }>('POST', `/api/runs/${enc(rid)}/pause`),
   cancelRun: (rid: string) => request<unknown>('POST', `/api/runs/${enc(rid)}/cancel`),
   decidePlan: (rid: string, body: { action: 'approve' | 'revise'; feedback?: string; answers?: Record<string, number> }) =>
@@ -441,9 +504,20 @@ export const api = {
     request<{ url: string }>('POST', `/api/projects/${enc(pid)}/pages/preview`, { layout }, signal),
   exportPage: (pid: string, body: { layout: import('./types').PageLayout; revisions: Record<string, string>; overwrite: boolean }) =>
     request<import('./types').PageExportResult>('POST', `/api/projects/${enc(pid)}/pages/export`, body),
-  canvas: (pid: string) => request<{ doc: CanvasDoc | null; revision: string | null }>('GET', `/api/projects/${enc(pid)}/canvas`),
+  canvas: async (pid: string): Promise<{ doc: CanvasDoc | null; revision: string | null }> => {
+    const { doc, revision } = responseData(await creator.GET('/api/projects/{pid}/canvas', { params: { path: { pid } } }))
+    return { revision, doc: doc && {
+      version: doc.version ?? 1,
+      game_source_revision: doc.game_source_revision ?? undefined,
+      // The server validates each node's data against its type before serializing the document.
+      nodes: (doc.nodes ?? []) as CanvasNode[],
+      edges: doc.edges ?? [],
+      removed: (doc.removed ?? []).map(item => ({ ...item, summary: item.summary ?? '' })),
+      viewport: doc.viewport,
+    } }
+  },
   canvasEntityMap: (pid: string, signal?: AbortSignal) =>
-    request<components['schemas']['CanvasEntityMap']>('GET', `/api/projects/${enc(pid)}/canvas/entity-map`, undefined, signal),
+    creator.GET('/api/projects/{pid}/canvas/entity-map', { params: { path: { pid } }, signal }).then(responseData),
   canvasGenerations: (pid: string) => request<import('./types').CanvasGenerationJob[]>('GET', `/api/projects/${enc(pid)}/canvas/generations`),
   canvasGenerationState: (pid: string, since?: string) => request<import('./types').CanvasGenerationState>('GET', `/api/projects/${enc(pid)}/canvas/generations/state${since ? `?since=${enc(since)}` : ''}`),
   previewCanvasWorkflow: (pid: string, body: { node_ids: string[]; expected_revision: string | null }) =>
@@ -490,29 +564,30 @@ export const api = {
   resumeCanvasGeneration: (pid: string, id: string) =>
     request<import('./types').CanvasGenerationJob>('POST', `/api/projects/${enc(pid)}/canvas/generations/${enc(id)}/resume`),
   saveCanvas: (pid: string, doc: CanvasDoc, expected_revision: string | null, expected_source_revision?: string) =>
-    request<{ revision: string }>('PUT', `/api/projects/${enc(pid)}/canvas`, { doc, expected_revision, expected_source_revision }),
+    creator.PUT('/api/projects/{pid}/canvas', { params: { path: { pid } },
+      body: { doc, expected_revision, expected_source_revision } }).then(responseData),
   validateCanvas: (pid: string, doc: unknown) => request<{ doc: CanvasDoc }>('POST', `/api/projects/${enc(pid)}/canvas/validate`, { doc }),
   canvasBindings: (pid: string, expected_revision: string | null) => request<{ items: import('./types').CanvasBindingCheck[] }>('POST', `/api/projects/${enc(pid)}/canvas/bindings`, { expected_revision }),
   canvasBalance: (pid: string) =>
-    request<components['schemas']['CanvasBalanceReport'] | null>('GET', `/api/projects/${enc(pid)}/canvas/balance`),
+    creator.GET('/api/projects/{pid}/canvas/balance', { params: { path: { pid } } }).then(responseData),
   runCanvasBalance: (pid: string, seeds: number) =>
-    request<components['schemas']['CanvasBalanceReport']>('POST', `/api/projects/${enc(pid)}/canvas/balance`, { seeds } satisfies components['schemas']['BalanceIn']),
+    creator.POST('/api/projects/{pid}/canvas/balance', { params: { path: { pid } }, body: { seeds } }).then(responseData),
   canvasExperience: (pid: string) =>
-    request<components['schemas']['ExperienceState']>('GET', `/api/projects/${enc(pid)}/canvas/experience`),
+    creator.GET('/api/projects/{pid}/canvas/experience', { params: { path: { pid } } }).then(responseData),
   saveExperienceGoal: (pid: string, goal: components['schemas']['ExperienceGoal']) =>
-    request<components['schemas']['ExperienceGoal']>('PUT', `/api/projects/${enc(pid)}/canvas/experience`, goal),
+    creator.PUT('/api/projects/{pid}/canvas/experience', { params: { path: { pid } }, body: goal }).then(responseData),
   measureExperience: (pid: string, body: components['schemas']['ExperienceRunIn']) =>
-    request<components['schemas']['ExperienceReport']>('POST', `/api/projects/${enc(pid)}/canvas/experience`, body),
+    creator.POST('/api/projects/{pid}/canvas/experience', { params: { path: { pid } }, body }).then(responseData),
   applyExperience: (pid: string, reportId: string) =>
-    request<CanvasApplyResult>('POST', `/api/projects/${enc(pid)}/canvas/experience/${enc(reportId)}/apply`),
+    creator.POST('/api/projects/{pid}/canvas/experience/{report_id}/apply', { params: { path: { pid, report_id: reportId } } }).then(responseData),
   validateCanvasBinding: (pid: string, binding: components['schemas']['BindingIn']['binding'], kind: 'number' | 'boolean') =>
-    request<components['schemas']['BindingResult']>('POST', `/api/projects/${enc(pid)}/canvas/binding`, { binding, kind }),
+    creator.POST('/api/projects/{pid}/canvas/binding', { params: { path: { pid } }, body: { binding, kind } }).then(responseData),
   extractCanvas: (pid: string, model_policy?: CanvasModelPolicy, numeric_only = false) =>
     request<CanvasExtract>('POST', `/api/projects/${enc(pid)}/canvas/extract`, { model_policy, numeric_only } satisfies components['schemas']['ExtractIn']),
   productionCanvas: (pid: string, known_revision?: string) =>
     request<CanvasExtract | null>('POST', `/api/projects/${enc(pid)}/canvas/production`, { known_revision }),
   applyCanvas: (pid: string, changes: CanvasApplyInput['changes'], label?: string, expected_revision?: string | null) =>
-    request<CanvasApplyResult>('POST', `/api/projects/${enc(pid)}/canvas/apply`, { changes, label, expected_revision } satisfies CanvasApplyInput),
+    creator.POST('/api/projects/{pid}/canvas/apply', { params: { path: { pid } }, body: { changes, label, expected_revision } }).then(responseData),
   assistCanvas: (pid: string, body: { instruction: string; nodes: CanvasNode[]; context: string; model_policy?: CanvasModelPolicy
     skill_ids?: string[]; knowledge_enabled?: boolean }) =>
     request<CanvasProposal>('POST', `/api/projects/${enc(pid)}/canvas/assist`, body),
@@ -553,6 +628,16 @@ export const api = {
     public_content_confirmed: true
     cover: import('./types').CoverChoice | null
   }) => request<CommunityPost>('POST', `/api/community/posts/${enc(postId)}/releases`, body),
+  getCommunitySale: (postId: string, offset = 0, signal?: AbortSignal) =>
+    request<CommunitySale>('GET', `/api/community/posts/${enc(postId)}/sale?offset=${offset}`, undefined, signal),
+  publishCommunityBundle: (postId: string, releaseId: string, price: number, file: File) => {
+    const query = new URLSearchParams({ release_id: releaseId, price_cents: String(price), filename: file.name })
+    return request<CommunitySale>('PUT', `/api/community/posts/${enc(postId)}/sale?${query}`, file.slice(0, file.size, 'application/zip'))
+  },
+  setCommunitySale: (postId: string, productId: string, active: boolean) =>
+    request<CommunitySale>('PATCH', `/api/community/posts/${enc(postId)}/sale`, { product_id: productId, active }),
+  manageCommunityOrder: (postId: string, orderId: string, action: CommunitySaleAction) =>
+    request<{ order: CommunitySaleOrder }>('POST', `/api/community/posts/${enc(postId)}/sale/orders/${enc(orderId)}`, { action }),
   deletePost: (postId: string) => request<void>('DELETE', `/api/community/posts/${enc(postId)}`),
   likePost: (postId: string) => request<{ likes: number; liked: boolean }>('POST', `/api/community/posts/${enc(postId)}/like`),
   getComments: (postId: string) => request<Comment[]>('GET', `/api/community/posts/${enc(postId)}/comments`),
@@ -570,10 +655,6 @@ export function wsUrl(projectId?: string): string {
 }
 
 type Listener = (ev: RuoEvent) => void
-
-function isResyncFrame(frame: RuoEvent | components['schemas']['ResyncFrame']): frame is components['schemas']['ResyncFrame'] {
-  return frame.type === 'connection.resync'
-}
 
 /**
  * Auto-reconnecting event socket. Sends a ping every 20s to keep the connection alive.
@@ -632,20 +713,24 @@ export class EventSocket {
     ws.onmessage = (msg) => {
       if (this.closed || this.ws !== ws) return
       try {
-        const data: RuoEvent | components['schemas']['Pong' | 'ConnectionReady' | 'ResyncFrame'] | null = JSON.parse(msg.data)
-        if (data?.type === 'pong') { this.awaitingPong = false; return }
-        if (data?.type === 'connection.ready' && 'instance' in data && typeof data.instance === 'string' && Number.isSafeInteger(data.cursor)) {
+        const raw: unknown = JSON.parse(msg.data)
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return
+        const data = raw as Record<string, unknown>
+        if (data.type === 'pong') { this.awaitingPong = false; return }
+        if (data.type === 'connection.ready' && typeof data.instance === 'string'
+          && typeof data.cursor === 'number' && Number.isSafeInteger(data.cursor)) {
           this.cursor = { instance: data.instance, seq: data.cursor }
-          if (data.refresh) this.onEvent({
+          if (typeof data.refresh === 'string' && data.refresh) this.onEvent({
             type: 'connection.restored', seq: -1, project_id: this.projectId ?? '', ts: new Date().toISOString(),
             run_id: null, task_id: null, agent: null, data: { reason: data.refresh },
           })
           return
         }
-        if (!data?.type || !('seq' in data) || !Number.isSafeInteger(data.seq)) return
-        if (this.cursor && data.seq <= this.cursor.seq) return
-        this.onEvent(isResyncFrame(data) ? { ...data, type: 'connection.restored', project_id: data.project_id ?? '' } : data)
-        if (this.cursor) this.cursor.seq = data.seq
+        const event = decodeRuoEvent(data.type === 'connection.resync'
+          ? { ...data, type: 'connection.restored', project_id: data.project_id ?? '' } : data)
+        if (!event || (this.cursor && event.seq <= this.cursor.seq)) return
+        this.onEvent(event)
+        if (this.cursor) this.cursor.seq = event.seq
       } catch {
         /* ignore malformed frame */
       }

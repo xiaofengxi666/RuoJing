@@ -13,7 +13,8 @@ from pathlib import Path
 from ..storage import safe_join, write_archive
 from ..operations import error_code
 from ..process_env import child_environment
-from .base import BuildResult, Engine, _kill_tree, write_if_missing
+from ..sandbox import kill_tree, start_process
+from .base import BuildResult, Engine, write_if_missing
 
 
 def command(executable: str, *args: str) -> list[str]:
@@ -49,11 +50,11 @@ def output_path(root: Path, label: str, suffix: str) -> Path:
     return path
 
 
-async def capture(args: list[str], destination: Path, *, timeout: float = 30) -> tuple[int, str]:
+async def capture(args: list[str], destination: Path, *, timeout: float = 30, detach: bool = False) -> tuple[int, str]:
     """Capture binary screenshots without text decoding; cancellation kills the child tree."""
     options = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP} \
         if sys.platform == "win32" else {"start_new_session": True}
-    process = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE,
+    process = await start_process(*args, detach=detach, stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE, stdin=asyncio.subprocess.DEVNULL, env=child_environment(), **options)
     try:
         data, error = await asyncio.wait_for(process.communicate(), timeout)
@@ -61,7 +62,7 @@ async def capture(args: list[str], destination: Path, *, timeout: float = 30) ->
             destination.write_bytes(data)
         return process.returncode, error.decode("utf-8", "replace")
     except (TimeoutError, asyncio.CancelledError):
-        _kill_tree(process.pid)
+        await kill_tree(process)
         await process.wait()
         raise
 

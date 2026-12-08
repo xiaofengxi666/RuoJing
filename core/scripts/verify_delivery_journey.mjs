@@ -115,8 +115,7 @@ try {
   await fill('#pair-code', await readFile(path.join(data, 'pair-code.txt'), 'utf8'))
   await browser.click('.access-gate .primary')
   await browser.waitFor('!!document.querySelector(".rail")')
-  await browser.evaluate(`localStorage.setItem('ruojing.lastProject',${JSON.stringify(pid)});localStorage.setItem('ruojing.view','project');localStorage.setItem('ruojing.tab','team')`)
-  await browser.send('Page.reload')
+  await browser.send('Page.navigate', { url: `${base}/#/projects/${pid}/team` })
   await browser.waitFor('!!document.querySelector(".verification-panel .secondary:not(:disabled)")')
   assert.ok(await browser.evaluate(`document.querySelector('.verification-panel').innerText.includes('尚未验证')`))
   mark('Real pairing enters an unverified project without a fabricated pass')
@@ -210,8 +209,7 @@ try {
   await fill('#pair-code', await readFile(path.join(data, 'pair-code.txt'), 'utf8'))
   await browser.click('.access-gate .primary')
   await browser.waitFor('!!document.querySelector(".rail")')
-  await browser.evaluate(`localStorage.setItem('ruojing.lastProject',${JSON.stringify(pid)});localStorage.setItem('ruojing.view','project');localStorage.setItem('ruojing.tab','team')`)
-  await browser.send('Page.reload')
+  await browser.send('Page.navigate', { url: `${base}/#/projects/${pid}/team` })
   await browser.waitFor(`document.querySelector('.recovery-panel')?.innerText.includes('模型连接中断')`)
   const resumeButton = '.recovery-panel button.primary:enabled'
   await browser.waitFor(`(() => {

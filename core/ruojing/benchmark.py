@@ -33,6 +33,8 @@ from .storage import _atomic_write
 SUITE_PATH = benchmark_directory() / "web-v1.json"
 FIXTURE = SUITE_PATH.parent / "fixtures/grid"
 INPUT_FIXTURE = SUITE_PATH.parent / "fixtures/input-module"
+TOWER_FIXTURE = SUITE_PATH.parent / "fixtures/portrait-tower"
+TOWER_SAVE = {"ruojing-tower-v1": json.dumps({"wave": 3, "coins": 90, "towers": {"west": 0, "east": 2}})}
 KNOWLEDGE_MODES = ("off", "on")
 
 
@@ -88,6 +90,16 @@ def validate_task_inputs(spec, args):
 
 
 def seed_game(root, variant):
+    if variant in {"portrait-tower", "portrait-tower-oracle"}:
+        shutil.copytree(TOWER_FIXTURE, root, dirs_exist_ok=True)
+        if variant == "portrait-tower-oracle":
+            path = root / "style.css"
+            with path.open("a", encoding="utf-8") as css:
+                css.write("\n@media (max-width: 760px) { .game { width: 100%; grid-template-columns: minmax(0, 1fr); } }\n")
+            path = root / "src/main.js"
+            path.write_text(path.read_text("utf-8").replace("  state.coins += 35\n",
+                "  state.coins += 35\n  localStorage.setItem(SLOT, JSON.stringify(state))\n"), encoding="utf-8")
+        return
     shutil.copytree(FIXTURE, root, dirs_exist_ok=True)
     if variant == "broken-restart":
         path = root / "src/main.js"
@@ -176,7 +188,37 @@ def seed_knowledge(svc, pid, spec, enabled):
     return saved
 
 
+def tower_save_scenario(device):
+    action = "touch" if device == "mobile" else "click"
+
+    def inspect(label, path, value, area="start"):
+        return dict(action="inspect", label=label, duration_ms=0, expect=dict(area=area, path=path, value=value))
+
+    def button(name, label, area, path, value):
+        return dict(action=action, selector=f'[data-action="{name}"]', label=label, duration_ms=30,
+                    expect=dict(area=area, path=path, value=value))
+
+    wave = button("wave", "continue-wave", "progress", "wave", 4)
+    if device == "desktop":
+        wave = dict(action="key", key="KeyN", label=wave["label"], duration_ms=30, expect=wave["expect"])
+    return PlayScenario(device=device, name="tower-save", steps=[
+        inspect("legacy-wave", "wave", 3), inspect("legacy-coins", "coins", 90),
+        inspect("legacy-west", "towers.west", 0), inspect("legacy-east", "towers.east", 2),
+        button("build-west", "build-west", "controls", "towers.west", 1),
+        button("upgrade-east", "upgrade-east", "controls", "towers.east", 3),
+        wave, inspect("wave-reward", "coins", 65, "progress"),
+        inspect("reload-wave", "wave", 4, "restart"), inspect("reload-coins", "coins", 65, "restart"),
+        inspect("reload-west", "towers.west", 1, "restart"), inspect("reload-east", "towers.east", 3, "restart"),
+        dict(action="inspect", label="visible-progress", duration_ms=0,
+             expect=dict(area="feedback", source="text", operator="contains", value="第 4 波")),
+        dict(action=action, selector='[data-action="save"]', label="manual-save", duration_ms=30,
+             expect=dict(area="feedback", source="text", operator="contains", value="已保存")),
+    ])
+
+
 def scenarios(device, groups):
+    if "tower-save" in groups:
+        return [tower_save_scenario(device)]
     action = "touch" if device == "mobile" else "click"
 
     def inspect(label, area, path, value):
@@ -283,7 +325,8 @@ async def evaluate(browser, root, output, groups):
     for device in ("desktop", "mobile"):
         for scenario in scenarios(device, groups):
             folder = output / f"{device}-{scenario.name}"
-            result = await run_scenario(browser, root, folder, scenario)
+            options = dict(initial_storage=TOWER_SAVE, reload_before="reload-wave") if scenario.name == "tower-save" else {}
+            result = await run_scenario(browser, root, folder, scenario, **options)
             # Populate absent checks as failures: a crash cannot shrink the denominator.
             prefix = f"{device}/{scenario.name}/"
             action_checks = gameplay_checks(result)
@@ -476,12 +519,34 @@ def estimate_cost(usage, complete, input_price, output_price, *, cached_tokens=N
     return round((incoming + usage["completion_tokens"] * output_price) / 1_000_000, 8)
 
 
+def playtest_rework(tasks):
+    pending, retested = set(), set()
+    for task in tasks:
+        for report in task.get("playtests", []):
+            if not report.get("revision") or (report.get("scenario") or {}).get("visual_setup"):
+                continue
+            revision = report["revision"]
+            for check in report.get("checks", []):
+                if not check.get("label") or type(check.get("passed")) is not bool:
+                    continue
+                assertion = (report["device"], report["name"], check["label"])
+                matched = {key for key in pending if key[:3] == assertion and key[3] != revision}
+                pending.difference_update(matched)
+                retested.update(matched)
+                key = (*assertion, revision)
+                if not check["passed"] and key not in retested:
+                    pending.add(key)
+    return dict(playtest_rework=len(retested), playtest_pending_retests=len(pending))
+
+
 def run_observations(run, events):
     """Use published reports and started maker tasks, including superseded recovery work."""
     tools = Counter()
     browser_runs = wrap_up_reminders = directed_notes_delivered = 0
     regression_sources = Counter()
     first_reports = {}
+    plans = {}
+    plan_adjustments = 0
     created = datetime.fromisoformat(run["created_at"])
     for event in events:
         kind, data = event["type"], event.get("data") or {}
@@ -496,6 +561,13 @@ def run_observations(run, events):
             wrap_up_reminders += 1
         elif kind == "agent.note_delivered":
             directed_notes_delivered += int(data.get("count", 0) or 0)
+        elif kind == "task.execution_plan":
+            identity, plan = event.get("task_id"), data["plan"]
+            previous = plans.get(identity)
+            if not previous or plan["version"] > previous["version"]:
+                if previous and [step["id"] for step in previous["steps"]] != [step["id"] for step in plan["steps"]]:
+                    plan_adjustments += 1
+                plans[identity] = plan
         if kind == "producer.handoff_review" and data.get("status") == "advice" and data.get("findings"):
             sources = ["producer"]
         elif kind == "peer_review.report" and data.get("issues"):
@@ -524,7 +596,10 @@ def run_observations(run, events):
             key: sum(c[key] for c in records) if all(type(c.get(key)) is int and c[key] >= 0 for c in records) else None
             for key in ("prompt_tokens", "completion_tokens")})
         for role, records in stage_calls.items()}
-    return dict(play_game_calls=tools["play_game"], review_playtest_calls=tools["review_playtest"],
+    metrics = playtest_rework(run["tasks"]) if run.get("mode") == "agent" else {}
+    if (run.get("runtime_settings") or {}).get("execution_plan"):
+        metrics["execution_plan_adjustments"] = plan_adjustments
+    return dict(**metrics, play_game_calls=tools["play_game"], review_playtest_calls=tools["review_playtest"],
                 playtest_executions=browser_runs, regression_reuses=regression_sources["previous_task"],
                 regression_sources=dict(regression_sources), stage_usage=stages, wrap_up_reminders=wrap_up_reminders,
                 directed_notes_sent=sum(bool(item.get("mentions")) for item in run.get("notes", [])),
@@ -546,7 +621,8 @@ def _rollup(rows):
                                        "session_model_switches", "directed_notes_sent", "directed_notes_delivered",
                                        "agent_sessions",
                                        "play_game_calls", "review_playtest_calls", "playtest_executions", "regression_reuses",
-                                       "wrap_up_reminders", "discovery_rounds", "first_input_tokens", "segments_passed")}
+                                       "wrap_up_reminders", "discovery_rounds", "first_input_tokens", "segments_passed",
+                                       "playtest_rework", "playtest_pending_retests", "execution_plan_adjustments")}
     # 服务商未逐次报告缓存命中时保持未知，不把缺失当作零命中。
     cached = (sum(r["cached_prompt_tokens"] for r in rows) if prompt_tokens is not None
               and all(type(r.get("cached_prompt_tokens")) is int for r in rows) else None)
@@ -683,7 +759,8 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
                 failed_checks = {key for key, passed in before["checks"].items() if not passed}
                 valid_seed = failed_checks == set(case["expected_seed_failures"])
             else:
-                before = await evaluate(browser, root, output / "before", ["core"])
+                before_groups = case["acceptance"] if case["seed"] == "portrait-tower" else ["core"]
+                before = await evaluate(browser, root, output / "before", before_groups)
                 valid_seed = expected_seed_result(before, case["seed"])
             record["before"] = before
             if not valid_seed:
@@ -700,7 +777,7 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
             installed = skill
         else:
             installed = svc.workspaces.save_skill(pid, SkillInput.model_validate(skill)) if skill else None
-        prompt = case["prompt"] + "\n固定验收规格：\n" + spec["contract"]
+        prompt = case["prompt"] + "\n固定验收规格：\n" + case.get("contract", spec["contract"])
         route = getattr(args, "production_route", None) or (harness.content.get("web_route") if harness and engine == "web" else None)
         run = team.start(pid, prompt, mode=record["execution_mode"], quality=record["quality"],
                          knowledge_enabled=knowledge_mode == "on", game_wiki_enabled=record["game_wiki_enabled"],
@@ -900,6 +977,10 @@ def expected_seed_result(result, broken):
     if result.get("evaluated") is False or not result.get("checks") or any(scene.get("unverified_assertions") for scene in result.get("scenarios", [])):
         return False
     failed = [key for key, passed in result["checks"].items() if not passed]
+    if broken == "portrait-tower":
+        return set(failed) == {"mobile/tower-save/layout", *(
+            f"{device}/tower-save/{label}" for device in ("desktop", "mobile")
+            for label in ("reload-wave", "reload-coins", "reload-west", "reload-east", "visible-progress"))}
     if broken == "broken-mobile-layout":
         return set(failed) == {"mobile/core/layout", "mobile/core/touch-targets"}
     if broken is not True and broken != "broken-restart":
@@ -909,6 +990,8 @@ def expected_seed_result(result, broken):
 
 
 def _oracle_variant(case):
+    if "tower-save" in case["acceptance"]:
+        return "portrait-tower-oracle"
     if "wasd" in case["acceptance"]:
         return "wasd-oracle"
     if "shield" in case["acceptance"]:
@@ -923,16 +1006,20 @@ async def self_check_case(case, browser, folder):
     root = folder / "game"
     seed_game(root, variant)
     result = await evaluate(browser, root, folder / "evidence", case["acceptance"])
+    expected_variant = variant if variant == "portrait-tower-oracle" else case["seed"]
     record = dict(case=case["id"], kind=case["kind"], mode="self-check", fixture=variant,
-                  expected_result_verified=bool(expected_seed_result(result, case["seed"])), oracle=result,
+                  expected_result_verified=bool(expected_seed_result(result, expected_variant)), oracle=result,
                   limitation="使用参考夹具验证判定器；未调用模型，不计入任务成功率")
-    control_variant = ("base" if case["seed"] in {"broken-restart", "broken-mobile-layout"}
+    control_variant = ("portrait-tower" if variant == "portrait-tower-oracle"
+                       else "base" if case["seed"] in {"broken-restart", "broken-mobile-layout"}
                        else "modular-input" if "wasd" in case["acceptance"] else None)
     if control_variant:
         control_root = folder / "control/game"
         seed_game(control_root, control_variant)
         control = await evaluate(browser, control_root, folder / "control/evidence", case["acceptance"])
         verified = control["passed"]
+        if control_variant == "portrait-tower":
+            verified = expected_seed_result(control, control_variant)
         if control_variant == "modular-input":
             failed = {key for key, passed in control["checks"].items() if not passed}
             verified = (not control["passed"] and {"desktop/wasd/right", "desktop/wasd/down"} <= failed
@@ -993,6 +1080,19 @@ async def execute(args, config=None):
     knowledge_setting = getattr(args, "knowledge", "off") or "off"
     modes = KNOWLEDGE_MODES if knowledge_setting == "compare" and args.mode == "live" else (
         ("on",) if knowledge_setting == "on" else ("off",))
+    runtime = provenance()
+    frozen_conditions = conditions(config, args) if config else None
+    condition_sha = harness_digest(frozen_conditions) if config else None
+    reference = getattr(args, "aa_reference", None)
+    if reference:
+        baseline_condition_sha = condition_sha
+        if settings_arms and frozen_conditions is not None:
+            # The AA runs share the baseline settings. Trial records keep the full A/B identity.
+            baseline_condition_sha = harness_digest(dict(frozen_conditions, agent_settings_comparison=settings_arms["baseline"]))
+        actual = dict(conditions_sha=baseline_condition_sha, suite_sha=spec["sha256"], runtime=runtime,
+                      harness_sha=snapshots["baseline"].sha256, cases=sorted(case["id"] for case in cases))
+        if any(reference[key] != value for key, value in actual.items()):
+            raise ValueError("AA 报告的基线、运行指纹、模型、预算、执行方式或所选题目与本次不同，波动阈值不适用")
     output = Path(args.output).resolve()
     benchmark_snapshot.prepare_output(output)
     harnesses = {}
@@ -1002,16 +1102,6 @@ async def execute(args, config=None):
         save(output / validation_file, validations[arm])
         harnesses[arm] = dict(harness_id=snapshot.id, harness_sha=snapshot.sha256,
                               snapshot_file=snapshot_file, validation_file=validation_file)
-    runtime = provenance()
-    frozen_conditions = conditions(config, args) if config else None
-    condition_sha = harness_digest(frozen_conditions) if config else None
-    reference = getattr(args, "aa_reference", None)
-    if reference:
-        actual = dict(conditions_sha=condition_sha, suite_sha=spec["sha256"], runtime=runtime,
-                      harness_sha=harnesses.get("baseline", {}).get("harness_sha"),
-                      cases=sorted(case["id"] for case in cases))
-        if any(reference[key] != value for key, value in actual.items()):
-            raise ValueError("AA 报告的基线、运行指纹、模型、预算、执行方式或所选题目与本次不同，波动阈值不适用")
     expected = [dict(case=case["id"], kind=case["kind"], knowledge_mode=modes[0], repetition=rep, arm=arm,
                      game_wiki_enabled=wiki_revisions[arm] is not None, game_wiki_revision=wiki_revisions[arm])
                 for rep in range(1, args.repeat + 1) for case in cases for arm in snapshots] if comparing else []
@@ -1041,7 +1131,8 @@ async def execute(args, config=None):
                                                     spec["sha256"], skill_methods=skill_methods)
         elif settings_arms:
             report["settings_comparison"] = comparison(report["records"], expected, harnesses, condition_sha, runtime,
-                                                       spec["sha256"], settings_arms=settings_arms)
+                                                       spec["sha256"], settings_arms=settings_arms,
+                                                       limits=frozen_conditions, aa_reference=reference)
         elif wiki_mode == "compare":
             report["wiki_comparison"] = comparison(report["records"], expected, harnesses, condition_sha, runtime, spec["sha256"],
                                                   wiki_comparison=True)

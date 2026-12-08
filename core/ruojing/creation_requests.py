@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+from typing_extensions import NotRequired, TypedDict
 
 from .events import now
 from .iteration import CreationStage, ValidationBrief
@@ -37,6 +38,22 @@ class ProjectIn(ProjectDetails):
     creation_stage: CreationStage = "prototype"
     validation_brief: ValidationBrief | None = None
     request_id: RequestId | None = None
+
+
+class ProjectRecord(TypedDict):
+    id: str
+    name: str
+    engine: str
+    dimension: Literal["2d", "3d"]
+    description: str
+    created_at: str
+    updated_at: str
+    preview_url: str | None
+    directory: NotRequired[str]
+    workspace_path: NotRequired[str | None]
+    source: NotRequired[Literal["created", "existing"]]
+    quality: NotRequired[Quality]
+    creation_stage: NotRequired[CreationStage]
 
 
 class CreationConflict(FileConflictError):

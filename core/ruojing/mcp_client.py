@@ -17,8 +17,8 @@ import httpx
 
 from . import __version__
 from .bundled import node_mcp_command
-from .engines.base import _kill_tree
 from .process_env import child_environment
+from .sandbox import kill_tree, start_process
 
 LIMIT = 2_000_000
 PROTOCOL = "2025-03-26"
@@ -57,10 +57,9 @@ def checked(message):
 
 
 async def _stop(process) -> None:
-    """先礼后兵：POSIX 给整个进程组 3 秒正常退出，Windows 直接结束进程树（父进程退出后就找不到子进程了）。"""
+    """POSIX 给进程组 3 秒正常退出。Windows 关闭 Job Object 清理进程树。"""
     if os.name == "nt":
-        if process.returncode is None:
-            _kill_tree(process.pid)
+        await kill_tree(process)
     else:
         try:
             os.killpg(process.pid, signal.SIGTERM)
@@ -70,7 +69,7 @@ async def _stop(process) -> None:
             await asyncio.wait_for(process.wait(), 3)
         except TimeoutError:
             pass
-        _kill_tree(process.pid)  # 主进程已退出时，仍清理留在进程组里的孙进程
+        await kill_tree(process)  # 主进程已退出时，仍清理留在进程组里的孙进程
     await process.wait()
 
 
@@ -86,10 +85,10 @@ async def peer(config):
         command, args = bundled or (
             shutil.which(config["command"], path=env.get("PATH")) or config["command"], config["args"],
         )
-        process = await asyncio.create_subprocess_exec(
+        process = await start_process(
             command, *args, stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-            env=env, limit=LIMIT, **options)
+            env=env, limit=LIMIT, restricted=f"mcp:{config.get('id') or command}", **options)
 
         async def send(message):
             process.stdin.write((json.dumps(message) + "\n").encode())

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { capabilityCatalog, capabilitySpec, draftCapabilities, generationOptionsForCapabilities, isMcpCapability, missingRecommendedRoles, normalizeCapabilityId, parseMcpCapability } from '../src/capabilities.ts'
+import { capabilityCatalog, capabilitySpec, draftCapabilities, isMcpCapability, missingRecommendedRoles, normalizeCapabilityId, parseMcpCapability } from '../src/capabilities.ts'
 import type { DevelopmentPlugin } from '../src/development.ts'
 import type { CapabilityCatalogItem, SkillFields, TeamFields } from '../src/types.ts'
 
@@ -49,13 +49,6 @@ test('missingRecommendedRoles flags missing specialists for selected external AP
   assert.deepEqual(missingRecommendedRoles(['image', 'sfx'], ['web_engineer', 'qa'], available), ['artist', 'sound_designer'])
   assert.deepEqual(missingRecommendedRoles(['image', 'sfx'], ['artist', 'sound_designer', 'qa'], available), [])
   assert.deepEqual(missingRecommendedRoles(['video'], ['motion_designer'], [...available, 'motion_designer']), [])
-})
-
-test('generationOptionsForCapabilities enables declared capabilities without clobbering others', () => {
-  const updated = generationOptionsForCapabilities({ image: false, model3d: false }, ['image', 'sfx', 'tts'])
-  assert.deepEqual(updated, { image: true, model3d: false, sfx: true, tts: true })
-  const unchanged = generationOptionsForCapabilities({ image: false, model3d: true }, ['blender'])
-  assert.deepEqual(unchanged, { image: false, model3d: true })
 })
 
 test('MCP capabilities normalize, merge into catalog, resolve tool-scoped specs, and recommend allowed roles', () => {

@@ -9,6 +9,7 @@ import uuid
 from dataclasses import asdict, replace
 from pathlib import Path
 
+from ..sandbox import start_process
 from .adapters import AgentRuntimeError
 from .agent import Agent, AgentResult
 from .cli_tools import CliToolCalls
@@ -156,7 +157,7 @@ class ClaudeCodeAgent(CliToolCalls):
         if os.name == "nt":
             kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
         try:
-            self.process = await asyncio.create_subprocess_exec(*args, **kwargs)
+            self.process = await start_process(*args, **kwargs)
         except OSError as error:
             raise ClaudeCodeError("无法启动 Claude Code CLI") from error
         self._reader_task = asyncio.create_task(self._read_stdout())

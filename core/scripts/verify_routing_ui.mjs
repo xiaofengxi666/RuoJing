@@ -41,13 +41,7 @@ try {
   browser = await openBrowser({ executable: process.argv[2], profile: path.join(output, 'chrome') })
   const { send, evaluate, waitFor, click } = browser
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('ruojing.session:'+location.origin,${JSON.stringify(token)})` })
-  await send('Page.navigate', { url: base })
-  await waitFor(`!!document.querySelector('.app-shell')`)
-  const reload = async () => {
-    await evaluate(`document.documentElement.dataset.routingReload='old'`)
-    await send('Page.reload')
-    await waitFor(`document.readyState==='complete' && !document.documentElement.dataset.routingReload && !!document.querySelector('.app-shell')`)
-  }
+  await send('Page.navigate', { url: base + '/#/settings/llm' })
   const fill = async (selector, text) => {
     await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus(); document.querySelector(${JSON.stringify(selector)}).select()`)
     await send('Input.insertText', { text })
@@ -57,8 +51,6 @@ try {
     await waitFor(`!!${button}`)
     await evaluate(`${button}.click()`)
   }
-  await evaluate(`localStorage.setItem('ruojing.view','settings');localStorage.setItem('ruojing.settingsTab','llm')`)
-  await reload()
   await waitFor(`document.body.innerText.includes('自动安排的模型')`)
   const tiers = { '初始规划模型': 'routing-fixture', '局部制作模型': 'focused-fixture', '复杂制作模型': 'complex-fixture' }
   for (const [label, name] of Object.entries(tiers)) {
@@ -68,7 +60,7 @@ try {
   await evaluate(`document.querySelector('.preferences-save button.primary').click()`)
   await waitFor(`document.body.innerText.includes('设置已保存并生效')`)
   assert.deepEqual((await json('/api/settings')).llm.task_models, { routing: 'routing-fixture', focused: 'focused-fixture', complex: 'complex-fixture' })
-  await reload()
+  await browser.reload()
   await waitFor(`document.body.innerText.includes('自动安排的模型')`)
   assert.equal(await evaluate(`[...document.querySelectorAll('.pref-field')].find(f=>f.querySelector('span')?.textContent==='局部制作模型').querySelector('input').value`), 'focused-fixture')
   mark('automatic model tiers save and survive reload')
@@ -116,8 +108,10 @@ try {
 
   const count = runs.length
   await fill('.revise-composer textarea', '打开预览')
-  await click('[aria-label="发送给专家团"]', true)
-  await waitFor(`localStorage.getItem('ruojing.tab')==='play'`)
+  const sendRequest = `document.querySelector('.revise-composer [aria-label="发送给专家团"]:enabled')`
+  await waitFor(`!!${sendRequest}`)
+  await evaluate(`${sendRequest}.click()`)
+  await waitFor(`location.hash === '#/projects/${pid}/play'`)
   assert.equal((await json(`/api/projects/${pid}/runs`)).length, count)
   mark('explicit preview command navigates locally without starting a model run')
 

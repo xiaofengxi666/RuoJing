@@ -43,9 +43,7 @@ try {
     profile: path.join(output, 'browser') })
   const { send, evaluate, waitFor } = browser
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('ruojing.session:'+location.origin,${JSON.stringify(token)})` })
-  await send('Page.navigate', { url: base })
-  await evaluate(`localStorage.setItem('ruojing.view','settings');localStorage.setItem('ruojing.settingsTab','engines')`)
-  await send('Page.navigate', { url: base })
+  await send('Page.navigate', { url: base + '/#/settings/engines' })
   await waitFor(`document.body.innerText.includes('微信与 Android 开发环境') && document.body.innerText.includes('官方安装说明')`, '平台环境配置与安装入口')
   await evaluate(`Array.from(document.querySelectorAll('h2,h3')).find(el => el.textContent.includes('微信与 Android')).scrollIntoView({block:'start'})`)
   await browser.screenshot(path.join(output, 'settings-desktop.png'))
@@ -58,9 +56,8 @@ try {
   }
   checks.push('桌面/移动设置页显示平台路径、缺失组件和官方安装入口，无横向溢出')
   for (const project of projects) {
-    await evaluate(`localStorage.setItem('ruojing.view','project');localStorage.setItem('ruojing.lastProject',${JSON.stringify(project.id)});localStorage.setItem('ruojing.tab','workspace')`)
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
-    await send('Page.navigate', { url: base })
+    await send('Page.navigate', { url: `${base}/#/projects/${project.id}/workspace` })
     await waitFor(`document.querySelector('.workspace-panel')?.innerText.includes('检测环境')`, '平台工程工具栏')
     assert.ok(await evaluate(`document.querySelector('.workspace-panel').innerText.includes('打开开发工具')`))
     assert.equal(await evaluate(`document.querySelector('.workspace-panel').innerText.includes('导出 Web 版本')`), false)

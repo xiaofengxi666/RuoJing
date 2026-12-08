@@ -24,20 +24,9 @@ const api = async (endpoint, method = 'GET', body) => {
 }
 const browser = await openBrowser({ executable: args.browser, profile: path.join(output, 'chrome'), height: 1080 })
 const { send, evaluate, waitFor, click } = browser
-const reload = async () => {
-  await evaluate(`document.documentElement.dataset.acceptanceNavigation = 'old'`)
-  await send('Page.reload')
-  // Chromium can detach the old execution context between reload and the first read.
-  const deadline = Date.now() + 10000
-  while (Date.now() < deadline) {
-    try {
-      if (await evaluate(`document.readyState === 'complete' && !document.documentElement.dataset.acceptanceNavigation`)) return
-    } catch (error) {
-      if (!/Inspected target navigated|execution context was destroyed|Cannot find context/i.test(String(error))) throw error
-    }
-    await sleep(75)
-  }
-  throw Error('The new document did not finish loading')
+const openRoute = async href => {
+  await evaluate(`history.replaceState(null, '', ${JSON.stringify(href)})`)
+  await browser.reload()
 }
 const checks = []
 const mark = text => { checks.push(text); console.log(`PASS: ${text}`) }
@@ -47,8 +36,7 @@ const fill = async (selector, text) => {
 }
 const routes = { producer: 'plan-fixture', engineer: 'code-fixture', qa: 'qa-fixture', summary: 'summary-fixture' }
 async function checkSettings() {
-  await evaluate(`localStorage.setItem('ruojing.view','settings');localStorage.setItem('ruojing.settingsTab','llm')`)
-  await reload()
+  await openRoute('#/settings/llm')
   await waitFor(`document.body.innerText.includes('按角色选择模型')`)
   for (const [role, label] of Object.entries({ producer: '制作人模型', engineer: '工程师模型', qa: 'QA 模型', summary: '摘要模型' })) {
     await evaluate(`(() => { const field=[...document.querySelectorAll('.pref-field')].find(el=>el.querySelector('span')?.textContent===${JSON.stringify(label)});field.querySelector('input').setAttribute('data-route',${JSON.stringify(role)}) })()`)
@@ -83,7 +71,7 @@ async function checkSettings() {
   mark('four independent role model fields persist through settings API')
   await evaluate(`document.querySelector('[data-route="producer"]').closest('section').scrollIntoView({block:'center'})`)
   await browser.screenshot(path.join(output, 'routing-desktop.png'))
-  await reload()
+  await browser.reload()
   await waitFor(`document.body.innerText.includes('按角色选择模型')`)
   assert.equal(await evaluate(`[...document.querySelectorAll('.pref-field')].find(el=>el.querySelector('span')?.textContent==='工程师模型').querySelector('input').value`), 'code-fixture')
   mark('role models survive browser reload')
@@ -110,10 +98,13 @@ try {
       }
     };
     const nativeFetch = window.fetch;
-    window.fetch = async (...args) => {
-      if (window.holdTicket && String(args[0]).endsWith('/api/access/url') &&
-          String(args[1]?.body).includes('/api/ws')) await window.holdTicket;
-      return nativeFetch(...args);
+    window.fetch = async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (window.holdTicket && url.endsWith('/api/access/url')) {
+        const body = input instanceof Request ? await input.clone().text() : String(init?.body);
+        if (body.includes('/api/ws')) await window.holdTicket;
+      }
+      return nativeFetch(input, init);
     };` })
   await send('Page.navigate', { url: base })
   await waitFor(`document.readyState === 'complete'`)
@@ -121,8 +112,7 @@ try {
   if (process.argv.includes('--steering-only')) await api('/api/settings', 'PUT', { llm: { role_models: routes } })
   else await checkSettings()
   await send('Emulation.setDeviceMetricsOverride', { width:390, height:844, deviceScaleFactor:1, mobile:true })
-  await evaluate(`localStorage.setItem('ruojing.view','project');localStorage.setItem('ruojing.tab','team');localStorage.setItem('ruojing.lastProject',${JSON.stringify(manifest.project_id)})`)
-  await reload()
+  await openRoute(`#/projects/${manifest.project_id}/team`)
   const steeringBody = '.steering-composer textarea'
   await waitFor(`document.querySelector(${JSON.stringify(steeringBody)})?.disabled === false`)
   const pngPath = path.join(output, 'steering-reference.png')

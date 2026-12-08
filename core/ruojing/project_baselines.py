@@ -295,14 +295,21 @@ def current_result(run, baseline, revision):
     return {}
 
 
+def baseline_result_status(baseline, result):
+    status, evidence_id = result.get("status"), result.get("evidence_id")
+    if status in {"passed", "failed"} and result.get("report_url") and evidence_id and evidence_id != baseline["evidence_id"]:
+        return status
+    return "unverified"
+
+
 def baseline_problems(run, revision, *, failed_only=False):
     problems = []
     for baseline in run.get("project_baselines", []):
         result = current_result(run, baseline, revision)
-        identity = result.get("evidence_id")
-        if result.get("status") == "passed" and result.get("report_url") and identity and identity != baseline["evidence_id"]:
+        status = baseline_result_status(baseline, result)
+        if status == "passed":
             continue
-        if not failed_only or result.get("status") == "failed":
+        if not failed_only or status == "failed":
             problems.append(f'{baseline["scenario"]["name"]}（{baseline["scenario"]["device"]}）：'
                             + (result.get("detail") or "尚无本轮当前版本的重放证据"))
     return problems

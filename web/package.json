@@ -21,9 +21,11 @@
     "@pixiv/three-vrm-animation": "3.5.5",
     "lucide-react": "^0.468.0",
     "monaco-editor": "0.57.0",
+    "openapi-fetch": "^0.17.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "three": "^0.180.0"
+    "three": "^0.180.0",
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@babel/parser": "7.29.9",

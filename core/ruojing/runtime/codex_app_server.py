@@ -7,6 +7,7 @@ import os
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
+from ..sandbox import start_process
 from .adapters import AgentRuntimeError
 
 
@@ -99,7 +100,7 @@ class CodexAppServerTransport:
                 raise RuntimeError("Codex App Server transport can only be started once")
             self._started = True
             try:
-                self._process = await asyncio.create_subprocess_exec(
+                self._process = await start_process(
                     *self.command,
                     stdin=asyncio.subprocess.PIPE,
                     stdout=asyncio.subprocess.PIPE,

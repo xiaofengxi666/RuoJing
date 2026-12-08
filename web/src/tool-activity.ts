@@ -37,6 +37,7 @@ const TOOL_ACTIONS = new Map<string, [title: string, targetField?: string]>([
   ['read_notes', ['查看团队笔记']],
   ['post_note', ['记录团队笔记']],
   ['submit_plan', ['提交制作计划']],
+  ['update_execution_plan', ['更新执行计划']],
   ['delegate_task', ['委派子任务', 'title']],
   ['ask_user', ['向你提问', 'question']],
   ['mcp_call_tool', ['调用扩展工具', 'name']],

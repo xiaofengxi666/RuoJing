@@ -1,5 +1,7 @@
 /** Pure event-log playback. No API, model, tool or file mutation is reachable here. */
 import { reduceFeed, RUN_STATUS_LABEL, TASK_STATUS_LABEL, type FeedItem } from './feed.ts'
+import { decodeRuoEvent } from './ruo-events.ts'
+import { applyExecutionPlan, readExecutionPlan } from './execution-plan.ts'
 import type { ReplayMetadata, RuoEvent, RunStatus, Subagent, Task, TaskStatus } from './types.ts'
 
 export const REPLAY_SPEEDS = [0.5, 1, 2, 4, 8, 16] as const
@@ -27,6 +29,7 @@ export type ReplayFrame = {
   tasks: Task[]
   feed: FeedItem[]
   plan: string
+  executionPlanRevision?: string | null
   budget: ReplayBudget | null
   modelCalls: number
 }
@@ -40,17 +43,9 @@ export function replayTimestamp(value: string): number {
 export function parseEvent(line: string): RuoEvent | null {
   let raw: unknown
   try { raw = JSON.parse(line) } catch { return null }
-  const value = object(raw)
-  if (!Number.isSafeInteger(value.seq) || (value.seq as number) < 1 || typeof value.type !== 'string' || !value.type
-    || typeof value.ts !== 'string' || !Number.isFinite(replayTimestamp(value.ts))
-    || typeof value.run_id !== 'string' || !value.run_id || typeof value.project_id !== 'string' || !value.project_id
-    || value.data === null || typeof value.data !== 'object' || Array.isArray(value.data)
-    || (value.task_id != null && typeof value.task_id !== 'string') || (value.agent != null && typeof value.agent !== 'string')) {
-    return null
-  }
-  return { seq: value.seq as number, ts: value.ts, type: value.type,
-    run_id: value.run_id, project_id: value.project_id, task_id: text(value.task_id) || null,
-    agent: text(value.agent) || null, data: object(value.data) }
+  const event = decodeRuoEvent(raw)
+  return event && event.seq > 0 && event.run_id && event.project_id && Number.isFinite(replayTimestamp(event.ts))
+    ? event : null
 }
 
 /** Timestamps need not increase: durable sequence is authoritative after clock adjustments. */
@@ -153,6 +148,7 @@ function replayTask(raw: unknown, fallback?: Task): Task {
     started_at: text(d.started_at, fallback?.started_at ?? '') || null,
     finished_at: text(d.finished_at, fallback?.finished_at ?? '') || null,
     superseded: typeof d.superseded === 'boolean' ? d.superseded : fallback?.superseded,
+    execution_plan: readExecutionPlan(d.execution_plan) ?? fallback?.execution_plan,
     subagents: Array.isArray(d.subagents) ? d.subagents.map(replaySubagent).filter(child => child.id) : fallback?.subagents,
     changes: Array.isArray(d.changes) ? d.changes.map(item => {
       const c = object(item)
@@ -162,34 +158,41 @@ function replayTask(raw: unknown, fallback?: Task): Task {
 }
 
 function safeFeedEvent(event: RuoEvent): RuoEvent {
-  const d = event.data
+  const d = object(event.data)
   const data: Record<string, unknown> = Object.fromEntries(Object.entries(d).map(([key, value]) =>
     [key, value !== null && typeof value === 'object' && !['arguments', 'tasks'].includes(key) ? '' : value]))
   // Logs can be imported from disk; arbitrary JSON must never become React children.
   for (const key of ['text', 'tool', 'output', 'message', 'level', 'error', 'summary', 'status', 'kind', 'action']) {
     if (has(d, key)) data[key] = text(d[key])
   }
-  data.routing = { reason: text(object(d.routing).reason) }
-  data.asset = { name: text(object(d.asset).name), kind: text(object(d.asset).kind) }
-  return { ...event, data }
+  data.routing = { reason: text(object('routing' in d ? d.routing : null).reason) }
+  data.asset = { name: text(object('asset' in d ? d.asset : null).name), kind: text(object('asset' in d ? d.asset : null).kind) }
+  return { ...event, data } as RuoEvent
 }
 
 export function fold(frame: ReplayFrame, event: RuoEvent): ReplayFrame {
-  const d = event.data
+  const { type, data: d } = event
   let next = { ...frame, cursor: frame.cursor + 1 }
-  if (event.type === 'run.status' && typeof d.status === 'string' && has(RUN_STATUS_LABEL, d.status)) {
+  if (type === 'run.status' && typeof d.status === 'string' && has(RUN_STATUS_LABEL, d.status)) {
     next.status = d.status as RunStatus
     next.error = text(d.error)
   }
-  if (event.type === 'plan.created') {
+  if (type === 'plan.created') {
     next.plan = text(d.summary)
     if (Array.isArray(d.tasks)) {
       const seen = new Set<string>()
       next.tasks = d.tasks.map(t => replayTask(t)).filter(t => t.id && !seen.has(t.id) && !!seen.add(t.id))
     }
   }
-  if (event.type === 'plan.proposed') next.plan = text(d.summary)
-  if (event.task_id && event.type === 'subagent.status' && typeof d.id === 'string') {
+  if (type === 'plan.proposed') next.plan = text(d.summary)
+  if (type === 'task.execution_plan') {
+    const tasks = applyExecutionPlan(next.tasks, event.task_id, d.plan)
+    if (tasks !== next.tasks) {
+      next.tasks = tasks
+      next.executionPlanRevision = typeof d.project_revision === 'string' ? d.project_revision : null
+    }
+  }
+  if (event.task_id && type === 'subagent.status' && typeof d.id === 'string') {
     const child = replaySubagent(d)
     next.tasks = next.tasks.map(task => {
       if (task.id !== event.task_id) return task
@@ -198,20 +201,20 @@ export function fold(frame: ReplayFrame, event: RuoEvent): ReplayFrame {
         ? children.map(item => item.id === child.id ? child : item) : [...children, child] }
     })
   }
-  if (event.task_id && event.type === 'task.status') {
+  if (event.task_id && type === 'task.status') {
     const previous = next.tasks.find(t => t.id === event.task_id)
     const task = replayTask({ ...d, id: event.task_id, role: event.agent ?? previous?.role }, previous)
     task.started_at = task.status === 'running' ? task.started_at || event.ts : task.started_at
     task.finished_at = ['pending', 'running', 'waiting_for_user'].includes(task.status) ? null : event.ts
     next.tasks = previous ? next.tasks.map(t => t.id === task.id ? task : t) : [...next.tasks, task]
   }
-  if (event.type === 'run.budget') next.budget = { used: number(d.used), limit: number(d.limit),
+  if (type === 'run.budget') next.budget = { used: number(d.used), limit: number(d.limit),
     reserved: number(d.reserved), estimated: number(d.estimated_tokens), blocked: d.blocked === true || d.action === 'paused' }
-  if (event.type === 'agent.model_call') next.modelCalls++
+  if (type === 'agent.model_call') next.modelCalls++
   next = { ...next, feed: reduceFeed(frame.feed, safeFeedEvent(event), id => next.tasks.find(t => t.id === id)?.title ?? id) }
-  if (event.type === 'file.changed' || event.type === 'agent.model_call') {
+  if (type === 'file.changed' || type === 'agent.model_call') {
     next.feed = reduceFeed(next.feed, { ...event, type: 'log', data: { level: 'info', message:
-      event.type === 'file.changed' ? `${d.deleted ? '删除' : '修改'}文件：${text(d.path)}` :
+      type === 'file.changed' ? `${d.deleted ? '删除' : '修改'}文件：${text(d.path)}` :
         `模型请求：${text(d.model)} · ${text(d.purpose)} · ${text(d.status)} · ${number(d.elapsed_ms)} ms` } }, () => '')
   }
   return next

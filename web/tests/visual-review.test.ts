@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { previousVisualEvidence, previousVisualFrame, visualIssues, matchingPixelComparison, RECHECK_VERDICT_LABEL, unreferencedAssets, drawingFactsSummary } from '../src/visual-review.ts'
+import { previousVisualEvidence, previousVisualFrame, visualIssues, matchingPixelComparison, RECHECK_VERDICT_LABEL, unreferencedAssets, drawingFactsSummary, lpipsSummary, formatRange, temporalFlags, temporalStrip } from '../src/visual-review.ts'
 import type { PlaytestEvidence } from '../src/types.ts'
 
 const entry = (id: string, revision: string, seed = 1): PlaytestEvidence => ({
@@ -80,4 +80,35 @@ test('recheck five-state labels and static asset facts format cleanly', () => {
   assert.deepEqual(unused[0].samples, ['assets/orphan.png'])
   assert.equal(drawingFactsSummary(facts), '绘制调用：自制素材 4 次 / 几何图元 6 次（自制素材占比 40%）')
   assert.equal(drawingFactsSummary(undefined), '')
+})
+
+test('LPIPS shows the distance with its setup, or why it is unavailable', () => {
+  assert.equal(lpipsSummary(undefined), '')
+  assert.match(lpipsSummary({ available: false, reason: '未安装 lpips 包：ModuleNotFoundError' }), /^LPIPS 不可用：未安装 lpips 包/)
+  const text = lpipsSummary({ available: true, distance: 0.123456, net: 'alex', device: 'cpu', input_size: [512, 288], version: '0.1.4' })
+  assert.match(text, /0.1235/)
+  assert.match(text, /512×288/)
+  assert.match(text, /不代表好坏/)
+})
+
+test('temporal flags are time ordered and the strip prefers the frames the reviewer saw', () => {
+  const data = entry('rec', 'new')
+  const frames = Array.from({ length: 30 }, (_, index) => ({ file: `rec-${String(index).padStart(3, '0')}.jpg`, url: `/r/${index}`, label: '录制·第1步', elapsed_ms: index * 100, step_index: 0, sha256: 'x' }))
+  data.recording = { fps: 10, max_seconds: 20, truncated: false, duration_ms: 2900, frames, steps: [], facts: {
+    flicker: [{ start_ms: 1200, end_ms: 1400, frames: ['rec-012.jpg', 'rec-013.jpg', 'rec-014.jpg'] }],
+    jumps: [{ start_ms: 300, end_ms: 400, mad: 42.5, frames: ['rec-003.jpg', 'rec-004.jpg'] }],
+    unchanged_inputs: [{ start_ms: 2000, end_ms: 2300, label: '按空格', frames: ['rec-020.jpg'] }], limitation: '像素事实' } }
+  assert.deepEqual(temporalFlags(data).map(flag => [flag.kind, flag.start_ms]), [['jump', 300], ['flicker', 1200], ['unchanged_input', 2000]])
+  assert.match(temporalFlags(data)[0].label, /42.5/)
+  const sample = temporalStrip(data)
+  assert.equal(sample.length, 12)
+  assert.equal(sample[0].file, 'rec-000.jpg')
+  assert.equal(sample[11].file, 'rec-029.jpg')
+  data.visual_review = { observations: '观察', limitations: '录制', issues: [], temporal: { review_id: 'vr_t', frames: ['rec-004.jpg', 'rec-013.jpg'],
+    facts: { frames: 30, duration_ms: 2900, truncated: false, unchanged_inputs: [], flicker: [], jumps: [], raf: {} } } }
+  assert.deepEqual(temporalStrip(data).map(frame => frame.file), ['rec-004.jpg', 'rec-013.jpg'])
+  assert.equal(formatRange(1200, 1400), '1.20 s–1.40 s')
+  assert.equal(formatRange(500, 500), '0.50 s')
+  assert.equal(formatRange(null, 10), '')
+  assert.deepEqual(temporalFlags(entry('plain', 'new')), [])
 })

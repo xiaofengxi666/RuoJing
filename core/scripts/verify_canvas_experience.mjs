@@ -81,8 +81,10 @@ try {
     await waitFor(`!!document.querySelector('.cv-experience input[aria-label="目标 1 时间"]')`, 'experience editor')
   }
   const experienceButton = text => clickText('.cv-experience button', text)
+  const strategy = '.cv-experience select:has(option[value="seek"])'
   const point = (n, label, value) => field(`.cv-experience input[aria-label="目标 ${n} ${label}"]`, value)
   await openPanel()
+  await field(strategy, 'seek')
   const handle = await evaluate(`(() => {
     const handle = document.querySelector('.cv-experience-handle');
     const rect = handle.getBoundingClientRect();
@@ -103,10 +105,18 @@ try {
   await point(2, '奖励下限', 100)
   await experienceButton('时间点')
   await point(3, '时间', 3)
+  await waitFor(`document.querySelector('.cv-experience').innerText.includes('本机已保留目标草稿')`, 'goal draft saved locally')
+  assert.equal((await call('GET', endpoint)).goal, null)
+  await browser.reload()
+  await waitFor(`!!document.querySelector('[data-node=coins]')`, 'canvas after reloading a local draft')
+  await openPanel()
+  await waitFor(`document.querySelector('input[aria-label="目标 3 时间"]')?.valueAsNumber === 3`, 'goal draft restored after reload')
   await experienceButton('保存目标')
   await waitFor(`document.querySelector('.cv-experience').innerText.includes('已保存目标曲线')`)
-  assert.deepEqual((await call('GET', endpoint)).goal.points.map(p => p.seconds), [0.5, 0.7, 3])
-  await send('Page.reload')
+  const savedGoal = (await call('GET', endpoint)).goal
+  assert.equal(savedGoal.strategy, 'seek')
+  assert.deepEqual(savedGoal.points.map(p => p.seconds), [0.5, 0.7, 3])
+  await browser.reload()
   await waitFor(`!!document.querySelector('[data-node=coins]')`, 'canvas after reload')
   await openPanel()
   assert.equal(await evaluate(`document.querySelector('input[aria-label="目标 2 时间"]').valueAsNumber`), 0.7)

@@ -242,7 +242,6 @@ def test_generate_model_auto_selects_configured_provider_when_default_is_paramet
 def test_generate_model_reports_missing_generative_provider(services):
     svc = services([])
     pid = svc.storage.create_project("缺少服务", "web", "3d")["id"]
-    svc.settings.update({"model3d": {"hunyuan3d_local": {"base_url": ""}}})
     with pytest.raises(model3d.Model3DError, match="未配置生成式 3D 服务"):
         asyncio.run(svc.generate_model(pid, prompt="a character"))
 

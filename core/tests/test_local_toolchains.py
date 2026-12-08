@@ -189,6 +189,7 @@ def test_android_runtime_checks_launch_process_foreground_and_screenshot(tmp_pat
         return 0, ''
     async def screenshot(args, path, **kwargs):
         assert args[:3] == ['adb', '-s', 'emulator-5554']
+        assert kwargs['detach'] is True
         path.write_bytes(b'error' if failure == 'screenshot' else PNG)
         return 0, ''
     monkeypatch.setattr('ruojing.engines.android.run_process', process)
@@ -210,15 +211,16 @@ def test_android_cancel_terminates_only_emulator_started_by_this_call(tmp_path, 
         async def wait(self): self.returncode = 1
     process = Process()
     async def spawn(*args, **kwargs): return process
+    async def kill(child): killed.append(child)
     async def run(args, **kwargs):
         if 'devices' in args: return 0, 'List of devices attached\n'
         if '-list-avds' in args: return 0, 'Test_Device\n'
         raise asyncio.CancelledError()
     monkeypatch.setattr('ruojing.engines.android.run_process', run)
-    monkeypatch.setattr('ruojing.engines.android.asyncio.create_subprocess_exec', spawn)
-    monkeypatch.setattr('ruojing.engines.android._kill_tree', killed.append)
+    monkeypatch.setattr('ruojing.engines.android.start_process', spawn)
+    monkeypatch.setattr('ruojing.engines.android.kill_tree', kill)
     with pytest.raises(asyncio.CancelledError): asyncio.run(adapter.select_device(root))
-    assert killed == [1234] and process.returncode == 1
+    assert killed == [process] and process.returncode == 1
 
 
 def test_binary_capture_does_not_decode_screenshot(tmp_path):

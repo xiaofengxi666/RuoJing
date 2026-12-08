@@ -10,6 +10,8 @@ dependencies = ["fastapi>=0.115", "uvicorn[standard]>=0.30", "httpx>=0.27", "msg
 dev = ["pytest>=8"]
 mcp = ["mcp>=1.12,<2"]
 dsh = ["deepseek-harness-sdk"]
+# Optional perceptual metric; weights are fetched only by `python -m ruojing.visual_lpips --setup`.
+lpips = ["torch>=2", "lpips>=0.1.4"]
 
 [project.scripts]
 ruojing = "ruojing.cli:main"

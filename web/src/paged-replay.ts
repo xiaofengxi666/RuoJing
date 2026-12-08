@@ -4,7 +4,7 @@ import type { ReplayManifest, ReplayMetadata, ReplayPage, ReplayRange, RuoEvent 
 
 const PAGE_BYTES = 512 * 1024
 const PAGE_EVENTS = 512
-const STATE_EVENTS = new Set(['run.status', 'run.budget', 'plan.created', 'plan.proposed', 'task.status', 'subagent.status'])
+const STATE_EVENTS = new Set(['run.status', 'run.budget', 'plan.created', 'plan.proposed', 'task.status', 'subagent.status', 'task.execution_plan'])
 type ReadRange = (range: ReplayRange, signal?: AbortSignal) => Promise<ArrayBuffer>
 export type ReplayView = { frame: ReplayFrame; event?: RuoEvent; time: number }
 

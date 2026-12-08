@@ -1,5 +1,6 @@
 // Types mirroring docs/api.md
 import type { components, paths } from './generated/creator-api'
+import type { RuoEvent } from './ruo-events'
 
 type Schemas = components['schemas']
 
@@ -14,7 +15,7 @@ export type Role = {
   engines?: string[]
 }
 
-export type EngineId = 'godot' | 'web' | 'dsl' | 'aot' | 'wechat' | 'android' | 'cocos' | 'unity' | 'unreal'
+export type EngineId = NonNullable<Schemas['ProjectIn']['engine']>
 export type ToolchainEnvironment = {
   platform: string
   execution_host: 'backend'
@@ -53,6 +54,9 @@ export type CapabilityCatalogItem = {
   trusted?: boolean
 }
 export type SkillCapability = { id: ExternalCapabilityId; required: boolean; fallback?: string }
+export type CapabilityCheck = Schemas['CapabilityCheck']
+export type CapabilitySettings = CapabilityCheck['settings_section']
+export type CreationCapabilityInput = Schemas['CreationCapabilityInput']
 export type CapabilityStatus = {
   id: string
   name: string
@@ -72,7 +76,7 @@ export type CapabilityInventory = {
   execution_scope: 'current_process'
   checked_without_generation: boolean
 }
-export type Dimension = '2d' | '3d'
+export type Dimension = NonNullable<Schemas['ProjectIn']['dimension']>
 export type DoctorTask = 'auto' | 'playtest' | 'blender' | 'engine'
 export type DoctorScope = 'expert' | 'canvas' | 'team' | 'agent'
 export type DoctorSettings = 'llm' | 'engines' | 'extensions'
@@ -86,7 +90,7 @@ export type ProjectDoctorReport = {
   status: 'ok' | 'warn' | 'fail'
   checks: { id: string; name: string; status: 'ok' | 'warn' | 'fail'; detail: string; settings: DoctorSettings }[]
 }
-export type GameQuality = 'medium' | 'high' | 'very_high' | 'maximum' | 'ultra' | 'low'
+export type GameQuality = NonNullable<Schemas['ProjectIn']['quality']>
 
 export type EngineTargetStatus = {
   supported: boolean
@@ -161,7 +165,7 @@ export type Settings = {
     volcengine: SpeechConnection & { app_id: string; resource_id: string }
     qwentts: SpeechConnection & { model: string }
   }
-  game_audio: Record<'music' | 'sfx', { api_key: string; base_url: string; model: string }>
+  game_audio: Record<'music' | 'sfx', { provider: 'custom' | 'elevenlabs'; api_key: string; base_url: string; model: string }>
   model3d: {
     default: 'parametric' | 'tripo' | 'meshy' | 'hunyuan3d_local'
     tripo: { api_key: string }
@@ -176,6 +180,8 @@ export type Settings = {
     unreal_path: string
     browser_path: string
     node_path: string
+    ffmpeg_path: string
+    ffprobe_path: string
     wechat_cli_path: string
     wechat_automator_path: string
     android_sdk_path: string
@@ -190,14 +196,14 @@ export type Settings = {
   concurrency: { tasks: number; subagents: number; llm: number; image: number; model3d: number; blender: number; engine: number
     video: number; tts: number; image_dashscope: number; image_openai: number; image_comfyui: number; image_kling: number
     model3d_tripo: number; model3d_meshy: number; model3d_hunyuan3d_local: number }
-  agent: { max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number; max_continuations: number; max_task_output_tokens: number; max_task_seconds: number; max_run_tokens: number; max_session_resumes: number; session_resume_escalate_model: boolean; directed_team_notes: boolean; staged_run_workspace: boolean; auto_direct_web: boolean; producer_handoff_review: boolean; on_demand_tools: boolean; status_line: boolean; window_scaled_limits: boolean; claude_code_command: string; jiuwenswarm_acp_command: string; jiuwenswarm_gateway_url: string; deepseek_harness_provider: string; deepseek_harness_model: string; deepseek_harness_profile: string; deepseek_harness_base_url: string; deepseek_harness_api_key: string; deepseek_harness_dsh_home: string; max_subagents: number; max_subagent_steps: number; max_subagent_output_tokens: number; max_subagent_seconds: number }
+  agent: { execution_plan: boolean; max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number; max_continuations: number; max_task_output_tokens: number; max_task_seconds: number; max_run_tokens: number; max_session_resumes: number; session_resume_escalate_model: boolean; directed_team_notes: boolean; staged_run_workspace: boolean; auto_direct_web: boolean; producer_handoff_review: boolean; on_demand_tools: boolean; status_line: boolean; native_image_input: boolean; window_scaled_limits: boolean; claude_code_command: string; jiuwenswarm_acp_command: string; jiuwenswarm_gateway_url: string; deepseek_harness_provider: string; deepseek_harness_model: string; deepseek_harness_profile: string; deepseek_harness_base_url: string; deepseek_harness_api_key: string; deepseek_harness_dsh_home: string; max_subagents: number; max_subagent_steps: number; max_subagent_output_tokens: number; max_subagent_seconds: number }
   creation: { engine: EngineId; dimension: Dimension; mode: RunMode; quality: GameQuality; project_directory: string }
   appearance: { theme: 'light' | 'dark' | 'system'; reduce_motion: boolean }
   memory: { enabled: boolean; items: MemoryItem[] }
   skill_market: { base_url: string; api_key: string; oauth_provider: 'gitcode' | 'github' | 'agentos' }
 }
 
-export type EnginePathKey = 'godot_path' | 'blender_path' | 'cocos_creator_path' | 'unity_path' | 'unreal_path' | 'browser_path' | 'node_path'
+export type EnginePathKey = 'godot_path' | 'blender_path' | 'cocos_creator_path' | 'unity_path' | 'unreal_path' | 'browser_path' | 'node_path' | 'ffmpeg_path' | 'ffprobe_path'
 export type EnginePaths = Record<EnginePathKey, string | null>
 
 type DeepPartial<T> = T extends readonly unknown[] ? T : T extends object ? { [K in keyof T]?: DeepPartial<T[K]> } : T
@@ -248,7 +254,7 @@ export type MCPDiscovery = { tools: { name: string; description?: string; inputS
 export type PluginCanvasPreset = { name: string; description: string; kind: 'rule' | 'params' | 'entity' | 'level';
   role?: string | null; skill_names?: string[]; skill_ids?: string[]; tools?: string[]; model?: string | null; group?: string | null; data: Record<string, unknown> }
 export type PluginPanel = { key: string; name: string; html: string }
-export type PluginProjectType = { id: string; name: string; plugin_name: string; engine: string; dimension: Dimension }
+export type PluginProjectType = { id: string; name: string; plugin_name: string; engine: EngineId; dimension: Dimension }
 export type PluginManifest = { name: string; description: string; version: string; host_api_version?: number; skills: Omit<SkillFields, 'activation'>[]; canvas?: PluginCanvasPreset[];
   panels?: PluginPanel[]; project_types?: { key: string; name: string; engine: string; dimension?: Dimension; files: Record<string, string> }[];
   mcp_servers?: (Pick<MCPFields, 'name' | 'description'> & Partial<MCPFields>)[] }
@@ -331,8 +337,8 @@ export type VersionDetail = ProjectVersion & {
   evidence: { accepted: boolean; summary?: string; error?: string; project_baselines?: ProjectBaseline[]; baseline_results?: Record<string, BaselineResult>; creation_stage?: CreationStage | null; validation_brief?: ValidationBrief | null; feedback_id?: string | null; acceptance?: AcceptanceContract | null; acceptance_history?: { contract: AcceptanceContract; steering_revision: number }[]; steering?: SteeringInput[]; tasks: { id: string; title: string; qa?: QAReport; experience?: ExperienceReport; playtests?: PlaytestEvidence[]; strategy_comparisons?: StrategyComparison[] }[] }
 }
 
-export type CreationStage = 'prototype' | 'refine' | 'deliver'
-export type ValidationBrief = { question: string; features: string[]; excluded: string; keep_if: string; change_if: string; max_tokens: number | null }
+export type CreationStage = NonNullable<Schemas['ProjectIn']['creation_stage']>
+export type ValidationBrief = Required<Schemas['ValidationBrief']>
 export type IterationFeedbackInput = {
   request_id: string; expected_revision: string; reviewer: string; player: 'self' | 'other'
   understanding: 'yes' | 'with_help' | 'no' | 'unknown'; replay: 'yes' | 'no' | 'unknown'
@@ -344,29 +350,16 @@ export type IterationFeedback = Omit<IterationFeedbackInput, 'expected_revision'
   creation_stage?: CreationStage | null; validation_brief?: ValidationBrief | null; stale?: boolean
 }
 export type IterationDraft = { text: string; feedback_id: string }
-export type Project = {
+export type Project = Schemas['ProjectRecord'] & {
   example_id?: string
   template_source?: { id: string }
   creation_mode?: RunMode
   expert_roles?: string[] | null
   generation_options?: GenerationOptions | null
-  creation_stage?: CreationStage
   validation_brief?: ValidationBrief | null
   production_route?: ProductionRoute
-  directory?: string
-  workspace_path?: string | null
-  source?: 'created' | 'existing'
   history_source?: { project_id: string; project_name: string; version_id: string; label: string; revision: string }
   history_error?: string
-  quality?: GameQuality
-  id: string
-  name: string
-  engine: string
-  dimension: Dimension
-  description: string
-  created_at: string
-  updated_at: string
-  preview_url: string | null
   game_components?: InstalledGameComponent[]
 }
 
@@ -399,7 +392,7 @@ export type InstalledGameComponent = Omit<GameComponent, 'files'> & {
   installed_at: string
 }
 
-export type FileSnapshot = { path: string; content: string; revision: string; truncated: boolean }
+export type FileSnapshot = Schemas['FileSnapshot']
 export type ExampleTuning = { current_revision: string; speed: number; min: number; max: number; undo_speed: number | null }
 export type ExampleTuningPreview = { url: string; speed: number; base_revision: string }
 export type GameTuningParameter = { id: string; name: string; unit: string; value: number; min: number; max: number; step: number }
@@ -407,6 +400,18 @@ export type GameTuning = { current_revision: string; parameters: GameTuningParam
 export type NativePlayStatus = { available: boolean; reason: string }
 
 export type AssetKind = 'image' | 'model' | 'video' | 'audio' | 'file'
+export type MediaKind = Exclude<AssetKind, 'file'>
+export type ProjectAssetMatch = {
+  id: string
+  kind: MediaKind
+  name: string
+  source: string
+  project_id: string
+  project_name: string
+  sha256: string
+  audio_kind: 'music' | 'sfx' | null
+  license: string | null
+}
 
 export type Asset = {
   id: string
@@ -490,6 +495,8 @@ export type VisualIssue = {
   id: string; severity: 'blocker' | 'major' | 'minor'; owner: string; detail: string; expected?: string; fix?: string
   frame?: string; region?: ImageRegion | null; criterion_id?: string; kind?: 'defect' | 'suggestion'; status?: 'open' | 'dismissed' | 'fixed'
   resolution?: { reason: string; review_id: string }
+  /** Temporal review only: the time range on the recording, in ms. */
+  start_ms?: number | null; end_ms?: number | null
 }
 export type RecheckVerdict = {
   issue_id: string
@@ -514,11 +521,27 @@ export type VisualReview = {
   pixel_comparisons?: PixelComparison[]
   recheck_verdicts?: RecheckVerdict[]
   static_facts?: StaticFacts
+  temporal?: { review_id: string; frames: string[]; facts: TemporalFactsSummary }
 }
+export type TemporalRange = { start_ms: number; end_ms: number; step_index?: number | null; mad?: number }
+export type TemporalFactsSummary = {
+  frames: number; duration_ms: number; truncated: boolean
+  unchanged_inputs: { step_index: number; label: string; expected_unchanged: boolean }[]
+  flicker: TemporalRange[]; jumps: TemporalRange[]
+  raf: { sample_count?: number; p95_frame_ms?: number; max_frame_ms?: number; long_frame_count?: number }
+}
+export type RecordingFrame = { file: string; url: string; label: string; elapsed_ms: number; step_index: number; sha256: string }
+export type PlaytestRecording = {
+  fps: number; max_seconds: number; truncated: boolean; duration_ms: number; error?: string
+  frames: RecordingFrame[]
+  steps: { index: number; label: string; action: string; input: boolean; start_ms: number; end_ms?: number }[]
+  facts?: { unchanged_inputs: (TemporalRange & { label: string; frames: string[] })[]; flicker: (TemporalRange & { frames: string[] })[]; jumps: (TemporalRange & { frames: string[] })[]; limitation: string }
+}
+export type LpipsResult = { available: boolean; reason?: string; distance?: number; net?: string; device?: string; input_size?: number[]; version?: string }
 export type PixelComparison = {
   frame: string; before_evidence_id: string; before_revision: string; before_frame: string; available: boolean; reason?: string
   threshold?: number; before_sha256?: string; current_sha256?: string; changed_ratio?: number
-  changed_pixels?: number; total_pixels?: number; mean_absolute_error?: number; heatmap?: VisualFrame; limitation?: string
+  changed_pixels?: number; total_pixels?: number; mean_absolute_error?: number; ssim_luma?: number; lpips?: LpipsResult; heatmap?: VisualFrame; limitation?: string
 }
 export type VisualSetup = { scene: string; state: string; camera: string; time_ms: number }
 export type RecordedScenario = { name: string; device: string; steps: { action: string; label: string; expect?: { path: string; operator: string; value: unknown } | null }[]; seed?: number | null; width?: number | null; height?: number | null; visual_setup?: VisualSetup | null }
@@ -555,6 +578,7 @@ export type PlaytestEvidence = {
   scenario?: RecordedScenario
   input_actions?: string[]
   capture_environment?: { width?: number; height?: number; device_scale_factor?: number; seed?: number | null; visual_setup?: VisualSetup }
+  recording?: PlaytestRecording
 }
 export type ExperienceReport = {
   passed: boolean; summary: string; revision: string; evidence: PlaytestEvidence[]
@@ -582,8 +606,18 @@ export type Subagent = {
   usage: { prompt_tokens?: number; completion_tokens?: number }; started_at: string | null; finished_at: string | null
 }
 
+export type ExecutionStep = {
+  id: string
+  title: string
+  status: 'pending' | 'in_progress' | 'completed' | 'blocked'
+  evidence: { ref: string; revision: string; label: string; report_url?: string }[]
+}
+
+export type ExecutionPlan = { version: number; reason: string; steps: ExecutionStep[] }
+
 export type Task = {
   id: string
+  execution_plan?: ExecutionPlan
   skill_ids?: string[]
   decision_ids?: string[]
   canvas_node_ids?: string[]
@@ -692,10 +726,17 @@ export type PendingCall = { session_id: string; key: string; tool: string; argum
   reason?: 'approval' | 'question' | 'uncertain'; scope?: 'task'; run_grantable?: boolean; resumable?: boolean
   external_tasks?: { provider: string; operation: string; task_id: string }[] }
 
+type ChampionEvidenceStatus = 'passed' | 'failed' | 'unverified'
+
 export type ChampionMetrics = {
   revision: string; evaluated: boolean; delivery_passed: boolean; engine_ok: boolean; baselines_ok: boolean
   baseline_passed_count: number; blocker_count: number; major_count: number; minor_count: number
   visual_rubric_score: number; acceptance_passed: number; playtest_checks_passed: number; issue_ids: string[]
+  coverage?: {
+    scope_hash: string; contract_hash: string | null
+    engine: Record<string, ChampionEvidenceStatus>; baselines: Record<string, ChampionEvidenceStatus>
+    criteria: Record<string, ChampionEvidenceStatus>
+  }
 }
 export type ChampionCheckpoint = {
   id: string; round: number; label: string; revision: string; metrics: ChampionMetrics
@@ -712,6 +753,7 @@ export type ChampionState = {
 
 export type Run = {
   champion?: ChampionState
+  execution_plan_revision?: string | null
   phase?: 'plan' | 'review' | 'tasks' | 'summary'
   queue_after_run_id?: string
   runtime?: AgentRuntime
@@ -839,8 +881,7 @@ export type ReplayManifest = Omit<RunReplaySource, 'jsonl' | 'version'> & {
   version: 2; boundary: number; start_ms: number; total: number; pages: ReplayPage[]; warnings: string[]
 }
 
-// Event-specific payloads are interpreted by the subscribing feature.
-export type RuoEvent = Omit<Schemas['EventFrame'], 'data'> & { data: Record<string, any> }
+export type { RuoEvent } from './ruo-events'
 
 export const ACTIVE_RUN_STATUSES: RunStatus[] = ['queued', 'planning', 'awaiting_approval', 'running']
 // Suspended runs also stop streams and refresh their saved detail.
@@ -915,6 +956,38 @@ export type CommunityRelease = {
   cover_url?: string | null
 }
 
+export type CommunitySaleProduct = {
+  id: string
+  release_id: string
+  version: string
+  filename: string
+  price_cents: number
+  state: 'selling' | 'stopped'
+}
+
+export type CommunitySaleOrder = {
+  id: string
+  version: string
+  filename: string
+  price_cents: number
+  status: 'pending' | 'paid' | 'closed'
+  mode: 'sandbox' | 'production'
+  managed: boolean
+  refund_pending: boolean
+  refunded: boolean
+}
+
+export type CommunitySaleAction = 'query' | 'close' | 'refund' | 'refund-query'
+
+export type CommunitySale = {
+  ready: boolean
+  issue: string
+  mode: string
+  product: CommunitySaleProduct | null
+  orders: CommunitySaleOrder[]
+  has_more: boolean
+}
+
 export type Comment = {
   id: string
   post_id: string
@@ -943,7 +1016,7 @@ export type CommerceState = { product: CommerceProduct | null; default_title: st
 
 // Game rule canvas (core/ruojing/canvas_api.py): one game as a workflow of rule / value nodes
 export type CanvasGenerationType = 'text' | 'image' | 'video' | 'model3d'
-export type CanvasNodeType = 'game' | 'params' | 'entity' | 'level' | 'rule' | 'note' | 'effect' | 'blockout' | 'component' | 'page' | CanvasGenerationType
+export type CanvasNodeType = Schemas['Node']['type']
 /** Page assembly (core/ruojing/page_layout.py): installed UI components placed on a design screen. */
 export type PageScreen = { preset: string; width: number; height: number }
 /** fit: 'scale' lays the component out at no less than its design size and scales it down to fill the slot;
@@ -1126,17 +1199,7 @@ export type CharacterExternalResult = { outputs: { slot: string; asset_id: strin
   working_file: string; evidence_urls: string[]; limitations: string[]; tool?: CharacterTool; project_file?: { tool: CharacterTool; path: string } | null }
 export type CanvasItemKind = 'number' | 'boolean' | 'text'
 /** 节点的执行意图：谁来做、带哪些技能/工具、是否单独成组。 */
-export type CanvasNodeExec = {
-  role?: string | null
-  skill_ids?: string[]
-  model?: string | null
-  tools?: string[]
-  group?: string | null
-  retries?: number
-  approval?: boolean
-  review_after?: boolean
-  max_stage_tokens?: number
-}
+export type CanvasNodeExec = Schemas['Exec']
 export type CanvasUsage = { model: string; status: string; prompt_tokens: number | null; completion_tokens: number | null
   cached_tokens?: number; cache_creation_tokens?: number; elapsed_ms: number }
 /** 画布 AI 的模型档：快速 / 均衡 / 高质量，映射到设置中的任务模型档。 */
@@ -1207,35 +1270,22 @@ export type CanvasNodeData = {
   component: { component_id: string; params: ComponentParamValues }
   page: PageLayout & { selected_slot: string | null; exported: PageExport | null }
 }
-type CanvasNodeOf<T extends CanvasNodeType> = {
-  id: string
+type CanvasNodeOf<T extends CanvasNodeType> = Omit<Schemas['Node'], 'type' | 'data' | 'synced'> & {
   type: T
-  name: string
-  x: number
-  y: number
-  collapsed?: boolean
   data: CanvasNodeData[T]
   /** Data as of the last sync with the game; null/absent = a new node the game does not have yet. */
   synced?: CanvasNodeData[T] | null
-  /** 编译成工作流时使用的执行设置；为空沿用项目默认。 */
-  exec?: CanvasNodeExec | null
-  source_key?: string | null
-  layout_group?: string | null
-  group_collapsed?: boolean
-  frame?: { width: number; height: number; color: 'amber' | 'blue' | 'green' | 'purple' } | null
-  evidence?: { run_id: string; task_ids: string[] } | null
 }
 export type CanvasNode = { [T in CanvasNodeType]: CanvasNodeOf<T> }[CanvasNodeType]
 export type CanvasGenerationNode = Extract<CanvasNode, { type: CanvasGenerationType }>
-export type CanvasEdge = { id: string; from: string; to: string; kind?: 'legacy' | 'influence' | 'dependency'; points?: { x: number; y: number }[] }
-export type CanvasViewport = { x: number; y: number; zoom: number }
-export type CanvasRemoved = { id?: string | null; type: CanvasNodeType; name: string; summary: string }
-export type CanvasDoc = {
+export type CanvasEdge = Schemas['Edge']
+export type CanvasViewport = Schemas['Viewport']
+export type CanvasRemoved = Schemas['Removed'] & { summary: string }
+export type CanvasDoc = Omit<Schemas['CanvasDoc'], 'version' | 'game_source_revision' | 'nodes' | 'edges' | 'removed'> & {
   version: 1
   game_source_revision?: string
   nodes: CanvasNode[]
   edges: CanvasEdge[]
-  viewport?: CanvasViewport | null
   /** Synced nodes the user deleted; the next sync asks the expert to remove them from the game. */
   removed: CanvasRemoved[]
 }

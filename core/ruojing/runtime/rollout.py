@@ -75,7 +75,7 @@ class RunLease:
 
 def saved_state(ctx):
     # These are runtime facts, never provider settings/secrets or executable objects.
-    keys = ("file_revisions", "output_references", "engine_checks", "plan", "qa", "team_notes", "skill_loads",
+    keys = ("file_revisions", "output_references", "engine_checks", "plan", "execution_plan", "qa", "team_notes", "skill_loads",
             "skill_reference_reads", "knowledge_reads", "game_wiki_searches", "playtests", "experience", "blender_artifacts",
             "file_changes", "mcp_annotations", "mcp_ui_catalogs", "visual_reviews", "hook_notes", "peer_review_report", "strategy_comparisons", "loaded_tools")
     return {key: ctx.state[key] for key in keys if key in ctx.state}
@@ -86,7 +86,7 @@ def restore_state(ctx, state):
         if key in {"team_notes", "skill_loads", "skill_reference_reads", "knowledge_reads", "game_wiki_searches"}:
             if key in ctx.state:
                 merge_notes(ctx.state[key], value)
-        elif key in {"file_revisions", "output_references", "engine_checks", "plan", "qa", "playtests", "experience",
+        elif key in {"file_revisions", "output_references", "engine_checks", "plan", "execution_plan", "qa", "playtests", "experience",
                      "blender_artifacts", "file_changes", "mcp_annotations", "mcp_ui_catalogs", "visual_reviews", "hook_notes", "peer_review_report", "strategy_comparisons", "loaded_tools"}:
             ctx.state[key] = json.loads(json.dumps(value))
 

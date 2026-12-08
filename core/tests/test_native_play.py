@@ -32,7 +32,7 @@ def test_native_play_api_uses_staged_game_and_reuses_live_process(tmp_path, monk
         second = Mock(pid=234, poll=Mock(return_value=None))
         spawn = Mock(side_effect=[first, second, OSError("failed to start")])
         monkeypatch.setattr(native_play.platform, "system", lambda: "Windows")
-        monkeypatch.setattr(native_play.subprocess, "Popen", spawn)
+        monkeypatch.setattr(native_play, "popen", spawn)
         monkeypatch.setenv("MODEL_API_TOKEN", "fixture")
         assert http.get(url).json() == {"available": True, "reason": ""}
         assert http.post(url, headers={"Authorization": ""}).status_code == 401

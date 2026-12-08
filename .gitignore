@@ -1,6 +1,7 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+/.pt-pay/
 .test-tmp*
 **/.test-tmp*
 /.pwb18/
@@ -27,6 +28,9 @@ core/build/
 !.env.example
 *.pem
 *.key
+# 支付宝 AI 付 CLI 生成的沙箱配置（含应用私钥与买家测试账号），仅本机保留
+/.alipay-sandbox.json
+/.alipay-sandbox.*
 /storage/
 
 # 本机工具配置与记忆

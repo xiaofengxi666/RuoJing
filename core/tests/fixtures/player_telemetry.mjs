@@ -17,10 +17,6 @@ function loadGame() {
   const hostListeners = {}, playerListeners = {}
   const hostWindow = {
     addEventListener(type, handler) { hostListeners[type] = handler },
-    confirm(message) {
-      assert.match(message, /匿名/)
-      return confirmed
-    },
   }
   hostWindow.top = hostWindow
   const parent = {
@@ -38,7 +34,22 @@ function loadGame() {
   }
   vm.runInNewContext(hostScript, {
     window: hostWindow,
-    document: { addEventListener() {}, querySelector: () => ({ contentWindow: game }) },
+    document: {
+      addEventListener() {}, querySelector: () => ({ contentWindow: game }),
+      body: { append() {} },
+      createElement(tag) {
+        assert.equal(tag, 'dialog')
+        const buttons = [{}, {}]
+        return {
+          setAttribute() {}, close() {}, remove() {}, querySelectorAll: () => buttons,
+          showModal() {
+            assert.match(this.innerHTML, /匿名/)
+            queueMicrotask(() => buttons[confirmed ? 1 : 0].onclick({ isTrusted: true }))
+          },
+        }
+      },
+    },
+    URLSearchParams, setTimeout, clearTimeout,
     location: { pathname: release + '/index.html' },
     sessionStorage: { getItem: () => 'fixture-signed-in-player' },
     localStorage: {

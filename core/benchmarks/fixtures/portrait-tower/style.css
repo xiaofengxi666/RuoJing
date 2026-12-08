@@ -1,0 +1,9 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #11222b; color: #f2f6ed; font: 16px system-ui, sans-serif; }
+.game { display: grid; grid-template-columns: 324px 1fr; gap: 16px; width: 760px; margin: 0 auto; padding: 12px; }
+.command, .river { background: #213b42; padding: 16px; border-radius: 12px; }
+.command h1 { margin-top: 0; }
+.orders { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.orders button { min-height: 48px; border: 0; border-radius: 8px; background: #d8e6b1; color: #183330; font: inherit; }
+.river { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; text-align: center; }
+.position { background: #17535c; padding: 12px 6px; border-radius: 9px; }

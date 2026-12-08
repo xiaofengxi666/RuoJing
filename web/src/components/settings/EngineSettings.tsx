@@ -7,6 +7,7 @@ import ToolchainSettings from './ToolchainSettings'
 const tools: [EnginePathKey, string][] = [
   ['godot_path', 'Godot'], ['blender_path', 'Blender'], ['cocos_creator_path', 'Cocos Creator'],
   ['unity_path', 'Unity'], ['unreal_path', 'Unreal Engine'], ['browser_path', '浏览器'], ['node_path', 'Node.js'],
+  ['ffmpeg_path', 'FFmpeg'], ['ffprobe_path', 'ffprobe'],
 ]
 
 export default function EngineSettings({ value, savedValue, onChange, onDetected }: {
@@ -42,7 +43,7 @@ export default function EngineSettings({ value, savedValue, onChange, onDetected
       const status = detecting ? '检测中…' : error ? '检测失败' : pending ? '待保存检测' : path ? '已检测到' : '未检测到'
       const hint = ok && value[key] !== path ? `当前使用：${path}` : undefined
       return <div className="pref-engine" key={key}>
-        <div><Field label={name} hint={hint}><input value={value[key]} placeholder="留空自动检测" onChange={e => onChange(key, e.target.value)}/></Field></div>
+        <div><Field label={name} hint={hint}><input value={value[key] ?? ''} placeholder="留空自动检测" onChange={e => onChange(key, e.target.value)}/></Field></div>
         <span className={'pref-tag ' + (ok ? 'published' : '')} role="status">{status}</span>
       </div>
     })}

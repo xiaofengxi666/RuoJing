@@ -9,6 +9,7 @@ import subprocess
 from urllib.parse import urlsplit
 
 from ..process_env import child_environment
+from ..sandbox import close_job, popen
 from .blender_rt import BlenderRT, BlenderRTError
 
 
@@ -108,7 +109,7 @@ class BlenderBackend:
                 with self._log.open("ab") as log:
                     # A relative entrypoint also works with old shells that pass a
                     # verbatim Windows resource directory through the environment.
-                    self._child = subprocess.Popen([node, "start-server.mjs", "--port", str(port)],
+                    self._child = popen([node, "start-server.mjs", "--port", str(port)],
                         cwd=ordinary_path(plugin), env=env, stdin=subprocess.DEVNULL,
                         stdout=log, stderr=subprocess.STDOUT, **options)
             except OSError as error:
@@ -142,7 +143,11 @@ class BlenderBackend:
 
     def close(self) -> None:
         child, self._child = self._child, None
-        if child is not None and child.poll() is None:
+        if child is None:
+            return
+        if close_job(child):
+            child.wait(timeout=3)
+        elif child.poll() is None:
             child.terminate()
             try:
                 child.wait(timeout=3)

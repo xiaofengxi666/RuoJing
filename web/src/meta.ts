@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { Engine, Providers, Role, Settings } from './types'
+import type { CloudModelStatus } from './api'
 
 /** What the top bar shows about the configured LLM; null until settings load. */
 export type LlmInfo = { model: string; configured: boolean } | null
@@ -19,6 +20,8 @@ export type Meta = {
   engines: Engine[]
   providers: Providers
   llm: LlmInfo
+  cloudModel: CloudModelStatus | null
+  setCloudModel: (status: CloudModelStatus) => void
   settings: Settings | null
   changingModel: boolean
   changeModel: (model: string, effort?: Settings['llm']['reasoning_effort']) => Promise<void>
@@ -33,6 +36,8 @@ export const MetaContext = createContext<Meta>({
   engines: [],
   providers: { image: [], video: [], model3d: [], tts: [] },
   llm: null,
+  cloudModel: null,
+  setCloudModel: () => {},
   settings: null,
   changingModel: false,
   changeModel: async () => {},

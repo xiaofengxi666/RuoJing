@@ -3,6 +3,7 @@ from fastapi import APIRouter, Query, Request
 
 from .development import DraftCreate, DraftFromProject, DraftGenerate, DraftRestore, DraftSave, DraftTrial, DraftVersion
 from .library_api import mutate
+from .runtime.capability_preflight import CapabilityCheck
 
 router = APIRouter(prefix="/api/development", tags=["development"])
 
@@ -77,6 +78,12 @@ def restore(request: Request, identity: str, body: DraftRestore):
 @router.post("/drafts/{identity}/install")
 def install(request: Request, identity: str, body: DraftVersion):
     return mutate(lambda: development(request).install(identity, body))
+
+
+@router.get("/drafts/{identity}/trial-capabilities")
+def trial_capabilities(request: Request, identity: str, engine: str = Query("web", max_length=20),
+                       shared_mcps: bool = False, expected_version: int | None = Query(None, ge=1)) -> list[CapabilityCheck]:
+    return mutate(lambda: development(request).trial_capabilities(identity, engine, shared_mcps, expected_version))
 
 
 @router.post("/drafts/{identity}/trials", status_code=201)

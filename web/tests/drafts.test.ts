@@ -79,6 +79,30 @@ test('an earlier successful submission cannot erase edits made after its compose
   assert.equal(backend.rows.get(key)?.id, next.id)
 })
 
+test('rapid edits skip older queued drafts while a write is in progress', async () => {
+  const backend = new MemoryBackend()
+  const write = backend.write.bind(backend)
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const written: unknown[] = []
+  backend.write = async (key, record) => {
+    written.push(record.value)
+    await gate
+    await write(key, record)
+  }
+  const store = new DraftStore(backend)
+  store.write(key, 'first')
+  await Promise.resolve()
+  store.write(key, 'intermediate')
+  const latest = store.write(key, 'latest')
+  assert.equal(store.writing, true)
+  release()
+  await store.settled(key)
+  assert.equal(store.writing, false)
+  assert.deepEqual(written, ['first', 'latest'])
+  assert.equal(backend.rows.get(key)?.id, latest.id)
+})
+
 test('matching submitted content clears after upload normalization, and a later write remains durable', async () => {
   const backend = new MemoryBackend(), store = new DraftStore(backend)
   const sent = { prompt: '发送带参考图的要求', attachments: [{ key: 'asset:uploaded', kind: 'asset', name: 'image.png', ref: 'uploaded', assetKind: 'image' }] }

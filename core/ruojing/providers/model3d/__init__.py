@@ -462,3 +462,14 @@ def create(provider_id: str, settings) -> Model3DProvider:
     if provider_id not in PROVIDERS:
         raise Model3DError(f"未知的 3D 生成后端：{provider_id}")
     return PROVIDERS[provider_id](settings.get(f"model3d.{provider_id}", {}))
+
+
+def generation_provider(settings, requested: str | None = None) -> str | None:
+    provider = requested or settings.get("model3d.default")
+    if provider != "parametric":
+        return provider
+    # The local Hunyuan URL is prefilled. Require an explicit selection to use it.
+    for candidate in ("tripo", "meshy"):
+        if create(candidate, settings).configured():
+            return candidate
+    return None

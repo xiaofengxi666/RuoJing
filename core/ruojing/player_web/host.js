@@ -4,11 +4,15 @@
   if (!match || window !== window.top) return
   const base = '/community/play/' + match[1] + '/player'
   const sessionKey = 'ruojing.player.' + match[1]
+  let returningOrder = new URLSearchParams(location.search).get('shop_return')
+  if (!/^RJ[0-9a-f]{30}$/.test(returningOrder || '')) returningOrder = null
+  if (returningOrder) history.replaceState(history.state, '', location.pathname + location.hash)
   const consentKey = 'ruojing.telemetry.consent.' + match[1]
   const telemetryNotice = '同意后，此作品可上报阶段到达与退出、分格的死亡位置、单局时长和结局，用于匿名汇总。保留期默认 30 天，最多可配置为 90 天。可在玩家中心撤回同意。'
   const telemetryFields = new Set(['consent', 'event_type', 'stage', 'x', 'y', 'duration_seconds', 'outcome'])
   const telemetryTypes = new Set(['stage_reach', 'stage_exit', 'death', 'session_end'])
   let localConsent = null
+  let cancelConsentPrompt = null
   let token = ''
   try { token = sessionStorage.getItem(sessionKey) || '' } catch { /* Private browser storage may be unavailable. */ }
   let account = null
@@ -16,6 +20,9 @@
   let view
   let room = null
   let viewVersion = 0
+  let shopVersion = 0
+  let shopState = null
+  let shopBusy = false
 
   function setToken(value) {
     token = value
@@ -40,6 +47,34 @@
     return granted
   }
 
+  function requestTelemetryConsent() {
+    if (cancelConsentPrompt) return false
+    const dialog = document.createElement('dialog')
+    dialog.className = 'player-consent-dialog'
+    dialog.setAttribute('aria-labelledby', 'player-consent-title')
+    dialog.setAttribute('aria-describedby', 'player-consent-message')
+    dialog.innerHTML = `<h2 id="player-consent-title">同意发送匿名统计？</h2>
+      <p id="player-consent-message">${telemetryNotice}</p>
+      <div><button type="button" autofocus>取消</button><button type="button">同意</button></div>`
+    const [cancel, accept] = dialog.querySelectorAll('button')
+    document.body.append(dialog)
+    return new Promise(resolve => {
+      const finish = accepted => {
+        clearTimeout(timeout)
+        cancelConsentPrompt = null
+        dialog.close()
+        dialog.remove()
+        resolve(accepted && setTelemetryConsent(true))
+      }
+      const timeout = setTimeout(() => finish(false), 120000)
+      cancelConsentPrompt = () => finish(false)
+      cancel.onclick = cancelConsentPrompt
+      accept.onclick = event => { if (event.isTrusted) finish(true) }
+      dialog.oncancel = event => { event.preventDefault(); finish(false) }
+      dialog.showModal()
+    })
+  }
+
   function recordTelemetry(event) {
     if (event.consent !== true || !getTelemetryConsent()) {
       throw Object.assign(new Error('请先同意匿名统计'), { status: 403 })
@@ -54,13 +89,13 @@
     return request('/telemetry', 'POST', event, { anonymous: true })
   }
 
-  async function request(path, method = 'GET', body, { anonymous = false } = {}) {
+  async function request(path, method = 'GET', body, { anonymous = false, download = false } = {}) {
     const headers = {}
     const current = anonymous ? '' : token
     if (current) headers.Authorization = 'Bearer ' + current
     if (body !== undefined) headers['Content-Type'] = 'application/json'
     const response = await fetch(base + path, {
-      method, headers, credentials: 'omit', redirect: 'error', cache: 'no-store',
+      method, headers, credentials: download ? 'same-origin' : 'omit', redirect: 'error', cache: 'no-store',
       referrerPolicy: anonymous ? 'no-referrer' : undefined,
       body: body === undefined ? undefined : JSON.stringify(body),
     })
@@ -99,10 +134,13 @@
       case 'rooms.leave': return request('/rooms/' + key(args.code, true) + '/membership', 'DELETE')
       case 'telemetry.getConsent': return getTelemetryConsent()
       case 'telemetry.setConsent':
-        if (args.granted === false) return setTelemetryConsent(false)
+        if (args.granted === false) {
+          cancelConsentPrompt?.()
+          return setTelemetryConsent(false)
+        }
         if (args.granted !== true) throw new TypeError('统计同意状态须为布尔值')
         if (getTelemetryConsent()) return true
-        return window.confirm(telemetryNotice + '\n\n同意发送匿名统计？') && setTelemetryConsent(true)
+        return requestTelemetryConsent()
       case 'telemetry.record': return recordTelemetry(args)
       default: throw new Error('未知的玩家操作')
     }
@@ -128,6 +166,124 @@
     view.saves.textContent = ''
     showRoom(null)
     ++viewVersion
+    ++shopVersion
+    if (shopState) renderShop({ ...shopState, orders: [] })
+  }
+
+  function shopButton(label, handler) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = label
+    button.disabled = shopBusy
+    button.onclick = handler
+    return button
+  }
+
+  function showLogin() {
+    panel.open = true
+    view.login.elements.name.focus()
+  }
+
+  function renderShop(state) {
+    shopState = state
+    const { product, orders } = state
+    const available = product?.state === 'selling' && state.ready
+    const alreadyOwned = orders.some(order => order.product_id === product?.id && order.status === 'paid')
+    const pending = orders.find(order => order.product_id === product?.id && order.status === 'pending')
+    view.shop.hidden = !product && !orders.length && !returningOrder
+    view.shopMode.textContent = state.mode === 'sandbox' ? '支付宝沙箱' : ''
+    view.shopOffer.textContent = product
+      ? `${product.version} · ${available ? '¥' + (product.price_cents / 100).toFixed(2) : product.state === 'stopped' ? '已停售' : '暂停售卖'}` : ''
+    view.shopAction.replaceChildren()
+    if (available && !alreadyOwned) {
+      view.shopAction.append(account
+        ? shopButton(pending ? '继续支付' : '支付宝购买',
+          () => void shopAction(() => checkout(product.id, pending?.price_cents ?? product.price_cents)))
+        : shopButton('登录后购买', showLogin))
+    } else if (!account && product) {
+      view.shopAction.append(shopButton('登录查看已购', showLogin))
+    }
+    view.shopOrders.replaceChildren(...orders.map(order => {
+      const row = document.createElement('li')
+      const label = document.createElement('span')
+      const status = order.status === 'paid' ? '已购' : order.status === 'pending' ? '待付款' : order.refunded ? '已退款' : '已关闭'
+      label.textContent = `${order.version} · ${order.filename} · ¥${(order.price_cents / 100).toFixed(2)} · ${status}`
+      row.append(label)
+      if (order.status === 'paid') row.append(shopButton('下载完整版', () => void shopAction(() => downloadOrder(order.id))))
+      if (order.status === 'pending' && order.managed) row.append(shopButton('查询付款结果', () => void shopAction(() => queryOrder(order.id))))
+      return row
+    }))
+  }
+
+  async function shopAction(operation) {
+    if (shopBusy) return
+    shopBusy = true
+    view.shopStatus.textContent = ''
+    renderShop(shopState)
+    try { await operation() }
+    catch (error) { view.shopStatus.textContent = error.message }
+    finally { shopBusy = false; renderShop(shopState) }
+  }
+
+  async function checkout(productId, expectedPrice) {
+    let result
+    try {
+      result = await request('/shop/checkout', 'POST', { product_id: productId, expected_price_cents: expectedPrice })
+    } catch (error) {
+      if (error.status === 409) await refreshShop()
+      throw error
+    }
+    const { form } = result
+    if (!form) { await refreshShop(); return }
+    const payment = document.createElement('form')
+    payment.method = 'post'
+    payment.action = form.action
+    payment.hidden = true
+    const input = document.createElement('input')
+    input.type = 'hidden'
+    input.name = 'biz_content'
+    input.value = form.biz_content
+    payment.append(input)
+    document.body.append(payment)
+    payment.submit()
+  }
+
+  async function queryOrder(id) {
+    const order = await request('/shop/orders/' + id + '/query', 'POST')
+    await refreshShop()
+    view.shopStatus.textContent = order.status === 'paid' ? '付款已确认，可以下载完整版。'
+      : order.status === 'closed' ? '该订单已关闭。' : '订单仍待付款。已付款的玩家可稍后再次查询。'
+  }
+
+  async function downloadOrder(id) {
+    const path = '/shop/orders/' + id + '/download'
+    await request(path, 'POST', undefined, { download: true })
+    const link = document.createElement('a')
+    link.href = base + path
+    link.download = ''
+    document.body.append(link)
+    link.click()
+    link.remove()
+  }
+
+  async function refreshShop() {
+    const version = ++shopVersion
+    try {
+      const state = await request('/shop')
+      if (version !== shopVersion) return
+      renderShop(state)
+      if (!returningOrder) return
+      if (!account) {
+        view.shopStatus.textContent = '登录购买时使用的玩家账号后查看付款结果。'
+        return
+      }
+      const order = state.orders.find(order => order.id === returningOrder)
+      returningOrder = null
+      if (order) await shopAction(() => queryOrder(order.id))
+      else view.shopStatus.textContent = '当前账号没有这笔订单。'
+    } catch (error) {
+      if (shopState || returningOrder) view.shopStatus.textContent = error.message
+    }
   }
 
   function showRoom(value) {
@@ -193,6 +349,15 @@
       </div>`
     game.before(panel)
     view = Object.fromEntries([...panel.querySelectorAll('[data-ui]')].map(el => [el.dataset.ui, el]))
+    const shop = document.createElement('section')
+    shop.className = 'player-shop'
+    shop.setAttribute('aria-label', 'Windows 完整版')
+    shop.hidden = !returningOrder
+    shop.innerHTML = `<div class="player-shop-title"><div><strong>Windows 完整版</strong>
+      <small data-ui="shopMode"></small><p data-ui="shopOffer"></p></div><div data-ui="shopAction"></div></div>
+      <ul data-ui="shopOrders"></ul><p role="status" data-ui="shopStatus"></p>`
+    panel.before(shop)
+    Object.assign(view, { shop }, Object.fromEntries([...shop.querySelectorAll('[data-ui]')].map(el => [el.dataset.ui, el])))
     setAccount(null)
     view.telemetryConsent.checked = getTelemetryConsent()
     view.telemetryConsent.onchange = event => {
@@ -216,9 +381,16 @@
         setToken(result.token)
         setAccount(result.player)
         view.login.reset()
+        await refreshShop()
       })
     }
-    view.logout.onclick = () => action(async () => { await request('/session', 'DELETE'); setToken(''); setAccount(null) })
+    view.logout.onclick = () => action(async () => {
+      await request('/session', 'DELETE')
+      setToken('')
+      setAccount(null)
+      view.shopStatus.textContent = ''
+      await refreshShop()
+    })
     view.join.onsubmit = event => {
       event.preventDefault()
       void action(() => event.submitter?.value === 'create' ? invoke('rooms.create', { capacity: 4 })
@@ -245,5 +417,7 @@
       catch (error) { view.status.textContent = error.message }
       if (panel.open) void refresh()
     }
+    await refreshShop()
+    window.addEventListener('pageshow', event => { if (event.persisted) void refreshShop() })
   })
 })()

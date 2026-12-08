@@ -7,6 +7,7 @@ import pytest
 from PIL import Image
 
 from conftest import call, reply, role_of, tool_results
+from ruojing.acceptance import contract_hash
 from ruojing.code_view import (
     extract_notes_from_text,
     load_project_map_notes,
@@ -21,7 +22,7 @@ from ruojing.code_view import (
 from ruojing.runtime.evolution import (
     capture_checkpoint_snapshot,
     check_saturation_stop,
-    classify_transition,
+    evaluate_checkpoint,
     format_fix_instructions,
     prioritize_owner_issues,
     record_champion_checkpoint,
@@ -29,7 +30,7 @@ from ruojing.runtime.evolution import (
 )
 from ruojing.runtime.failures import issue_identity, refresh as refresh_failures
 from ruojing.runtime.team import Team
-from ruojing.storage import _atomic_write
+from ruojing.storage import FileConflictError, _atomic_write
 from ruojing.tools.playtest import VisualReviewArgs, review_playtest
 from ruojing.visual import attempted_visual_issues, read_image, synthesize_recheck_verdict
 from ruojing.visual_diff import frame_mad, screen_frame_pairs
@@ -277,6 +278,102 @@ def test_champion_snapshot_restores_cleanly_without_breaking_undo_lineage(servic
     assert preview is not None and preview["base_id"] == base["id"]
 
 
+def test_champion_requires_current_engine_baseline_and_acceptance_evidence(services):
+    svc = services(lambda m, t: reply("ok"))
+    store = svc.storage
+    pid = store.create_project("检查点证据", "web", "2d")["id"]
+    contract = dict(scope="game", criteria=[dict(id="score", required=True)])
+    task = dict(id="qa", qa={})
+    baselines = [dict(id=identity, revision=1, evidence_id=f"original_{identity}",
+                      scenario=dict(name=identity, device="desktop")) for identity in ("start", "restart")]
+    run = dict(id="run_evidence", tasks=[task], final_qa_id=task["id"], acceptance=contract,
+               project_baselines=baselines, baseline_results={})
+
+    def write_version(version):
+        store.write_game_file(pid, "index.html", version)
+        return store.game_revision(pid)
+
+    def review(revision, *actions):
+        task["qa"] = dict(passed=False, contract_hash=contract_hash(contract), checks={
+            action: dict(ok=True, revision=revision) for action in actions
+        }, acceptance_results=[dict(id="score", revision=revision, status="passed")])
+
+    def baseline_result(identity, revision, status):
+        return dict(status=status, run_id=run["id"], baseline_revision=1, revision=revision,
+                    evidence_id=f"replay_{identity}", report_url="report.json")
+
+    first = write_version("first")
+    review(first, "validate")
+    initial = record_champion_checkpoint(run, store, pid, label="未完成验收", round_no=0)
+    assert not initial["promoted"] and run["champion"]["best_id"] is None
+
+    review(first, "validate", "run")
+    run["baseline_results"] = {"start": baseline_result("start", first, "passed"),
+                               "restart": baseline_result("restart", first, "failed")}
+    champion = record_champion_checkpoint(run, store, pid, label="已复现基线失败", round_no=0)
+    assert champion["promoted"] and champion["metrics"]["evaluated"]
+    assert not champion["metrics"]["baselines_ok"]
+
+    second = write_version("second")
+    task["qa"]["checks"]["validate"]["revision"] = second
+    run["baseline_results"]["restart"] = dict(baseline_result("restart", second, "passed"), baseline_revision=2)
+    run["baseline_results"]["unrelated"] = baseline_result("unrelated", second, "passed")
+    candidate = record_champion_checkpoint(run, store, pid, label="当前版本缺少证据", round_no=1)
+    coverage = candidate["metrics"]["coverage"]
+    assert coverage["engine"] == {"validate": "passed", "run": "unverified"}
+    assert coverage["baselines"] == {"start": "unverified", "restart": "unverified"}
+    assert coverage["criteria"] == {"score": "unverified"}
+    assert candidate["metrics"]["baseline_passed_count"] == 0
+    assert not candidate["promoted"] and not candidate["regressed"]
+    assert run["champion"]["best_id"] == champion["id"]
+
+    # Swapping which baseline fails is a regression even though the aggregate pass count is unchanged.
+    run["baseline_results"]["start"] = baseline_result("start", second, "failed")
+    run["baseline_results"]["restart"] = baseline_result("restart", second, "passed")
+    regressed = record_champion_checkpoint(run, store, pid, label="已确认退化", round_no=1)
+    assert regressed["critical_regression"] and not regressed["metrics"]["evaluated"]
+    assert any("基线退化（start）" in reason for reason in regressed["reasons"])
+
+    review(second, "validate", "run")
+    run["baseline_results"]["start"] = baseline_result("start", second, "passed")
+    task["qa"]["contract_hash"] = "other_contract"
+    assert not evaluate_checkpoint(run, store, pid)["evaluated"]
+    task["qa"]["contract_hash"] = contract_hash(contract)
+    verified = record_champion_checkpoint(run, store, pid, label="当前版本完成验收", round_no=1)
+    assert verified["promoted"] and verified["metrics"]["baselines_ok"]
+    assert run["champion"]["best_id"] == verified["id"]
+
+    contract["goal"] = "用户补充后的验收目标"
+    changed = record_champion_checkpoint(run, store, pid, label="变更验收清单", round_no=1)
+    assert not changed["promoted"] and not changed["regressed"] and run["champion"]["best_id"] is None
+    review(second, "validate", "run")
+    replacement = record_champion_checkpoint(run, store, pid, label="新清单完成验收", round_no=1)
+    assert replacement["promoted"] and run["champion"]["best_id"] == replacement["id"]
+
+
+def test_champion_snapshot_cannot_bind_evidence_to_concurrent_edit(services, monkeypatch):
+    svc = services(lambda m, t: reply("ok"))
+    store = svc.storage
+    pid = store.create_project("保存检查点期间改版", "web", "2d")["id"]
+    store.write_game_file(pid, "index.html", "evaluated version")
+    revision = store.game_revision(pid)
+    run = dict(id="run_snapshot_revision", tasks=[dict(id="build", engine_checks={
+        action: dict(ok=True, revision=revision) for action in ("validate", "run")
+    })])
+    read_snapshot = store.read_game_bytes_snapshot
+
+    def edit_during_snapshot(project_id, path):
+        data = read_snapshot(project_id, path)
+        if path == "index.html":
+            store.write_game_file(project_id, path, "edited during capture")
+        return data
+
+    monkeypatch.setattr(store, "read_game_bytes_snapshot", edit_during_snapshot)
+    with pytest.raises(FileConflictError, match="保存检查点期间工程已改变"):
+        record_champion_checkpoint(run, store, pid, label="初次验收", round_no=0)
+    assert "champion" not in run
+
+
 def test_goal_mode_restores_champion_on_critical_regression_and_stops_on_saturation(services, scripted_playtesting):
     """In goal_mode, a fix round that breaks the build triggers champion restore,
     and consecutive non-improving rounds trigger saturation early-stop before spending all 4 rounds."""
@@ -362,23 +459,36 @@ def test_goal_mode_restores_champion_on_critical_regression_and_stops_on_saturat
     assert "得分未刷新" in fix2_requests[0] and "脚本崩溃" not in fix2_requests[0]
 
 
-def test_saturation_stop_vetoes_when_latest_checkpoint_not_evaluated():
-    run = {
-        "champion": {
-            "best_id": "cp_00_r0",
-            "best_round": 0,
-            "stale_checkpoints": 2,
-            "checkpoints": [
-                {"id": "cp_00_r0", "metrics": {"evaluated": True}},
-                {"id": "cp_01_r1", "metrics": {"evaluated": True}},
-                {"id": "cp_02_r2", "metrics": {"evaluated": False}},
-            ],
-        }
-    }
-    stopped, reason = check_saturation_stop(run, patience=2)
-    assert not stopped
-    assert "否决" in reason
+def test_saturation_stop_requires_consecutive_evaluated_repair_rounds(services):
+    svc = services(lambda m, t: reply("ok"))
+    store = svc.storage
+    pid = store.create_project("连续修复轮", "web", "2d")["id"]
+    task = dict(id="build")
+    run = dict(id="run_patience", tasks=[task])
+
+    def checkpoint(round_no, *, evaluated=True):
+        store.write_game_file(pid, "index.html", f"revision {round_no}")
+        revision = store.game_revision(pid)
+        actions = ("validate", "run") if evaluated else ("validate",)
+        task["engine_checks"] = {action: dict(revision=revision, ok=True) for action in actions}
+        return record_champion_checkpoint(run, store, pid, label="修复验收", round_no=round_no)
+
+    checkpoint(0)
+    checkpoint(1)
+    repeated_round = checkpoint(1)
+    assert repeated_round["stale_checkpoints"] == 1 and not check_saturation_stop(run)[0]
+
+    gap = checkpoint(2, evaluated=False)
+    stopped, reason = check_saturation_stop(run)
+    assert not stopped and "否决" in reason and gap["id"] in reason
+    assert gap["stale_checkpoints"] == 0
+
+    following = checkpoint(3)
+    run["champion"]["stale_checkpoints"] = 3  # An older persisted count cannot authorize a stop.
+    assert following["stale_checkpoints"] == 1 and not check_saturation_stop(run)[0]
     assert len(run["champion"]["stop_vetoes"]) == 1
+    checkpoint(4)
+    assert check_saturation_stop(run)[0]
 
 
 def test_artist_and_readability_prompts_separate_style_and_legibility():

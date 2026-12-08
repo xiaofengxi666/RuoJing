@@ -42,19 +42,11 @@ try {
   browser = await openBrowser({ executable: process.argv[2], profile: path.join(output, 'browser') })
   const { send, evaluate, waitFor, click } = browser
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('ruojing.session:'+location.origin,${JSON.stringify(token)})` })
-  await send('Page.navigate', { url: base })
-  await waitFor(`!!document.querySelector('.app-shell')`)
-  const reload = async () => {
-    await evaluate(`document.documentElement.dataset.fusionReload='old'`)
-    await send('Page.reload')
-    await waitFor(`document.readyState==='complete' && !document.documentElement.dataset.fusionReload && !!document.querySelector('.app-shell')`)
-  }
+  await send('Page.navigate', { url: base + '/#/settings/llm' })
   const fill = async (selector, value) => {
     await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus();document.querySelector(${JSON.stringify(selector)}).select()`)
     await send('Input.insertText', { text: value })
   }
-  await evaluate(`localStorage.setItem('ruojing.view','settings');localStorage.setItem('ruojing.settingsTab','llm')`)
-  await reload()
   await waitFor(`!!document.querySelector('input[aria-label="领导模型"]')`)
   if (await evaluate(`!!document.querySelector('[aria-label="收起星灵"]')`)) {
     await click('[aria-label="收起星灵"]')
@@ -71,7 +63,7 @@ try {
   await waitFor(`document.body.innerText.includes('设置已保存并生效')`)
   const policy = { enabled: true, lead_model: 'leader-fixture', executor_model: 'economy-fixture' }
   assert.deepEqual((await json('/api/settings')).llm.team_fusion, policy)
-  await reload()
+  await browser.reload()
   await waitFor(`document.querySelector('input[aria-label="领导模型"]')?.value==='leader-fixture'`)
   assert.equal(await evaluate(`document.querySelector('input[aria-label="执行模型"]').value`), 'economy-fixture')
   await evaluate(`[...document.querySelectorAll('h3')].find(el=>el.textContent==='专家团混合模型').scrollIntoView({block:'start'})`)
@@ -83,8 +75,8 @@ try {
   await browser.screenshot(path.join(output, 'settings-mobile.png'))
   mark('390px settings fit the viewport')
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
-  await evaluate(`localStorage.setItem('ruojing.view','project');localStorage.setItem('ruojing.tab','team');localStorage.setItem('ruojing.lastProject',${JSON.stringify(pid)});localStorage.setItem('ruojing.reviewPlan','0');localStorage.setItem('ruojing.goalMode','0')`)
-  await reload()
+  await evaluate(`localStorage.setItem('ruojing.reviewPlan','0');localStorage.setItem('ruojing.goalMode','0')`)
+  await send('Page.navigate', { url: `${base}/#/projects/${pid}/team` })
   await waitFor(`!!document.querySelector('.revise-composer textarea') && !document.querySelector('.revise-composer textarea').disabled && document.body.innerText.includes('混合模型 · 领导：leader-fixture')`)
   await fill('.revise-composer textarea', '把配色说明改成蓝色')
   await waitFor(`!document.querySelector('[aria-label="发送给专家团"]').disabled`)

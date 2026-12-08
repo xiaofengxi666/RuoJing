@@ -24,11 +24,13 @@ def test_pixel_diagnostics_locate_changes_without_turning_them_into_a_verdict(vi
     _atomic_write(current, output.getvalue())
     diff = pixel_comparison(svc.storage, ctx.project_id, before, current, root, "frame")
     assert diff["changed_pixels"] == 32 * 18 and diff["changed_ratio"] == pytest.approx(.01)
+    assert .9 < diff["ssim_luma"] < 1
     assert diff["region"] == dict(x=.1, y=.1, width=.1, height=.1)
     assert "decision" not in diff and "passed" not in diff
     assert diff["heatmap"]["sha256"] == read_image(svc.storage.project_dir(ctx.project_id) / diff["heatmap"]["path"])[1]["sha256"]
     same = pixel_comparison(svc.storage, ctx.project_id, before, before, root, "same")
     assert same["changed_pixels"] == 0 and same["region"] is None
+    assert same["ssim_luma"] == 1
 
 
 def test_controlled_regression_requires_same_setup_and_binds_heatmap_hash(visual):

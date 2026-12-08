@@ -684,10 +684,15 @@ def _read(storage, pid: str) -> tuple[dict | None, str | None]:
         raise HTTPException(500, "画布文件已损坏，请删除项目目录下的 canvas.json 后重新从游戏读取") from None
 
 
-@router.get("")
-def get_canvas(request: Request, pid: str):
+class CanvasSnapshot(Strict):
+    doc: CanvasDoc | None
+    revision: str | None
+
+
+@router.get("", response_model_exclude_unset=True)
+def get_canvas(request: Request, pid: str) -> CanvasSnapshot:
     doc, revision = _read(_storage(request, pid), pid)
-    return {"doc": doc, "revision": revision}
+    return CanvasSnapshot.model_validate({"doc": doc, "revision": revision})
 
 
 @router.get("/entity-map")
@@ -934,26 +939,31 @@ def validate_document(request: Request, pid: str, body: SaveIn):
     return {'doc': value}
 
 
+class CanvasSaveResult(Strict):
+    revision: str
+
+
 @router.put("")
-def save_canvas(request: Request, pid: str, body: SaveIn):
+def save_canvas(request: Request, pid: str, body: SaveIn) -> CanvasSaveResult:
     storage = _storage(request, pid)
     payload = dump(body.doc)
     encoded = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
     if len(encoded) > DOC_LIMIT:
         raise HTTPException(413, "画布内容过大，请删减节点后再保存")
+    revision = content_revision(encoded)
     with _lock:
         path = _canvas_path(storage, pid)
         current = content_revision(path.read_bytes()) if path.is_file() else None
         # A response can be lost after the write committed. Retrying identical content
         # is safe and must not turn that successful save into a version conflict.
-        if current == content_revision(encoded):
-            return {"revision": current}
+        if current == revision:
+            return CanvasSaveResult(revision=revision)
         if current != body.expected_revision:
             raise HTTPException(409, "画布已在其他窗口修改，请保留本地草稿并比较合并")
         if body.expected_source_revision and storage.source_revision(pid) != body.expected_source_revision:
             raise HTTPException(409, "游戏已有更新版本，请重新读取")
         _write_json(path, payload)
-    return {"revision": content_revision(encoded)}
+    return CanvasSaveResult(revision=revision)
 
 
 # ---- 编译成工作流 -----------------------------------------------------------------------------------
