@@ -1,7 +1,7 @@
 import type { AcceptanceContract, AcceptanceResult } from '../../types'
+import { methods, ruleSummary } from '../../acceptance'
 import './acceptance.css'
 
-const methods = { engine_validate: '工程校验', engine_run: '实际运行', simulate: '规则仿真', playtest: '实际试玩', visual_review: '截图视觉验收', source_review: '源码审查', human_review: '人工评审' }
 const scopes = { game: '完整游戏', increment: '已有项目修改', asset: '资产制作', presentation: '演出制作' }
 const states = { passed: '通过', failed: '未通过', unverified: '未验证' }
 
@@ -30,7 +30,9 @@ export default function AcceptanceDetails({ contract, results = [], history = []
         </div>
         <small>{methods[criterion.method]} · {criterion.required ? '必需' : '参考项'}{criterion.regression ? ' · 保留已有行为' : ''}</small>
         <p>{criterion.procedure}</p>
+        {(criterion.path || criterion.expect) && <p><code>{ruleSummary(criterion)}</code></p>}
         {result && <p>{result.detail}</p>}
+        {criterion.field && result && result.evidence.length > 1 && <small>引用样例：{result.evidence.slice(1).join('、')}</small>}
       </li>
     })}</ul>
     {!!contract.visual_targets?.length && <details open><summary>固定参考图与视觉要求</summary>
@@ -46,7 +48,7 @@ export default function AcceptanceDetails({ contract, results = [], history = []
       {history.map((item, index) => <div key={index}>
         <strong>用户补充 #{item.steering_revision} 前</strong>
         <p>{item.contract.goal}</p>
-        <ul>{item.contract.criteria.map(c => <li key={c.id}>{c.description} · {methods[c.method]} · {c.required ? '必需' : '参考项'}<p>{c.procedure}</p></li>)}</ul>
+        <ul>{item.contract.criteria.map(c => <li key={c.id}>{c.description} · {methods[c.method]} · {c.required ? '必需' : '参考项'}<p>{c.procedure}</p>{ruleSummary(c)}</li>)}</ul>
       </div>)}
     </details>}
   </details>

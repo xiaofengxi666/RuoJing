@@ -11,6 +11,9 @@ sys.path.insert(0, str(root))
 sys.path.insert(0, str(root / "tests"))
 from test_skill_market import upstream  # noqa: E402
 from ruojing.app import app  # noqa: E402
+from ruojing.codex_market import SOURCE  # noqa: E402
+from ruojing.events import now  # noqa: E402
+from ruojing.library import SkillInput  # noqa: E402
 
 patches = pytest.MonkeyPatch()
 fixture = upstream.__wrapped__(patches)
@@ -27,6 +30,14 @@ async def request_summary():
     return {"fixture": "isolated synthetic data",
             "publications": sum(request.method == "POST" and request.url.path == "/api/v1/plugins"
                                 for request, _ in fixture["requests"])}
+
+
+@app.post("/api/fixture/legacy-game-skill")
+def legacy_game_skill():
+    skill = SkillInput(name="旧版试玩检查", description="浏览器验收夹具", instructions="Check the game.")
+    source = dict(market_url=SOURCE, asset_id="game-studio/game-playtest", version="fixture", sha256="0" * 64,
+                  skill_path="skills/game-playtest/SKILL.md", installed_at=now(), locally_modified=False)
+    return app.state.services.library.install_market_skill(skill, source, [], None, enable_on_install=True)
 
 
 if __name__ == "__main__":

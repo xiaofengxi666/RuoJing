@@ -1,0 +1,37 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://beacon.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/scout.glb" id="2"]
+[ext_resource type="Script" path="res://feedback/receiver.gd" id="3"]
+[ext_resource type="Script" path="res://feedback/shield_player.gd" id="4"]
+[ext_resource type="JSON" path="res://feedback/shield.json" id="5"]
+[ext_resource type="Texture2D" path="res://feedback/shield.png" id="6"]
+
+[node name="TideBeacon" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Player" type="Node3D" parent="."]
+script = ExtResource("3")
+
+[node name="Chest" type="Marker3D" parent="Player"]
+position = Vector3(0, 1.12, 0.35)
+
+[node name="ShieldHand" type="Marker3D" parent="Player"]
+position = Vector3(-0.48, 0.92, 0.32)
+
+[node name="ShieldFeedback" type="Node" parent="Player"]
+script = ExtResource("4")
+sheet = ExtResource("5")
+atlas = ExtResource("6")
+
+[node name="Avatar" parent="Player" instance=ExtResource("2")]
+
+[node name="Relics" type="Node3D" parent="."]
+
+[node name="Gate" type="Node3D" parent="."]
+
+[node name="Camera" type="Camera3D" parent="."]
+projection = 1
+size = 15.0
+current = true
+

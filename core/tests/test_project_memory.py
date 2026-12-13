@@ -35,6 +35,87 @@ def test_withdrawn_steering_is_not_collected_or_recalled(tmp_path):
     assert "按钮改成蓝色" not in memory_prompt(recalled)
 
 
+def test_steering_lifetime_reaches_the_model_and_history_search(services):
+    service = services(lambda *_: reply("安排已记录。"))
+    store = service.storage
+    pid = store.create_project("scope", "web", "2d")["id"]
+    one_run = "仅本次录屏用半速播放。"
+    lasting = "本项目始终保留键盘操作。"
+    manual = "试玩时使用旁白甲。"
+    withdrawn = "换成橙紫色按钮。"
+
+    async def scenario():
+        team = Team(service)
+        first = team.start(pid, "安排屏幕录制", mode="expert", role="web_engineer")
+        rid = first["id"]
+        team.steer(rid, one_run + lasting, "mixed")
+        team.steer(rid, manual, "override", memory_scope="project")
+        team.update_steering(rid, "override", manual, memory_scope="run")
+        team.steer(rid, withdrawn, "withdraw")
+        team.withdraw_steering(rid, "withdraw")
+        with pytest.raises(ValueError, match="标识"):
+            team.steer(rid, manual, "override", memory_scope="project")
+        await team.active[rid]
+        assert first["status"] == "completed"
+        assert any(one_run + lasting in str(req["messages"]) for req in service.model.requests)
+        cid = first["conversation_id"]
+        assert store.conversations.page(pid, cid, search=one_run)["items"]
+        handoff = store.conversations.create(pid, source_id=cid)["active_id"]
+        for chat_id in [cid, handoff]:
+            service.model.requests.clear()
+            later = team.start(pid, "给结算页提一条背景音乐建议", mode="expert", role="web_engineer",
+                               conversation_id=chat_id)
+            await team.active[later["id"]]
+            assert later["status"] == "completed" and service.model.requests
+            messages = str(service.model.requests[0]["messages"])
+            assert lasting in messages
+            assert all(value not in messages for value in [one_run, manual, withdrawn])
+
+    asyncio.run(scenario())
+
+
+def test_old_steering_fragments_are_filtered_without_rewriting_memory(tmp_path):
+    store = Storage(tmp_path)
+    pid = store.create_project("older memory", "web", "2d")["id"]
+    parts = ["仅本次" + "临时说明" * 299 + "。", "录屏结束。整个项目保留键盘操作。"]
+    path = store.memory.path(pid)
+    original = json.dumps([dict(id=f"old_{i}", kind="correction", source="steering:s1",
+                                text=text, created_at="2026-01-01", enabled=True, run_status="completed",
+                                project_id=pid, run_id="run_old", task_id=None)
+                           for i, text in enumerate(parts)], ensure_ascii=False)
+    path.write_text(original, encoding="utf-8")
+    recalled = store.memory.retrieve(pid, "录屏")
+    assert [item["text"] for item in recalled] == ["整个项目保留键盘操作。"]
+    manifest = store.memory.build_manifest(pid)
+    assert "录屏" not in manifest and "临时说明" not in manifest and "键盘操作" in manifest
+    assert path.read_text(encoding="utf-8") == original
+    store.memory.toggle(pid, "old_0", False)
+    store.memory.toggle(pid, "old_0", True)
+    assert "临时说明" not in store.memory.build_manifest(pid)
+    store.memory.update(pid, "old_0", text="仅本次是这个关卡的正式名称。", expected_revision=3)
+    assert "正式名称" in memory_prompt(store.memory.retrieve(pid, "关卡"))
+    store.memory.update(pid, "old_0", restore_revision=1, expected_revision=4)
+    assert "临时说明" not in store.memory.build_manifest(pid)
+
+
+def test_explicit_project_scope_and_run_only_attachments(tmp_path):
+    from ruojing.run_index import active_corrections
+    from ruojing.steering_memory import project_steering_text
+
+    store = Storage(tmp_path)
+    pid = store.create_project("overrides", "web", "2d")["id"]
+    run = dict(id="run_scope", project_id=pid, status="completed", steering=[
+        dict(id="explicit", text="仅本次是游戏内的一项道具名。", memory_scope="project"),
+        dict(id="picture", text="", memory_scope="run", attachments=[dict(ref="asset_demo", name="演示图")]),
+    ])
+    assert project_steering_text(dict(text="只在这次演示中使用。")) is None
+    assert project_steering_text(dict(text="only for this run use half speed")) is None
+    assert project_steering_text(dict(text="以后都保留手柄输入；只在本轮显示辅助线。")) == "以后都保留手柄输入；"
+    assert active_corrections(run, project_only=True) == [run["steering"][0]["text"]]
+    store.memory.collect(run)
+    assert "道具名" in memory_prompt(Storage(tmp_path).memory.retrieve(pid, "项目"))
+
+
 def test_persistent_attributed_idempotent_project_isolation(tmp_path):
     store = Storage(tmp_path)
     pid = store.create_project("memory", "web", "2d")["id"]
@@ -303,3 +384,94 @@ def test_memory_api_reports_version_flags_and_confirms(tmp_path, monkeypatch):
         assert not {m["id"]: m["stale"] for m in client.get(url).json()["items"]}[decision["id"]]
         preview = client.post("/api/context/preview", json=dict(project_id=pid, prompt="棋盘蓝色")).json()
         assert not any(m.get("stale") for m in preview["project_memories"] if m["id"] == decision["id"])
+
+
+def test_global_scope_and_bounded_memory_manifest_with_slug_tail(tmp_path):
+    from ruojing.project_memory import build_memory_manifest
+
+    store = Storage(tmp_path)
+    pid = store.create_project("双作用域记忆", "web", "2d")["id"]
+    store.memory.add(pid, "本项目的关卡按钮使用圆角蓝底", "decision")
+    g1 = store.memory.add_global("所有游戏默认提供静音按钮与键盘暂停快捷键", "decision")
+    assert g1["scope"] == "global" and len(store.memory.list_global()) == 1
+
+    combined = store.memory.retrieve_with_global(pid, "静音按钮和暂停快捷键")
+    scopes = {item["scope"] for item in combined}
+    assert scopes == {"project", "global"}
+    prompt = memory_prompt(combined)
+    assert "来源：全局偏好" in prompt and "静音按钮" in prompt
+
+    # Build a byte-bounded manifest with full lines up to 3/4 budget, then compact slug tail.
+    many = [
+        {"id": f"mem_{i:02d}", "scope": "global" if i == 0 else "project", "kind": "decision",
+         "text": f"第 {i} 条较长的项目规范说明，用于验证索引字节预算和尾部压缩表现"}
+        for i in range(20)
+    ]
+    manifest = build_memory_manifest(many, max_bytes=700)
+    assert manifest.startswith("# 记忆索引")
+    assert "[全局/设计决定]" in manifest
+    assert "- 其余条目：" in manifest
+    assert "超出索引预算未展开" in manifest
+    assert len(manifest.encode("utf-8")) <= 760
+
+    project_manifest = store.memory.build_manifest(pid, max_bytes=2048)
+    assert "[项目/设计决定]" in project_manifest and "[全局/设计决定]" in project_manifest
+
+
+def test_context_preview_includes_global_memories_when_present(tmp_path, monkeypatch):
+    monkeypatch.setenv("RUOJING_HOME", str(tmp_path))
+    with creator_client(monkeypatch) as client:
+        pid = client.post("/api/projects", json={"name": "全局预览", "engine": "web", "dimension": "2d"}).json()["id"]
+        store = client.app.state.services.storage
+        store.memory.add(pid, "关卡使用像素字体", "decision")
+        store.memory.add_global("所有作品必须支持键盘暂停", "decision")
+        preview = client.post("/api/context/preview", json={"project_id": pid, "prompt": "键盘暂停与字体"}).json()
+        scopes = {item.get("scope") for item in preview["project_memories"]}
+        assert scopes == {"project", "global"}
+
+
+def test_memory_temporal_decay_staleness_note_mmr_and_pre_compaction_flush(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    from ruojing.project_memory import temporal_decay_factor
+    from ruojing.runtime.context import STEERING_HEADER, extract_pre_compaction_memories
+
+    store = Storage(tmp_path)
+    pid = store.create_project("decay-mmr", "web", "2d")["id"]
+    old_dt = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    now_dt = old_dt + timedelta(days=60)
+    items = [
+        dict(id="m_old", kind="failure", text="跳跃碰撞判定在边缘会穿透地板", source="qa:1",
+             run_id="r1", run_status="completed", task_id="qa", version_id=None, enabled=True,
+             state="active", created_at=old_dt.isoformat(), revision=1, history=[]),
+        dict(id="m_new_1", kind="failure", text="跳跃碰撞判定在平台边缘会穿透地板", source="qa:2",
+             run_id="r2", run_status="completed", task_id="qa", version_id=None, enabled=True,
+             state="active", created_at=(now_dt - timedelta(hours=12)).isoformat(), revision=1, history=[]),
+        dict(id="m_new_dup", kind="failure", text="跳跃碰撞判定在平台边缘会穿透地板问题", source="qa:3",
+             run_id="r3", run_status="completed", task_id="qa", version_id=None, enabled=True,
+             state="active", created_at=(now_dt - timedelta(days=1)).isoformat(), revision=1, history=[]),
+        dict(id="m_diverse", kind="failure", text="跳跃音效在落地碰撞时重复触发两次", source="qa:4",
+             run_id="r4", run_status="completed", task_id="qa", version_id=None, enabled=True,
+             state="active", created_at=(now_dt - timedelta(days=2)).isoformat(), revision=1, history=[]),
+    ]
+    store.memory.path(pid).write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+    assert temporal_decay_factor(old_dt.isoformat(), now_dt=now_dt) < 0.3
+
+    recalled = store.memory.retrieve(pid, "跳跃 碰撞", limit=4, now_dt=now_dt, mmr_lambda=0.6)
+    assert recalled[0]["id"] == "m_new_1"
+    assert recalled[1]["id"] == "m_diverse"
+    old_entry = next(item for item in recalled if item["id"] == "m_old")
+    assert old_entry["age_days"] >= 60 and "时效提示" in memory_prompt([old_entry])
+
+    flushed = extract_pre_compaction_memories([
+        {"role": "user", "content": STEERING_HEADER + "\n\n保留键盘方向键和 WASD"},
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"id": "c1", "type": "function", "function": {"name": "post_note", "arguments": json.dumps(
+                {"kind": "decision", "text": "关卡地图使用 32x32 瓦片尺寸"}, ensure_ascii=False)}},
+        ]},
+        {"role": "tool", "tool_call_id": "c2", "content": "err", "_tool_outcome": {"ok": False, "summary": "Canvas 尺寸未初始化"}},
+    ])
+    assert {(item["kind"], item["text"]) for item in flushed} == {
+        ("correction", "保留键盘方向键和 WASD"),
+        ("decision", "关卡地图使用 32x32 瓦片尺寸"),
+        ("failure", "Canvas 尺寸未初始化"),
+    }

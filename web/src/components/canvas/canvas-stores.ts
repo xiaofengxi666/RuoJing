@@ -34,7 +34,7 @@ export function createCanvasDocumentStore(initial: CanvasDoc) {
   }))
 }
 
-type Panel = 'ai' | 'sync' | 'preview' | 'inspect'
+type Panel = 'sync' | 'preview' | 'inspect'
 type EdgeKind = 'influence' | 'dependency'
 type ViewState = {
   focusMode: boolean
@@ -75,7 +75,7 @@ export function createCanvasViewStore(storage: Pick<Storage, 'getItem'>) {
     compact: storage.getItem(COMPACT_KEY) !== 'off',
     edgeKind: 'influence', graphView: 'all', pathDirection: 'off', scope: null,
     setFocusMode: focusMode => set({ focusMode }),
-    toggleFocusMode: () => set(s => ({ focusMode: !s.focusMode, mobileLibrary: false, sideVisibility: 'auto' })),
+    toggleFocusMode: () => set(s => ({ focusMode: !s.focusMode, mobileLibrary: false })),
     openPanel: panel => set({ panel, sideVisibility: 'open' }),
     setPanel: next => set(s => ({ panel: nextValue(s.panel, next) })),
     setSideVisibility: sideVisibility => set({ sideVisibility }),

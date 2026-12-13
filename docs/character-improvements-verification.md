@@ -46,13 +46,7 @@ python core/scripts/verify_character_editing.py --output .validation/character-i
 
 ## 本地证据
 
-以下为本轮生成的本地文件，位于 `.validation`，不作为产品角色资产：
-
-- [浏览器验收报告](../.validation/character-workflow-1793781268017/report.json)
-- [同尺度模型对比截图](../.validation/character-workflow-1793781268017/08-synchronized-models.png)
-- [比例编辑截图](../.validation/character-workflow-1793781268017/10-proportion-editor.png)
-- [窄屏布局截图](../.validation/character-workflow-1793781268017/06-narrow-workflow.png)
-- [真实 Blender 检查报告](../.validation/character-improvements-blender-final/report.json)
+浏览器截图、验收报告和 Blender 检查报告由上述命令生成，保留在本机 `.validation/`，不作为产品角色资产。
 
 ## 证据范围
 

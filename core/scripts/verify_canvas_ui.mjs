@@ -3,7 +3,7 @@
 // 用法（core/ 目录下，先在 web/ 运行 npm run build）：node scripts/verify_canvas_ui.mjs [浏览器路径]
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { copyFile, mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -246,8 +246,6 @@ try {
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
   await evaluate(`document.activeElement.blur()`)
   await screenshot(path.join(output, 'canvas.png'))
-  await copyFile(path.join(output, 'canvas.png'), path.join(root, 'docs/evidence/canvas-editing.png'))
-  await copyFile(path.join(output, 'organized.png'), path.join(root, 'docs/evidence/canvas-organized.png'))
   assert.deepEqual(browser.errors, [])
   assert.deepEqual(browser.consoleErrors, [])
   mark('全程无页面异常与控制台错误')

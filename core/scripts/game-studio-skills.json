@@ -1,0 +1,88 @@
+{
+  "game-studio": {
+    "roles": ["producer", "designer", "architect", "web_engineer", "dsl_engineer"],
+    "engines": ["web", "dsl"],
+    "steps": [
+      "先读需求和现有工程，确定玩家的第一个动作、反馈、目标和一次可重试的挑战。沿用项目已选的引擎、维度和素材。",
+      "Web 2D 工程从现有 Canvas 入口实现，3D 工程复用本地 three.js 和 importmap。若境 DSL 工程把玩法写在 .rj 源码中，通过 dsl_check 编译检查。",
+      "按本次任务目录中的实际 Skill ID 派工。场景与规则交给对应引擎工程师，HUD 交互可交给游戏交互设计师，精灵交给原画师，GLB 交给建模师，试玩交给体验官或 QA。单专家任务按其职责完成当前环节。",
+      "用一个可以从操作走到反馈和结算的片段检验原型。交接时给出入口、操作顺序和观察点，方便下一位专家复走。"
+    ]
+  },
+  "web-game-foundations": {
+    "roles": ["architect", "designer", "web_engineer", "dsl_engineer"],
+    "engines": ["web", "dsl"],
+    "steps": [
+      "从工程入口追踪一次输入如何改变规则状态，以及 HUD、镜头和声音如何读取这次变化。明确暂停、结算、重开时应保留与重置的数据。",
+      "Web 项目让键盘与触屏映射到同一组玩家动作，规则和显示共用同一份状态。沿用工程已有的 ES 模块，规则重放可复用 src/rules.js，浏览器观察点使用 window.__ruojingInspect()。",
+      "DSL 项目用 .rj 的 state、prop 和事件处理器表达规则，通过 ui 和 camera 声明表现。改动后用 dsl_check 检查源码，通过 engine_run 与实际输入验证同一条路线。"
+    ]
+  },
+  "game-playtest": {
+    "roles": ["playtester", "qa", "web_engineer", "dsl_engineer"],
+    "engines": ["web", "dsl"],
+    "steps": [
+      "从首次可操作画面开始，按玩家顺序覆盖核心操作、一次失败或成功、重开后的初始状态。记录工程版本、视口和输入步骤。",
+      "体验官或工程师用 play_game 运行桌面和触屏路线，对照操作前后的截图与可观察状态。检查暂停和弹层关闭后的焦点、触控命中以及 HUD 是否遮挡角色。可用时用 review_playtest 复核对应画面。",
+      "QA 结合 engine_validate、engine_run、read_runtime_errors 与已有的本版试玩证据，通过 report_qa 提交复现步骤和实际结果。体验官通过 report_experience 交接玩家视角的观察。对缺证据的检查标记待验证。"
+    ]
+  },
+  "game-ui-frontend": {
+    "roles": ["ux_designer", "artist", "web_engineer", "dsl_engineer", "playtester"],
+    "engines": ["web", "dsl"],
+    "steps": [
+      "列出局内、暂停、设置和结算的进入及退出动作，明确每个状态谁接收输入。把最常看的数字放在玩家能同时观察场景的位置。",
+      "Web 项目复用现有 HUD，文字和菜单适合用 DOM 叠层，为键盘焦点、触屏和安全区留出空间。DSL 项目用 .rj 的 ui、text、bar 和 button 声明实现，编译后检查实际布局。",
+      "在窄屏和桌面各走一遍开菜单、取消和继续操作，检查焦点恢复、遮挡及输入穿透。记录发生问题的视口、画面和步骤。"
+    ]
+  },
+  "phaser-2d-game": {
+    "roles": ["web_engineer"],
+    "engines": ["web"],
+    "suggested_dimension": "2d",
+    "steps": [
+      "读 index.html、脚本入口和本地依赖。已有可离线运行的 Phaser 工程沿用其版本及 Scene 生命周期，核对预加载、场景切换和 Arcade Physics 碰撞。",
+      "在若境标准 Canvas 2D 工程移植同一玩法时，将 preload 对应到现有素材加载器，create 对应到关卡初始化，update 对应到主循环。用工程已有的碰撞和输入处理实现一个完整房间。",
+      "保持发布目录通过静态 HTTP 即可游玩。用 engine_run 启动，再用 play_game 比较键盘、触屏操作和场景重开后的碰撞与计分。"
+    ]
+  },
+  "react-three-fiber-game": {
+    "roles": ["web_engineer"],
+    "engines": ["web"],
+    "suggested_dimension": "3d",
+    "steps": [
+      "先确认游戏自身的入口、React Three Fiber 依赖和可离线打开的构建产物。已有 R3F 项目让 React 管理菜单与场景挂载，通过 useFrame 推进帧内动作。",
+      "标准若境 Web 3D 工程使用本地 three.js。移植时把组件树映射到 Object3D 层级，useFrame 映射到现有渲染循环，菜单与游戏状态通过明确的暂停、继续动作同步。",
+      "复用当前 importmap 与 assets/ 内的模型。切换场景后检查动画、监听器和资源释放，用 play_game 验证一次打开菜单、关闭、恢复镜头控制的路线。"
+    ]
+  },
+  "three-webgl-game": {
+    "roles": ["web_engineer"],
+    "engines": ["web"],
+    "suggested_dimension": "3d",
+    "steps": [
+      "读 index.html 的 importmap 和 vendor/three/，沿用本地 three 与 three/addons/。检查场景、相机、灯光、动画更新和 resize 处理是否由同一个循环驱动。",
+      "用本地 GLTFLoader 或已有的模型交付模块加载 assets/ 中的 GLB。根据实际随包加载器选择模型格式，核对相机近远裁剪、像素比、材质色彩空间和物体尺度。",
+      "通过 engine_run 和 read_runtime_errors 定位缺失资源，再用 play_game 实际移动镜头、触发玩法和重开。保留能看清轮廓、遮挡和 HUD 的场景截图。"
+    ]
+  },
+  "sprite-pipeline": {
+    "roles": ["artist", "modeler", "web_engineer", "dsl_engineer"],
+    "engines": ["web", "dsl"],
+    "steps": [
+      "先确定目标游戏内尺寸、视角、帧数、脚底锚点与透明边距。用代表帧对照场景背景，再制作同一动作的其余帧。",
+      "原画师可从资产库取材，或用已配置的 generate_image 生成并用 prepare_sprite 处理透明背景。建模师可用 render_sprites 从绑骨模型生成动作图集，核对随附的帧信息。",
+      "通过 import_asset 交付实际图像、帧顺序和锚点。在 Web 的绘制循环或 DSL 的 sprite 声明中接入素材，在目标显示尺寸检查跳帧、滑步和透明边缘。"
+    ]
+  },
+  "web-3d-asset-pipeline": {
+    "roles": ["modeler", "web_engineer", "dsl_engineer", "qa"],
+    "engines": ["web", "dsl"],
+    "suggested_dimension": "3d",
+    "steps": [
+      "核对模型的单位、轴向、落地原点、贴图和动作名称。按目标镜头检查剪影与材质，记录三角面、文件大小和实际加载耗时。",
+      "建模师用已配置的建模工具生成或整理 GLB，通过 review_model 或 review_animation 检查后用 import_asset 交付。Web 工程复用本地加载器，若境 DSL 工程从 .rj 的 mesh model 声明引用工程内路径。",
+      "以实际跟包提供的解码器决定压缩方案。Web 工程师或 QA 可用 check_model_delivery 核对当前游戏中加载和绘制的证据，动作和碰撞在真实镜头下另行核验。"
+    ]
+  }
+}

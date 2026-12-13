@@ -8,6 +8,7 @@ import {
   ArrowUp,
   Check,
   CheckCheck,
+  ClipboardCheck,
   Code2,
   Gamepad2,
   History,
@@ -42,24 +43,27 @@ import { PRODUCTION_ROUTE_LABELS, productionRouteIssue } from '../../production-
 import ProductionRouteSelect from '../home/ProductionRouteSelect'
 import CreationCapabilities, { CreationModeSelect } from '../home/CreationCapabilities'
 import WorkflowSteps from './WorkflowSteps'
-import { fmtRelative, type Tab } from '../../ui'
+import { engineerFor, fmtRelative, type Tab } from '../../ui'
 import TaskBoard from './TaskBoard'
 import RunGraph from './RunGraph'
 import ActivityFeed from './ActivityFeed'
 import Markdown from '../shared/Markdown'
 import { ResourceImage, ResourceLink } from '../shared/Resource'
+import Modal from '../shared/Modal'
 import RunReplayPlayer from './RunReplayPlayer'
 import RunContextDetails from '../settings/RunContextDetails'
 import { useChatSkill } from './useChatSkill'
+import { skillRoster } from '../../skill-inputs'
+import { useComputerUseCommand } from './useComputerUseCommand'
 import { useExpertMenu } from './ExpertMenu'
 import ComposerPlusMenu from './ComposerPlusMenu'
 import { assetAttachment, useAttachments } from './ComposerAttachments'
 import QualitySelector from '../home/QualitySelector'
 import { qualityLabel } from '../../production-quality'
 import CreationStageSelect from '../home/CreationStageSelect'
-import ValidationBriefEditor, { ValidationBriefSummary } from '../home/ValidationBriefEditor'
-import { briefError, normalizeBrief } from '../../iteration'
-import type { IterationDraft } from '../../types'
+import { ValidationBriefFields, ValidationBriefSummary } from '../home/ValidationBriefEditor'
+import { briefError, emptyBrief, normalizeBrief, STAGE_LABELS } from '../../iteration'
+import type { IterationDraft, ValidationBrief } from '../../types'
 import SteeringComposer, { SteeringHistory } from './SteeringComposer'
 import AcceptanceDetails from './AcceptanceDetails'
 import PermissionAudit from './PermissionAudit'
@@ -81,6 +85,7 @@ import ConversationSearch from './ConversationSearch'
 import StageReviewCard from './StageReviewCard'
 import McpAppCard from './McpAppCard'
 import { isStageGate, parseStageSpec } from '../../stage-review'
+import './request-composer.css'
 
 type Props = {
   project: Project
@@ -138,24 +143,40 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
 
   const [optionsStore] = useState(() => createTeamOptions(project))
   const [historyStore] = useState(createTeamHistory)
-  const { mode, selectedRuntime, expertRoles, generation, creationSettingsOpen, quality, creationStage,
-    validationBrief, role, teamId, workflow, workflowSteps, productionRoute } = useStore(optionsStore)
+  const { mode: preferredMode, selectedRuntime, expertRoles, generation, creationSettingsOpen, quality, creationStage,
+    validationBrief, role: preferredRole, teamId, workflow: preferredWorkflow, workflowSteps, productionRoute: preferredRoute } = useStore(optionsStore)
   const { conversations, conversationId, conversationBusy, conversationRevision, runs, nextCursor, listLoading,
     hasActiveRuns, runId, run, detailLoading, feed, olderLoading, olderError, taskFilter, side, runsLoaded } = useStore(historyStore)
 
   // Composer
+  const composerDraft = useDraft(conversationId ? draftKey(API_BASE || window.location.origin, project.id, 'chat', conversationId) : null,
+    blankChatDraft, isChatDraft)
+  const prompt = composerDraft.value.prompt
+  const setPrompt = useCallback((next: SetStateAction<string>) => composerDraft.setValue(previous => ({ ...previous,
+    prompt: typeof next === 'function' ? next(previous.prompt) : next })), [composerDraft.setValue])
+  const permission = useComposerPermission()
+  const [submitting, setSubmitting] = useState(false)
+  const computerUse = useComputerUseCommand(prompt, setPrompt, input, { permissionMode: permission.mode,
+    runtime: selectedRuntime, disabled: submitting || conversationBusy || !conversationId || !composerDraft.ready,
+    onConfigure: () => onConfigure('extensions') })
+  const mode = computerUse.active ? computerUse.isBlender ? 'expert' : 'agent' : preferredMode
+  const role = computerUse.active ? computerUse.isBlender ? 'modeler' : '' : preferredRole
+  const workflow = computerUse.active ? 'auto' : preferredWorkflow
+  const productionRoute = computerUse.active ? computerUse.isBlender ? 'blender' : 'auto' : preferredRoute
   const runtime = runtimeForMode(selectedRuntime, mode)
   const optionsTouched = useRef(false)
   const runtimeTouched = useRef(false)
+  const [briefDraft, setBriefDraft] = useState<ValidationBrief | null>(null)
+  const draftIssue = briefError(briefDraft)
   const validationError = briefError(validationBrief)
   const runtimeIssue = runtimeBudgetIssue(runtime, settings?.agent.max_run_tokens, validationBrief?.max_tokens)
   const routeTouched = useRef(false)
-  const routeIssue = productionRouteIssue(productionRoute, mode, role)
+  const routeIssue = computerUse.active && !computerUse.isBlender ? '' : productionRouteIssue(productionRoute, mode, role)
+    || (workflow === 'custom' && !workflowSteps.length ? '请在制作设置中至少选择一个制作步骤。' : '')
     || (runtime === 'native' && (mode === 'team' || mode === 'auto') && fusion?.enabled && !teamId && expertRoles !== null && !expertRoles.includes('qa')
       ? '混合模式需要勾选 QA，由领导模型完成验收。' : '')
     || ((mode === 'team' || mode === 'auto') && !teamId && expertRoles !== null
       ? !expertRoles.length ? '请至少选择一位专家。' : productionRoute === 'blender' && !expertRoles.includes('modeler') ? 'Blender 制作需要勾选 3D 建模师。' : '' : '')
-  const [submitting, setSubmitting] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [pausing, setPausing] = useState(false)
   const [resuming, setResuming] = useState(false)
@@ -173,14 +194,7 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
   const conversationSelection = useRef(0)
   const conversationListRequest = useRef(0)
   const requestedRun = useRef<string | null>(null)
-  const composerDraft = useDraft(conversationId ? draftKey(API_BASE || window.location.origin, project.id, 'chat', conversationId) : null,
-    blankChatDraft, isChatDraft)
-  const prompt = composerDraft.value.prompt
   const feedbackId = composerDraft.value.feedbackId
-  const chatSkill = useChatSkill(project.id, project.engine, mode === 'expert' ? roles.find(item => item.id === role) : undefined,
-    composerDraft.value.skill, skill => composerDraft.setValue(previous => ({ ...previous, skill })), submitting || !composerDraft.ready)
-  const setPrompt = useCallback((next: SetStateAction<string>) => composerDraft.setValue(previous => ({ ...previous,
-    prompt: typeof next === 'function' ? next(previous.prompt) : next })), [composerDraft.setValue])
   const setFeedbackId = (value: string | undefined) => composerDraft.setValue(previous => ({ ...previous, feedbackId: value }))
 
   // Runs
@@ -207,9 +221,16 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
   const followUps = run ? runs.filter(item => item.queue_after_run_id === run.id) : []
 
   useEffect(() => {
-    if (!role && roles.length) setTeamField(optionsStore, 'role', roles[0].id)
-  }, [roles, role])
-  const expertMenu = useExpertMenu({ engine: project.engine, mode, role, teamId, experts: roles, disabled: submitting,
+    if (computerUse.active) return
+    const current = roles.find(expert => expert.id === role)
+    if (current?.engines?.length && !current.engines.includes(project.engine)) {
+      setTeamField(optionsStore, 'role', engineerFor(project.engine))
+    } else if (!role && roles.length) {
+      const first = roles.find(expert => !expert.engines?.length || expert.engines.includes(project.engine))
+      if (first) setTeamField(optionsStore, 'role', first.id)
+    }
+  }, [roles, role, project.engine, optionsStore, computerUse.active])
+  const expertMenu = useExpertMenu({ engine: project.engine, mode, role, teamId, experts: roles, disabled: submitting || computerUse.active,
     onMode: value => { optionsTouched.current = true; setTeamField(optionsStore, 'mode', value); if (value === 'agent' || value === 'expert' && workflow === 'direct') setTeamField(optionsStore, 'workflow', 'auto') },
     onRole: value => setTeamField(optionsStore, 'role', value), onTeam: value => {
       optionsTouched.current = true
@@ -218,7 +239,11 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
     } })
   const activeTeam = mode === 'team' ? teamId || undefined : undefined
   const selectedExperts = (mode === 'team' || mode === 'auto') && !activeTeam ? expertRoles ?? undefined : undefined
-  const preflight = useCreationPreflight(!routeIssue && !chatSkill.issue && (chatSkill.skill?.capabilities?.length || activeTeam)
+  const roster = skillRoster(roles, project.engine, { mode, role, route: productionRoute, selected: selectedExperts,
+    team: activeTeam ? expertMenu.team : undefined })
+  const chatSkill = useChatSkill(project.id, project.engine, activeTeam, roster, composerDraft.value.skill,
+    skill => composerDraft.setValue(previous => ({ ...previous, skill })), submitting || !composerDraft.ready)
+  const preflight = useCreationPreflight(!routeIssue && !chatSkill.issue && (chatSkill.skill || activeTeam)
     ? { engine: project.engine, project_id: project.id, mode, runtime, role: mode === 'expert' ? role : undefined,
         team_id: activeTeam, expert_roles: selectedExperts, skill_ids: chatSkill.skill_ids, generation_options: generation,
         production_route: productionRoute, workflow, workflow_steps: workflow === 'custom' ? workflowSteps : undefined }
@@ -230,7 +255,6 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
     items: composerDraft.value.attachments,
     onItemsChange: next => composerDraft.setValue(previous => ({ ...previous,
       attachments: typeof next === 'function' ? next(previous.attachments) : next })) })
-  const permission = useComposerPermission()
   useEffect(() => {
     if (runtime === 'deepseek_harness' && permission.mode === 'ask') permission.change('auto')
   }, [runtime, permission.mode])
@@ -249,15 +273,16 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
         runs: mergeRunSummaries(current.runs.filter(item => item.id === runIdRef.current), list),
         nextCursor: page.next_cursor,
       }))
-      if (!routeTouched.current && list[0]?.production_route) setTeamField(optionsStore, 'productionRoute', list[0].production_route)
-      if (!optionsTouched.current && list[0]) {
+      const previous = list.find(item => !item.computer_use)
+      if (!routeTouched.current && previous?.production_route) setTeamField(optionsStore, 'productionRoute', previous.production_route)
+      if (!optionsTouched.current && previous) {
         optionsStore.setState({
-          mode: list[0].requested_mode ?? list[0].mode,
-          expertRoles: list[0].expert_roles ?? project.expert_roles ?? null,
-          generation: list[0].generation_options ?? project.generation_options ?? { image: false, model3d: false },
+          mode: previous.requested_mode ?? previous.mode,
+          expertRoles: previous.expert_roles ?? project.expert_roles ?? null,
+          generation: previous.generation_options ?? project.generation_options ?? { image: false, model3d: false },
         })
       }
-      if (!runtimeTouched.current && list[0]) setTeamField(optionsStore, 'selectedRuntime', list[0].runtime ?? 'native')
+      if (!runtimeTouched.current && previous) setTeamField(optionsStore, 'selectedRuntime', previous.runtime ?? 'native')
       return list
     } catch (e) {
       if (ticket === listRequest.current) setError(errMsg(e))
@@ -527,6 +552,7 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault()
     const text = prompt.trim()
+    if (computerUse.blocked) return
     if ((text.length < 2 && !attachments.items.length) || submitting || voice.active || conversationBusy || !conversationId || !composerDraft.ready || !runsLoaded || detailLoading) return
     if (chatSkill.issue) { setError(chatSkill.issue); return }
     if (validationError) { setError(validationError); return }
@@ -667,6 +693,9 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
   const { currentTasks, done, total } = taskProgress(run?.tasks ?? [])
   const busyRoles = new Set(currentTasks.filter((t) => t.status === 'running').map((t) => t.role))
   const focusComposer = () => input.current?.focus()
+  const openBrief = () => setBriefDraft(validationBrief ?? emptyBrief())
+  const closeSettings = () => setTeamField(optionsStore, 'creationSettingsOpen', false)
+  const settingsSummary = [PRODUCTION_ROUTE_LABELS[productionRoute], STAGE_LABELS[creationStage], project.engine === 'web' && `质量：${qualityLabel(quality)}`].filter(Boolean).join(' · ')
   // 详情加载完成前先用列表里的摘要显示进度，切换运行时不闪回空闲状态。
   const shown = run ?? runs.find((r) => r.id === runId) ?? null
   const progress = progressOf(shown, project)
@@ -713,7 +742,8 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
                 </span>
                 <span className="note-shot">{run.mode === 'agent' ? '单智能体' : run.requested_mode === 'auto' ? '自动安排' : run.mode === 'team' ? '专家团' : roleName(roles, run.role)}</span>
                 {run.goal_mode && <span className="note-shot"><Target size={12}/> 目标模式</span>}
-                {project.engine === 'web' && run.quality && <span className="note-shot">{qualityLabel(run.quality)}</span>}
+                {run.computer_use ? <span className="note-shot">应用操作 · {run.computer_use === 'blender' ? 'Blender 实时通道' : run.computer_use_app || '自动选择'}</span>
+                  : project.engine === 'web' && run.quality && <span className="note-shot">{qualityLabel(run.quality)}</span>}
                 <span className="grow" />
                 {run.tasks.length > 0 && <button type="button" className="text-button" onClick={() => taskArea.current?.scrollIntoView({ block: 'start' })}><ListChecks size={14} />任务看板</button>}
                 <button className="secondary small" onClick={() => setReplayRunId(run.id)}><History size={13} />运行回放</button>
@@ -744,7 +774,7 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
                     onClearFilter={() => setTeamField(historyStore, 'taskFilter', null)}
                   />
                   {run.summary && <section className="run-delivery">
-                    <h3>交付总结</h3>
+                    <h3>{run.computer_use ? '应用操作结果' : '交付总结'}</h3>
                     <Markdown content={run.summary} className="run-markdown" />
                   </section>}
                 </div>
@@ -791,6 +821,13 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
               <AcceptanceDetails contract={run.acceptance} history={run.acceptance_history}
                 results={run.tasks.find(t => t.id === run.final_qa_id)?.qa?.acceptance_results}/>
               {run.error && <p className="job-error">{run.error}</p>}
+              {run.live_permissions?.map(card => <div className="run-block" key={card.id} role="group" aria-label="运行中审批">
+                <strong>{card.tool} 请求批准</strong>
+                <p>{card.detail}</p>
+                {card.options.map(option => <button type="button" className="secondary small" key={option.id}
+                  onClick={() => void api.decideLivePermission(run.id, card.id, option.id)
+                    .catch(reason => setError(errMsg(reason)))}>{option.label}</button>)}
+              </div>)}
               <PermissionAudit key={run.id} runId={run.id} status={run.status} />
               {(run.status === 'interrupted' || (run.status === 'running' && localQuestionsOnly)) && (() => {
                 const pending = run.pending_calls ?? []
@@ -939,10 +976,17 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
             </button>
             <button type="button" aria-pressed={queueMode} className={queueMode ? 'active' : ''} disabled={submitting || steeringBusy || voice.active} onClick={() => setQueueFor(run.id)}>排到下一轮</button>
           </div>}
-          {steeringMode && run ? <SteeringComposer key={run.id + (steerDraft ? ':draft' : '')} run={run} initialText={steerDraft} onBusyChange={setSteeringBusy} onSent={() => { setSteerDraft(''); void refreshRunDetail(run.id) }}/> : active && !queueMode ? null : <form className="composer revise-composer" onSubmit={submit} {...attachments.dropProps}>
+          {steeringMode && run ? <SteeringComposer key={run.id + (steerDraft ? ':draft' : '')} run={run} initialText={steerDraft} onBusyChange={setSteeringBusy} onSent={() => { setSteerDraft(''); void refreshRunDetail(run.id) }}/> : active && !queueMode ? null : <form className="composer revise-composer request-composer" onSubmit={submit} {...attachments.dropProps}>
             {attachments.input}
             {attachments.chips}
             {chatSkill.fields}
+            <div className="request-context">
+              {mode !== 'agent' && expertMenu.chip}
+              {runMode.chips}{knowledge.chip}
+              {validationBrief && <button type="button" className="request-brief-chip" disabled={submitting} onClick={openBrief} aria-haspopup="dialog" title="编辑本轮验证卡">
+                <ClipboardCheck size={14}/>验证卡<span>{validationBrief.question}</span><PenLine size={12}/>
+              </button>}
+            </div>
             <textarea
               ref={input}
               aria-label={queueMode ? '下一轮需求' : mode === 'agent' ? '给智能体的需求' : '给专家团的需求'}
@@ -950,46 +994,44 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
               value={prompt}
               maxLength={8000}
               disabled={submitting || conversationBusy || !conversationId || !composerDraft.ready}
-              onChange={(e) => setPrompt(e.target.value)}
+              {...computerUse.inputProps}
+              onChange={(e) => { setPrompt(e.target.value); computerUse.suggest(e.target.value) }}
               placeholder={
                 queueMode ? '填写下一轮需求，本轮结束后按提交顺序开始…' : mode !== 'expert'
                   ? run
-                    ? '继续制作…（例如：把主角换成像素风小狐狸，再加一个 Boss 关）'
-                    : project.preview_url ? '想怎么改？例如：降低难度，换成太空主题，再加一关。' : '描述你想做的游戏…（例如：一个像素风横版平台跳跃游戏，主角是一只会二段跳的猫）'
+                    ? '继续制作，例如：把主角换成像素风小狐狸，再加一个 Boss 关…'
+                    : project.preview_url ? '说说想改什么，例如：降低第一关难度，换成太空主题…' : '描述你的游戏想法，例如：让一只会二段跳的猫在像素城市里冒险…'
                   : '给这位专家布置任务…'
               }
               rows={2}
               onKeyDown={(e) => {
+                if (computerUse.onKeyDown(e)) return
                 if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) { e.preventDefault(); void submit() }
               }}
             />
-            <div className="composer-bar">
-              <ComposerPlusMenu onOpen={attachments.refresh} entries={[...attachments.entries, { kind: 'divider', id: 'attachments' }, chatSkill.entry, expertMenu.entry, { kind: 'divider', id: 'modes' }, ...runMode.entries, knowledge.entry]} disabled={submitting}/>
-              {runtime === 'jiuwenswarm' && mode === 'agent'
-                ? <span className="muted" title="工具权限由 JiuwenSwarm Gateway 管理；ACP 授权请求需在 Gateway 侧预先配置">Gateway 工具权限</span>
-                : <ComposerPermissions value={permission.mode} onChange={permission.change} disabled={submitting} askDisabled={runtime === 'deepseek_harness'}/>}
-              <CreationModeSelect value={mode} disabled={submitting} onChange={value => { optionsTouched.current = true; setTeamField(optionsStore, 'mode', value); if (value !== 'team') setTeamField(optionsStore, 'teamId', ''); if (value === 'agent' || value === 'expert' && workflow === 'direct') setTeamField(optionsStore, 'workflow', 'auto') }}/>
-              <AgentRuntimeSelect mode={mode} value={runtime} disabled={submitting}
-                onChange={value => { runtimeTouched.current = true; setTeamField(optionsStore, 'selectedRuntime', value); if (value === 'deepseek_harness' && permission.mode === 'ask') permission.change('auto') }}/>
-              {mode !== 'agent' && expertMenu.chip}
-              {runMode.chips}{knowledge.chip}
-              <ProductionRouteSelect engine={project.engine} value={productionRoute} blender={blender} disabled={submitting} issue={routeIssue}
-                onChange={value => { routeTouched.current = true; setTeamField(optionsStore, 'productionRoute', value) }}/>
-              {mode !== 'agent' && <CreationSelect<WorkflowMode> label="制作流程" hint="选择自动、快速直出或自定义步骤" icon={Workflow} value={workflow} onChange={value => setTeamField(optionsStore, 'workflow', value)} disabled={submitting}
-                options={[{ value: 'auto', label: '自动安排', description: '根据需求选择最小充分流程', icon: Sparkles },
-                  { value: 'direct', label: '快速直出', description: productionRoute === 'blender' ? 'Blender 建模后接入网页，保留实际验收' : '网页工程师直接制作、自测并验收', icon: Sparkles,
-                    disabled: project.engine !== 'web' || mode === 'expert' || !!teamId, badge: project.engine !== 'web' ? '仅 Web' : mode === 'expert' || teamId ? '使用内置流程' : undefined },
-                  { value: 'default', label: '默认流程', description: '按项目类型安排标准步骤', icon: Workflow }, { value: 'custom', label: '自定义流程', description: '只执行你勾选的步骤', icon: Check }]}/>}
-              <button type="button" className="text-button" disabled={submitting} aria-expanded={creationSettingsOpen} aria-controls="team-creation-settings" onClick={() => setTeamField(optionsStore, 'creationSettingsOpen', value => !value)}><Settings2 size={15}/>制作设置</button>
-              {workflow === 'custom' && <WorkflowSteps value={workflowSteps} onChange={value => setTeamField(optionsStore, 'workflowSteps', value)} productionRoute={productionRoute} disabled={submitting}/>}
-              <span className="composer-spacer" />
-              <CreationStageSelect value={creationStage} onChange={value => setTeamField(optionsStore, 'creationStage', value)} disabled={submitting}/>
-              {project.engine === 'web' && <QualitySelector value={quality} onChange={value => setTeamField(optionsStore, 'quality', value)} disabled={submitting}/>}
-              <span className="composer-hint">Ctrl + Enter 发送</span>
-              {voice.button}
-              <button className="send-button" aria-label={queueMode ? '提交下一轮需求' : mode === 'agent' ? '发送给智能体' : '发送给专家团'} disabled={conversationBusy || !conversationId || !composerDraft.ready || !runsLoaded || detailLoading || voice.active || !!chatSkill.issue || !!routeIssue || !!runtimeIssue || preflight.blocked || (prompt.trim().length < 2 && !attachments.items.length) || submitting || (mode === 'team' && expertMenu.teamIssue) || (workflow === 'custom' && workflowSteps.length === 0)}>
-                {submitting ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}
-              </button>
+            {computerUse.suggestions}
+            {computerUse.feedback}
+            <div className="composer-bar request-tools" role="group" aria-label="本轮需求操作">
+              <ComposerPlusMenu onOpen={() => { attachments.refresh(); computerUse.refresh() }} entries={[...attachments.entries, { kind: 'divider', id: 'attachments' }, ...computerUse.entries, chatSkill.entry, ...(!computerUse.active ? [expertMenu.entry] : []), { kind: 'divider', id: 'modes' }, ...runMode.entries, knowledge.entry]} disabled={submitting}/>
+              <div className="request-selects" data-permission={permission.mode}>
+                {runtime === 'jiuwenswarm' && mode === 'agent'
+                  ? <span className="muted" title="工具权限由 JiuwenSwarm Gateway 管理；ACP 授权请求需在 Gateway 侧预先配置">Gateway 工具权限</span>
+                  : <ComposerPermissions value={permission.mode} onChange={permission.change} disabled={submitting} askDisabled={runtime === 'deepseek_harness'}/>}
+                <CreationModeSelect value={mode} disabled={submitting || computerUse.active} onChange={value => { optionsTouched.current = true; setTeamField(optionsStore, 'mode', value); if (value !== 'team') setTeamField(optionsStore, 'teamId', ''); if (value === 'agent' || value === 'expert' && workflow === 'direct') setTeamField(optionsStore, 'workflow', 'auto') }}/>
+                <AgentRuntimeSelect mode={mode} value={runtime} disabled={submitting}
+                  onChange={value => { runtimeTouched.current = true; setTeamField(optionsStore, 'selectedRuntime', value); if (value === 'deepseek_harness' && permission.mode === 'ask') permission.change('auto') }}/>
+              </div>
+              <button type="button" className="request-option" disabled={submitting || computerUse.active} aria-haspopup="dialog" aria-label="制作设置" title={`制作设置：${settingsSummary}`}
+                onClick={() => setTeamField(optionsStore, 'creationSettingsOpen', true)}><Settings2 size={16}/><span>制作设置</span></button>
+              <button type="button" className="request-option" disabled={submitting} aria-haspopup="dialog" aria-label="本轮验证卡" title={validationBrief ? '编辑本轮验证卡' : '添加本轮验证卡'}
+                onClick={openBrief}><ClipboardCheck size={16}/><span>验证卡</span></button>
+              <div className="request-send">
+                {voice.button}
+                <button type="submit" className="send-button" title={queueMode ? '排到下一轮（Ctrl + Enter）' : '发送（Ctrl + Enter）'} aria-keyshortcuts="Control+Enter Meta+Enter" aria-label={queueMode ? '提交下一轮需求' : mode === 'agent' ? '发送给智能体' : '发送给专家团'} disabled={computerUse.blocked || conversationBusy || !conversationId || !composerDraft.ready || !runsLoaded || detailLoading || voice.active || !!chatSkill.issue || !!routeIssue || !!runtimeIssue || !!validationError || preflight.blocked || (prompt.trim().length < 2 && !attachments.items.length) || submitting || (mode === 'team' && expertMenu.teamIssue)}>
+                  {submitting ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={17} strokeWidth={2.4} />}
+                  <span>{queueMode ? '排队' : '发送'}</span>
+                </button>
+              </div>
             </div>
             {voice.feedback}
             {runtime === 'native' && (mode === 'team' || mode === 'auto') && fusion?.enabled && <p className="muted small" role="status">
@@ -997,12 +1039,6 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
             </p>}
             {runtime !== 'native' && (mode === 'team' || mode === 'auto') && fusion?.enabled &&
               <p className="muted small" role="status">本次使用外部 CLI 模型，未启用若境专家团混合模式。</p>}
-            <div id="team-creation-settings" hidden={!creationSettingsOpen}>
-              <CreationCapabilities engine={project.engine} mode={mode} teamId={teamId} roles={roles} expertRoles={expertRoles}
-                onExperts={value => { optionsTouched.current = true; setTeamField(optionsStore, 'expertRoles', value) }} generation={generation}
-                onGeneration={value => { optionsTouched.current = true; setTeamField(optionsStore, 'generation', value) }} route={productionRoute} disabled={submitting}/>
-            </div>
-            <ValidationBriefEditor value={validationBrief} onChange={value => setTeamField(optionsStore, 'validationBrief', value)} disabled={submitting}/>
             {validationError && <p role="status" className="iteration-source">{validationError}</p>}
             {feedbackId && <div className="iteration-source">来源试玩反馈：{feedbackId}<button type="button" className="text-button" onClick={() => setFeedbackId(undefined)}>移除关联</button></div>}
             {expertMenu.dialog}
@@ -1016,6 +1052,34 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
           </form>}
           {attachments.effectPicker}
         </div>
+        {creationSettingsOpen && <Modal className="request-settings" title={<><Settings2 size={18}/>制作设置</>} onClose={closeSettings}
+          footer={<button type="button" className="primary" onClick={closeSettings}>完成</button>}>
+          <div className="request-settings-grid">
+            <div><span>制作方式</span><ProductionRouteSelect engine={project.engine} value={productionRoute} blender={blender} disabled={submitting || computerUse.active} issue={routeIssue}
+              onChange={value => { routeTouched.current = true; setTeamField(optionsStore, 'productionRoute', value) }}/></div>
+            {mode !== 'agent' && <div><span>制作流程</span><CreationSelect<WorkflowMode> label="制作流程" hint="选择自动、快速直出或自定义步骤" icon={Workflow} value={workflow} onChange={value => setTeamField(optionsStore, 'workflow', value)} disabled={submitting || computerUse.active}
+              options={[{ value: 'auto', label: '自动安排', description: '根据需求选择最小充分流程', icon: Sparkles },
+                { value: 'direct', label: '快速直出', description: productionRoute === 'blender' ? 'Blender 建模后接入网页，保留实际验收' : '网页工程师直接制作、自测并验收', icon: Sparkles,
+                  disabled: project.engine !== 'web' || mode === 'expert' || !!teamId, badge: project.engine !== 'web' ? '仅 Web' : mode === 'expert' || teamId ? '使用内置流程' : undefined },
+                { value: 'default', label: '默认流程', description: '按项目类型安排标准步骤', icon: Workflow }, { value: 'custom', label: '自定义流程', description: '只执行你勾选的步骤', icon: Check }]}/></div>}
+            <div><span>创作阶段</span><CreationStageSelect value={creationStage} onChange={value => setTeamField(optionsStore, 'creationStage', value)} disabled={submitting}/></div>
+            {project.engine === 'web' && <div><span>制作质量</span><QualitySelector value={quality} onChange={value => setTeamField(optionsStore, 'quality', value)} disabled={submitting}/></div>}
+          </div>
+          {workflow === 'custom' && <WorkflowSteps value={workflowSteps} onChange={value => setTeamField(optionsStore, 'workflowSteps', value)} productionRoute={productionRoute} disabled={submitting}/>}
+          <CreationCapabilities engine={project.engine} mode={mode} teamId={teamId} roles={roles} expertRoles={expertRoles}
+            onExperts={value => { optionsTouched.current = true; setTeamField(optionsStore, 'expertRoles', value) }} generation={generation}
+            onGeneration={value => { optionsTouched.current = true; setTeamField(optionsStore, 'generation', value) }} route={productionRoute} disabled={submitting}/>
+          {routeIssue && <p role="alert" className="warning small">{routeIssue}</p>}
+        </Modal>}
+        {briefDraft && <Modal className="request-brief" title={<><ClipboardCheck size={18}/>本轮验证卡</>} onClose={() => setBriefDraft(null)}
+          footer={<>
+            {validationBrief && <button type="button" className="text-button danger-hover" disabled={submitting} onClick={() => { setTeamField(optionsStore, 'validationBrief', null); setBriefDraft(null) }}>移除验证卡</button>}
+            <button type="button" className="secondary" onClick={() => setBriefDraft(null)}>取消</button>
+            <button type="button" className="primary" disabled={submitting || !!draftIssue} onClick={() => { setTeamField(optionsStore, 'validationBrief', normalizeBrief(briefDraft)); setBriefDraft(null) }}>{validationBrief ? '保存修改' : '添加到本轮'}</button>
+          </>}>
+          <ValidationBriefFields value={briefDraft} onChange={setBriefDraft} disabled={submitting}/>
+          {draftIssue && <p role="status">{draftIssue}</p>}
+        </Modal>}
       </div>
 
       <aside className="inspector" aria-label="制作面板">
@@ -1032,7 +1096,7 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
           </div>
 
           {/* 五步制作流程：跟随当前查看的运行 */}
-          {shown?.production_route && <p className="composer-hint">{shown.mode === 'agent' ? '单智能体 · ' : ''}制作方式：{PRODUCTION_ROUTE_LABELS[shown.production_route]}</p>}
+          {shown?.production_route && <p className="composer-hint">{shown.mode === 'agent' ? '单智能体 · ' : ''}制作方式：{shown.computer_use === 'blender' ? 'Blender 窗口实时建模' : shown.computer_use === 'computer' ? `应用工具 · ${shown.computer_use_app || '自动选择'}` : PRODUCTION_ROUTE_LABELS[shown.production_route]}</p>}
           {shown && <ValidationBriefSummary stage={shown.creation_stage} brief={shown.validation_brief} feedbackId={shown.feedback_id}/>}
           <section className={'production-summary ' + progress.tone} aria-label="制作进度">
             {shown && (

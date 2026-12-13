@@ -6,12 +6,13 @@ and the export written into the game project, so what the creator sees is what t
 import json
 import re
 from html import escape
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 
 from .game_components_api import COMPONENT_ID, PARAM_KEY, PARAM_VALUE_LIMIT, param_value_size
+from .canvas_runtime import FieldRef, is_binding
 
 ID = r"^[A-Za-z0-9_-]{1,48}$"
 ASSET_ID = re.compile(r"^[A-Za-z0-9_-]{1,120}$")
@@ -33,6 +34,11 @@ def _check_params(value: dict) -> dict:
     for key, item in value.items():
         if not re.fullmatch(PARAM_KEY, key):
             raise ValueError(f"组件参数名无效：{key}")
+        if is_binding(item, "$ref"):
+            FieldRef.model_validate(item["$ref"])
+        if is_binding(item, "$rule") and (not re.fullmatch(r"on[A-Z]\w{0,36}", key)
+                or not isinstance(item["$rule"], str) or not re.fullmatch(ID, item["$rule"])):
+            raise ValueError("事件回调需要 onEvent 形式的参数名和规则 ID")
         if param_value_size(item) > PARAM_VALUE_LIMIT:
             raise ValueError(f"组件参数「{key}」过大")
     return value
@@ -111,7 +117,7 @@ class PageNodeData(PageLayout):
 
 
 # ---- parameters -------------------------------------------------------------------------------------
-def resolve_params(component: dict, values: dict) -> tuple[dict, set[str]]:
+def resolve_params(component: dict, values: dict, nodes=None) -> tuple[dict, set[str]]:
     """Validate values against the component's parameter definitions.
 
     Returns the nested mount options (image values as asset placeholders) and the asset ids they use.
@@ -122,6 +128,14 @@ def resolve_params(component: dict, values: dict) -> tuple[dict, set[str]]:
     assets: set[str] = set()
     for key, definition in definitions.items():
         value = values.get(key, definition.get("default"))
+        if is_binding(value, "$ref"):
+            from .canvas_rules import resolve_reference
+            if definition["kind"] not in ("number", "text", "boolean"):
+                raise ValueError(f"「{definition['label']}」不支持字段绑定")
+            resolved = resolve_reference(nodes, value["$ref"]) if nodes is not None else None
+            if nodes is not None and (not resolved or not resolved[1] or resolved[1]["kind"] != definition["kind"]):
+                raise ValueError(f"「{definition['label']}」绑定的字段缺失或类型不符")
+            value = resolved[1]["value"] if resolved else definition.get("default")
         if value is None:
             continue
         kind, label = definition["kind"], definition["label"]
@@ -218,7 +232,7 @@ function ensureStyles() {
  * overrides[slotKey] is merged into that component's options, e.g. { start: { onStart() {} } }.
  * Returns { slots, destroy() }; slots[slotKey] is whatever the component's mount function returned.
  */
-export function mountPage(root, overrides = {}) {
+export function mountPage(root, overrides = {}, runtime) {
   if (!(root instanceof HTMLElement)) throw new TypeError("A page root element is required");
   ensureStyles();
   if (getComputedStyle(root).position === "static") root.style.position = "relative";
@@ -242,12 +256,10 @@ export function mountPage(root, overrides = {}) {
     Object.assign(inner.style, { width: `${width}px`, height: `${height}px`, transform: `scale(${scale})` });
     box.append(inner);
     stage.append(box);
-    const mounted = MOUNTS[slot.mount](inner, { ...resolveAssets(slot.options), ...(overrides[slot.key] || {}) });
-    slots[slot.key] = mounted;
-    cleanups.push(() => {
-      if (typeof mounted === "function") mounted();
-      else mounted?.destroy?.();
-    });
+    const mounted = mountCanvasComponent(MOUNTS[slot.mount], inner, slot.bindings || {}, runtime,
+      overrides[slot.key] || {}, resolveAssets(slot.options));
+    Object.defineProperty(slots, slot.key, { enumerable: true, get: () => mounted.instance });
+    cleanups.push(mounted.destroy);
   }
   const fit = () => {
     const scale = Math.min(root.clientWidth / PAGE.width, root.clientHeight / PAGE.height) || 1;
@@ -272,7 +284,7 @@ def _asset_name(asset_id: str, suffix: str) -> str:
     return asset_id + suffix
 
 
-def build_page(layout: PageLayout, components: dict[str, dict], asset_files: dict[str, tuple[str, bytes]]) -> dict[str, bytes]:
+def build_page(layout: PageLayout, components: dict[str, dict], asset_files: dict[str, tuple[str, bytes]], nodes=None) -> dict[str, bytes]:
     """Generate page.js, index.html and copied image assets, keyed by game-relative path.
 
     components maps component id -> installed record (with preview); asset_files maps asset id -> (suffix, bytes).
@@ -291,11 +303,17 @@ def build_page(layout: PageLayout, components: dict[str, dict], asset_files: dic
             imports.append(f'import {{ {preview["mount"]} as mount{mounts[component["id"]]} }} from '
                            f'{json.dumps(_relative(f"{root}/{preview["entry"]}", directory))};')
             styles += [_relative(f"{root}/{sheet}", directory) for sheet in preview.get("stylesheets", [])]
-        options, _ = resolve_params(component, slot.params)
+        options, _ = resolve_params(component, slot.params, nodes)
+        keys = {p['key'] for p in preview.get('params', [])}
+        bindings = {k: v for k, v in slot.params.items() if is_binding(v, '$rule') or (is_binding(v, '$ref') and k in keys)}
+        if nodes is not None and any(not any(n['id'] == v['$rule'] and n['type'] == 'rule' and n['data'].get('structure')
+                for n in nodes) for v in bindings.values() if '$rule' in v):
+            raise ValueError("页面回调需要一条有效的结构化规则")
         slots.append({"key": key, "component": component["id"], "mount": mounts[component["id"]],
                       "x": round(slot.x, 2), "y": round(slot.y, 2),
                       "width": round(slot.width, 2), "height": round(slot.height, 2),
-                      "fit": slot_fit(slot, preview), "layout": slot_layout(slot, preview), "options": options})
+                      "fit": slot_fit(slot, preview), "layout": slot_layout(slot, preview), "options": options,
+                      **({"bindings": bindings} if bindings else {})})
     page = {"title": layout.title, "width": layout.screen.width, "height": layout.screen.height,
             "background": layout.background, "slots": slots}
     assets = {asset_id: _asset_name(asset_id, suffix) for asset_id, (suffix, _) in sorted(asset_files.items())}
@@ -308,7 +326,7 @@ def build_page(layout: PageLayout, components: dict[str, dict], asset_files: dic
         f"const MOUNTS = [{', '.join(f'mount{i}' for i in range(len(mounts)))}];",
         f"const STYLES = {_js(styles)};",
         f"const ASSETS = {_js(assets)};",
-        PAGE_RUNTIME,
+        Path(__file__).with_name("canvas_bindings.mjs").read_text("utf-8"), PAGE_RUNTIME,
     ])
     title = escape(layout.title or layout.slug)
     html = (
@@ -406,7 +424,12 @@ def _build(storage, pid: str, layout: PageLayout) -> tuple[dict[str, bytes], dic
     components = _installed(storage, pid)
     try:
         used = page_assets(layout, components)
-        return build_page(layout, components, _asset_files(storage, pid, used)), components
+        nodes = None
+        if any(is_binding(v, '$ref') or is_binding(v, '$rule') for slot in layout.slots for v in slot.params.values()):
+            from .canvas_api import _read
+            doc, _ = _read(storage, pid)
+            nodes = (doc or {}).get('nodes', [])
+        return build_page(layout, components, _asset_files(storage, pid, used), nodes), components
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
 

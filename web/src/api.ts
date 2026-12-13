@@ -8,11 +8,33 @@ import type { RuntimeOverview } from './runtime-overview.ts'
 import type { ConversationList, RunPage, RunSummary } from './types'
 import type { IterationFeedback, IterationFeedbackInput, IterationDraft, PlaytestRegression, ExampleTuning, ExampleTuningPreview } from './types'
 import type { GameTuning } from './types'
+import type { CanvasPlaytestInput, CanvasPlaytestState } from './types'
 
 export type CloudModelStatus = components['schemas']['CloudStatus']
 export type CloudWallet = components['schemas']['Wallet']
 export type CloudRechargeOrder = components['schemas']['RechargeOrder']
 export type CloudRunCharges = components['schemas']['RunCharges']
+export type WechatPreview = components['schemas']['WechatPreview']
+export type GodotRecording = {
+  frames: { url: string; elapsed_ms: number; step_index: number }[]
+  steps: { index: number; label: string; start_ms: number; end_ms: number; input: boolean }[]
+  duration_ms: number; sampled_frames: number; fps: number; truncated: boolean
+  video_url?: string; video_error?: string
+  facts: { flicker: unknown[]; jumps: unknown[]; unchanged_inputs: { label: string }[] }
+}
+export type GodotSlotReport = {
+  id?: string; repair_of?: string; run_id?: string
+  ok: boolean; revision: string; slot: string | null; candidate: string | null; sha256: string | null; log: string
+  observations: { slot: string; step: number; clip: string; changed_frames?: number; ok: boolean; reason?: string
+    facing?: { forward_axis: string | null; moving_frames: number; min_dot: number | null; ok: boolean } }[]
+    route_check?: { passed: number; total: number; failed_step?: number; reason?: string }
+  frames: { url: string; label: string }[]
+  recording?: GodotRecording
+}
+export type GodotSlots = {
+  slots: Record<string, { label?: string; target: string; node: string }>; has_route: boolean; revision: string
+  candidates: { id: string; name: string }[]; report: GodotSlotReport | null
+}
 import type {
   CapabilityInventory, DoctorScope, DoctorTask, ProjectDoctorReport,
   CanvasApplyInput, CanvasCompile, CanvasDoc, CanvasExtract, CanvasModelPolicy, CanvasNode, CanvasProposal, CanvasRunResult,
@@ -39,7 +61,7 @@ import type {
   NativePlayStatus,
   Project,
   ProjectVersion, VersionDetail, ProjectMemory, ProjectBaseline, RecordedBaselinePayload, RecordedBaselineResponse, WorkspaceContext, WorkspacePolicy, WorkspaceSchedule, ScheduleFields,
-  MemoryDream, WorkspaceReport, WorkspaceSkillFields, SkillDraft, SkillCandidate, SkillEvaluationReport, WorkspaceUsage, FailurePattern, FailurePatternsReport,
+  MemoryDream, MemoryRuleChange, WorkspaceReport, WorkspaceSkillFields, SkillDraft, SkillCandidate, SkillEvaluationReport, WorkspaceUsage, FailurePattern, FailurePatternsReport,
   Providers,
   Role,
   Run,
@@ -53,7 +75,7 @@ import type {
   ProjectAssetMatch,
   SteeringInput,
   StorageInfo,
-  Skill, SkillFields, Knowledge, KnowledgeFields, RunContext, KnowledgeSource, KnowledgeSourceFields, KnowledgeSpace,
+  Skill, SkillFields, SkillPreset, Knowledge, KnowledgeFields, RunContext, KnowledgeSource, KnowledgeSourceFields, KnowledgeSpace,
   TeamFields, TeamProfile, MCPFields, MCPServer, MCPDiscovery, PluginManifest, Plugin, BlenderRTExtension, BlenderRTStatus, BlenderRTLaunch,
 } from './types'
 import type { McpAppRequest, McpAppResource, TaskDiffs } from './types'
@@ -145,9 +167,9 @@ export async function resourceUrl(path: string): Promise<{ url: string; expires_
   return creator.POST('/api/access/url', { body: { path: resolved.pathname + resolved.search } }).then(responseData)
 }
 
-export async function resourceBlob(path: string) {
+export async function resourceBlob(path: string, signal?: AbortSignal) {
   const grant = await resourceUrl(path)
-  const response = await fetch(grant.url)
+  const response = await fetch(grant.url, { signal })
   if (!response.ok) throw new Error('文件下载失败')
   return response.blob()
 }
@@ -176,6 +198,12 @@ async function archiveResponse(path: string, file?: File) {
 }
 
 export const api = {
+  exportCanvasRuntime: (pid: string, game_id: string, expected_revision: string, existing_only = false) =>
+    request<{ path: string | null }>('POST', '/api/projects/' + enc(pid) + '/canvas/runtime/export', { game_id, expected_revision, existing_only }),
+  canvasPlaytest: (pid: string, nodeId: string) =>
+    request<CanvasPlaytestState>('GET', `/api/projects/${enc(pid)}/canvas/playtests/${enc(nodeId)}`),
+  runCanvasPlaytest: (pid: string, nodeId: string, body: CanvasPlaytestInput) =>
+    request<CanvasPlaytestState>('POST', `/api/projects/${enc(pid)}/canvas/playtests/${enc(nodeId)}`, body),
   exampleTuning: (pid: string) => request<ExampleTuning>('GET', '/api/projects/' + enc(pid) + '/example-tuning'),
   gameTuning: (pid: string) => request<GameTuning | null>('GET', '/api/projects/' + enc(pid) + '/game-tuning'),
   saveGameTuning: (pid: string, values: Record<string, number>, expected_revision: string) =>
@@ -191,7 +219,8 @@ export const api = {
   confirmCommunityPublicPlay: (postId: string, releaseId: string, expected_url: string) =>
     request<CommunityPost>('POST', '/api/community/posts/' + enc(postId) + '/releases/' + enc(releaseId) + '/confirm-public-play',
       { expected_url, public_play_confirmed: true }),
-  projectMemories: (pid: string) => request<{ enabled: boolean; items: ProjectMemory[] }>('GET', `/api/projects/${enc(pid)}/memories`),
+  projectMemories: (pid: string) => request<{ enabled: boolean; items: ProjectMemory[]; pending_rule_changes?: MemoryRuleChange[];
+    memory_shadow?: { samples: number; reordered: number; changed_set: number; correction_delta: number } }>('GET', `/api/projects/${enc(pid)}/memories`),
   playtestBaselines: (pid: string) => request<{ items: ProjectBaseline[]; limit: number }>('GET', `/api/projects/${enc(pid)}/playtest-baselines`),
   playtestRegression: (pid: string) => request<PlaytestRegression>('GET', `/api/projects/${enc(pid)}/playtest-regression`),
   runPlaytestRegression: (pid: string, expected_revision: string) =>
@@ -200,7 +229,7 @@ export const api = {
   replaceBaseline: (pid: string, item: ProjectBaseline, version_id: string, evidence_id: string) => request<ProjectBaseline>('PUT', `/api/projects/${enc(pid)}/playtest-baselines/${enc(item.id)}`, { version_id, evidence_id, expected_revision: item.revision }),
   recordBaseline: (pid: string, body: RecordedBaselinePayload) => request<RecordedBaselineResponse>('POST', `/api/projects/${enc(pid)}/playtest-baselines/record`, body),
   addProjectMemory: (pid: string, text: string, kind: ProjectMemory['kind']) => request<ProjectMemory>('POST', `/api/projects/${enc(pid)}/memories`, { text, kind }),
-  editProjectMemory: (pid: string, mid: string, body: { text?: string; restore_revision?: number; expected_revision: number }) => request<ProjectMemory>('PATCH', `/api/projects/${enc(pid)}/memories/${enc(mid)}`, body),
+  editProjectMemory: (pid: string, mid: string, body: components['schemas']['MemoryIn'] & { expected_revision: number }) => request<ProjectMemory>('PATCH', `/api/projects/${enc(pid)}/memories/${enc(mid)}`, body),
   workspaceContext: (pid: string) => request<WorkspaceContext>('GET', `/api/projects/${enc(pid)}/workspace`),
   updateWorkspace: (pid: string, policy: WorkspacePolicy, expected_version: number, options?: Pick<WorkspaceContext, 'auto_dream' | 'skill_presets'>) => request<WorkspaceContext>('PUT', `/api/projects/${enc(pid)}/workspace`, { ...policy, expected_version, ...options }),
   memoryDreams: (pid: string) => request<{ auto_dream: boolean; last_scan_at: string | null; batches: MemoryDream[] }>('GET', `/api/projects/${enc(pid)}/memories/dreams`),
@@ -233,6 +262,7 @@ export const api = {
   setProjectMemoryState: (pid: string, mid: string, state: NonNullable<ProjectMemory['state']>) => request<ProjectMemory>('PATCH', `/api/projects/${enc(pid)}/memories/${enc(mid)}`, state === 'active' ? { state, enabled: true } : { state }),
   versions: (pid: string) => request<{ versions: ProjectVersion[]; current_revision: string; current_source_revision: string }>('GET', `/api/projects/${enc(pid)}/versions`),
   delivery: (pid: string) => request<import('./types').DeliveryStatus>('GET', `/api/projects/${enc(pid)}/delivery`),
+  gameHealth: (pid: string) => request<import('./types').GameHealthReport>('GET', `/api/projects/${enc(pid)}/game-health`),
   verifyProject: (pid: string, body: { request_id: string; expected_revision: string; acceptance: import('./types').AcceptanceContract; source_run_id?: string; max_run_tokens?: number }) =>
     request<Run>('POST', `/api/projects/${enc(pid)}/verifications`, body),
   version: (pid: string, vid: string) => request<VersionDetail>('GET', `/api/projects/${enc(pid)}/versions/${enc(vid)}`),
@@ -276,7 +306,12 @@ export const api = {
     request<Asset>('POST', `/api/projects/${pid}/speech`, { text, provider }),
   generateGameAudio: (pid: string, kind: 'music' | 'sfx', prompt: string, seconds: number) =>
     request<Asset>('POST', `/api/projects/${enc(pid)}/game-audio`, { kind, prompt, seconds, name: prompt.slice(0, 32) }),
-  skills: (pid?: string) => request<Skill[]>('GET', pid ? `/api/skills?project_id=${enc(pid)}` : '/api/skills'),
+  skills: (pid?: string, teamId?: string) => {
+    const query = new URLSearchParams()
+    if (pid) query.set('project_id', pid)
+    if (teamId) query.set('team_id', teamId)
+    return request<Skill[]>('GET', query.size ? `/api/skills?${query}` : '/api/skills')
+  },
   exportSkillHub: async (body: { skill: SkillFields; slug: string; author: string; version: string }): Promise<Blob> => {
     const response = await fetch(coreUrl('/api/skills/skillhub-export'), {
       method: 'POST', headers: { ...accessHeaders(), 'Content-Type': 'application/json' },
@@ -290,10 +325,12 @@ export const api = {
     return response.blob()
   },
   teams: () => request<TeamProfile[]>('GET', '/api/teams'),
+  gameSkillPresets: (engine: string) => request<SkillPreset[]>('GET', `/api/skills/presets?engine=${enc(engine)}`),
   saveTeam: (body: TeamFields, item?: TeamProfile) => item
     ? request<TeamProfile>('PUT', `/api/teams/${enc(item.id)}`, { ...body, expected_version: item.version })
     : request<TeamProfile>('POST', '/api/teams', body),
   deleteTeam: (item: TeamProfile) => request('DELETE', `/api/teams/${enc(item.id)}?version=${item.version}`),
+  computerUseCatalog: () => request<components['schemas']['ComputerUseCatalog']>('GET', '/api/extensions/computer-use'),
   mcps: () => request<MCPServer[]>('GET', '/api/extensions/mcp'),
   saveMcp: (body: MCPFields, item?: MCPServer) => item
     ? request<MCPServer>('PUT', `/api/extensions/mcp/${enc(item.id)}`, { ...body, expected_version: item.version })
@@ -301,6 +338,10 @@ export const api = {
   deleteMcp: (item: MCPServer) => request('DELETE', `/api/extensions/mcp/${enc(item.id)}?version=${item.version}`),
   testMcp: (id: string) => request<MCPDiscovery>('POST', `/api/extensions/mcp/${enc(id)}/test`),
   plugins: () => request<Plugin[]>('GET', '/api/extensions/plugins'),
+  extensionCatalog: () => request<import('./types').CatalogPlugin[]>('GET', '/api/extensions/catalog'),
+  installCatalogPlugin: (slug: string, version?: number) => request<Plugin>('POST', `/api/extensions/catalog/${enc(slug)}/install${version === undefined ? '' : '?expected_version=' + version}`),
+  installCatalogSkill: (slug: string, key: string, version?: number) => request<Skill>('POST', `/api/extensions/catalog/${enc(slug)}/install?skill=${enc(key)}${version === undefined ? '' : '&expected_version=' + version}`),
+  installCatalogConnection: (slug: string, key: string) => request<MCPServer>('POST', `/api/extensions/catalog/${enc(slug)}/mcp/${enc(key)}`),
   pluginProjectTypes: () => request<import('./types').PluginProjectType[]>('GET', '/api/extensions/project-types'),
   installPlugin: (body: PluginManifest) => request<Plugin>('POST', '/api/extensions/plugins', body),
   previewPlugin: (body: unknown) => request<PluginManifest>('POST', '/api/extensions/plugins/preview', body),
@@ -404,6 +445,13 @@ export const api = {
     (await archiveResponse(`/api/community/posts/${enc(postId)}/releases/${enc(releaseId)}/download`)).blob(),
   deleteProject: (pid: string) => request<void>('DELETE', `/api/projects/${enc(pid)}`),
   assets: (pid: string) => request<Asset[]>('GET', `/api/projects/${enc(pid)}/assets`),
+  allAssets: (opts?: { kind?: import('./types').AssetKind; projectId?: string }) => {
+    const params = new URLSearchParams()
+    if (opts?.kind) params.set('kind', opts.kind)
+    if (opts?.projectId) params.set('project_id', opts.projectId)
+    const qs = params.toString()
+    return request<import('./types').WorkspaceAsset[]>('GET', `/api/assets${qs ? `?${qs}` : ''}`)
+  },
   searchProjectAssets: (pid: string, query: string, kind: MediaKind | '') => {
     const params = new URLSearchParams({ query })
     if (kind) params.set('kind', kind)
@@ -423,10 +471,18 @@ export const api = {
     request<{ matches: import('./effect-requests').EffectMatch[] }>('POST', '/api/effects/recommend', body, signal),
   remixEffect: (body: import('./effect-requests').EffectContext & { preset: import('./effect-requests').EffectPreset; prompt: string }, signal?: AbortSignal) =>
     request<{ composition: import('./effect-composition').EffectComposition; summary: string }>('POST', '/api/effects/remix', body, signal),
-  planBlockout: (pid: string, body: { prompt: string; model_policy?: CanvasModelPolicy }) =>
+  planBlockout: (pid: string, body: { prompt: string; model_policy?: CanvasModelPolicy; previous?: import('./canvas-blockout-scene').BlockoutScene }) =>
     request<{ scene: import('./canvas-blockout-scene').BlockoutScene; measured: boolean; warning: string; blender_version: string | null; blend: string | null }>('POST', `/api/projects/${enc(pid)}/canvas/blockout/plan`, body),
-  fitBlockout: (pid: string, body: { slot: Pick<import('./canvas-blockout-scene').BlockoutSlot, 'id' | 'bbox' | 'anchor' | 'rotationY'>; asset_id: string }) =>
+  fitBlockout: (pid: string, body: { slot: Pick<import('./canvas-blockout-scene').BlockoutSlot, 'id' | 'bbox' | 'anchor' | 'rotationY' | 'check_id'>; asset_id: string }) =>
     request<{ asset: Asset; scale: number; fitted_bbox: [import('./canvas-blockout-scene').Vec3, import('./canvas-blockout-scene').Vec3] }>('POST', `/api/projects/${enc(pid)}/canvas/blockout/fit`, body),
+  godotSlots: (pid: string) => request<GodotSlots>('GET', `/api/projects/${enc(pid)}/godot-slots`),
+  repairGodotSlot: (pid: string, report_id: string, expected_revision: string) =>
+    request<{ id: string }>('POST', `/api/projects/${enc(pid)}/godot-slots/repair`, { report_id, expected_revision }),
+  shieldSlot: (pid: string) => request<{ available: boolean; revision: string }>('GET', `/api/projects/${enc(pid)}/godot-feedback`),
+  applyShield: (pid: string, asset_id: string, expected_revision: string) =>
+    request<{ available: boolean; revision: string }>('POST', `/api/projects/${enc(pid)}/godot-feedback`, { asset_id, expected_revision }),
+  tryGodotSlot: (pid: string, body: { expected_revision: string; slot: string | null; asset_id: string | null; capture: boolean; record?: boolean }) =>
+    request<GodotSlotReport>('POST', `/api/projects/${enc(pid)}/godot-slots`, body),
   composeCanvasEffect: (pid: string, body: { prompt: string; composition?: import('./effect-composition').EffectComposition | null; model_policy?: CanvasModelPolicy }) =>
     request<{ composition: import('./effect-composition').EffectComposition; summary: string }>('POST', `/api/projects/${enc(pid)}/canvas/effects/compose`, body),
   file: (pid: string, path: string) =>
@@ -441,6 +497,9 @@ export const api = {
   ) => request<Asset>('POST', `/api/projects/${enc(pid)}/models`, body),
   build: (pid: string, action: BuildAction, target?: string) =>
     request<BuildResult>('POST', `/api/projects/${enc(pid)}/build`, { action, target }),
+  wechatPreview: (pid: string) => request<WechatPreview | null>('GET', `/api/projects/${enc(pid)}/wechat-preview`),
+  reviewWechatPreview: (pid: string, body: components['schemas']['DeviceReview']) =>
+    request<WechatPreview>('POST', `/api/projects/${enc(pid)}/wechat-preview/review`, body),
 
   conversations: (pid: string) => request<ConversationList>('GET', `/api/projects/${enc(pid)}/conversations`),
   searchConversation: (pid: string, cid: string, query: string, cursor?: string | null) =>
@@ -468,8 +527,8 @@ export const api = {
   cancelRun: (rid: string) => request<unknown>('POST', `/api/runs/${enc(rid)}/cancel`),
   decidePlan: (rid: string, body: { action: 'approve' | 'revise'; feedback?: string; answers?: Record<string, number> }) =>
     request<{ action: 'approve' | 'revise'; feedback: string }>('POST', `/api/runs/${enc(rid)}/plan`, body),
-  steerRun: (rid: string, text: string, request_id: string, visual_decision?: Pick<NonNullable<SteeringInput['visual_decision']>, 'evidence_id' | 'issue_id' | 'action' | 'reason'>, target_task_id?: string, attachment_refs?: AttachmentRef[]) => request<SteeringInput>('POST', `/api/runs/${enc(rid)}/steering`, { text, request_id, visual_decision, target_task_id, attachment_refs }),
-  updateSteering: (rid: string, sid: string, text: string) => request<SteeringInput>('PATCH', `/api/runs/${enc(rid)}/steering/${enc(sid)}`, { text }),
+  steerRun: (rid: string, text: string, request_id: string, visual_decision?: Pick<NonNullable<SteeringInput['visual_decision']>, 'evidence_id' | 'issue_id' | 'action' | 'reason'>, target_task_id?: string, attachment_refs?: AttachmentRef[], memory_scope?: SteeringInput['memory_scope']) => request<SteeringInput>('POST', `/api/runs/${enc(rid)}/steering`, { text, request_id, visual_decision, target_task_id, attachment_refs, memory_scope }),
+  updateSteering: (rid: string, sid: string, text: string, memory_scope?: SteeringInput['memory_scope']) => request<SteeringInput>('PATCH', `/api/runs/${enc(rid)}/steering/${enc(sid)}`, { text, memory_scope }),
   withdrawSteering: (rid: string, sid: string) => request<SteeringInput>('DELETE', `/api/runs/${enc(rid)}/steering/${enc(sid)}`),
   resumeRun: (rid: string, resolutions: CallResolution[] = [], maxRunTokens?: number, stageTokens?: Record<string, number>) => request<Run>('POST', `/api/runs/${enc(rid)}/resume`, { resolutions, max_run_tokens: maxRunTokens, stage_tokens: stageTokens }),
   runReplay: (rid: string, signal?: AbortSignal): Promise<ReplayManifest> =>
@@ -477,6 +536,8 @@ export const api = {
   replayRange: (rid: string, boundary: number, [offset, length, digest]: ReplayRange, signal?: AbortSignal) =>
     requestResponse('GET', `/api/runs/${enc(rid)}/replay/page?boundary=${boundary}&offset=${offset}&length=${length}&digest=${digest}`,
       undefined, signal).then(res => res.arrayBuffer()),
+  decideLivePermission: (rid: string, id: string, option: string) =>
+    request<{ ok: boolean }>('POST', `/api/runs/${enc(rid)}/permissions/${enc(id)}`, { option }),
   runPermissions: (rid: string) => request<{ records: import('./types').PermissionRecord[]; total: number }>('GET', `/api/runs/${enc(rid)}/permissions`),
   taskChanges: (rid: string, tid: string) => request<TaskDiffs>('GET', `/api/runs/${enc(rid)}/tasks/${enc(tid)}/changes`),
   mcpApp: (rid: string, aid: string) => request<McpAppResource>('GET', `/api/runs/${enc(rid)}/mcp-apps/${enc(aid)}`),
@@ -584,15 +645,15 @@ export const api = {
     creator.POST('/api/projects/{pid}/canvas/binding', { params: { path: { pid } }, body: { binding, kind } }).then(responseData),
   extractCanvas: (pid: string, model_policy?: CanvasModelPolicy, numeric_only = false) =>
     request<CanvasExtract>('POST', `/api/projects/${enc(pid)}/canvas/extract`, { model_policy, numeric_only } satisfies components['schemas']['ExtractIn']),
-  productionCanvas: (pid: string, known_revision?: string) =>
-    request<CanvasExtract | null>('POST', `/api/projects/${enc(pid)}/canvas/production`, { known_revision }),
+  productionCanvas: (pid: string, body: components['schemas']['ProductionIn'] = {}) =>
+    request<CanvasExtract | null>('POST', `/api/projects/${enc(pid)}/canvas/production`, body),
   applyCanvas: (pid: string, changes: CanvasApplyInput['changes'], label?: string, expected_revision?: string | null) =>
     creator.POST('/api/projects/{pid}/canvas/apply', { params: { path: { pid } }, body: { changes, label, expected_revision } }).then(responseData),
   assistCanvas: (pid: string, body: { instruction: string; nodes: CanvasNode[]; context: string; model_policy?: CanvasModelPolicy
     skill_ids?: string[]; knowledge_enabled?: boolean }) =>
     request<CanvasProposal>('POST', `/api/projects/${enc(pid)}/canvas/assist`, body),
-  compileCanvas: (pid: string, node_ids: string[] = [], expected_revision?: string | null) =>
-    request<CanvasCompile>('POST', `/api/projects/${enc(pid)}/canvas/compile`, { node_ids, expected_revision }),
+  compileCanvas: (pid: string, node_ids: string[] = [], expected_revision?: string | null, teamId?: string) =>
+    request<CanvasCompile>('POST', `/api/projects/${enc(pid)}/canvas/compile${teamId ? `?team_id=${enc(teamId)}` : ''}`, { node_ids, expected_revision }),
   runCanvas: (pid: string, body: { node_ids?: string[]; expected_revision?: string | null; prompt?: string; team_id?: string; skill_ids?: string[]
     quality?: GameQuality; knowledge_enabled?: boolean; review_plan?: boolean }) =>
     runSubmissions.submit(`/api/projects/${enc(pid)}/canvas/run`, body,

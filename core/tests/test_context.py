@@ -9,7 +9,7 @@ from ruojing.llm import LLMError
 from ruojing.model_policy import ModelContextError, estimate_text_tokens, prepare_request
 from ruojing.runtime.context import (
     ContextLimitError, ContextWindow, STEERING_HEADER, SUMMARY_FIELDS, SUMMARY_INSTRUCTION, SUMMARY_MAX_TOKENS, TRUNCATED_SECTION, estimate_tokens,
-    model_context_window, model_output_ceiling, model_output_limit, parse_summary_output, request_size, salvage_summary
+    model_context_window, model_messages, model_output_ceiling, model_output_limit, parse_summary_output, request_size, salvage_summary
 )
 from ruojing.runtime.tools import MAX_OUTPUT, ToolContext, ToolOutput, ToolRegistry, registry
 
@@ -586,6 +586,193 @@ def test_cheap_passes_preserve_recent_exchanges_and_recover_full_output(services
     assert len(ctx.state["output_references"]) == 1
 
 
+def quality_gates(padding=3000):
+    return [
+        {"id": "production_input", "revision": "v1", "status": "passed", "detail": "通过", "evidence": ["A" * padding]},
+        {"id": "production_audio", "revision": "v1", "status": "failed", "detail": "桌面静音后没有恢复", "evidence": []},
+        {"id": "production_assets", "revision": "v1", "status": "unverified", "detail": "缺少手机截图", "evidence": []},
+        {"id": "production_design", "revision": "v1", "status": "passed", "detail": "通过", "evidence": ["Z" * padding]},
+    ]
+
+
+@pytest.mark.parametrize("settings, enabled", [
+    (None, True), ({"quality_report_preview": True}, True), ({"quality_report_preview": False}, False),
+    ({"max_steps": 12}, False),
+])
+def test_quality_preview_uses_matching_call_and_archives_exact_text(services, settings, enabled):
+    ctx = context(services)
+    if settings is not None:
+        ctx.state["runtime_settings"] = settings
+    report = json.dumps({"gates": quality_gates()}, ensure_ascii=False) + "\n\n[运行状态] 第 3/12 步"
+    other, quality = exchange(1, 0), exchange(2, 0)
+    quality[0]["tool_calls"][0]["function"]["name"] = "check_production_quality"
+    other[0]["tool_calls"].extend(quality[0]["tool_calls"])
+    # Parallel results may arrive in a different order; old journals have no local outcome metadata.
+    quality[1]["content"] = other[1]["content"] = report
+    messages = [{"role": "system", "content": "rules"}, {"role": "user", "content": "task"},
+                other[0], quality[1], other[1], *exchange(3, 0), *exchange(4, 0)]
+    stats = asyncio.run(ContextWindow(6500).compact(messages, None, ctx, []))
+    assert stats["stages"] == ["prune"] and stats["after_chars"] == request_size(messages, None)
+    preview = messages[3]["content"]
+    for value in ("版本 v1", "通过 2，失败 1，未验证 1", "failed production_audio", "桌面静音后没有恢复",
+                  "unverified production_assets", "缺少手机截图"):
+        assert (value in preview) is enabled
+    assert "A" * 100 in messages[4]["content"] and "成品检查（" not in messages[4]["content"]
+    assert stats["reference"] in preview and "read_tool_output" in preview
+    assert ctx.read_output(stats["reference"], 0, len(report))["content"] == report
+
+
+def test_quality_preview_keeps_issue_ids_and_reference_at_tool_token_limit(services, monkeypatch):
+    from ruojing.tools import game_assets
+
+    ctx = context(services)
+    ctx.services.settings.update({"llm": {"model": "local", "model_limits": [
+        {"pattern": "local", "context_window": 4096, "max_output": 1200, "tool_output_tokens": 256}]}})
+    gates = quality_gates(padding=7000)
+    gates[1]["detail"] = '需要复查"音轨"\n' * 600
+    monkeypatch.setattr(game_assets, "production_quality_checks", lambda ctx: gates)
+    ok, result = asyncio.run(registry.call(ctx, "check_production_quality", {}, ["check_production_quality"]))
+    assert ok and estimate_text_tokens(result.text) <= 256
+    assert "failed production_audio" in result.text and "unverified production_assets" in result.text
+    assert "缺少手机截图" in result.text and "…" in result.text
+    ref, = ctx.state["output_references"]
+    assert ref in result.text and read_archive(ctx, ref) == {"gates": gates}
+
+
+def test_quality_preview_keeps_evidence_in_offload_and_whole_turn_summary(services):
+    for whole_turn in (False, True):
+        ctx = context(services)
+        # Below the first pruning threshold for the offload case. An oversized
+        # sibling argument forces the complete older exchange into the summary.
+        old = exchange(1, 0)
+        old[0]["tool_calls"][0]["function"]["name"] = "check_production_quality"
+        old[0]["tool_calls"][0]["function"]["arguments"] = "{}"
+        if whole_turn:
+            sibling = exchange(0, 9000)
+            old[0]["tool_calls"].extend(sibling[0]["tool_calls"])
+            old.append(sibling[1])
+        gates = quality_gates(padding=900)
+        report = json.dumps({"gates": gates}, ensure_ascii=False)
+        old[1]["content"] = report
+        messages = [{"role": "system", "content": "rules"}, {"role": "user", "content": "task"},
+                    *old, *exchange(2, 0), *exchange(3, 0)]
+        window = ContextWindow(4800 if whole_turn else 1900)
+        stats = asyncio.run(window.compact(messages, None, ctx, []))
+        assert stats["stages"][-1] == ("summary" if whole_turn else "offload")
+        visible = window.summary["progress"] if whole_turn else messages[3]["content"]
+        assert "failed production_audio" in visible and "unverified production_assets" in visible
+        archived = read_archive(ctx, stats["reference"])
+        if whole_turn:
+            assert archived["messages"] == old
+        else:
+            assert archived == {"gates": gates}
+
+
+def test_semantic_summary_retains_the_latest_archived_quality_measurement(services):
+    ctx = context(services)
+    gates = quality_gates(padding=7000)
+    report = json.dumps({"gates": gates}, ensure_ascii=False)
+    old = exchange(1, 0)
+    old[0]["tool_calls"][0]["function"]["name"] = "check_production_quality"
+    old[0]["tool_calls"][0]["function"]["arguments"] = "{}"
+    sibling = exchange(0, 9000)
+    old[0]["tool_calls"].extend(sibling[0]["tool_calls"])
+    old.append(sibling[1])
+    old[1]["content"] = report
+    prefix = [{"role": "system", "content": "rules"}, {"role": "user", "content": "task"}]
+    messages = prefix + old + exchange(2, 0) + exchange(3, 0)
+
+    async def summarize(history, max_tokens):
+        projected, = (msg for msg in json.loads(history[-2]["content"])["messages"] if msg.get("tool_call_id") == "c1")
+        assert "failed production_audio" in projected["content"]
+        return summary_reply(progress="已完成检查", failures="详见回执")
+
+    stats = asyncio.run(ContextWindow(4900).compact(messages, None, ctx, [], summarize=summarize))
+    assert stats["summary_mode"] == "llm"
+    assert "failed production_audio" in messages[2]["content"] and "unverified production_assets" in messages[2]["content"]
+    assert read_archive(ctx, stats["reference"])["messages"] == old
+
+
+@pytest.mark.parametrize("prearchived", ["full", "prune", "tool_limit"])
+def test_latest_checkpoint_reads_original_quality_report_after_resume_and_reread(services, tmp_path, prearchived):
+    from ruojing.runtime.rollout import SessionJournal, restore_state, saved_state
+
+    ctx = context(services)
+    prefix = [{"role": "system", "content": "rules"}, {"role": "user", "content": "task"}]
+    gates = quality_gates(padding=7000)
+    raw = json.dumps({"gates": gates}, ensure_ascii=False)
+    qa = exchange(1, 0)
+    qa[0]["tool_calls"][0]["function"]["name"] = "check_production_quality"
+    qa[1]["content"] = raw
+    messages = prefix + qa + exchange(2, 0) + exchange(3, 0)
+    window = ContextWindow(4900)
+    prior_ref = None
+    if prearchived == "prune":
+        stats = asyncio.run(window.compact(messages, None, ctx, []))
+        prior_ref = stats["reference"]
+        assert stats["stages"] == ["prune"]
+    elif prearchived == "tool_limit":
+        from ruojing.runtime.quality_preview import QualityReportPreview
+        prior_ref = ctx.archive_text(raw)
+        suffix = (f'\n（共 {len(raw)} 字符；完整输出已保存。用 read_tool_output(reference="{prior_ref}", '
+                  'offset=0, limit=4000) 分页读取。）')
+        messages[3]["content"] = ctx.fit_output(raw, suffix, quality_report=QualityReportPreview.parse(raw))
+        messages[3]["content"] += "\n\n[运行状态] 第 2/12 步"
+    messages.extend(exchange(4, 15000))
+    asyncio.run(window.compact(messages, None, ctx, []))
+    ref = window.checkpoint["_quality_report"]
+    assert not prior_ref or ref == prior_ref
+    assert read_archive(ctx, ref) == {"gates": gates}
+
+    identity = dict(project_id=ctx.project_id, run_id=ctx.run_id, session_id="qa", role="agent")
+    journal = SessionJournal(tmp_path, identity)
+    journal.append("checkpoint", dict(base=0, tail=messages, summary=window.summary, checkpoint_index=2,
+                                      state=saved_state(ctx)))
+    snapshot = SessionJournal.existing(journal.path).snapshot()
+    messages = snapshot["messages"]
+    resumed = ContextWindow(4900)
+    resumed.checkpoint, resumed.summary = messages[snapshot["checkpoint_index"]], snapshot["summary"]
+    ctx = ToolContext(ctx.services, ctx.project_id, run_id=ctx.run_id, task_id=ctx.task_id)
+    restore_state(ctx, snapshot["state"])
+    page = exchange(5, 0)
+    page[0]["tool_calls"][0]["function"]["name"] = "read_tool_output"
+    page[1]["content"] = json.dumps(ctx.read_output(ref, 0, 4000), ensure_ascii=False)
+    messages += page + exchange(6, 16000)
+
+    async def summarize(history, max_tokens):
+        assert all("_quality_report" not in m for m in history)
+        return summary_reply(progress="已读历史")
+
+    stats = asyncio.run(resumed.compact(messages, None, ctx, [], summarize=summarize))
+    visible = model_messages(messages)[2]
+    assert stats["summary_mode"] == "llm" and "_quality_report" not in visible
+    assert f'最近归档的成品检查原文：read_tool_output(reference="{ref}")' in visible["content"]
+    assert "failed production_audio" in visible["content"] and ref != stats["reference"]
+    assert "_quality_report" not in read_archive(ctx, stats["reference"])["previous_checkpoint"]
+
+    new_gates = [dict(id="production_audio", revision="v2", status="passed")]
+    new_qa = exchange(7, 12000)
+    new_qa[0]["tool_calls"][0]["function"]["name"] = "check_production_quality"
+    new_qa[1]["content"] = json.dumps({"gates": new_gates})
+    messages.extend(new_qa)
+    asyncio.run(resumed.compact(messages, None, ctx, [], summarize=summarize))
+    latest = resumed.checkpoint["_quality_report"]
+    assert latest != ref and "版本 v2" in resumed.checkpoint["content"]
+    assert read_archive(ctx, latest) == {"gates": new_gates}
+
+
+@pytest.mark.parametrize("report", [
+    '{"gates": [', '{"gates": []}', '{"gates": [null]}',
+    json.dumps({"gates": [dict(id="first", status="unverified", revision="v1", detail="pending"),
+                           dict(id="second", status="passed", revision="v2")]}),
+    json.dumps({"gates": [dict(id="first", status="future-status", revision="v1")]}),
+])
+def test_quality_preview_declines_incomplete_or_unknown_reports(report):
+    from ruojing.runtime.quality_preview import QualityReportPreview
+
+    assert QualityReportPreview.parse(report) is None
+
+
 def test_semantic_summary_merges_prior_constraints_and_keeps_original_prefix(services):
     ctx = context(services)
     prefix = [{"role": "system", "content": "original rules"}, {"role": "user", "content": "original task"}]
@@ -740,6 +927,7 @@ def test_summary_output_escaping_is_bounded_and_can_be_compressed_again(services
 
 @pytest.mark.parametrize("history", [
     [{"role": "tool", "tool_call_id": "orphan", "content": "x" * 10000}],
+    [exchange(1, 10000)[0], {"role": "tool", "content": "x" * 10000}],
     exchange(1, 10000)[:1],
     exchange(1, 10000) + [{"role": "tool", "tool_call_id": "extra", "content": "bad"}],
 ])
@@ -797,4 +985,35 @@ def test_markdown_summary_template_and_token_estimation(services):
     assert stats["summary_mode"] == "llm" and stats["summary_error"] is None
     assert "制作太空射击小游戏" in messages[2]["content"]
     assert stats["before_tokens"] > stats["after_tokens"]
+
+
+def test_degenerate_summary_and_scratchpad_cleaning(services):
+    from ruojing.runtime.context import is_degenerate_summary, strip_summary_scratchpad
+
+    # Leading <analysis>/<think> scratchpad is stripped cleanly before parsing.
+    wrapped = (
+        "<analysis>先梳理历史消息...</analysis>\n"
+        "## 任务目标\n完成角色移动与碰撞\n\n"
+        "## 已执行工作与证据\n已写入 src/player.js"
+    )
+    assert strip_summary_scratchpad(wrapped).startswith("## 任务目标")
+    parsed = parse_summary_output(wrapped)
+    assert parsed["goal"] == "完成角色移动与碰撞" and parsed["progress"] == "已写入 src/player.js"
+    assert strip_summary_scratchpad("<think>未闭合的思考") == ""
+
+    # All-placeholder or severe repetition-loop summaries are rejected as degenerate.
+    assert is_degenerate_summary({key: "未记录" for key in SUMMARY_FIELDS})
+    assert is_degenerate_summary({**{key: "未记录" for key in SUMMARY_FIELDS}, "progress": "\n".join(["继续检查"] * 10)})
+
+    ctx = context(services)
+    window = ContextWindow(5000)
+    prefix = [{"role": "system", "content": "rules"}, {"role": "user", "content": "task"}]
+    messages = prefix + exchange(1, 12000)
+
+    async def degenerate(*args):
+        return reply("## 任务目标\n未记录\n\n## 约束与用户修正\n无\n\n## 已执行工作与证据\n-")
+
+    stats = asyncio.run(window.compact(messages, None, ctx, ["src/file1.js"], summarize=degenerate))
+    assert stats["summary_mode"] == "fallback" and stats["summary_error"] == "degenerate_summary"
+    assert "src/file1.js" in messages[2]["content"]
 

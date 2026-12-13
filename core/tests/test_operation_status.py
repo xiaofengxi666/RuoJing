@@ -262,8 +262,9 @@ def test_project_doctor_follows_chosen_expert_single_agent_and_custom_team(tmp_p
         assert designer["role"] == "designer"
         assert designer["models"] == [dict(role="designer", model="default-model", source="llm.model", node_ids=[])]
         # Engine-specific engineers are swapped exactly like a single-expert run.
-        swapped = http.get(path + "?role=godot_engineer").json()["models"][0]
-        assert swapped == dict(role="web_engineer", model="engineer-model", source="llm.role_models.engineer", node_ids=[])
+        for requested in ("godot_engineer", "dsl_engineer"):
+            swapped = http.get(path, params={"role": requested}).json()["models"][0]
+            assert swapped == dict(role="web_engineer", model="engineer-model", source="llm.role_models.engineer", node_ids=[])
         assert http.get(path + "?role=missing").status_code == 422
         assert http.get(path + "?scope=team&role=designer").status_code == 422
         agent = http.get(path + "?scope=agent").json()

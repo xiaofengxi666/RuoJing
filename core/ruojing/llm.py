@@ -26,6 +26,7 @@ import weakref
 
 import httpx
 
+from .circuit_breaker import BreakerOpenError, CircuitBreakerRegistry
 from .paths import filesystem_path
 from .http_sse import sse_payloads
 from .model_protocols import MODEL_PROTOCOLS, AnthropicStream, GeminiStream, ResponsesStream, chat_url, model_headers, native_request
@@ -345,7 +346,8 @@ def supports_reasoning_control(base_url: str, model: str) -> bool:
 
 class OpenAICompatible:
     def __init__(self, config: Callable[[], dict], retries: int | None = None, timeout: float = 300,
-                 stream_retries: int | None = None, rate_retries: int | None = None):
+                 stream_retries: int | None = None, rate_retries: int | None = None,
+                 circuit_breaker: CircuitBreakerRegistry | None = None):
         self._config = config
         self._retries = retries
         self._stream_retries = stream_retries
@@ -353,6 +355,7 @@ class OpenAICompatible:
         self._timeout = timeout
         # 同一事件循环内复用连接池，避免每一步都重新建立 TCP/TLS 连接。
         self._clients: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+        self._breakers = circuit_breaker if circuit_breaker is not None else CircuitBreakerRegistry()
 
     def for_connection(self, config):
         """Share connection pools, keeping endpoint credentials local to one request."""
@@ -451,8 +454,17 @@ class OpenAICompatible:
         # 工具回合后的首事件阈值：标定/配置的短阈值用于识别纯心跳挂死；每次挂死重发后翻倍，
         # 最多放宽到整体读超时，避免慢推理（大上下文预填充）被反复截断。
         first_wait, wait_source = ((self._timeout, "cloud") if managed else post_tool_wait(cfg, url, name, self._timeout))
+        breaker = self._breakers.get(f"{url}|{name}")
         stalls = 0
         while True:
+            try:
+                breaker.check()
+            except BreakerOpenError as open_error:
+                raise LLMError(
+                    f"LLM 端点熔断保护中（近期错误率过高），请约 {math.ceil(open_error.retry_after)} 秒后重试。",
+                    code="circuit_open",
+                    retry_after=open_error.retry_after,
+                ) from None
             try:
                 limit_seconds = (first_wait if not stalls
                                  else min(max(first_wait, self._timeout), first_wait * 2 ** stalls))
@@ -461,9 +473,12 @@ class OpenAICompatible:
                     result = await self._stream(url, headers, body, on_delta, **stream_options)
                 finally:
                     _first_event_wait.reset(token)
+                breaker.record(success=True)
                 result.retries = sum(used.values())
                 return result
             except _Retryable as error:
+                if error.code != "empty_response":
+                    breaker.record(success=False)
                 # 长时间等待限流只给能把等待告知用户的调用方（传入 on_retry 的专家主循环）。
                 # 画布、模板草稿和工具内的模型调用外层有自己的超时，长等待只会把明确的限流报错变成超时。
                 kind = "stream" if error.stream else "rate" if error.rate and on_retry is not None else "request"

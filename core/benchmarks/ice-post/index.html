@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>冰湖邮路 · 三封冬信</title>
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; min-height:100svh; display:grid; place-items:center; padding:18px 12px;
+    font:16px/1.55 system-ui,"Microsoft YaHei",sans-serif; color:#183c4d;
+    background:radial-gradient(ellipse at 50% 28%,#215469,#0a2132 80%); }
+  main { width:min(760px,100%); min-width:0; padding:clamp(12px,3vw,25px); background:#fff4db;
+    border-radius:9px; box-shadow:0 18px 70px #03172380; border:1px solid #fffbeb }
+  header,footer,#hud,.buttons { display:flex; align-items:center; justify-content:space-between; gap:8px }
+  h1 { font:900 clamp(24px,4vw,36px)/1.2 "STSong","SimSun",serif; letter-spacing:3px; margin:0 }
+  small { display:block; font:700 10px/2 monospace; color:#9a453a; letter-spacing:2.4px }
+  #hud { border-top:1px dashed #c6b99c; margin:12px 0 10px; padding-top:10px; font-size:14px; font-weight:700 }
+  #stop { color:#a83e2b }
+  svg { width:100%; display:block; border-radius:5px; background:#224761 }
+  #runner.moving { transition:transform .15s cubic-bezier(.19,.82,.34,1) }
+  #hint { margin:12px 0; min-height:3.1em; font-weight:600; font-size:clamp(15px,2.2vw,17px) }
+  button { font:inherit; font-weight:700; color:#fff9e9; background:#20566a; border:none; border-radius:7px;
+    padding:9px 8px; cursor:pointer; touch-action:manipulation; min-height:48px; box-shadow:0 3px #103446 }
+  button:active { translate:0 2px; box-shadow:0 1px #103446 }
+  button:focus-visible { outline:3px solid #e97e37; outline-offset:3px }
+  button:hover { filter:brightness(1.1) }
+  .buttons button { flex:1 }
+  .primary { background:#b7432c; box-shadow:0 3px #872c22 }
+  .quiet { font-size:14px; color:#28576b; background:none; box-shadow:none; padding:7px 5px }
+  kbd { font:700 17px/1.25 system-ui; margin-right:5px }
+  footer { min-height:48px; margin-top:12px; color:#546462; font-size:13px }
+  [hidden] { display:none }
+  @media(max-width:530px) { .buttons { min-height:64px; gap:6px } kbd { display:block; margin:0 } button { font-size:15px } }
+  @media(prefers-reduced-motion:reduce) { #runner.moving { transition:none } }
+</style>
+<main>
+  <header><div><small>FROST POST &nbsp; / &nbsp; 03</small><h1>冰湖邮路</h1></div><button class="quiet" id="mute" aria-pressed="false">声音 · 开</button></header>
+  <div id="hud" data-rj-hud><span id="stop"></span><span id="ice"></span><span id="moves"></span></div>
+  <svg viewBox="0 0 760 414" role="img" aria-labelledby="scene">
+    <title id="scene">雪山下的冰湖，向亮灯的邮局送信</title>
+    <defs>
+      <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#193955"/><stop offset=".58" stop-color="#6982a2"/><stop offset="1" stop-color="#ffb382"/></linearGradient>
+      <linearGradient id="lake" x2=".14" y2="1"><stop stop-color="#397f98"/><stop offset="1" stop-color="#81cad3"/></linearGradient>
+      <radialGradient id="glow"><stop stop-color="#ffe889" stop-opacity=".88"/><stop offset="1" stop-color="#ff9c54" stop-opacity="0"/></radialGradient>
+      <g id="pine"><path fill="#163c51" d="M0 0l-24 46h12l-19 33h24v9H7v-9h24L12 46h12Z"/><path fill="#b6d8df" d="M0 0l-19 36 18-12 15 4zm-9 47-16 23 19-12 16 5Z"/></g>
+      <g id="hut">
+        <path fill="#173a52" d="M-43 0v-53L0-83l42 30V0Z"/>
+        <path fill="currentColor" d="M-34-4v-44L0-73l34 25v44Z"/>
+        <path fill="#172e44" d="M-11-3v-34h22v34ZM20-66v-23h11v34Z"/>
+        <path d="M-48-46 0-85l49 39M19-89h14" fill="none" stroke="#f6faf1" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M-39-3H40" stroke="#a0c5d1" stroke-width="6"/>
+      </g>
+      <g id="drift"><ellipse rx="50" ry="13" fill="#2d7184"/><path d="M-52 4Q-34-22-17-14Q5-43 25-17Q39-19 52 5Q8 20-52 4Z" fill="#e1f7fb"/><path d="M-39 0Q-14-6-8-17L6-9 22-12 32 1" stroke="#fff" stroke-width="7" fill="none"/></g>
+      <g id="flat"><path d="M-48-6H43M-18 5H53M-36 10H-22" stroke="#e2ffff" stroke-width="4" stroke-linecap="round"/></g>
+    </defs>
+    <rect width="760" height="190" fill="url(#sky)"/>
+    <circle cx="108" cy="73" r="69" fill="url(#glow)"/><circle cx="108" cy="73" r="33" fill="#ffebbf"/>
+    <path d="M40 28h3m161 1h5m114 20h3m64-30h4m64 24h2m66 6h4m97-25h4m67 11h3" stroke="#fff6e0" stroke-width="3"/>
+    <path fill="#617997" d="M0 124 46 91 111 143 235 47 302 110 346 84 462 157 551 60 622 114 732 52 760 83V212H0Z"/>
+    <path fill="#dae1e2" d="M149 114 235 47l67 63-51-28 3 21-35-23zm349 4 53-58 54 44-38-14 6 20-27-25zm166-27 68-39 28 31-27-9-24 20 5-17Z"/>
+    <path fill="#2a5168" d="M0 90 115 157 184 121 299 175 387 113 507 172 651 122 760 94V214H0Z"/>
+    <g id="forest"></g>
+    <rect y="200" width="760" height="214" fill="url(#lake)"/>
+    <path fill="#e7f3ef" d="M0 188Q60 173 163 187T380 187T588 185T760 181V209Q687 213 540 211T238 213T0 210Z"/>
+    <path d="M0 313H760" stroke="#badfe2" stroke-width="35" opacity=".45"/>
+    <path d="M0 332H760M0 294H760M9 247h106m-44 7h109m388 99h99m-621 5h38m221-95h108" fill="none" stroke="#d1f7f8" stroke-width="3" opacity=".6"/>
+    <path fill="#ecf7ef" d="M0 374Q111 350 223 387T510 388T760 366V414H0Z"/>
+    <g id="docks"></g><g id="ridges"></g>
+    <g id="runner">
+      <ellipse rx="35" ry="9" fill="#16485e" opacity=".54"/>
+      <path d="M-61-4H-19M-49 4h28" stroke="#e8ffff" stroke-width="3" stroke-linecap="round"/>
+      <path d="M-8-26-17-6M0-25 9-6" stroke="#12334b" stroke-width="10"/>
+      <path d="M-28-3H-8M-1-3h23" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+      <path d="M-16-47-26-14 13-17 8-48Z" fill="#b92927" stroke="#76242c" stroke-width="3"/>
+      <path d="M-7-42Q-38-54-57-35L-42-35-41-28Q-24-42-5-34" fill="#ff6838"/>
+      <circle cx="2" cy="-56" r="17" fill="#ffdaa0" stroke="#16374a" stroke-width="4"/>
+      <circle cx="11" cy="-54" r="2.6" fill="#16374a"/>
+      <path d="M-18-57Q-13-91 12-74L24-62Z" fill="#e7412e"/><circle cx="-9" cy="-76" r="6" fill="#fff9de"/>
+      <path d="M-17-56 21-61" stroke="#fff9de" stroke-width="6" stroke-linecap="round"/>
+      <g transform="translate(0 -38) rotate(-10)"><rect width="26" height="19" fill="#fff5d8"/><path d="M0 1 13 11 26 1" stroke="#9b4e32" stroke-width="2" fill="none"/></g>
+    </g>
+  </svg>
+  <p role="status" id="hint"></p>
+  <div class="buttons" id="actions">
+    <button id="left"><kbd>←</kbd>左滑</button><button id="right"><kbd>→</kbd>右滑</button>
+    <button id="wait"><kbd>␣</kbd>等一拍</button><button class="primary" id="post"><kbd>↑</kbd>投递</button>
+  </div>
+  <div class="buttons" id="advance"><button class="primary" id="start">出发 · 第一封信</button><button class="primary" id="next">下一封信 →</button><button class="primary" id="restart">再跑一次邮路</button></div>
+  <footer><span>软雪会刹停 · 硬冰能滑过</span><button id="reset" class="quiet">回到岸边 ↺</button></footer>
+</main>
+<script src="post.js"></script>
+</html>

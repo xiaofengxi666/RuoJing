@@ -8,6 +8,7 @@ import base64
 import contextlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -16,23 +17,27 @@ import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import ClassVar, Literal
+from typing import Annotated, ClassVar, Literal
 from urllib.parse import quote, unquote, urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 from websockets.asyncio.client import connect
 from websockets.exceptions import WebSocketException
 
 from .preview import game_content_type
+from .production_audio import effective_audio_input, trial_issue
+from .playtest_source import key_sources
 from .process_env import child_environment
 from .sandbox import kill_tree, start_process, stop_job
-from .storage import safe_join
-from .playtest_diagnostics import PerformanceProbe, tracked_profile
-from .game_capture import blank_canvas, burst_pixel_change, compose_burst
+from .slide_evidence import capture_board, settle_slide, slide_frames
+from .storage import content_revision, safe_join
+from .playtest_diagnostics import FRAMING_PROBE, PerformanceProbe, tracked_profile
+from .game_capture import blank_canvas, burst_pixel_changes, compose_burst
 from .visual_temporal import TemporalRecorder
 
 Area = Literal["start", "controls", "progress", "ending", "restart", "layout", "feedback"]
 CORE_AREAS = {"start", "controls", "progress", "ending", "restart"}
+DEVICE_INPUTS = {"desktop": {"click", "key"}, "mobile": {"touch"}}
 KEYS = {"ArrowLeft": ("ArrowLeft", 37), "ArrowUp": ("ArrowUp", 38),
         "ArrowRight": ("ArrowRight", 39), "ArrowDown": ("ArrowDown", 40),
         "Space": (" ", 32), "Enter": ("Enter", 13), "Escape": ("Escape", 27), "ShiftLeft": ("Shift", 16),
@@ -47,15 +52,26 @@ HOLD_LEAD_MS = 100
 POST_STEP_MS = 100
 
 
-class Expectation(BaseModel):
+class PlayAssertion(BaseModel):
     model_config = ConfigDict(extra="forbid")
     area: Area
-    criterion_id: str | None = Field(None, pattern=r"^[a-z][a-z0-9_]{0,39}$", description="对应固定验收清单的 playtest 项 id")
-    check_id: str | None = Field(None, pattern=r"^[a-z][a-z0-9_]{0,39}$", description="设计契约硬性失败条件引用的断言 ID")
-    source: Literal["state", "text"] = "state"
-    path: str = Field("phase", max_length=120, description="state 的点分隔字段，如 phase、player.x；text 忽略此字段")
+    source: Literal["state", "text", "event"] = "state"
+    path: str = Field("phase", max_length=120, description="state 的点分隔字段，或 event 的已确认事件名；text 忽略此字段")
     operator: Literal["equals", "not_equals", "greater_than", "less_than", "contains", "changed", "unchanged"] = "equals"
     value: str | float | bool | None = None
+
+    @model_validator(mode="after")
+    def event_count(self):
+        if self.source == "event" and (not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", self.path)
+                or self.operator not in {"equals", "not_equals", "greater_than", "less_than"}
+                or type(self.value) not in (int, float) or not 0 <= self.value <= 32 or int(self.value) != self.value):
+            raise ValueError("事件断言需要事件名和本步骤内的发生次数（0–32）")
+        return self
+
+
+class Expectation(PlayAssertion):
+    criterion_id: str | None = Field(None, pattern=r"^[a-z][a-z0-9_]{0,39}$", description="对应固定验收清单的 playtest 项 id")
+    check_id: str | None = Field(None, pattern=r"^[a-z][a-z0-9_]{0,39}$", description="设计契约硬性失败条件引用的断言 ID")
 
 
 MAX_INPUT_STEP_MS = 5000
@@ -76,14 +92,25 @@ class PlayStep(BaseModel):
     button: Literal["left", "right"] = Field("left", description="click 使用的鼠标键；right 按住 duration_ms 后松开")
     duration_ms: int = Field(150, ge=0, le=MAX_INPUT_STEP_MS)
     capture: bool = False
+    framing: list[Annotated[str, Field(pattern=r"^[\w.:-]{1,64}$")]] = Field(default_factory=list, max_length=4,
+        description="仅 capture=true：检查此刻需要入镜的目标 ID。读取 __ruojingFraming(id) 投影点，仅供对照截图，不判遮挡或玩法成败")
     burst: bool = Field(False, description="本步操作后连续抓取四帧并生成拼图，每条路线至多一组")
     purpose: Literal["core", "peak", "climax", "mute", "muted_core", "unmute"] | None = Field(
         None, description="成品验收证据标签。core、peak、climax 是局内动作或状态，其他标签用于实测音频")
     expect: Expectation | None = None
     allow_blocked: bool = Field(False, strict=True, description="仅负向输入检查：搭配 selector 与 state/unchanged 断言；目标不可交互时记录阻止原因，不派发输入，也不算实际操作成功")
 
+    @model_serializer(mode="wrap")
+    def serialize(self, handler):
+        data = handler(self)
+        if not self.framing:
+            data.pop("framing", None)
+        return data
+
     @model_validator(mode="after")
     def valid_key(self):
+        if self.framing and (not self.capture or len(set(self.framing)) != len(self.framing)):
+            raise ValueError("framing 需要 capture=true 和不重复的目标 ID")
         if self.action == "key" and self.key not in KEYS:
             raise ValueError("仅允许游戏操作键")
         if self.hold:
@@ -127,6 +154,17 @@ class RecordOptions(BaseModel):
     max_seconds: int = Field(20, ge=1, le=20, description="从第一步操作开始最多录制的秒数，超出部分不录")
 
 
+MANUAL_AUDIO = {"mute", "muted_core", "unmute"}
+
+
+class AudioCheck(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    mute_selector: str = Field("[data-rj-mute], :root:not(:has([data-rj-mute])) #mute", min_length=1, max_length=200)
+    core_step_index: int | None = Field(None, ge=0, strict=True, description="主路线中有玩法断言的核心输入，从 0 开始")
+    rearm_steps: list[PlayStep] = Field(default_factory=list, max_length=40,
+        description="静音动作后，用正常输入回到可再次执行同一动作的局面，如滑回西岸")
+
+
 class PlayScenario(BaseModel):
     model_config = ConfigDict(extra="forbid")
     max_step_ms: ClassVar[int] = 60000
@@ -135,6 +173,7 @@ class PlayScenario(BaseModel):
     standalone: bool = Field(False, description="只提供入口 HTML 文件，用于检查单文件产物是否仍依赖工程中的其他文件")
     device: Literal["desktop", "mobile"] = "desktop"
     steps: list[PlayStep] = Field(min_length=1, max_length=40)
+    audio_check: AudioCheck | None = Field(None, description="在独立页面复测音乐与事件音的统一静音和恢复")
     seed: int | None = Field(None, ge=0, le=4294967295, description="可选随机种子，仅用于受控视觉回归；不保证动画或物理时序一致")
     width: int | None = Field(None, ge=320, le=1920, description="可选视口宽度；默认桌面1440、手机390")
     height: int | None = Field(None, ge=320, le=1200, description="可选视口高度；默认桌面900、手机844")
@@ -152,6 +191,49 @@ class PlayScenario(BaseModel):
         if len({len(self.steps) - 1, *(i for i, step in enumerate(self.steps) if step.capture)}) > 7:
             raise ValueError("显式关键帧加结束画面最多七张（另保留初始画面），请拆分场景")
         return self
+
+    def auto_audio(self):
+        """Explicit trials reserve a page before the main route starts."""
+        return self.audio_check is not None and not self.has_manual_audio()
+
+    def has_manual_audio(self):
+        return any(step.purpose in MANUAL_AUDIO for step in self.steps)
+
+    def audio_core_indices(self):
+        return [i for i, s in enumerate(self.steps) if s.purpose == "core" and s.action in {"key", "click", "touch"}
+                and s.expect and s.expect.area in {"controls", "progress", "feedback", "ending"}
+                and s.expect.operator != "unchanged" and not s.allow_blocked]
+
+    def audio_route(self, options: AudioCheck | None = None):
+        options = options or self.audio_check or AudioCheck()
+        candidates = self.audio_core_indices()
+        index = options.core_step_index if options.core_step_index is not None else next(iter(candidates), None)
+        if index not in candidates:
+            raise ValueError("audio_check.core_step_index 需要指向带正向玩法断言的 core 键盘、点击或触控步骤")
+        if any(s.purpose or s.burst or s.capture or s.allow_blocked for s in options.rearm_steps):
+            raise ValueError("audio_check.rearm_steps 使用普通玩家步骤与断言，无需证据标签或截图")
+        prefix = [s.model_copy(update=dict(purpose=None, burst=False, capture=False)) for s in self.steps[:index]]
+        action = self.steps[index]
+        expect = action.expect
+        if expect.source != "event":
+            expect = expect.model_copy(update=dict(operator="changed", value=None))
+        core = action.model_copy(update=dict(expect=expect, capture=False, burst=False))
+        toggle = PlayStep(action="touch" if self.device == "mobile" else "click", selector=options.mute_selector,
+                          label="静音", purpose="mute", duration_ms=350)
+        steps = [*prefix, toggle, core.model_copy(update={"purpose": "muted_core"}), *options.rearm_steps,
+                 toggle.model_copy(update=dict(label="恢复声音", purpose="unmute")), core]
+        limit = 64 if isinstance(self, ReplayScenario) else 40
+        if len(steps) > limit:
+            raise ValueError(f"audio_check 展开为 {len(steps)} 步，超过 {limit} 步，请缩短所选核心步骤的前缀或回位操作")
+        route = self.trial_scenario(steps)
+        if len(self.steps) + len(steps) > limit or self.step_budget_ms() + route.step_budget_ms() > self.max_step_ms:
+            raise ValueError(f"主路线与 audio_check 复测合计 {len(self.steps) + len(steps)} 步，"
+                             f"须在 {limit} 步、{self.max_step_ms // 1000} 秒内完成，请缩短前缀或回位操作")
+        return index, route
+
+    def trial_scenario(self, steps):
+        return type(self).model_validate({**self.model_dump(exclude={"steps", "record", "audio_check"}),
+                                         "steps": [step.model_dump(exclude={"framing"}) for step in steps]})
 
     def step_budget_ms(self):
         return sum(step.duration_ms + 150 + (HOLD_LEAD_MS if step.hold else 0) for step in self.steps)
@@ -179,7 +261,7 @@ def scenario_key(scenario: dict | None) -> str:
             normalized["steps"] = [
                 {key: value for key, value in step.items()
                  if not (key == "allow_blocked" and value is False or key == "selector_index" and value is None
-                         or key == "hold" and value == [] or key == "button" and value == "left"
+                         or key in {"hold", "framing"} and value == [] or key == "button" and value == "left"
                          or key == "burst" and value is False or key == "purpose" and value is None)}
                 for step in normalized["steps"]]
             for step in normalized["steps"]:
@@ -188,22 +270,35 @@ def scenario_key(scenario: dict | None) -> str:
         for key, default in (("entry", "index.html"), ("standalone", False)):
             if normalized.get(key, default) == default:
                 normalized.pop(key, None)
-        for key in ("seed", "width", "height", "visual_setup"):
+        for key in ("seed", "width", "height", "visual_setup", "audio_check"):
             if normalized.get(key) is None:
                 normalized.pop(key, None)
+        if isinstance(normalized.get("audio_check"), dict):
+            normalized["audio_check"] = AudioCheck.model_validate(normalized["audio_check"]).model_dump(exclude_defaults=True)
         # Recording changes what is captured, not the scripted route, so it never forks scenario identity.
         normalized.pop("record", None)
     return json.dumps(canonical(normalized), ensure_ascii=False, sort_keys=True)
 
 
-def planned_captures(steps) -> set[int]:
+def planned_captures(steps, *, reserved=()) -> set[int]:
     """Step indices screenshotted after observation, besides the first failed assertion."""
     # Reserve explicit keyframes before allocating incidental
     # assertion screenshots; an early busy scene must not crowd them out.
     indices = {len(steps) - 1, *(i for i, step in enumerate(steps) if step.capture)}
+    indices.update(index for index in reserved if index >= 0)
     for i, step in enumerate(steps):
         if step.purpose in {"core", "peak", "climax"} and len(indices) < 7:
             indices.add(i)
+    for index, step in enumerate(steps):
+        if step.expect and step.expect.area == "ending" and len(indices) < 7:
+            indices.add(index)
+            break
+    for index, step in enumerate(steps[:-1]):
+        if (step.action in {"key", "click", "touch"} and not step.allow_blocked and step.expect
+                and step.expect.source == "state" and (step.expect.area == "feedback" or step.expect.operator == "unchanged")):
+            for position in (index, index + 1):
+                if len(indices) < 7:
+                    indices.add(position)
     for i, step in enumerate(steps):
         if step.expect and len(indices) < 7:
             indices.add(i)
@@ -212,6 +307,21 @@ def planned_captures(steps) -> set[int]:
 
 def is_controlled_visual(entry: dict) -> bool:
     return bool(entry.get("capture_environment", {}).get("visual_setup") or (entry.get("scenario") or {}).get("visual_setup"))
+
+
+def confirmed_event_count(before, after, event):
+    initial, final = before.get("state"), after.get("state")
+    if not isinstance(initial, dict) or not isinstance(final, dict):
+        return None
+    start, end, events = initial.get("event_seq"), final.get("event_seq"), final.get("events")
+    if (type(start) is not int or type(end) is not int or not 0 <= start <= end
+            or not isinstance(events, list) or len(events) > 32 or end - start > len(events)):
+        return None
+    for seq, item in enumerate(events, end - len(events) + 1):
+        if (seq < 1 or not isinstance(item, dict) or type(item.get("seq")) is not int or item["seq"] != seq
+                or not isinstance(item.get("event"), str)):
+            return None
+    return sum(item["seq"] > start and item["event"] == event for item in events)
 
 
 def check_expectation(expect: Expectation, before: dict, after: dict) -> dict:
@@ -225,7 +335,8 @@ def check_expectation(expect: Expectation, before: dict, after: dict) -> dict:
             value = value[key]
         return value
 
-    actual, previous = get(after), get(before)
+    actual, previous = ((confirmed_event_count(before, after, expect.path), 0)
+                        if expect.source == "event" else (get(after), get(before)))
     ok = expectation_holds(expect.operator, expect.value, actual, previous)
     return {**expect.model_dump(), "actual": actual, "previous": previous, "passed": ok}
 
@@ -252,7 +363,7 @@ def expectation_holds(operator: str, expected, actual, previous) -> bool:
 
 
 @contextlib.contextmanager
-def game_server(root: Path, *, only_file: str | None = None, allowed_files=None, dependency_trace=None):
+def game_server(root: Path, *, only_file: str | None = None, allowed_files=None, dependency_trace=None, file_hashes=None):
     """Only serves ordinary game files; no directory listings, mutation or backend routes."""
     root = root.resolve()
     only_path = safe_join(root, only_file) if only_file is not None else None
@@ -276,6 +387,8 @@ def game_server(root: Path, *, only_file: str | None = None, allowed_files=None,
                 if not path.is_file():
                     raise ValueError("not a file")
                 data = path.read_bytes()
+                if file_hashes is not None and content_revision(data) != file_hashes.get(relative, {}).get("hash"):
+                    raise ValueError("文件与本次试玩快照不符")
                 if dependency_trace is not None:
                     dependency_trace.served(path.relative_to(root).as_posix(), data)
             except (ValueError, OSError):
@@ -456,22 +569,100 @@ CONTROL_STATUS = """(el) => {
 }"""
 
 
+FIND_MUTE_SELECTOR = """(() => {
+  const statusOf = CONTROL_STATUS;
+  for (const selector of ['[data-rj-mute]', '#mute']) {
+    const active = [...document.querySelectorAll(selector)].filter(el => statusOf(el).interactable);
+    if (active.length === 1) return selector;
+    if (active.length > 1) break;
+  }
+  return null;
+})()""".replace("CONTROL_STATUS", f"({CONTROL_STATUS})")
+
+
+MOBILE_TYPE = r"""() => {
+  const roots = document.querySelectorAll('[data-rj-hud],[data-rj-touch],[data-rj-aux],button,[role=button],[role=status],small');
+  const result = {sampled:0}, seen = new Set(), range = document.createRange();
+  let remaining = 200;
+  for (let index = 0; index < Math.min(roots.length, 48); index++) {
+    const root = roots[index];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ALL);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (--remaining < 0) return {...result, truncated:true};
+      if (node.nodeType !== Node.TEXT_NODE || seen.has(node)) continue;
+      seen.add(node);
+      const text = node.data.slice(0, 128).trim();
+      if (!/[\p{L}\p{Nd}]/u.test(text)) continue;
+      const parent = node.parentElement;
+      if (parent.closest('script,style,svg,canvas') || !parent.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
+      range.selectNodeContents(node);
+      const rect = range.getBoundingClientRect();
+      if (!rect.width || !rect.height || rect.right <= 0 || rect.bottom <= 0 || rect.left >= innerWidth || rect.top >= innerHeight) continue;
+      const size = parseFloat(getComputedStyle(parent).fontSize);
+      if (!Number.isFinite(size)) continue;
+      const role = parent.closest('small,[data-rj-aux],.rj-label') ? 'auxiliary' : 'primary';
+      result.sampled++;
+      if (!result[role] || size < result[role].px) {
+        result[role] = {px:size, id:(parent.id || root.id).slice(0,48), text:text.slice(0,32)};
+      }
+    }
+  }
+  if (roots.length > 48) result.truncated = true;
+  return result;
+}"""
+
+
 OBSERVE = """(() => {
+  const statusOf = CONTROL_STATUS;
   let state = null, stateError = '';
+  const nonfinite = [];
+  const walkNonFinite = (obj, path, depth, seen) => {
+    if (depth > 5 || nonfinite.length >= 16 || !obj || typeof obj !== 'object' || seen.has(obj)) return;
+    seen.add(obj);
+    const keys = Array.isArray(obj)
+      ? Array.from({length: Math.min(obj.length, 200)}, (_, i) => i)
+      : Object.keys(obj).slice(0, 200);
+    for (const k of keys) {
+      if (nonfinite.length >= 16) break;
+      const v = obj[k], p = path ? `${path}.${k}` : String(k);
+      if (typeof v === 'number' && !Number.isFinite(v)) nonfinite.push(`${p}=${v}`);
+      else if (v && typeof v === 'object') walkNonFinite(v, p, depth + 1, seen);
+    }
+  };
   try { if (typeof window.__ruojingInspect === 'function') {
-    const raw = JSON.stringify(window.__ruojingInspect());
+    const inspected = window.__ruojingInspect();
+    walkNonFinite(inspected, '', 0, new Set());
+    const raw = JSON.stringify(inspected);
     if (raw.length <= 8000) state = JSON.parse(raw); else stateError = '观测状态超过 8000 字符';
   }} catch (e) { stateError = String(e).slice(0, 500); }
-  const controls = [...document.querySelectorAll('button, [role=button], input')].slice(0, 30).map(CONTROL_STATUS);
-  return {state, stateError, text:(document.body?.innerText || '').slice(0,4000), controls,
+  const controls = [...document.querySelectorAll('button, [role=button], input')].slice(0, 30).map(statusOf);
+  const hud = [...document.querySelectorAll('[data-rj-hud]')].slice(0, 24).map(statusOf);
+  const uiNodes = [...new Set([...document.querySelectorAll('[data-rj-hud], button, [role=button], input')])].slice(0, 48);
+  const uiBoxes = uiNodes.map(el => ({el, box: statusOf(el)})).filter(item => item.box.visible && item.box.width >= 2 && item.box.height >= 2);
+  const labelOf = box => (box.id ? `#${box.id}` : (box.text || box.tag).trim().slice(0, 32) || box.tag);
+  const uiOverlaps = [];
+  for (let i = 0; i < uiBoxes.length && uiOverlaps.length < 12; i++) {
+    for (let j = i + 1; j < uiBoxes.length && uiOverlaps.length < 12; j++) {
+      const a = uiBoxes[i], b = uiBoxes[j];
+      if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+      const w = Math.min(a.box.x + a.box.width, b.box.x + b.box.width) - Math.max(a.box.x, b.box.x);
+      const h = Math.min(a.box.y + a.box.height, b.box.y + b.box.height) - Math.max(a.box.y, b.box.y);
+      if (w <= 0 || h <= 0) continue;
+      const minArea = Math.min(a.box.width * a.box.height, b.box.width * b.box.height);
+      if (minArea > 0 && w * h * 4 >= minArea) {
+        uiOverlaps.push({a: labelOf(a.box), b: labelOf(b.box), ratio: Number((w * h / minArea).toFixed(2))});
+      }
+    }
+  }
+  return {state, stateError, nonfinite, ui_overlaps: uiOverlaps, text:(document.body?.innerText || '').slice(0,4000), controls,
     device:{maxTouchPoints:navigator.maxTouchPoints,pointerCoarse:matchMedia('(pointer:coarse)').matches,
       hover:matchMedia('(hover:hover)').matches},
     viewport:{width:innerWidth,height:innerHeight}, overflow:document.documentElement.scrollWidth > innerWidth + 1,
     canvases:[...document.querySelectorAll('canvas')].slice(0,8).map(c => ({width:c.width,height:c.height})),
-    canvas_rects:[...document.querySelectorAll('canvas')].slice(0,8).filter(c=>CONTROL_STATUS(c).visible)
+    canvas_rects:[...document.querySelectorAll('canvas')].slice(0,8).filter(c=>statusOf(c).visible)
       .map(c=>c.getBoundingClientRect().toJSON()),
-    hud:[...document.querySelectorAll('[data-rj-hud]')].slice(0,24).map(CONTROL_STATUS)};
-})()""".replace("CONTROL_STATUS", f"({CONTROL_STATUS})")
+    ...(innerWidth <= 600 ? {mobile_type:(MOBILE_TYPE)()} : {}), hud};
+})()""".replace("CONTROL_STATUS", f"({CONTROL_STATUS})").replace("MOBILE_TYPE", MOBILE_TYPE)
 
 
 MODEL_OBSERVE = """(() => {
@@ -530,6 +721,26 @@ def gameplay_checks(entry):
     return [check for check in entry.get("checks", []) if check.get("source") != "self_test"]
 
 
+def long_task_issue(report):
+    metrics = report.get("performance") or {}
+    longest = metrics.get("max_long_task_ms") or 0
+    if longest < 200:
+        return ""
+    index = metrics.get("max_long_task_step")
+    steps = report.get("steps", [])
+    detail = f"试玩主线程最长任务 {longest:g} ms，达到 200 ms 门槛"
+    if type(index) is int and 0 <= index < len(steps):
+        label = steps[index].get("action", {}).get("label", "")
+        detail += f"（步骤 {index}「{label}」）"
+    if forced := metrics.get("max_long_task_forced_layout_ms"):
+        detail += f"，其中单次脚本的强制样式与布局耗时 {forced:g} ms"
+    if audio := metrics.get("max_long_task_audio_context_ms"):
+        detail += f"，合成器记录 AudioContext 创建耗时 {audio:g} ms"
+        if audio >= longest / 2:
+            detail += "。可在资源加载时 await audio.prepare()，仍由玩家手势启动声音；同时复测加载耗时和首个操作"
+    return detail
+
+
 CONTROL_SETTLE_SECONDS = 1.0
 CONTROL_ANIMATING = """(() => {
   const nodes = new Set();
@@ -564,7 +775,7 @@ def key_event(kind: str, name: str, shift: bool) -> dict:
     return event
 
 
-async def perform(cdp: CDP, step: PlayStep):
+async def perform(cdp: CDP, step: PlayStep, *, on_input=None, trace=None):
     held = []
     try:
         for index, name in enumerate(step.hold):
@@ -572,7 +783,7 @@ async def perform(cdp: CDP, step: PlayStep):
             await cdp.send("Input.dispatchKeyEvent", key_event("keyDown", name, held[-1][1]))
         if held:
             await asyncio.sleep(HOLD_LEAD_MS / 1000)
-        blocked = await _act(cdp, step, SHIFT in step.hold)
+        blocked = await _act(cdp, step, SHIFT in step.hold, on_input, trace)
     finally:
         # 无论本步成功与否都松开，不能把按住的键留给后面的步骤。
         for name, shift in reversed(held):
@@ -581,11 +792,33 @@ async def perform(cdp: CDP, step: PlayStep):
     return blocked
 
 
-async def _act(cdp: CDP, step: PlayStep, shift: bool):
+async def _slide_burst_input(cdp, step, capture):
+    first = None
+
+    def start_capture():
+        nonlocal first
+        first = asyncio.create_task(capture())
+
+    try:
+        blocked = await perform(cdp, step, on_input=start_capture)
+        return blocked, await first if first is not None else None
+    except BaseException:
+        if first is not None:
+            first.cancel()
+            await asyncio.gather(first, return_exceptions=True)
+        raise
+
+
+async def _act(cdp: CDP, step: PlayStep, shift: bool, on_input=None, trace=None):
+    async def input_delay():
+        if on_input is not None:
+            on_input()
+        await asyncio.sleep(step.duration_ms / 1000)
+
     if step.action == "key":
         await cdp.send("Input.dispatchKeyEvent", key_event("keyDown", step.key, shift))
         try:
-            await asyncio.sleep(step.duration_ms / 1000)
+            await input_delay()
         finally:
             await cdp.send("Input.dispatchKeyEvent", key_event("keyUp", step.key, shift))
     elif step.action in {"click", "touch"}:
@@ -621,6 +854,8 @@ async def _act(cdp: CDP, step: PlayStep, shift: bool):
         viewport = await cdp.evaluate("({width:innerWidth,height:innerHeight})")
         if not (0 <= x < viewport["width"] and 0 <= y < viewport["height"]):
             raise ValueError("操作坐标超出当前视口")
+        if trace is not None:
+            trace["input_point"] = [x, y]
         if step.action == "touch":
             await cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
             try:
@@ -628,7 +863,7 @@ async def _act(cdp: CDP, step: PlayStep, shift: bool):
                     if not (0 <= step.end_x < viewport["width"] and 0 <= step.end_y < viewport["height"]):
                         raise ValueError("触摸结束坐标超出当前视口")
                     await cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": step.end_x, "y": step.end_y}]})
-                await asyncio.sleep(step.duration_ms / 1000)
+                await input_delay()
             finally:
                 await cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
         else:
@@ -637,13 +872,13 @@ async def _act(cdp: CDP, step: PlayStep, shift: bool):
                 # 右键多用于格挡、瞄准这类按住的操作，所以按住整个时长再松开。
                 await cdp.send("Input.dispatchMouseEvent", {"type": "mousePressed", "buttons": 2, **mouse})
                 try:
-                    await asyncio.sleep(step.duration_ms / 1000)
+                    await input_delay()
                 finally:
                     await cdp.send("Input.dispatchMouseEvent", {"type": "mouseReleased", **mouse})
             else:
                 await cdp.send("Input.dispatchMouseEvent", {"type": "mousePressed", **mouse})
                 await cdp.send("Input.dispatchMouseEvent", {"type": "mouseReleased", **mouse})
-                await asyncio.sleep(step.duration_ms / 1000)
+                await input_delay()
     elif step.action == "wait":
         await asyncio.sleep(step.duration_ms / 1000)
 
@@ -729,11 +964,100 @@ def _browser_start_error(browser: str, log: Path, code: int | None) -> str:
             + (tail or "浏览器未输出诊断日志；请检查浏览器路径、系统权限及安全软件拦截。"))
 
 
+def _infer_audio_route(scenario, steps, candidates, extra_pages):
+    """Only replay a toggle that a player could reach before an effective core input."""
+    reachable = [i for i in candidates if steps[i].get("mute_selector")]
+    if not reachable:
+        return None, dict(stage="mute", step_index=candidates[0], reason="mute_control_unavailable", next_action="replay",
+                          detail="核心输入前未找到唯一可操作的 [data-rj-mute] 或 #mute，可在 audio_check.mute_selector 指定静音控件。")
+    index = next((i for i in reachable if effective_audio_input(steps[i].get("check") or {})), None)
+    if index is None:
+        return None, dict(stage="muted_core", step_index=reachable[0], reason="input_unconfirmed", next_action="replay",
+                          detail="核心输入没有产生已确认的变化，请给有效操作添加 core 和玩法断言后重放。")
+    if extra_pages < 1:
+        return None, dict(stage="mute", step_index=index, reason="page_budget", next_action="replay",
+                          detail="当前试玩余量只有主路线一页，音频复测还需一页。可用 audio_check 显式预留复测页。")
+    try:
+        plan = scenario.audio_route(AudioCheck(mute_selector=steps[index]["mute_selector"], core_step_index=index))
+    except ValueError as exc:
+        return None, dict(stage="mute", step_index=index, reason="route_budget", next_action="replay", detail=str(exc))
+    return plan, None
+
+
 async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: PlayScenario, *,
+                       production=False, require_performance=True, require_audio: bool | None = None,
+                       extra_pages=2, **options) -> dict:
+    eligible = (production and scenario.entry == "index.html" and not scenario.standalone and not scenario.visual_setup
+                and not options.get("first_screen_only") and options.get("recording") is None)
+    audio_plan = scenario.audio_route() if eligible and require_audio is not False and scenario.auto_audio() else None
+    if audio_plan and extra_pages < 1:
+        raise ValueError("音频复测需要一次额外试玩额度")
+    # Catalog/standalone replays without a production policy only run configured trials.
+    discover = (scenario.audio_core_indices() if eligible and require_audio is True and scenario.audio_check is None
+                and not scenario.has_manual_audio() else ())
+    peak = next((i for i, s in enumerate(scenario.steps) if s.purpose == "peak"), None)
+    performance = eligible and require_performance and peak is not None
+    hashes = None
+    if audio_plan or performance or (discover and extra_pages > 0):
+        from .playtest_assets import source_manifest
+        hashes = await asyncio.to_thread(source_manifest, game_dir)
+    result = await _run_page(browser, game_dir, output, scenario, production=production,
+                             require_performance=require_performance, file_hashes=hashes, detect_mute_at=discover, **options)
+    if not result["ok"]:
+        return result
+    if discover:
+        audio_plan, issue = _infer_audio_route(scenario, result["steps"], discover, extra_pages)
+        if issue:
+            result["audio_check_skipped"] = issue
+
+    async def replay(name, route, **settings):
+        nonlocal extra_pages
+        extra_pages -= 1
+        result["browser_runs"] = result.get("browser_runs", 1) + 1
+        start = time.monotonic()
+        page = await _run_page(browser, game_dir, output / name, route, production=True, file_hashes=hashes,
+                               allowed_files=options.get("allowed_files"), initial_storage=options.get("initial_storage"),
+                               reload_before=options.get("reload_before"), source_locations=False,
+                               capture_frames=False, require_performance=False, **settings)
+        page["elapsed_ms"] = round((time.monotonic() - start) * 1000)
+        return page
+
+    if audio_plan:
+        index, route = audio_plan
+        page = await replay("audio-check", route)
+        steps = [{k: s[k] for k in ("index", "action", "runtime", "check", "blocked_input", "error") if k in s}
+                 for s in page["steps"]]
+        main_check = result["steps"][index].get("check") or {}
+        issue = trial_issue(steps, main_check, page)
+        result["audio_trial"] = dict(source_step=index, mode="detected" if discover else "configured",
+                                     device=scenario.device, elapsed_ms=page["elapsed_ms"],
+                                     ok=issue is None, steps=steps, errors=page["errors"], issue=issue)
+    metrics = result.get("performance", {})
+    if (performance and extra_pages > 0 and metrics.get("available") and
+            not metrics.get("frames", {}).get("sufficient_sample")):
+        prefix = [s.model_copy(update=dict(capture=False, burst=False)) for s in scenario.steps[:peak + 1]]
+        route = scenario.trial_scenario(prefix)
+        used_steps = len(scenario.steps) + (len(audio_plan[1].steps) if audio_plan else 0)
+        used_ms = scenario.step_budget_ms() + (audio_plan[1].step_budget_ms() if audio_plan else 0)
+        budget = scenario.max_step_ms - used_ms - route.step_budget_ms()
+        if budget > 0 and used_steps + len(route.steps) <= (64 if isinstance(scenario, ReplayScenario) else 40):
+            page = await replay("peak-sample", route, peak_budget_ms=budget)
+            result["performance_trial"] = dict(source_step=peak, ok=page["ok"], errors=page["errors"],
+                                               elapsed_ms=page["elapsed_ms"], performance=page.get("performance", {}))
+    return result
+
+
+async def _run_page(browser: str, game_dir: Path, output: Path, scenario: PlayScenario, *,
                        allowed_files=None, first_screen_only=False, production=False, dependency_trace=None,
                        recording=None, initial_storage: dict[str, str] | None = None,
-                       reload_before: str | None = None) -> dict:
+                       reload_before: str | None = None, source_locations: bool = True,
+                       require_performance: bool = True, file_hashes=None, capture_frames=True, peak_budget_ms=0,
+                       detect_mute_at=(), slide_choice=False, stop_at_ending=False, strategy_move=None,
+                       teaching_window=None, probe_goals=None) -> dict:
     steps = scenario.steps
+    slide_indices = slide_frames(steps) if slide_choice else set()
+    if strategy_move is not None:
+        slide_indices.update((strategy_move - 1, strategy_move))
     entry = safe_join(game_dir, scenario.entry).relative_to(game_dir.resolve()).as_posix()
     output.mkdir(parents=True, exist_ok=True)
     result = {"name": scenario.name, "device": scenario.device, "entry": entry, "standalone": scenario.standalone,
@@ -741,7 +1065,7 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
               "screenshots": [], "errors": [], "blocked_requests": [], "input_actions": [], "console_logs": []}
     process = None
     with tracked_profile(result) as profile, game_server(game_dir, only_file=entry if scenario.standalone else None,
-            allowed_files=allowed_files, dependency_trace=dependency_trace) as origin, (output / "browser.log").open("wb") as browser_log:
+            allowed_files=allowed_files, dependency_trace=dependency_trace, file_hashes=file_hashes) as origin, (output / "browser.log").open("wb") as browser_log:
         try:
             process = await start_process(
                 *_launch_args(browser, profile, tuple(PROBE_ARGS)), stdout=asyncio.subprocess.DEVNULL, stderr=browser_log,
@@ -780,6 +1104,11 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                         if production:
                             await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
                                 "source": Path(__file__).with_name("game_probe.js").read_text("utf-8")})
+                        trace_keys = source_locations and any(s.action == "key" or s.hold for s in steps)
+                        key_definitions = {}
+                        if trace_keys:
+                            await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
+                                "source": Path(__file__).with_name("key_source_probe.js").read_text("utf-8")})
                         storage_script = None
                         if initial_storage:
                             # Only fixed, trusted benchmark inputs can seed the isolated origin.
@@ -833,7 +1162,7 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                             await wait_ready()
                         started = time.monotonic()
                         await asyncio.sleep(0.1)
-                        if (any(step.expect and step.expect.source == "state" for step in scenario.steps)
+                        if (any(step.expect and step.expect.source in {"state", "event"} for step in scenario.steps)
                                 and not await cdp.evaluate("typeof window.__ruojingInspect === 'function'")):
                             raise ValueError("场景包含 state 断言，但页面初始化后缺少可调用的 window.__ruojingInspect()。"
                                              "请在正常游戏入口提供同步、无副作用的真实状态快照；"
@@ -853,16 +1182,21 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                         sampling_started = time.monotonic()
                         scenario_timeout.reschedule(None)
                         try:
-                            await performance.start()
+                            if not peak_budget_ms:
+                                await performance.start()
                         finally:
                             scenario_timeout.reschedule(deadline + time.monotonic() - sampling_started)
 
                         async def capture(label, final=False, step_index=-1):
-                            if len(result["screenshots"]) >= (8 if final else 7):
+                            if not capture_frames or len(result["screenshots"]) >= (8 if final else 7):
                                 return None
                             name = f"frame-{len(result['screenshots']):02}.png"
                             await wait_ready()
-                            observation = await cdp.evaluate(OBSERVE)
+                            targets = steps[step_index].framing if step_index >= 0 else []
+                            expression = OBSERVE
+                            if targets:
+                                expression = f"({{...{OBSERVE}, framing: ({FRAMING_PROBE})({json.dumps(targets)})}})"
+                            observation = await cdp.evaluate(expression)
                             runtime = await cdp.evaluate("window.__rjProductionProbe.snapshot()") if production else None
                             frame = await cdp.send("Page.captureScreenshot", {"format": "png"})
                             (output / name).write_bytes(base64.b64decode(frame["data"]))
@@ -872,19 +1206,27 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                                 "state": observation.get("state"), "state_error": observation.get("stateError", ""),
                                 "blank_canvas": bool(rects and blank_canvas(output / name, rects)),
                                 "step_index": step_index})
+                            if targets:
+                                result["screenshots"][-1]["framing"] = observation["framing"]
+                            if step_index in slide_indices:
+                                await capture_board(cdp, output, result["screenshots"])
                             if runtime is not None:
                                 result["screenshots"][-1]["runtime"] = runtime
                             return name
 
-                        async def capture_burst(step, step_index, before_frame):
-                            frames = []
-                            for i in range(4):
+                        async def burst_frame(number=1):
+                            elapsed = round((time.monotonic() - started) * 1000)
+                            frame = await cdp.send("Page.captureScreenshot", {"format": "png"})
+                            name = f"burst-{number}.png"
+                            (output / name).write_bytes(base64.b64decode(frame["data"]))
+                            return dict(file=name, elapsed_ms=elapsed)
+
+                        async def capture_burst(step, step_index, before_frame, first_frame):
+                            frames = [first_frame] if first_frame else []
+                            for number in range(len(frames) + 1, 5):
                                 tick = time.monotonic()
-                                frame = await cdp.send("Page.captureScreenshot", {"format": "png"})
-                                name = f"burst-{i + 1}.png"
-                                (output / name).write_bytes(base64.b64decode(frame["data"]))
-                                frames.append(dict(file=name, elapsed_ms=round((tick - started) * 1000)))
-                                if i < 3:
+                                frames.append(await burst_frame(number))
+                                if number < 4:
                                     await asyncio.sleep(max(0, tick + .1 - time.monotonic()))
                             result["burst"] = {**compose_burst(output, frames, step.label), "step_index": step_index}
                             if before_frame:
@@ -892,7 +1234,9 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                                 name = "before-burst.png"
                                 (output / name).write_bytes(base64.b64decode(data))
                                 baseline = dict(file=name, elapsed_ms=elapsed)
-                                result["burst"].update(before=baseline, changed_pixel_fraction=burst_pixel_change(output, baseline, frames))
+                                changes = burst_pixel_changes(output, baseline, frames)
+                                result["burst"].update(before=baseline, changed_pixel_fraction=max(changes),
+                                                       changed_pixel_fractions=changes)
 
                         if first_screen_only:
                             from .player_strategies import hint_steps, read_first_screen
@@ -908,7 +1252,7 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                             temporal = TemporalRecorder(output, fps=scenario.record.fps,
                                                         max_seconds=scenario.record.max_seconds)
                             await temporal.start(cdp, started)
-                        capture_indices = planned_captures(steps)
+                        capture_indices = planned_captures(steps, reserved=slide_indices)
                         failed_assertion = False
                         for index, step in enumerate(steps):
                             entry = {"index": index, "action": step.model_dump()}
@@ -925,21 +1269,52 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                                     elapsed = round((time.monotonic() - started) * 1000)
                                     shot = await cdp.send("Page.captureScreenshot", {"format": "png"})
                                     before_frame = (shot["data"], elapsed)
+                                if index in slide_indices and (step.label in {"wait-turn", "choice-result"} or index == strategy_move):
+                                    before = await cdp.evaluate(OBSERVE)
+                                    entry["before_slide_input"] = before.get("state")
+                                elif step.expect and step.expect.source == "event":
+                                    before = await cdp.evaluate(OBSERVE)
+                                if index in detect_mute_at:
+                                    entry["mute_selector"] = await cdp.evaluate(FIND_MUTE_SELECTOR)
+                                trace = None
+                                if teaching_window and index == teaching_window[0]:
+                                    from .choice_teaching import before_choice
+                                    with contextlib.suppress(ValueError, OSError):
+                                        entry["teaching"] = await before_choice(cdp, scenario.device)
+                                        trace = entry
                                 if production:
                                     spec = step.expect.model_dump() if step.expect else None
                                     await cdp.evaluate("window.__rjProductionProbe.arm(" + json.dumps(spec) + ")")
                                 if temporal is not None:
                                     temporal.step(index, step)
-                                await performance.interval(True)
-                                blocked = await perform(cdp, step)
+                                await performance.interval(True, index)
+                                trace_step = trace_keys and step.expect and (step.action == "key" or step.hold)
+                                if trace_step:
+                                    await cdp.evaluate("window.__rjKeyRegistrations?.(true)")
+                                slide_input = index in slide_indices and (step.label == "choice-result" or index == strategy_move)
+                                first_frame = None
+                                if slide_input and step.burst:
+                                    blocked, first_frame = await _slide_burst_input(cdp, step, burst_frame)
+                                elif trace is not None:
+                                    blocked = await perform(cdp, step, trace=trace)
+                                else:
+                                    blocked = await perform(cdp, step)
                                 if not await settle_controls(cdp):
                                     result["control_settle_timeouts"] = result.get("control_settle_timeouts", 0) + 1
-                                after = await cdp.evaluate(OBSERVE)
+                                if slide_input:
+                                    after = await settle_slide(cdp, OBSERVE)
+                                else:
+                                    after = await cdp.evaluate(OBSERVE)
                                 if temporal is not None:
                                     temporal.step_done(index)
                                 await performance.interval(False)
                                 if production:
                                     entry["runtime"] = await cdp.evaluate("window.__rjProductionProbe.result()")
+                                if teaching_window and index in teaching_window:
+                                    from .choice_teaching import after_choice
+                                    if teaching := result["steps"][teaching_window[0]].get("teaching"):
+                                        with contextlib.suppress(ValueError, OSError):
+                                            await after_choice(cdp, teaching, scenario.device)
                                 entry["observation"] = after
                                 if blocked is not None:
                                     entry["blocked_input"] = blocked
@@ -952,18 +1327,48 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                                 first_failure = False
                                 if step.expect:
                                     check = check_expectation(step.expect, before, after)
+                                    runtime = entry.get("runtime") or {}
+                                    if (not check["passed"] and step.action == "touch" and runtime.get("touch_click")
+                                            and (runtime.get("target") or {}).get("id")):
+                                        check["touch_retarget"] = dict(
+                                            pressed=runtime["target"]["id"][:64], clicked=runtime["touch_click"],
+                                            advice="检查换屏误触；单次操作只用 click，按下即执行的方向区可局部取消 touchstart 默认行为。")
                                     result["checks"].append({"step": index, "label": step.label, **check})
                                     entry["check"] = check
+                                    if step.expect.area == "start" and check["passed"] and blocked is None:
+                                        response = (entry.get("runtime") or {}).get("response_ms")
+                                        if type(response) is int and step.action in {"click", "key", "touch"}:
+                                            performance.report.setdefault("start_response_ms", response)
+                                    if trace_step and not check["passed"]:
+                                        with contextlib.suppress(ValueError, OSError):
+                                            bindings = await cdp.evaluate("window.__rjKeyRegistrations?.()")
+                                            sources = key_sources(game_dir, origin, bindings, key_definitions)
+                                            if sources:
+                                                check["input_bindings"] = sources
+                                                result["checks"][-1]["input_bindings"] = sources
                                     first_failure = not check["passed"] and not failed_assertion
                                     failed_assertion = failed_assertion or first_failure
+                                state = after.get("state")
+                                if (stop_at_ending and index + 1 < len(steps) and isinstance(state, dict)
+                                        and state.get("phase") in ("won", "lost")):
+                                    result["early_ending"] = dict(index=index, phase=state["phase"], planned_steps=len(steps))
+                                    steps = steps[:index + 1]
+                                    capture_indices.add(index)
+                                elif (probe_goals and index in probe_goals
+                                      and not check_expectation(probe_goals[index], before, after)["passed"]):
+                                    result["probe_stop"] = dict(index=index, planned_steps=len(steps))
+                                    steps = steps[:index + 1]
+                                    capture_indices.add(index)
                                 if first_failure or index in capture_indices:
                                     label = "断言失败：" + step.label if first_failure else step.label
                                     entry["screenshot"] = await capture(
                                         label, final=first_failure or index == len(steps) - 1, step_index=index)
                                 if step.burst and blocked is None:
-                                    await capture_burst(step, index, before_frame)
+                                    await capture_burst(step, index, before_frame, first_frame)
                                 before = after
                                 await observe_models()
+                                if "early_ending" in result or "probe_stop" in result:
+                                    break
                             except BrowserProtocolError:
                                 raise
                             except (ValueError, TimeoutError) as error:
@@ -972,6 +1377,16 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                                 result["errors"].append(str(error))
                                 await capture("操作失败：" + step.label, final=True, step_index=index)
                                 break
+                        if peak_budget_ms and not failed_assertion and not result["errors"]:
+                            phase = (before.get("state") or {}).get("phase") if isinstance(before.get("state"), dict) else None
+                            if phase in {"menu", "won", "lost", "paused"}:
+                                result["errors"].append("峰值采样步骤未处于可玩状态")
+                            else:
+                                # Count only frames at the peak of this replay, after the input prefix.
+                                await performance.start()
+                                await performance.sample_peak(peak_budget_ms, len(steps) - 1)
+                                if phase and await cdp.evaluate("window.__ruojingInspect?.()?.phase") != phase:
+                                    result["errors"].append("补采样期间已离开峰值玩法阶段")
                         result["checks"].extend(await cdp.evaluate(SELF_TESTS))
                         if recording is not None and not result["errors"] and all(c["passed"] for c in result["checks"]):
                             await recording.finish(cdp)
@@ -1018,8 +1433,31 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                 and steps[frame["step_index"]].purpose in {"core", "peak", "climax"}]
         if core and all(frame.get("blank_canvas") for frame in core):
             result["errors"].append("进入实际玩法后画布持续空白")
-    if production and (result.get("performance", {}).get("max_long_task_ms") or 0) >= 200:
-        result["errors"].append("试玩主线程出现至少 200 ms 的长任务")
+    nonfinite: list[str] = []
+    seen_nonfinite: set[str] = set()
+    overlaps: list[dict] = []
+    seen_overlaps: set[tuple[str, str]] = set()
+    for obs in (result.get("initial"), *(step.get("observation") for step in result.get("steps", []))):  # type: ignore[misc]
+        if not isinstance(obs, dict):
+            continue
+        for item in obs.get("nonfinite") or ():
+            if isinstance(item, str) and item not in seen_nonfinite:
+                seen_nonfinite.add(item)
+                nonfinite.append(item)
+        for pair in obs.get("ui_overlaps") or ():
+            if not isinstance(pair, dict):
+                continue
+            key = (str(pair.get("a") or ""), str(pair.get("b") or ""))
+            if key not in seen_overlaps and len(overlaps) < 12:
+                seen_overlaps.add(key)
+                overlaps.append(pair)
+    if nonfinite:
+        result["nonfinite_state"] = nonfinite[:16]
+        result["errors"].append("观测状态含非有限数值（NaN/Infinity）：" + "、".join(nonfinite[:6]))
+    if overlaps:
+        result["ui_overlaps"] = overlaps
+    if production and require_performance and (detail := long_task_issue(result)):
+        result["errors"].append(detail)
     result["ok"] = (not result["errors"] and len(result["steps"]) == len(steps)
                     and all(c["passed"] for c in result["checks"]))
     return result

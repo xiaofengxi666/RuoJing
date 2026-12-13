@@ -18,7 +18,7 @@ const port = await new Promise(resolve => {
 const base = 'http://127.0.0.1:' + port
 const token = 'isolated-development-ui-token-0123456789'
 const env = { ...process.env, RUOJING_HOME: data, RUOJING_AUTH_TOKEN: token, RUOJING_CREATOR_ORIGINS: base,
-  RUOJING_WEB_DIST: path.join(root, 'web/dist'), RUOJING_DEVELOPMENT_FIXTURE: 'isolated-synthetic', PYTHONUTF8: '1' }
+  RUOJING_WEB_DIST: process.env.RUOJING_WEB_DIST || path.join(root, 'web/dist'), RUOJING_DEVELOPMENT_FIXTURE: 'isolated-synthetic', PYTHONUTF8: '1' }
 delete env.RUOJING_CREATOR_HOSTS
 const child = spawn(process.env.RUOJING_PYTHON || 'python', ['-B', 'scripts/serve_development_acceptance.py', '--port', String(port)],
   { cwd: path.join(root, 'core'), env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -103,20 +103,21 @@ try {
 
   assert.equal(await evaluate(`document.querySelectorAll('.rail [aria-label="专家中心"], .rail [aria-label="技能中心"]').length`), 0)
   await click(ecosystemEntry)
-  for (const label of ['专家中心', '技能中心']) {
+  await waitFor("document.querySelector('.store-heading h1')?.textContent === '扩展市场'", '生态入口打开扩展市场')
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.ecosystem-nav button')].map(button => button.textContent)"), ['扩展市场', '我的扩展', '专家团队', '生态开发'])
+  for (const label of ['专家团队', '我的扩展']) {
     await press(label, '.ecosystem-nav')
     const expected = JSON.stringify(label)
     const selected = `document.querySelector('.ecosystem-nav [aria-current="page"]')?.textContent === ${expected} && document.querySelector('.capability-page h1')?.textContent === ${expected}`
     await waitFor(selected, label)
     assert.equal(await evaluate(`document.querySelector('${ecosystemEntry}').getAttribute('aria-current')`), 'page')
-    await evaluate('window.beforeEcoReload = true')
-    await send('Page.reload')
-    await waitFor('!window.beforeEcoReload && ' + selected, '刷新后恢复' + label)
+    await browser.reload()
+    await waitFor(selected, '刷新后恢复' + label)
   }
   await press('生态开发', '.ecosystem-nav')
   await waitFor("document.querySelectorAll('.development-type').length===3 && !document.querySelector('.development-type').disabled", 'development home')
   await browser.screenshot(path.join(output, 'development-desktop.png'))
-  mark('从首页侧栏进入生态，两个中心均可切换并在刷新后恢复，生态开发可创建三类资源')
+  mark('从侧栏进入扩展市场，专家团队和我的扩展跨刷新保留，生态开发可创建三类资源')
   await press('从项目提炼')
   await waitFor("!!document.querySelector('.development-convert-empty')", 'empty source project picker')
   assert.ok(await evaluate("[...document.querySelectorAll('.development-convert .modal-footer button')].find(button=>button.textContent==='创建转换草稿').disabled"))
@@ -177,7 +178,7 @@ try {
 
   await press('内容编辑')
   await field('名称', '合成测试 · 保留未保存编辑')
-  await confirmPress('技能中心', false, '.ecosystem-nav')
+  await confirmPress('我的扩展', false, '.ecosystem-nav')
   assert.equal(await evaluate("document.querySelector('[data-development-field]').value"), '合成测试 · 保留未保存编辑')
   await sleep(2300)
   assert.equal(await evaluate("document.querySelector('[data-development-field]').value"), '合成测试 · 保留未保存编辑', 'trial polling preserves local edits')
@@ -225,17 +226,18 @@ try {
   assert.equal(teams[0].engine, 'godot')
   assert.ok(teams[0].members.some(member => member.role === 'godot_engineer'))
   assert.ok(!teams[0].members.some(member => member.role === 'playtester'))
-  mark('专家预设切换引擎时正确调整成员，并可安装到专家中心')
+  mark('专家预设切换引擎时正确调整成员，并可安装到我的专家团')
 
   await press('安装与分享')
-  await press('打开专家中心')
+  await press('打开我的专家团')
   await waitFor("document.querySelector('.capability-tabs [aria-current=page]')?.textContent==='我的专家团'", 'installed team library')
   await evaluate("localStorage.setItem('ruojing.homeMode', 'agent')")
   await press('使用', '.capability-card')
   await waitFor(`!!document.querySelector('.hero-composer') && document.querySelector('.hero-composer')?.innerText.includes(${JSON.stringify(teams[0].name)})`, 'installed team selected on home')
   assert.equal(await evaluate("localStorage.getItem('ruojing.homeMode')"), 'team')
-  mark('在专家中心使用已安装的团队，首页会切换到专家团模式并显示所选团队')
+  mark('使用已安装的专家团，首页会切换到专家团模式并显示所选团队')
   await click(ecosystemEntry)
+  await press('生态开发', '.ecosystem-nav')
   await waitFor("document.querySelectorAll('.development-type:not(:disabled)').length===3", 'development ready')
   await click('.development-type:nth-child(3)')
   await waitFor("document.body.innerText.includes('包内 Skill')", 'plugin editor')
@@ -268,6 +270,7 @@ try {
   // 画布数据返回后编辑器才挂载，专注模式开关在编辑器里；只等外壳会漏掉「退出专注」。
   await waitFor("!!document.querySelector('.cv-shell .cv-editor')", 'canvas opened')
   if (await evaluate("[...document.querySelectorAll('.cv-shell button')].some(button=>button.textContent.trim()==='退出专注')")) await press('退出专注', '.cv-shell')
+  await press('结构与复用', '.cv-left-tabs')
   await waitFor("!!document.querySelector('.cv-plugin-templates .cv-library-row')", 'installed plugin template in canvas', 15000)
   await click('.cv-plugin-templates .cv-library-row button')
   await waitFor("!!document.querySelector('[role=dialog]')", 'plugin template preview')
@@ -286,6 +289,7 @@ try {
   await browser.screenshot(path.join(output, 'development-canvas-template.png'))
   mark('已安装插件模板在画布中预览、插入并保存，真实 Skill 绑定保留')
   await click(ecosystemEntry)
+  await press('生态开发', '.ecosystem-nav')
   await waitFor("document.querySelectorAll('.development-project').length===4", 'return to development')
   await fill('input[aria-label="搜索开发项目"]', '页面编辑')
   await waitFor("document.querySelectorAll('.development-project').length===2", 'search matches original and copied skill')

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errMsg } from '../../api'
 import { applyTemplateParameters, canvasStatus, parameterKey, templateParameters, type TemplateParameter, type CanvasFilter, type CanvasTemplate } from '../../canvas-workbench'
 import { hasItems, newId } from '../../canvas'
+import { dialogueTemplate, dialogueTemplateName } from '../../canvas-dialogue'
 import { resolveReference } from '../../canvas-rules'
 import { availablePluginTemplates, pluginTemplateDoc } from '../../canvas-plugin-templates'
 import { componentReferenceNode, hasComponentReference } from '../../game-components'
@@ -82,7 +83,9 @@ export default function CanvasLibrary(p: Props) {
       <button className="btn" disabled={!p.selection.size} onClick={() => p.group('')}>移出分组</button>
       {groups.map(group => { const members = p.doc.nodes.filter(n => n.layout_group === group), collapsed = members.every(n => n.group_collapsed); return <details className="cv-group-tree" key={group}><summary>{group} · {members.length} 节点</summary><div className="cv-workbench-actions"><button onClick={() => p.enter(group)}>进入子图</button><button onClick={() => p.collapse(group, !collapsed)}>{collapsed ? '展开分组' : '折叠分组'}</button></div><ul>{members.map(n => <li key={n.id}><button onClick={() => p.locate(n.id)}>{n.name}</button></li>)}</ul></details> })}
     </section>
-    <section><h3>子图模板</h3><input aria-label="模板名称" maxLength={60} placeholder="模板名称" value={name} onChange={e => setName(e.target.value)} />
+    <section><h3>子图模板</h3>
+      <div className="cv-library-row"><span>{dialogueTemplateName}</span><button disabled={busy} onClick={() => void prepare(dialogueTemplate(), dialogueTemplateName)}>使用对话模板</button></div>
+      <input aria-label="模板名称" maxLength={60} placeholder="模板名称" value={name} onChange={e => setName(e.target.value)} />
       {!!candidates.length && <details className="cv-template-interface"><summary>参数接口 · 已选 {parameters.length} / 20</summary>{candidates.map(param => <label className="cv-check" key={parameterKey(param)}><input type="checkbox" checked={exposed.has(parameterKey(param))} disabled={!exposed.has(parameterKey(param)) && parameters.length >= 20} onChange={e => setExposed(old => { const next = new Set(old); if (e.target.checked) next.add(parameterKey(param)); else next.delete(parameterKey(param)); return next })} />{param.label}</label>)}</details>}
       <div className="cv-workbench-actions"><button className="btn" disabled={!chosen.nodes.length || !name.trim() || templates.length >= 20} onClick={() => persist([...templates, { id: newId('tpl'), name: name.trim(), doc: structuredClone(chosen), parameters }])}>保存选中子图</button>
         <button className="btn" disabled={!chosen.nodes.length} onClick={() => downloadCanvas(chosen, name || '画布子图', 'template', parameters)}>导出选中子图</button></div>

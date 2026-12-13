@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from ruojing.engines.godot import GodotEngine
+from ruojing.skillpacks import pack_skills, read_reference
 
 
 def test_publication_runs_input_and_rejects_script_errors_after_state_changes(tmp_path):
@@ -61,3 +62,17 @@ def test_failed_import_blocks_launch_and_uses_a_temporary_player_profile(monkeyp
     result = asyncio.run(engine.validate_playable(tmp_path))
     assert not result.ok and "failed reading resource" in result.log
     assert len(profiles) == 1 and not profiles[0].exists()
+
+
+def test_multiplayer_skill_replays_pickup_and_reconnect(tmp_path):
+    engine = GodotEngine({})
+    if not engine.executable():
+        pytest.skip("requires the Godot 4 executable")
+    skill = next(item for item in pack_skills() if item["id"] == "gamedev-godot-multiplayer")
+    for reference in skill["references"]:
+        if reference.startswith("examples/godot-multiplayer/"):
+            (tmp_path / Path(reference).name).write_text(read_reference(skill, reference), encoding="utf-8")
+
+    result = asyncio.run(engine.validate(tmp_path))
+    assert result.ok, result.log
+    assert result.details["route_check"] == {"passed": 13, "total": 13}

@@ -41,7 +41,15 @@ export default function ComposerPlusMenu({ entries, disabled, onOpen, label = 'æ
     setSub(null)
     if (restoreFocus) trigger.current?.focus({ preventScroll: true })
   }
+  const focusFlyout = () => {
+    const target = flyout.current?.querySelector<HTMLElement>('input') ?? flyout.current?.querySelector<HTMLElement>(ITEMS)
+    target?.focus({ preventScroll: true })
+  }
   const openSub = (id: string | null, focus = false) => {
+    if (focus && id === sub) {
+      focusFlyout()
+      return
+    }
     focusSub.current = focus
     setQuery('')
     setSub(id)
@@ -109,9 +117,7 @@ export default function ComposerPlusMenu({ entries, disabled, onOpen, label = 'æ
   }, [sub, position])
 
   useEffect(() => {
-    if (!sub || !focusSub.current) return
-    const target = flyout.current?.querySelector<HTMLElement>('input') ?? flyout.current?.querySelector<HTMLElement>(ITEMS)
-    target?.focus({ preventScroll: true })
+    if (sub && focusSub.current) focusFlyout()
   }, [sub])
 
   const rootKeys = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -155,7 +161,7 @@ export default function ComposerPlusMenu({ entries, disabled, onOpen, label = 'æ
           const groups = entry.groups.map(group => ({ ...group, options: group.options.filter(option => !term || `${option.label} ${option.description ?? ''}`.toLocaleLowerCase().includes(term)) })).filter(group => group.options.length)
           return <div key={entry.id} className="plus-menu-anchor" onMouseEnter={() => !active && openSub(entry.id)}>
             <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={active} tabIndex={-1} data-plus-sub={entry.id}
-              className={'plus-menu-item' + (active ? ' active' : '')} onClick={() => openSub(active ? null : entry.id, true)}
+              className={'plus-menu-item' + (active ? ' active' : '')} onClick={() => openSub(entry.id, true)}
               onKeyDown={event => { if (event.key === 'ArrowRight' || event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openSub(entry.id, true) } }}>
               <entry.icon size={16}/><span className="plus-menu-label"><strong>{entry.label}</strong></span>
               {entry.value && <span className="plus-menu-value">{entry.value}</span>}

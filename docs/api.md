@@ -139,7 +139,8 @@ type ModelPrice = { base_url: string; model: string; currency: string;
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/skills` | 内置、自定义、插件及技能包技能列表，含指令、启用状态与版本。技能包条目另有 `pack: {id, name, label, license, homepage, original?}`（`original: true` 表示若境原创的技能包，没有第三方上游）、`category`、`category_label`、`upstream`、`references` |
+| GET | `/api/skills` | 内置、自定义、插件及技能包技能列表，含指令、启用状态与版本。可选查询参数 `project_id`、`team_id` 叠加对应范围的技能和组合启用状态，组合来源为 `project_presets`、`team_presets`；同时传入时引擎须一致。技能包条目另有 `pack: {id, name, label, license, homepage, original?}`（`original: true` 表示若境原创的技能包，没有第三方上游）、`category`、`category_label`、`upstream`、`references` |
+| GET | `/api/skills/presets?engine=web` | 返回当前引擎可用的游戏技能组合 `[{id, title, group, available, skills: [{id, name, roles}]}]`，不含技能正文。无效引擎返回 422 |
 | POST | `/api/skills` | 创建自定义技能，返回 201 |
 | PUT | `/api/skills/{id}` | 更新自定义技能，须提供 `expected_version` |
 | PATCH | `/api/skills` | `{ids: string[], enabled: boolean}` 批量启停技能包中的技能（1–200 个），返回更新后的条目；包含其他技能时返回 422 |
@@ -164,7 +165,7 @@ type KnowledgeVersion = KnowledgeFields & { id: string; version: number; created
 type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 ```
 
-每类自定义内容最多 100 条。Skill 指令最多 8000 字，`roles` / `engines` 为空时适用全部；`activation` 默认 `on_demand`，列表中内置 Skill 固定为 `always`、插件 Skill 固定为 `on_demand`。可选字段 `capabilities` 最多声明 20 项抽象外部能力（内置能力或 `mcp:<服务ID>` / `mcp:<服务ID>/<工具名>`，不允许重复、不存凭据），用于运行时注入可用性提示与降级方案；SkillHub 导出/导入会以只读元数据 `ruojing-capabilities` 保留并严格校验该字段。保存或启用常驻 Skill 后，若某位专家在某引擎下的常驻正文合计超过 6000 字，返回 422 并拒绝修改；知识正文最多 16000 字，标签最多 12 个，`roles` / `engines` 为空时适用全部专家与引擎（旧数据没有这两个字段时按空处理）。发布知识须填写来源；`project_id: null` 适用于全部项目，指定 ID 必须对应现有项目。编辑与删除的版本不匹配返回 409，未知内容返回 404。
+每类自定义内容最多 100 条。Skill 指令最多 8000 字，可在 18 个岗位和 9 种引擎中指定适用范围，`roles` 或 `engines` 为空时对应维度适用全部。自定义 Skill 的 `activation` 默认为 `on_demand`。内置基础方法的加载方式由各条目的 `activation` 指定，随包方法和插件技能按需加载。可选字段 `capabilities` 最多声明 20 项抽象外部能力（内置能力或 `mcp:<服务ID>` / `mcp:<服务ID>/<工具名>`，不允许重复、不存凭据），用于运行时注入可用性提示与降级方案；SkillHub 导出/导入会以只读元数据 `ruojing-capabilities` 保留并严格校验该字段。保存或启用常驻 Skill 后，若某位专家在某引擎下的常驻正文合计超过 6000 字，返回 422 并拒绝修改；知识正文最多 16000 字，标签最多 12 个，`roles` / `engines` 为空时适用全部专家与引擎（旧数据没有这两个字段时按空处理）。发布知识须填写来源；`project_id: null` 适用于全部项目，指定 ID 必须对应现有项目。编辑与删除的版本不匹配返回 409，未知内容返回 404。
 
 检索预览使用已保存配置：未指定项目时采用默认创作引擎，仅检索全局文档；指定项目时也包含该项目已发布的文档。全局文档须与需求关键词相关，项目文档作为项目规范优先。预览结果与实际任务的快照一致，包含 Skill、记忆、整段提供的本项目知识（`knowledge`）与知识目录（`knowledge_catalog`）；选择特定 Skill 的实际任务会进一步限制技能范围。恢复历史版本也验证原项目是否仍存在，已删除的项目范围须通过编辑重新选择，恢复不会改写旧任务快照。
 
@@ -188,7 +189,7 @@ type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 | POST | `/api/extensions/blender-rt/test` | 只读调用 dsh-blender-plugin 后端 `/doctor`，返回 `{summary, protocol, ping_ms}`；Blender 未就绪时 400 并给出修法，允许在启用前检测 |
 | POST | `/api/extensions/blender-rt/start` | 需 creator 鉴权。后端连接被拒绝时先自动补启动内置 Node 后端（最多约 12 秒），再启动 Blender GUI、加载内置 addon 并 Connect（最多约 90 秒）；已有健康连接则复用。返回 `{summary, protocol, ping_ms, launched, pid}`，失败为 400，不改变 AI 启用状态。超时保留 GUI，重复请求不会重复启动；检测接口仍不会启动进程 |
 
-`TeamInput`：`{name, description, engine, instructions, members: [{role, instructions}], skill_ids: string[], capabilities?: CapabilityId[], enabled, expected_version?}`。角色不可重复，只允许适用于所选引擎的成员，必须包含 `producer`、`qa` 及对应工程师。Web / DSL 团队自动补齐只读试玩角色 `playtester`，其他引擎不接受该角色。绑定 Skill 必须存在且与引擎及成员兼容；`capabilities` 声明团队融合的抽象外部 API（内置能力或 `mcp:*`），运行时按实时就绪状态与工作空间策略注入提示词，不绕过用户生成开关、工作空间共享 MCP 策略或未信任 MCP 审批。
+`TeamInput`：`{name, description, engine, instructions, members: [{role, instructions}], skill_ids: string[], skill_presets?: string[], capabilities?: CapabilityId[], enabled, expected_version?}`。角色不可重复，只允许适用于所选引擎的成员，必须包含 `producer`、`qa` 及对应工程师。Web / DSL 团队自动补齐只读试玩角色 `playtester`，其他引擎不接受该角色。绑定单项 Skill 必须存在且与引擎及成员兼容；`skill_presets` 为按需组合 ID，默认空数组，按顺序去重。未知或不兼容组合返回 422。`capabilities` 声明团队融合的抽象外部 API（内置能力或 `mcp:*`），运行时按实时就绪状态与工作空间策略注入提示词，不绕过用户生成开关、工作空间共享 MCP 策略或未信任 MCP 审批。
 
 `MCPInput`：`{name, description, enabled: false, transport: "http"|"stdio", url, command, args: string[], env: Record<string,string>, headers: Record<string,string>, roles: string[], expected_version?}`。`roles` 为空表示所有专家。保存不连接服务；鉴权值 `***` 仅在目标未变且已有该配置项时保留原值，清空字典移除鉴权。HTTP 使用 Streamable HTTP，stdio 直接运行可执行程序（按 PATH/PATHEXT 解析，Windows 上可直接填 `npx`、`uvx`），跳过 stdout 中的非 JSON 日志行，结束时清理整个进程树；每次操作独立连接，超时 60 秒。工具执行时再次检查启用状态与专家范围。
 
@@ -196,9 +197,9 @@ type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 
 `host_api_version` 声明所需的宿主 API 主版本，当前为整数 `1`。省略时按 v1 读取。安装预览和直接安装在版本不兼容时均返回 422，并说明所需版本和当前版本。
 
-`panels` 项为 `{key, name, html}`，在隔离 iframe 内运行。`project_types` 项为 `{key, name, engine, dimension, files}`，其中 `files` 把工程相对路径映射到 UTF-8 文本。这两类条目的 `key` 均匹配 `^[a-z][a-z0-9_-]{0,39}$`。向 `POST /api/projects` 提交项目名称、所选类型的 `engine` 和 `dimension`，并将类型列表返回的 `id` 传入 `plugin_type`，即可创建带这些文件的项目。重试同次创建时复用相同 `request_id`。MCP 连接沿用 `MCPInput`，每个新连接初始为停用且未信任，凭据由创作者在本机配置。[可导入的插件示例](usage-guide.md#6-专家广场技能广场与扩展)
+`panels` 项为 `{key, name, html}`，在隔离 iframe 内运行。`project_types` 项为 `{key, name, engine, dimension, files}`，其中 `files` 把工程相对路径映射到 UTF-8 文本。这两类条目的 `key` 均匹配 `^[a-z][a-z0-9_-]{0,39}$`。向 `POST /api/projects` 提交项目名称、所选类型的 `engine` 和 `dimension`，并将类型列表返回的 `id` 传入 `plugin_type`，即可创建带这些文件的项目。重试同次创建时复用相同 `request_id`。MCP 连接沿用 `MCPInput`，每个新连接初始为停用且未信任，凭据由创作者在本机配置。[可导入的插件示例](usage-guide.md#6-生态与扩展)
 
-`POST /api/projects/{pid}/runs` 可传 `team_id` 选择已启用且引擎匹配的专家团。省略 `skill_ids` 时优先使用团队绑定的 Skill，未绑定时自动匹配。传非空列表时与绑定项合并去重，传 `[]` 时本次关闭全部 Skill。运行返回 `team_id` 和 `context.team` 快照，制作人派工和 QA 修复均按该次团队分工执行。
+`POST /api/projects/{pid}/runs` 可传 `team_id` 选择已启用且引擎匹配的专家团。自动匹配时，项目和团队组合按技能 ID 去重，再按参与岗位筛选，优先进入按需目录。显式指定或团队绑定了单项方法时，只将这些单项按职责整段注入；团队组合中其余适用方法仍可按需加载。传 `skill_ids: []` 本次关闭全部 Skill，包括组合和团队绑定项。运行返回 `team_id` 和 `context.team` 快照，制作人派工和 QA 修复均按该次团队分工执行。
 
 ## 存储管理
 
@@ -222,7 +223,7 @@ type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 | POST | `/api/projects/{pid}/canvas/extract` | `{model_policy?}`；模型读主游戏源码（跳过 `trial/`）生成节点 `{nodes, edges: [[from, to]], source, warning, usage}`；每个 binding 都在源码中重新校验，值以源码为准。模型不可用或输出无效时退回扫描顶层大写常量（`source: "scan"`） |
 | POST | `/api/projects/{pid}/canvas/apply` | `{changes: [{id, file, anchor, kind, value}], label}` 按锚点改写字面量，不经过模型；每个文件一次比较交换写入，锚点不唯一或找不到的项逐项返回错误。有写入时发布 `file.updated` 并记录 `kind: "canvas"` 的版本 |
 | POST | `/api/projects/{pid}/canvas/assist` | `{instruction, nodes, context, skill_ids?, knowledge_enabled?, model_policy?}` 让模型只修改选中的节点，返回 `{summary, changes, new_nodes, usage}` 供用户确认；数值项的 binding 只保留原节点已有的，模型不能把数值指向其他源码。Skill、长期记忆与知识库经运行上下文冻结后注入 |
-| POST | `/api/projects/{pid}/canvas/compile` | `{node_ids?}` 干跑：按连线与节点 `exec.group` 把画布编译成 `{tasks, groups, warnings, doc_revision, node_ids, game_node_id}`，复用运行时 task 形状并校验依赖环；不调用模型、不启动运行 |
+| POST | `/api/projects/{pid}/canvas/compile` | `{node_ids?}` 干跑：按连线与节点 `exec.group` 把画布编译成 `{tasks, groups, warnings, doc_revision, node_ids, game_node_id}`，复用运行时 task 形状并校验依赖环。可传查询参数 `team_id`，按运行时所选团队校验岗位和技能组合；不调用模型、不启动运行 |
 | POST | `/api/projects/{pid}/canvas/run` | `{node_ids?, prompt?, team_id?, skill_ids?, quality?, knowledge_enabled?, review_plan?}` 编译并启动专家团运行；返回 `{run_id, canvas: {doc_revision, node_ids, groups, tasks: [{id, node_ids}]}, warnings}`。节点级重跑也调用此端点（只传失败节点的 `node_ids`） |
 
 节点可带可选 `exec: {role?, skill_ids?, model?, tools?, group?, retries?, approval?}`：`role` 指定执行专家，`group` 把同一连线分组再拆成任务，`skill_ids` / `tools` 记录该节点所需的扩展能力。画布 AI 调用使用 `llm.role_models.canvas`（留空沿用主模型）与 `model_policy`（fast / balanced / quality → `task_models.routing` / `focused` / `complex`），用量记入项目 `usage_extra.json`（`canvas_extract` / `canvas_assist`）。
@@ -233,7 +234,7 @@ type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 
 右侧栏的「预览台」复用 `GET /api/projects/{pid}/preview` 的能力地址试玩游戏（404 表示尚无可试玩页面），并订阅项目 WebSocket 决定何时刷新：`file.updated` / `project.restored`（直写数值、恢复版本）立即重载；专家运行中的 `file.changed` 只标记为待刷新，等 `run.status` 进入终态后统一重载一次。试玩中的运行错误与项目试玩页一样经 `POST /api/projects/{pid}/console` 记入日志，可一键交给工程师修复。侧栏宽度可拖动，宽度、画面比例与自动刷新开关保存在 localStorage。
 
-画布编辑交互参考 Dify 工作流画布的设计（未复制代码），全部在前端完成、只改节点坐标与连线，经同一个 PUT 自动保存，均可撤销：右键菜单（空白处 / 节点选区 / 连线）、多选对齐与等距分布、拖动吸附辅助线（Alt 关闭）、方向键微移、「整理布局」（Ctrl+O，按依赖深度分列，游戏节点在最右，便签放到图下方）、选中连线后在中点插入规则、缩放菜单与预设（Shift+1 / Shift+5 / Ctrl+1）、可开关的小地图（`ruojing.canvasMinimap`）。纯逻辑在 `web/src/canvas.ts`（`snapMove`、`alignRects`、`organize`、`insertOnEdge`、`minimapFrame`），由 `web/tests/canvas.test.ts` 覆盖；浏览器验收脚本为 `core/scripts/verify_canvas_ui.mjs`，截图见 `docs/evidence/canvas-*.png`。
+画布编辑交互参考 Dify 工作流画布的设计（未复制代码），全部在前端完成、只改节点坐标与连线，经同一个 PUT 自动保存，均可撤销：右键菜单（空白处 / 节点选区 / 连线）、多选对齐与等距分布、拖动吸附辅助线（Alt 关闭）、方向键微移、「整理布局」（Ctrl+O，按依赖深度分列，游戏节点在最右，便签放到图下方）、选中连线后在中点插入规则、缩放菜单与预设（Shift+1 / Shift+5 / Ctrl+1）、可开关的小地图（`ruojing.canvasMinimap`）。纯逻辑在 `web/src/canvas.ts`（`snapMove`、`alignRects`、`organize`、`insertOnEdge`、`minimapFrame`），由 `web/tests/canvas.test.ts` 覆盖；浏览器验收脚本为 `core/scripts/verify_canvas_ui.mjs`，截图与检查结果写入 `.validation/canvas-browser-<时间戳>/`。
 
 ## 项目
 
@@ -297,9 +298,23 @@ type BuildResult = { ok: boolean; action: string; log: string; artifacts: string
 
 项目边界、专属技能、项目记忆（含 Dream 整理与回滚）、常驻任务、成果汇报及 IM 桥接接口见 [工作空间与长周期创作](workspace-runtime.md#api-与验证)。相关 WebSocket 事件：`project.memory`（记忆新增、修订或 Dream 整理 / 回滚，`{dream?}`）、`workspace.schedule`（常驻任务状态变化）、`workspace.report`（新汇报落地，载荷为汇报索引条目）。
 
+`GET /api/projects/{pid}/memories` 返回 `enabled`、`items` 和 `pending_rule_changes`。每条提案的 `rule_id` 对应记忆 `id`，`rule_revision` 是提出时的修订号。审核前应核对当前记忆正文与 `revision`，并展示提案的 `run_id`、`source` 和 `source_quote`。[追踪及审核规则](workspace-runtime.md#项目规则变更)使用 `PATCH /api/projects/{pid}/memories/{mid}`，每次只提交一种操作：
+
+```json
+{"expected_revision":1,"rule_key":"跳跃高度"}
+```
+
+```json
+{"expected_revision":2,"rule_change":{"proposal_id":"chg_0123456789abcdef01234567","action":"replace","source_quote":"跳跃高度改为 3 格。","replacement":"跳跃高度改为 3 格"}}
+```
+
+`rule_key` 传空字符串停止追踪。`proposal_id` 使用提案的 `id`。`replace`（替换）和 `withdraw`（仅撤回旧规则）须原样提交 `source_quote`；仅 `replace` 可传 `replacement`，省略则采用整句。`source_quote` 为 `null` 表示来源不可核实，只能提交 `ignore`（忽略）。审核使用记忆当前的 `expected_revision`，不直接套用提案创建时的修订号。修订过期、主题被占用、提案已处理或变更原话核验失败返回 409，应刷新后重新核对，不自动重试。替换或撤回后的 `rule_origin` 包含来源和生效时间 `effective_at`。
+
 ## 当前交付与固定版本验证
 
 `GET /api/projects/{pid}/delivery` 返回 `accepted`、`state`（unverified/checking/passed/failed/incomplete/stale）、`reason`、当前证据与文件修订、检查修订、所属运行／版本及清单结果。当前判定按项目持久 `admission_sequence` 选择最近提交，运行列表的分页顺序保持原协议。历史通过不能覆盖新失败或恢复边界。
+
+`GET /api/projects/{pid}/game-health` 只读返回 `current_revision`、`checked_revision`、`run_id`、`state`、`reason`、`goal` 与 `checks[]`。单项含 `id`、`title`、`status`（`passed`、`failed`、`unverified`、`stale`、`not_applicable`）、`source`、`detail`、`next_step`。工程文件按当前目录检查；引擎、验收与试玩按最终记录核对，浏览器证据需匹配运行、版本、清单、原始报告和截图。缺失或无效的证据不计为通过，真人体验不自动判定。体检不创建运行、不改写交付状态、不计算总分。项目或交付记录不存在返回 404，读取冲突返回 409。
 
 `POST /api/projects/{pid}/verifications` 请求 `{request_id, expected_revision, acceptance, source_run_id?, max_run_tokens?}`，返回 201 与固定检查运行。支持 Web 工程以及 DSL 已生成的 Web 目标。DSL 的 `delivery.target` 为 `web`；存在 `build_issue` 时先调用项目 `/build`（`action: validate`）生成网页，缺少有效构建的验证／发布请求返回 409。须明确设备和覆盖流程，清单标记为事后固定。只读试玩 → QA，跳过工程初始化和自动修复，不改创作偏好；沿用取消、预算和恢复接口，拒绝运行中追加要求。相同请求返回原运行；版本变化、项目忙碌或请求内容冲突返回 409。通过仅表示选定范围通过，详见 [Web 交付闭环](web-delivery.md)。
 
@@ -320,6 +335,8 @@ type BuildResult = { ok: boolean; action: string; log: string; artifacts: string
 
 专家团运行的详情还包含 `acceptance`（本次目标、范围、逐项方法与 Web 覆盖）、`acceptance_history`（用户补充要求前的清单）；QA 报告增加 `contract_hash` 和 `acceptance_results`，每项记录 `status`、`detail`、`evidence` 和 `revision`。事件 `acceptance.updated` 推送清单与修订历史，`plan.created` 同时携带最终 QA id。创作清单由制作人规划工具提交；独立事后检查使用上述固定版本验证入口，仍通过实际证据门禁。详见[按制作任务验收](task-acceptance.md)。
 
+`acceptance.criteria[]` 支持 `json_valid`（`path`）、`json_keys`（`path`、`keys`）、`asset_refs_valid`（`path`、`field`）三种只读检查。`playtest` 项可选 `expect: {area, source?, path?, operator?, value?}`，由运行时按清单项 `id` 对照各设备的原始试玩记录。字段组合、限制及示例见[声明配置、资源与试玩断言](task-acceptance.md#声明配置资源与试玩断言)。
+
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | POST | `/api/projects/{pid}/runs` | 接受 `prompt`、`mode`、`runtime`、`role`、`team_id`、`skill_ids`、`quality`、`review_plan`、`goal_mode`、`knowledge_enabled`、`attachments`，及可选的 `request_id`、`channel` → `Run`。`native`、`codex`、`claude_code` 支持全部四种模式。`jiuwenswarm` 和 `deepseek_harness` 仅支持 `agent`。团队或自动模式开启计划确认且关闭目标模式时进入 `awaiting_approval`。附件最多 10 个，`asset` 引用资产 id，`file` 引用工程内相对路径，不存在或越界返回 400。若境保存版本快照并注入专家上下文 |
@@ -329,8 +346,8 @@ type BuildResult = { ok: boolean; action: string; log: string; artifacts: string
 | GET | `/api/runs/{rid}` | `Run`，含最近 500 条 `events`；等待确认时 `plan_proposal` 为 `{round, max_rounds, summary, tasks, acceptance, questions, history}`，否则为 null |
 | POST | `/api/runs/{rid}/pause` | 请求主动暂停并返回 `{ok:true}`。运行保存 `pause_reason=user_pause`，到达检查点后状态为 `interrupted`。重启后等待显式 `resume`。 |
 | POST | `/api/runs/{rid}/cancel` | 取消 |
-| POST | `/api/runs/{rid}/steering` | `{text, request_id}` → `SteeringInput`；向当前运行补充要求（等待确认计划时返回 409） |
-| PATCH | `/api/runs/{rid}/steering/{sid}` | `{text}` → `SteeringInput`；修改尚未被专家读取、也未安排任务的补充要求 |
+| POST | `/api/runs/{rid}/steering` | `{text, request_id, memory_scope?}` → `SteeringInput`。向当前运行补充要求，等待确认计划时返回 409 |
+| PATCH | `/api/runs/{rid}/steering/{sid}` | `{text, memory_scope?}` → `SteeringInput`。修改尚未被专家读取、也未安排任务的补充要求 |
 | DELETE | `/api/runs/{rid}/steering/{sid}` | → `SteeringInput`（`status: "withdrawn"`）；撤回尚未被读取或安排的补充要求 |
 | POST | `/api/runs/{rid}/plan` | `{action:"approve"|"revise", feedback?, answers?: {问题id: 选项下标}}`；选择非推荐选项或填写意见即重新规划，最多修改 3 次；非等待状态返回 409 |
 | POST | `/api/runs/{rid}/resume` | `{resolutions?: [{session_id, key, decision, value?}], max_run_tokens?: integer}` → `Run`；`decision` 为 retry、skip、answer、reconnect 或 allow_run。`answer` 只用于 `ask_user` 且必须带非空 `value`；`allow_run` 只用于带 `run_grantable` 的审批，允许本次调用并在本次运行内不再询问同一工具（见 [permissions.md](permissions.md)）。预算暂停须显式提高 `max_run_tokens` 总上限（1–100000000），新值须满足 `token_budget.used + token_budget.required`，未增加/过时/不足返回 409。运行中的任务级问题可提交 answer 或 skip。仍有运行级未核对调用时返回 interrupted 与 pending_calls |
@@ -355,6 +372,7 @@ type Run = { id: string; project_id: string; prompt: string; mode: "agent"|"auto
              created_at: string; finished_at: string|null; usage: {prompt_tokens: number; completion_tokens: number};
              events?: Event[] };
 type SteeringInput = { id: string; seq: number; text: string; created_at: string; updated_at?: string;
+                       memory_scope?: "auto"|"run"|"project";
                        status: "queued"|"scheduled"|"withdrawn"; received?: boolean; tasks: string[] };
 ```
 
@@ -366,7 +384,7 @@ type SteeringInput = { id: string; seq: number; text: string; created_at: string
 
 `deepseek_harness` 使用可选依赖 `ruojing-core[dsh]` 和 DeepSeek Harness Python SDK。Agent 设置分别配置 Provider、Model、Profile、Base URL、API Key 与 `DSH_HOME`。仅支持单智能体模式；`auto` 使用 Harness `workspace-write`，`full` 仍要求若境完全访问确认，`ask` 暂不支持。运行只可调用 Harness Profile 提供的工具，不包含若境原生工具与 MCP 桥接。SDK 用量不能核算若境总 Token 预算，因此 `agent.max_run_tokens` 必须为 0；超出 `agent.max_steps` 时会请求结束 Harness 会话，但工具调用通知可能在工具启动后才抵达。详见 [DeepSeek Harness SDK 单智能体运行](expert-runtime.md#deepseek-harness-sdk-单智能体运行)。
 
-`skill_ids` 省略或为 `null` 时沿用自动匹配；`[]` 表示本次不使用 Skill；非空列表仅使用所选技能，按顺序去重，最多 106 项。已删除、停用、引擎不兼容或不适用于本次专家的选择返回 400。任务保存选择及技能内容版本快照，后续修改不影响已创建的任务。
+`skill_ids` 省略或为 `null` 时使用团队绑定的单项方法，未绑定时自动匹配；`[]` 表示本次不使用 Skill；非空列表与团队绑定项合并去重，数量上限为 `MAX_SELECTED_SKILLS`。所选单项已删除、停用、引擎不兼容、没有可接手的参与者或超出正文预算时，`POST /api/capabilities/creation` 预检返回 422，运行提交返回 400。任务保存选择及技能内容版本快照，后续修改不影响已创建的任务。
 
 创建运行时可选 `tool_profile: "dsl_repair"`，适用于已有 DSL 工程、`mode: "expert"`、`role: "dsl_engineer"`。该次修复会话保留源码编辑、编译和试玩工具，从角色可用工具中移除素材准备与导入、素材清单、引擎导出、文件删除和委派。运行详情保存所选值，续跑沿用相同工具集。省略或传 `null` 使用常规工具集。
 
@@ -538,7 +556,13 @@ type Event = { seq: number; ts: string; project_id: string; run_id: string|null;
 
 ### 长任务运行配置
 
+- `agent.inspect_run_status`：默认 `false`。新运行的原生主会话可通过只读工具 `inspect_run_status({})` 查看步数、上下文估算、用量、预算和计划计数；不是新的 HTTP 接口。[返回值与限制](expert-runtime.md#按需查询运行状态)。
+- `agent.memory_hybrid`、`agent.memory_shadow`：独立布尔开关，默认均为 `false`，分别控制实际排序和旁路对照。开启影子时，运行和上下文预览可含 `memory_evaluation`；`GET /api/projects/{pid}/memories` 的 `memory_shadow` 返回 `samples`、`reordered`、`changed_set` 和 `correction_delta`。[排序与统计口径](workspace-runtime.md#混合排序与影子评测)。
+- `agent.agent_goal_loop`：布尔实验开关，默认 `false`，按运行冻结。仅原生单智能体的完整 Web 游戏在硬门禁通过后发起无工具的 QA 请求（`purpose=goal_review`），最多两轮目标修复。任务 `diagnostics.goal_review` 携带 `status`、`evidence`、`gap`、`repairs`、`no_progress`、`stop_reason` 等适用字段。阻塞时 `termination_reason` 为 `goal_` 加原因，例如 `goal_missing_evidence`、`goal_needs_user_input`、`goal_no_progress`、`goal_repair_limit`。原有暂停、预算和工具熔断仍有效。[范围与证据规则](expert-runtime.md#单智能体独立目标验收)。
+- `agent.deferred_mcp_tools`：实验开关，默认 `false`，按运行冻结，旧快照缺键时关闭。开启后原生模型通过 `mcp_list_tools(server_id, query, offset)` 查找扩展参数，下一轮才能调用已加载的服务与工具组合。独立于 `agent.on_demand_tools`，不改变 MCP Apps 确认流程。[工具发现与失效规则](expert-runtime.md#按需加载-mcp-工具参数)。
+- `agent.task_continuity`：实验开关，默认 `false`，按运行冻结，旧快照缺键按关闭处理。为原生专家提供当前会话的 `history_search`、`history_read` 和 `task_note`，并在成功压缩后建立本地索引。`agent.compacted` 事件可含 `history_sources`（写入条数）或 `history_error`（索引失败类型）。[使用示例与范围](expert-runtime.md#任务历史检索与工作便签)。
 - `agent.context_budget`：模型请求的字符预算（包括消息、工具参数和工具定义），默认 160000，范围 16000–2000000；不是 Token 数。
+- `agent.tool_output_synopsis`：实验开关，新运行默认 `true`，随 `runtime_settings` 冻结；旧快照缺键按关闭处理。长工具输出归档及历史裁剪时，用本地规则提取日志位置、试玩失败项和文件结构，保留首尾与原文回读引用。关闭后使用原首尾策略，不影响 `agent.quality_report_preview`、原文授权、分页格式或模型预算。详见[长工具输出结构摘要](expert-runtime.md)。
 - `agent.window_scaled_limits`：对照实验开关，默认 `false`。开启后，模型窗口已知时字符预算取 `agent.context_budget` 与「半个窗口、最多 20 万 Token，按每 Token 3 字符换算」中的较大者（128K 窗口为 192000，200K 为 300000，1M 为 600000），窗口未知或更小时不变；单条工具结果的字符上限在窗口不小于 20 万 Token 时为 24000，不小于 100 万 Token 时为 36000，其余仍为 12000，模型能力表的 `tool_output_tokens` 和窗口四分之一的 Token 上限照常生效。按 Token 计的窗口上限不变。开关随运行冻结在 `runtime_settings`。Web 基准支持 `--compare-agent-setting window_scaled_limits=true`。
 - `agent.status_line`：对照实验开关，默认 `false`。开启后，原生运行时在每步最后一条工具结果末尾追加一行 `[运行状态] 第 N/M 步 | 上下文约 X / 窗口 Token | 本任务输入 A（缓存命中 P%）、输出 B / 单任务输出预算 | 整次运行预算 U / L | 已用 T / 上限 分钟`。窗口未知、服务商未上报缓存或未设运行预算时省略对应部分。只陈述事实，不带指令；只追加在尚未发送过的最新工具结果上，不改写更早的历史。Web 基准支持 `--compare-agent-setting status_line=true`。
 - `agent.max_parallel_tools`：每任务独立读取工具的并行上限，默认 4，范围 1–16；修改工具仍按顺序执行。模型流式输出时，排在第一个修改工具之前的只读调用会提前开始执行（预热），数量同受此上限约束。预热结果只有在模型最终给出的工具名与参数和预热时完全一致时才采用，否则丢弃后按最终参数重新执行；预热期间 `read_file` 记下的文件版本先暂存，结果被采用后才生效，因此推理被补充要求打断、重试或参数改变时，不会被当成“已读取”而绕过修改前必须读取的检查。
@@ -556,7 +580,8 @@ type Event = { seq: number; ts: string; project_id: string; run_id: string|null;
 - `agent.budget_cost_weighted` 默认 `true`。新账本以默认模型一个未命中输入 Token 的单价为一单位，按请求模型的未命中输入、缓存命中输入、显式写入和输出价格计算 `used`。请求无价格、默认模型无正输入单价或币种不同，按原始 Token 扣。缓存用量未知时按未确认输入预留费用，不假定缓存命中。原始 Token 另设 `4 × max_run_tokens` 的准入上限。`token_budget` 记录 `reference_price`、`raw_used`、`raw_limit`、已知命中及未命中输入、未分类输入与输出。`budget.json` 保存创建时的规则和每次请求使用的价格，恢复时沿用账本。
 - 有限预算的单智能体和团队运行默认分配 65% 制作、20% 验证、15% 修复。`agent.verification_reserve` 和 `agent.repair_reserve` 各在 0–0.5 之间。制作人规划与制作共享制作额度，体验官和 QA 请求使用验证额度，修复轮使用修复额度。制作超限只结束制作任务。单智能体可在原会话内切到只读验证，发现问题后进入修复并复验。各段用量见 `phase_used`。
   - 团队运行：制作或修复任务触及预留时以 `incomplete/build_budget` 结束并保留成果，运行不暂停；依赖它的验收任务照常执行，但该任务未完成，所以运行仍不算完整交付。
-  - 单智能体运行：同一个智能体依次进入修复段（只修已发现的问题并复验）和验收段（工程锁定，只能读取、校验和试玩），交付判定仍按最后版本的证据进行。
+  - 单智能体运行：新版账本先只读验证，发现问题才进入修复并复验。旧版账本仍先修复再验证。交付判定只认最终版本证据。
+  - 单智能体 Web A/B 任务：新版账本在本版四路报告已核实但交付未通过、由验证进入修复时，主模型修复请求可用部分闲置验证额度。继续保护的验证额度为 `min(尚未用掉的验证预留, 初始验证预留的一半向上取整)`。例如原预留 340,000、已用 30,000，则仍保护 170,000，最多释放 140,000。原始与计价上限分别计算，不更改总额度，也不转给制作、可选请求、团队或独立阶段。`diagnostics.budget_phases[].verified_repair` 记录触发修复的工程版本，账本相应请求仍记入 `repair`。
   - 准入时，同一会话上次请求已报告缓存命中的，本次输入的 90% 按缓存价格比例预估；回复到达后以服务商实际用量为准。
   - `token_budget.verification_reserve`、`repair_reserve` 给出预留的 Token 数，`phase_used` 给出三段各自的已用额度。
 - `agent.max_session_resumes`：对照实验开关，默认 0，范围 0–3。团队/自动安排运行中，任务因步数用完以 `incomplete/max_steps` 结束、且上一段有新的写入或成功校验时，在原会话追加一轮初始步数（最多此次数），不进入重新规划；0 保持原行为。任务记录 `session_resumes`，运行的 `recovery.session_resumes` 累计次数。

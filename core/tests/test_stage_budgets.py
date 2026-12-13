@@ -279,6 +279,28 @@ def test_phases_split_build_verify_and_repair_ceilings(tmp_path):
     asyncio.run(scenario())
 
 
+def test_early_review_is_not_held_twice_when_build_resumes(tmp_path, monkeypatch):
+    from ruojing.llm import LLMError
+
+    monkeypatch.setattr("ruojing.runtime.budget.estimate_tokens", lambda *args, **kwargs: 100)
+
+    async def scenario():
+        budget = RunTokenBudget(tmp_path, 2000, verification_reserve=.2, repair_reserve=.15)
+        await budget.chat(_cached_chat(100, 800, 0), [], identity="build", phase="build", max_tokens=800)
+        await budget.chat(_cached_chat(100, 200, 0), [], identity="review", phase="verify", max_tokens=200)
+        await budget.chat(_cached_chat(100, 300, 0), [], identity="finish", phase="build", max_tokens=300)
+        assert budget.snapshot()["phase_used"] == dict(build=1300, verify=300, repair=0)
+        with pytest.raises(LLMError) as error:
+            await budget.chat(_cached_chat(100, 1, 0), [], identity="extra", phase="build", max_tokens=1)
+        assert error.value.code == "build_budget"
+        assert budget._phase_hold("build", 2000, raw=True) == 400
+        assert budget._phase_hold("verify", 2000) == 300
+        budget.data["version"] = 1
+        assert budget._phase_hold("build", 2000) == 700
+
+    asyncio.run(scenario())
+
+
 def test_admission_charges_expected_cache_hits_at_their_price(tmp_path, monkeypatch):
     monkeypatch.setattr("ruojing.runtime.budget.estimate_tokens", lambda *a, **kw: 2000)
     seen = []
@@ -303,6 +325,56 @@ def test_admission_charges_expected_cache_hits_at_their_price(tmp_path, monkeypa
         with pytest.raises(RunBudgetPause):
             await budget.chat(provider, [{"role": "user", "content": "another request"}],
                               identity=["s1", "agent", 2], accounting=input_rates, max_tokens=500)
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("weighted", [False, True])
+def test_failed_route_repair_leaves_half_for_reverification_across_restart(tmp_path, weighted):
+    from ruojing.llm import LLMError
+
+    async def scenario():
+        budget = RunTokenBudget(tmp_path, 10000, baseline=dict(prompt_tokens=7900), cost_weighted=weighted,
+                                verification_reserve=.2, repair_reserve=.15)
+        provider = _cached_chat(100, 900, 0)
+        with pytest.raises(LLMError, match="修复阶段"):
+            await budget.chat(provider, [], identity="ordinary", role="agent", phase="repair", max_tokens=900)
+        await budget.chat(provider, [], identity="repair", role="agent", phase="repair", max_tokens=2000,
+                          verified_repair=True)
+        assert budget.data["entries"][0]["output_limit"] == 1000
+        assert budget.data["entries"][0]["verified_repair"]
+        restored = RunTokenBudget(tmp_path, 10000)
+        assert restored._phase_hold("repair", 40000, raw=True, verified_repair=True) == 4000
+        with pytest.raises(LLMError, match="修复阶段"):
+            await restored.chat(provider, [], identity="again", role="agent", phase="repair", max_tokens=900,
+                                verified_repair=True)
+        assert restored.snapshot()["remaining"] == 1100 and not restored.data["blocked"]
+        await restored.chat(_cached_chat(100, 400, 0), [], identity="verify", role="agent", phase="verify", max_tokens=400)
+        assert restored.snapshot()["phase_used"] == dict(build=0, repair=1000, verify=500)
+        assert restored.snapshot()["limit"] == 10000
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("reason", ["legacy", "stage", "build", "team", "spent"])
+def test_checked_repair_cannot_relax_other_admissions(tmp_path, reason):
+    from ruojing.llm import LLMError
+
+    async def scenario():
+        budget = RunTokenBudget(tmp_path, 10000, baseline=dict(prompt_tokens=7900),
+                                verification_reserve=.2, repair_reserve=.15)
+        if reason == "legacy":
+            budget.data["version"] = 1
+        if reason == "stage":
+            budget.add_stage("editor", 10000)
+        if reason == "spent":
+            await budget.chat(_cached_chat(100, 1000, 0), [], identity="prior", role="agent", phase="verify", max_tokens=1000)
+        with pytest.raises(LLMError) as error:
+            await budget.chat(_cached_chat(100, 100, 0), [], identity="refused", verified_repair=True,
+                              role="web_engineer" if reason == "team" else "agent", max_tokens=200,
+                              phase="build" if reason == "build" else "repair", stage_id="editor" if reason == "stage" else None)
+        assert error.value.code == "build_budget"
+        assert len(budget.data["entries"]) == int(reason == "spent")
+
     asyncio.run(scenario())
 
 

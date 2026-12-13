@@ -19,7 +19,10 @@
 | `engine_validate` | 已配置引擎适配器的工程校验 | 本任务当前工程版本真实校验成功 |
 | `engine_run` | 已配置引擎适配器的运行检查 | 本任务当前工程版本真实运行成功 |
 | `simulate` | Web 工程生产规则的无浏览器重放 | QA 调用 `check_game_rules` 并传入本项 `criterion_id`。当前版本、清单哈希、全部路线预期值和两次轨迹哈希均匹配。 |
-| `playtest` | Web 输入与可观测状态的具体行为 | 要求设备均有对应 `criterion_id` 的成功真实断言 |
+| `json_valid` | 指定文件是完整的 UTF-8 JSON | `path` 对应当前版本的工程文件，整份解析成功，无重复对象键或非有限数字 |
+| `json_keys` | 配置的顶层结构 | 满足 `json_valid`，顶层是对象且包含全部 `keys`，不限制额外键，也不检查值类型 |
+| `asset_refs_valid` | JSON 清单的本地资源引用 | `field` 展开的每个分支都有非空路径，且对应当前工程版本中的文件 |
+| `playtest` | Web 输入与可观测状态的具体行为 | 每台要求设备均有对应 `criterion_id` 的成功真实断言。若声明了 `expect`，还须与固定条件和实际观测一致 |
 | `compare_player_strategies` | 同版同设备下，首屏提示路线与预先声明的目标路线之差异 | 只记录输入、目标/教学状态与截图；不计入验收通过或 QA |
 | `source_review` | Agent 对源码或资产配置的审查 | `criterion_reviews` 给出说明与实际读取、未变化的文件 |
 | `human_review` | 趣味性、艺术品质或当前工具无法检查的部分 | 本版本不提供人工签署入口，自动报告始终为未验证 |
@@ -30,11 +33,38 @@
 
 真人试玩的观察、保留/调整/停止决定与后续任务草稿可通过 [创作验证与真人试玩](iteration-workflow.md) 记录。该流程保留原验收结果，不提供人工验收项的正式签署，也不使未完成运行自动晋级。
 
+## 声明配置、资源与试玩断言
+
+制作人可以在 `submit_plan.acceptance` 中直接声明规则。要单独检查已有版本，在「交付验证 → 验证当前版本」添加检查项，选择「JSON 格式」「JSON 必需键」「资源引用完整性」，或在「实际试玩」中勾选「固定试玩断言」。固定版本验证仍需要设备、实际输入和截图评审；文件检查本身不调用模型，也不执行工程代码。
+
+例如 `data/level.json` 内容为 `{"version":1,"slots":[{"path":"assets/coin.png"}]}`，希望检查配置、资源并验证拾取后分数增加，可提交：
+
+```json
+{
+  "goal": "验证金币配置与实际拾取效果",
+  "scope": "increment",
+  "web_coverage": {"devices": ["desktop", "mobile"], "areas": ["progress"]},
+  "criteria": [
+    {"id":"config", "method":"json_keys", "path":"data/level.json", "keys":["version","slots"],
+     "description":"关卡有版本号和素材槽", "procedure":"核对配置表的两个必需键。"},
+    {"id":"images", "method":"asset_refs_valid", "path":"data/level.json", "field":"slots.*.path",
+     "description":"素材槽全部指向工程文件", "procedure":"逐个核对素材槽的路径。"},
+    {"id":"pickup", "method":"playtest", "expect":{"area":"progress","path":"score","operator":"greater_than","value":0},
+     "description":"首次拾取后有得分", "procedure":"从零分开始，用键盘或触控移到金币上，确认分数大于零。"}
+  ]
+}
+```
+
+- **文件边界**：`path` 用工程根目录相对路径和 `/`，不接受绝对路径、上级目录、链接、隐藏文件或敏感文件。只检查版本清单收录的文件。JSON 单文件至多 1 MiB、嵌套至多 64 层，可带 UTF-8 BOM。`keys` 为 1–24 个不重复的顶层键，区分大小写。
+- **引用范围**：`field` 是最多 12 层的点分字段，`*` 遍历非空数组的所有元素或非空对象的所有值，最多展开 512 项。`slots.*.path` 检查每个槽，`images.*` 可检查路径列表。路径从工程根目录起算，支持 `./` 和 `res://` 前缀，不访问网络。空集合、任一分支缺字段或断链均不通过。只证明清单中的文件存在，不证明素材能解码、已经加载或实际显示，也不推断脚本动态拼接的路径。
+- **固定断言**：上例的 `play_game.steps[].expect` 填 `{"criterion_id":"pickup","area":"progress","path":"score","operator":"greater_than","value":0}`。一个验收项一个条件，多个条件分项声明。`source` 默认为 `state`，还可选 `text`、`event`；`operator` 默认为 `equals`，`changed` / `unchanged` 不填 `value`。同名但路径、流程、来源、运算符或值不同的断言不能替代；布尔值、数字、字符串分别比较。仅采用本次运行、当前清单哈希和工程版本匹配且原始报告与截图可复核的试玩。受控视觉场景不计入。
+- **失败处理**：`report_qa` 自动计算结果，不接受模型用 `criterion_reviews` 覆盖。超限、无法读取或缺少可信证据为 `unverified`；明确缺键、断链或实测失败为 `failed`。必需项任一未通过均阻止交付；参考项保留结果。修复后需重新验证。未新增参数的旧清单沿用原有语义与哈希。
+
 ## 不同玩家路线对照
 
 检查教学是否可见或能否绕过时，体验官可调用 `compare_player_strategies`，声明可观察的目标与教学状态，并给出已知目标路线。第一条路线只从当前首屏可见的文字提示和可操作控件推导输入，第二条执行已知路线；两次试玩分别从初始画面开始。系统记录逐步输入、状态和截图，要求起始状态可比，并将观察写入任务与版本历史。不可比或缺少观测时不推断。
 
-每组对照占两次试玩；每个任务最多两组，仍受试玩预算限制。它不替代清单断言、独立 QA 或真人记录，也不预测真实玩家群体或给趣味性打分。受控路线样例与边界见[策略路线浏览器验收](evidence/player-strategies-20261119.md)。
+每组对照占两次试玩；每个任务最多两组，仍受试玩预算限制。它不替代清单断言、独立 QA 或真人记录，也不预测真实玩家群体或给趣味性打分。
 
 ## 按需选择 Web 覆盖
 
@@ -66,6 +96,78 @@ python -m ruojing.playtest_cli solve --game ruojing/examples/tile-stack/game
 报告含工程版本、计划、胜负和未完成局数、平均步数及按最终状态生成的 SHA-256 摘要。求解按各策略离目标区间的距离之和排序，同分优先改动较少的配置。`best.targets_met` 表示是否满足全部目标，`diff` 提供建议改动的字段和前后值供创作者确认。命令只读，脚本通关率用于比较配置，真人通关率需由试玩测量。
 
 批量对局在独立 QuickJS 进程运行，每次最多 32 种配置、8192 局、200 万步预算和 90 秒。单局规则执行受 QuickJS 时间与内存限制。`simulate` 用于固定路线与验收证据，批量报告用于调参。首批扩展到其他 Web 模板时，将仍然耦合的规则与渲染拆分后接入。DSL 画像评估沿用现有的 [`rjc bots`](dsl.md#无头试玩rjc-bots)。
+
+## 三档难度与固定走法对照
+
+从 `core` 目录运行 `python -m ruojing.playtest_cli difficulty --game tests/fixtures/tide_balance`。命令只读，结果看 `status` 和 `diff`，成功执行不等于达标。参考[三档策略](../core/tests/fixtures/tide_balance/playtests/bots.js)和[完整计划](../core/tests/fixtures/tide_balance/playtests/balance.json)。
+
+1. 网页和模拟共用 `src/rules.js` 的 `createState(seed, config)`、`step(state, action)` 以及 `src/rules.json`。在 `playtests/bots.js` 中实现 `chooseAction(state, profile, random)` 和不分档位的 `outcome(state)`。不要给脚本玩家查看隐藏信息或改变规则的特权。策略由项目定义，不是系统自带的真人行为模型。
+2. 在 `playtests/balance.json` 中按本作目标配置 `profiles`，只用 `novice`、`casual`、`skilled` 三档，上下限均按熟练程度不下降。每档每组至少 32 个种子。写 `"difficulty":{}` 启用难度对照，不写则沿用旧批量流程。`parameters` 只放允许调整的现有数值字段。没有候选也可诊断。
+3. 如果每一步都能直接输入相同的几种字符串操作，可填 `"difficulty":{"actions":["west","east"],"period":3,"score_key":"score"}`。运行时枚举该周期全部组合，循环输入直到结局，不让脚本替固定走法改主意。周期默认 1，最多 4，组合最多 16。逐个种子比较能否通关；提供 `score_key` 时还比较胜局的同名数值字段，越高越好。一条固定走法在所有可赢样本追平所测最好结果才报 `dominant`。`not_found` 只表示所测范围内没有发现，`not_tested` 表示未提供操作表。允许多解。
+4. 每个候选只改一项。三档都须落入区间且胜场逐档增加；未结束、固定走法通吃或样本不足不推荐。周期覆盖完整局长时，任一种子在所有测试走法中均无解也不推荐。合格候选按离最近目标边界的余量择优。仅将选中项和原版交给紧接着的另一组种子复验（按 uint32 回绕）。`holdout_failed` 不再换候选。新种子不保证地图从未重复。
+5. 若境原生单 Agent 制作完整 Web 游戏时，在上述文件就绪、启用 `web_decision_probe` 和 `web_decision_recheck` 且预算充足时自动执行。`suggested` 只是一次建议。制作 Agent 应先确认实际页面用到这个参数；如符合设计，用普通文件工具只改建议值。双组重放的逐局结果摘要一致才记为 `verified`。其他源文件、策略、目标和路线也被冻结。后续改版旧结论过期。诊断保存在任务 `diagnostics.difficulty`；不签发 QA，不替代正式双端试玩，也不在玩家局内调难度。
+
+包括候选、独立对照和预留的落盘复验在内，最多 8192 局、200 万步，含基线最多 32 个配置。原生 Agent 每轮模拟最多用 90 秒。初查预留 90 秒，落盘复验预留 60 秒；预留后不足 30 秒就跳过。
+
+## 短关卡自动进化
+
+适用于操作集合固定、所有选择都能在四步内结算、需要按开局改变最优首步的 Web 游戏。命令与自动触发条件沿用三档对照。示例：在 `core` 目录执行 `python -m ruojing.playtest_cli difficulty --game tests/fixtures/mail_rail`。[网页与规则](../core/tests/fixtures/mail_rail/src) · [完整计划](../core/tests/fixtures/mail_rail/playtests/balance.json)
+
+`src/rules.json` 中可改的关卡对象只含 `layout` 和 `mechanic`，例如 `"level":{"layout":["depot","grove","bay"],"mechanic":"manual"}`。布局含 2 至 24 个标识符，位置和机制标识符只用英文字母、数字、下划线与连字符，最长 40 字符。其他配置如通关目标放在对象外。页面和规则先实现允许的机制，并在决定前向玩家展示相关信息。在 `playtests/balance.json` 去掉 `parameters`，保留种子、三档目标和 `max_steps`，把 `difficulty` 设为：
+
+```json
+{
+  "actions": ["north", "south"], "period": 3, "score_key": "score",
+  "evolution": {"key": "level", "mechanics": ["manual", "relay"], "locked": [], "generations": 3, "width": 5}
+}
+```
+
+- `actions` 须列全每一步都合法的动作，脚本也只能选这些动作。`period` 必须等于 `max_steps`，全部组合最多 16 条。没有 `score_key` 时只比较胜负。工具不能证明游戏没有未声明的输入或隐藏信息。
+- `mechanics` 列 1 至 4 种已实现的机制，含原版。每个子代只交换两个未锁位置或切换一种机制。`locked` 从 0 开始。按计划种子打乱同类变更，跨代去重；每代优先从问题少、固定走法较弱、首步变化和多解较多的上代配置生成。未结束或规则报错的候选不得繁衍。`generations` 默认 2，最多 4；`width` 默认 4。最多预留 `(1 + generations × width + 4) × seeds × (3 + 动作组合数)` 局，先查预算，生成不足不补重复对局。
+- 即使原版已达三档目标也可搜索。除三档达标、逐档上升和每个样本可解，候选还须比原版减少最强固定路线追平最佳胜局的次数；`varied` 必须增加且至少占样本的 1/8。`varied` 是各动作独占最优首步的次数之和减去其中最大值，并列最佳首步不计。`flexible` 是至少两种首步可以通关的样本数，该数与熟练档胜场均不得下降。这些是整组计数，不能据此保证每个旧解都保留。
+- `selection.eligible` 和 `selection.rejected` 列出各代来源、修改和检测结果，父代编号 0 表示原版。合格者先比最强固定路线追平次数，越少越好，再比 `varied`、`flexible`，仍同分取先生成者。只在独立种子上复核原版和胜出者，条件不变。`no_candidate` 或 `holdout_failed` 均无改动建议。`suggested` 仅允许制作 Agent 修改该配置项；`verified` 仍须按当前工程重新做浏览器验收。
+
+### 关卡保存后的网页对照
+
+可选：在 `evolution` 中增加 `"browser":{"device":"mobile","start":"#start","controls":{"north":"#north","south":"#south"},"win_text":"送达 {score} 袋"}`。只适用于每次按键后状态同步结算、游戏通过 `window.__ruojingSeed` 重现开局、`window.__ruojingInspect()` 返回完整公开规则状态的项目。`device` 默认为 `mobile`，也可选 `desktop`。开始按钮与动作都用互不重复的简单 `#id`，不能传入脚本。可选的 `win_text` 配合 `score_key` 使用，须含一个 `{score}`；胜利文字应在结算时首次出现。
+
+落盘复验从独立组选择两种不同的独占最优首步，各取一个样本。每个样本在同一设备分别执行最优路线及仅替换首步的对照，提前结束时截断输入。QuickJS 在既有的复验局中记录从开始到结算的状态摘要，不额外开局。原生制作运行时每轮最多用四页真实输入核对逐步状态、截图是否齐全、可选的胜利文字。面板文字检查不是像素识别。CLI 仅执行模拟，不会启动浏览器。
+
+`diagnostics.difficulty.recheck` 记录模拟，`diagnostics.difficulty.browser` 记录预演。预演保留至少六页或完整保存路线需要的更多页，并按剩余每页 15 秒加 60 秒余量检查时间。页面不符记 `browser_mismatch`，缺页、预算不足或证据不全记 `browser_unverified`，工程变化或用户介入记 `stale`。四页一致才把启用了网页对照的改版记为 `verified`。这些结果不签发 QA，也不会修改正式路线。
+
+### 网页与规则不一致时
+
+启用网页对照时，制作 Agent 可在同一轮读取项目与源码。若前两轮分别用于项目清单和文件检查，且已读到当前 `src/rules.json`，运行时会在预算与权限允许时多留一轮决定是否采纳关卡建议，避免先验收旧关卡。用户已要求交付或已进入验证阶段则不等待。
+
+只有实际状态或胜利文字不符才触发一次修复机会。若仍在制作阶段、有读写和试玩权限、能留出两步和完整的四页复验，若境把失败设备、种子、输入、首个不符步骤及可用的模拟终局分数交给制作 Agent。先读页面和规则，再只改 `src/main.js` 的通用逻辑。预算不够、缺少该文件或模型不改时保留原来的不符结论，不反复催改。
+
+保存后，运行时把旧 `src/main.js` 摘要代回新工程清单，必须重现原模拟的完整源码摘要，且页面文件本身确实变过。改了规则、配置、脚本、评分目标、验收路线或其他源码时不沿用旧结果。复验先走失败路线，再走其余三条，每条都用新版本的证据。失败、未完成或用户追加要求时不再开启第二轮。正式双端验收独立进行。
+
+`diagnostics.difficulty.browser_repair` 记录此次机会的处理结果；进入复验后，`before` 保留旧页面的失败记录，`browser` 记录最新预演，`recheck` 仍指向原模拟版本。
+
+## 内置 Web 游戏的探索修复
+
+原生单 Agent 在有完整游戏验收要求的 Web 制作任务中，若本次用户明确要求试玩并修复，首个模型请求前可由运行时调用 `read_project`，再并行 `read_file` 读取 `game-design.json`、`src/main.js`、`tuning.json` 以及已有的 `game-assets.json`、`playtests/strategies.json`。这些工具使用原有权限、版本登记和执行日志；它们不消耗模型决策轮次，内容仍占用后续请求的上下文和 Token 额度。
+
+仅处理页面引用 `src/main.js`、入口挂载内置 `mount`、公共 `vendor/ruojing-starters/game.js` 与随包组件一致的小工程。预读文件单份不超过 8 KiB、合计不超过 16 KiB。已有独立路线或平衡计划、收到追加要求、工具不可用、剩余上下文或预算不足时跳过。验证任务、子任务、单纯续跑和非游戏编辑不触发。读取后若证据不齐或版本已变，不提供就绪提示。
+
+`diagnostics.starter_context` 记录 `status`（`ready`、`incomplete`、`stale`）及尝试的文件数 `reads`。就绪后提示公共按钮、输入和观测约定，建议先用最短反例试玩，根据实测修改，再复走反例并完成双端验收。不预填故障、修复代码或测试答案。预读不产生试玩、QA 或额外预算。
+
+若原始要求明确只改 `src/main.js`，预读就绪后可按需加载非核心工具。读工程、编辑、实际试玩、校验、运行和评审等工具常驻；其他原本获准的工具可用 `discover_tools` 查找，下一轮才可使用。默认 Web 指南保留结构、通用要求、自检和观测，定制指南不裁剪。收到新的用户要求时恢复常规工具配置和指南。只读验证仍遵守原权限上限，不能通过工具发现获得编辑权限。`diagnostics.prompt_budget` 记录首次请求的系统提示和工具定义估算，不含工程内容；总用量看实际请求回执。
+
+明确的解谜任务会补充一条通用方法：判断能否完成时，把玩家、互相影响的对象和共享资源作为一个局面。个别对象可达未必能同时达成全部目标。搜索截断不等于无解，不能擅自提前触发独立的资源结算。该提示不包含关卡答案，也不属于自动证明。
+
+**空走回归。** 对上述只改入口的解谜修复，若用户没有提及体力规则，且桌面探索从 `#start` 开始、首个方向键只移动未推箱，运行时可将该键与反方向键交替，依据 `energy` 的首次消耗推导路线长度。仅在旧版实测位置交替、`steps` 逐步递增、`pushes` 为零、`parked` 不变、体力耗尽才失败时建立对照。每个改动批次后的新版本都要重查，即使上一版已经通过。`diagnostics.starter_walk` 的 `baseline`、`early_loss`、`preserved`、`unverified` 分别表示建立基线、提前判负、沿用结算、证据不足。
+
+**推箱对照。** 若任务明确要求保留地图或修改通用逻辑，且有 `check_game_rules` 权限，运行时会尝试从封闭、无内墙、至多 24 个内格的双箱房间生成对照。只支持可读取的 `yard` 布局和既有四项调参。仅在能构造反例时启用：在内存里挪一个货位，找到同一前缀下的必败一推和一条可赢后续。隔离的 QuickJS 规则执行器分别核对分岔前仍能继续、两箱争一个货位时判负、另一条路能赢、关闭判负开关后不提前结束。每条重放两次。`diagnostics.starter_push` 记录版本、变化的格子、操作和首个不符字段。没有找到对照不能推出游戏无缺陷。
+
+**继续修复和交付。** 任一对照失败就把实际差异交回同一 Agent，修改后两项都重验；已启用的推箱对照若无法重验，不算通过。用户要求复走时，建立空走基线后仍检查开工版本新增的正式桌面试玩，不额外打开浏览器。即使先通关、后发现把箱子推到无货位直墙，也会记住反例。允许夹入观察或等待，但必须实际点击 `#start`，再按方向键。最终版须用相同种子重放该前缀，逐步保留计数、位置、体力并在致命一推判负。检查使用本次任务、同一验收清单和当前工程版本的正式报告，不能用预演抵扣。仍需正常工程校验、运行和双端验收。
+
+浏览器预演通过 `play_game` 执行，每版一页，计入原有 12 页额度；剩余不足 60 秒、执行后无法留下四页或无法在 40 步内完成时不启动。已有基线但新版缺少复验证据时不能沿用旧版通过结果。修复沿用运行预算和权限，模型忽略反馈请求交付时返回 `incomplete / starter_regression`。新用户指令会撤销原任务的专项检查。
+
+《盐丘推箱》的历史试验与当前内置模板分开。`benchmark_yard_repair.py` 从 `core/scripts/fixtures/yard-original.zip` 还原首次试验的完整工程，写入前校验原模板与补齐公共文件后的两个版本摘要。开始制作前还须复现旧版两图的漏判和网页表现。新模板的回归直接从 `catalog` 取正式文件，不使用旧版归档。历史试验、同题开发复测和正式模板验收分开报告。
+
+自主复测的 `maker.calls[].repair_feedback` 记录该次有工具的模型请求里可见的复验失败轮次和是否提供编辑工具；历史消息可能在多次请求中重复出现，不能按出现次数统计新失败。`maker.repair_trace.edit_steps` 只取本任务执行日志中成功的 `edit_file` 控制器编辑。将它与 `walk[].after_step`、工程版本和 `push` 结果对照，确认是否真的产生新版本并通过复验。这里的步数是 Agent 决策步，不是含视觉评审在内的服务请求序号。过程记录不改变原有独立验收判定。
 
 ## 跨运行的项目回归基线
 

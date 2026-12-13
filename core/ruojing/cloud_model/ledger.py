@@ -22,6 +22,9 @@ CREATE TABLE IF NOT EXISTS sessions (
     digest BLOB PRIMARY KEY, account INTEGER NOT NULL REFERENCES accounts(id), expires INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires);
+CREATE TABLE IF NOT EXISTS media_tasks (
+    task TEXT PRIMARY KEY, account INTEGER NOT NULL REFERENCES accounts(id)
+);
 CREATE TABLE IF NOT EXISTS credits (
     reference TEXT PRIMARY KEY, account INTEGER NOT NULL REFERENCES accounts(id),
     points INTEGER NOT NULL CHECK(points != 0), at INTEGER NOT NULL
@@ -104,6 +107,23 @@ class Ledger:
             row = db.execute("SELECT account FROM sessions WHERE digest=? AND expires>?",
                              (_digest(token), int(time.time()))).fetchone()
             return row["account"] if row else None
+
+    def save_media_task(self, account: int, task: str):
+        with self._db(write=True) as db:
+            db.execute("INSERT INTO media_tasks(task,account) VALUES(?,?)", (task, account))
+
+    def media_account_ids(self, names) -> set[int]:
+        allowed = {name.strip().lower() for name in names if name.strip()}
+        if not allowed:
+            return set()
+        placeholders = ",".join("?" for _ in allowed)
+        with self._db() as db:
+            rows = db.execute(f"SELECT id FROM accounts WHERE username IN ({placeholders})", tuple(allowed))
+            return {row["id"] for row in rows}
+
+    def owns_media_task(self, account: int, task: str) -> bool:
+        with self._db() as db:
+            return db.execute("SELECT 1 FROM media_tasks WHERE task=? AND account=?", (task, account)).fetchone() is not None
 
     def sign_out(self, token: str):
         with self._db(write=True) as db:

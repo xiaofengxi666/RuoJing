@@ -66,8 +66,6 @@ python -B scripts/benchmark_web.py --mode live --execution-mode auto --case add-
 
 ## 验证
 
-本轮完整测试、截图及边界见 [验证记录](evidence/automatic-routing-validation.md)。
-
 `test_auto_routing.py` 覆盖局部路径的试玩／QA 门禁、自动升级、不重置预算、计划确认与重启、规划错误及配置兼容；相关模型、记忆、事件和费用测试覆盖并发路由、状态检索和混合定价。
 
 生产构建的浏览器检查：

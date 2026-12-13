@@ -27,14 +27,20 @@ def host_path(value: str) -> Path:
 def protected_host_file(path: Path, *stores: Path) -> bool:
     if sensitive_project_file(path.name) and path.name.lower() not in {".env.example", ".env.sample", ".env.template"}:
         return True
-    for store in stores:
-        for protected in (store, store.with_suffix(".tmp")):
-            if path == protected.resolve():
+    library = Path(__file__).resolve().parent
+    protected_dirs = [store.parent / "harnesses" for store in stores] + [library / "roles"]
+    protected_files = [item for store in stores for item in (store, store.with_suffix(".tmp"))]
+    protected_files.extend([library / "lifecycle.json", library / "runtime" / "hooks.py"])
+    for candidate in {Path(os.path.abspath(path)), path.resolve()}:
+        if any(candidate.is_relative_to(folder.resolve()) for folder in protected_dirs):
+            return True
+        for protected in protected_files:
+            if candidate == protected.resolve():
                 return True
             try:
-                if path.samefile(protected):
+                if candidate.samefile(protected):
                     return True
-            except FileNotFoundError:
+            except (FileNotFoundError, NotADirectoryError):
                 pass
     return False
 

@@ -1,0 +1,8 @@
+{
+  "seed": 6000,
+  "seeds": 80,
+  "max_steps": 3,
+  "profiles": {"novice": [0.25, 0.60], "casual": [0.60, 0.95], "skilled": [0.90, 1.00]},
+  "parameters": {"west": [1, 2, 3, 4]},
+  "difficulty": {"actions": ["west", "east"], "period": 3, "score_key": "score"}
+}

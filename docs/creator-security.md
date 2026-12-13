@@ -26,7 +26,7 @@
 
 服务地址和密钥在后端绑定：更改 LLM、OpenAI 图片或 DashScope 图片的 `base_url`，且没有明确提供新密钥时，清空旧 `api_key`。传 `***` 也不能继承旧密钥。相同地址（忽略首尾空白和末尾斜杠）可保留密钥。LLM 的 `vision_model` 也随地址变化清空（除非同一次更新显式指定），避免把旧服务的视觉模型名发往新服务。这一规则也覆盖直接 API 更新，不依赖设置表单。
 
-Blender 实时通道（`blender_rt_*`）是有意的高权限设计，与 MCP stdio 同级：`blender_rt_do` 会把建模师生成的 Python 送进 Blender 执行，Blender 的 Python 拥有用户的全部文件与网络权限。通道默认关闭，用户需在「扩展 → 插件」中确认启用（状态存于 `library.json`，不进入设置备份）。「启动并连接 Blender」按钮可自动打开 GUI、加载内置 addon 并 Connect，但不会自动授予 AI 权限；其 `/start` 接口经过与其他 creator API 相同的鉴权。启用后，3D 建模师也可以使用 `blender_rt_start` 完成启动。未启用时，Agent 运行时会从工具列表移除 `blender_rt_*`，工具本身也会再次检查启用状态。
+Blender 实时通道（`blender_rt_*`）是有意的高权限设计，与 MCP stdio 同级：`blender_rt_do` 会把建模师生成的 Python 送进 Blender 执行，Blender 的 Python 拥有用户的全部文件与网络权限。通道默认关闭，用户需在「我的扩展 → 内置扩展」中确认启用（状态存于 `library.json`，不进入设置备份）。「启动并连接 Blender」按钮可自动打开 GUI、加载内置 addon 并 Connect，但不会自动授予 AI 权限；其 `/start` 接口经过与其他 creator API 相同的鉴权。启用后，3D 建模师也可以使用 `blender_rt_start` 完成启动。未启用时，Agent 运行时会从工具列表移除 `blender_rt_*`，工具本身也会再次检查启用状态。
 
 桌面应用自动启动内置 `dsh-blender-plugin` HTTP 后端（仅监听 `127.0.0.1`）。GUI 通过参数列表和独立 bootstrap 启动，采用默认场景、禁用文件自动执行，只在当前会话启用 addon，不保存用户偏好或场景。Windows 上，仅交互式 GUI 使用显式 Job breakaway；关闭若境仍回收 core、后端及普通子进程，但保留 Blender 和未保存的工作。启用开关控制 AI 工具访问，不负责关闭 Blender 内的本地 Bridge；需要关闭 Bridge 时可在 Blender 的 N 面板 Disconnect 或退出 Blender。「检测连接」调用后端 `/doctor` 进行只读诊断。headless 参数化建模（`build_parametric_model`）仍只接受 JSON 参数；`blender_rt_export` 的导出路径以 JSON 字符串字面量传入，不拼接代码。
 
@@ -44,4 +44,4 @@ Blender 实时通道（`blender_rt_*`）是有意的高权限设计，与 MCP st
 
 这套边界针对本机创作后台中的恶意游戏与外部网页，不是多用户登录系统，也不是所有原生引擎和外部工具的操作系统级沙箱。外部 CDN、联网游戏和依赖 Worker 的导出不属于当前默认预览策略的支持范围。
 
-验证结果见 [创作安全验收记录](evidence/creator-security-validation.md)。
+使用 `core/scripts/verify_creator_security.mjs` 复验。每次运行的截图和检查结果保存在本机 `.validation/security-browser-<时间戳>/`。

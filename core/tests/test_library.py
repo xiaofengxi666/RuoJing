@@ -33,11 +33,14 @@ def test_library_crud_version_conflicts_and_restart(tmp_path, monkeypatch):
         assert len(builtins) == 9 and all(item['builtin'] for item in builtins)
         on_demand = {'steam-release', 'taptap-release', 'minigame-release'}
         assert all(item['activation'] == ('on_demand' if item['id'] in on_demand else 'always') for item in builtins)
-        assert all(item['version'] == (4 if item['id'] == 'game-art' else 1 if item['id'] in on_demand else 3) for item in builtins)
+        versions = {'game-art': 4, 'minigame-release': 2, 'steam-release': 1, 'taptap-release': 1}
+        assert all(item['version'] == versions.get(item['id'], 3) for item in builtins)
         assert http.patch('/api/skills/web-game', json={'enabled': False}).json()['enabled'] is False
-        body = dict(name='项目测试方法', description='专属检查流程', instructions='先检查存档重开', roles=['qa'], engines=['web'])
+        from ruojing.capabilities import ENGINE_IDS
+        body = dict(name='项目测试方法', description='专属检查流程', instructions='先检查存档重开', roles=['qa'], engines=sorted(ENGINE_IDS))
         item = http.post('/api/skills', json=body).json()
         assert item['version'] == 1 and not item['builtin']
+        assert item['engines'] == sorted(ENGINE_IDS)
         changed = http.put(f"/api/skills/{item['id']}", json={**body, 'instructions': '检查键盘', 'expected_version': 1}).json()
         assert changed['version'] == 2
         assert http.put(f"/api/skills/{item['id']}", json={**body, 'expected_version': 1}).status_code == 409
@@ -386,13 +389,14 @@ def test_invalid_explicit_skill_selection_does_not_start_a_run(tmp_path, monkeyp
         assert http.get(f"/api/projects/{project['id']}/runs").json() == []
 
 
-def test_explicit_skills_use_the_actual_engine_adapted_expert(services):
+@pytest.mark.parametrize('source_role', ['godot_engineer', 'dsl_engineer', 'engine_engineer'])
+def test_explicit_skills_use_the_actual_engine_adapted_expert(services, source_role):
     svc = services(lambda messages, tools: reply('已完成'))
     project = svc.storage.create_project('网页项目', 'web', '2d')
 
     async def main():
         team = Team(svc)
-        run = team.start(project['id'], '制作网页游戏', 'expert', 'godot_engineer', skill_ids=['web-game'])
+        run = team.start(project['id'], '制作网页游戏', 'expert', source_role, skill_ids=['web-game'])
         await team.active[run['id']]
         return run
 

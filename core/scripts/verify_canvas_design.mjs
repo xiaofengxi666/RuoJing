@@ -360,7 +360,7 @@ try {
     )
     await send('Input.insertText', { text: instruction })
     await evaluate(
-      "[...document.querySelectorAll('.cv-side button')].find(b=>b.textContent.trim()==='生成修改建议').click()"
+      "[...document.querySelectorAll('.cv-assistant-pane button')].find(b=>b.textContent.trim()==='生成修改建议').click()"
     )
     await waitFor(
       "!!document.querySelector('.cv-proposal ins') || !!document.querySelector('.cv-ai-failures')",

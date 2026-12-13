@@ -20,6 +20,7 @@ from ruojing.app import app
 from ruojing.canvas_generation import CanvasGenerationJobs
 from ruojing.canvas_workflows import CanvasWorkflows
 from ruojing.llm import ChatResult
+from ruojing.onboarding import OnboardingState
 from ruojing.runtime.team import Team
 from ruojing.security import Access
 from ruojing.services import Services
@@ -57,6 +58,8 @@ async def lifespan(application):
     svc = Services.create(root, model=model)
     team = Team(svc)
     application.state.services = svc
+    application.state.onboarding = OnboardingState(svc.settings)
+    application.state.onboarding.complete()
     application.state.team = team
     application.state.gateway = team.gateway
     application.state.always_on = AlwaysOn(svc, team.gateway)

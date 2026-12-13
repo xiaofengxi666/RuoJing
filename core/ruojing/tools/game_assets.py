@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..game_production import production_results
+from ..production_contract import ProductionContract
 from ..project_assets import MediaKind, ReuseProjectAsset, copy_project_asset, search_project_assets
 from ..providers.game_audio import GameAudioError, GameAudioInput
 from ..runtime.tools import ToolContext, ToolFailure, ToolOutput, registry
@@ -20,6 +21,32 @@ CATALOG = Path(__file__).resolve().parents[1] / "game_assets"
 
 def catalog():
     return json.loads((CATALOG / "catalog.json").read_text("utf-8"))
+
+
+@registry.register("save_production_contract", "一次校验并保存完整或分批的 Web 游戏设计、调参、素材清单与英文画风。已有文件先 read_file。", ProductionContract)
+async def save_production_contract(ctx: ToolContext, args: ProductionContract):
+    if ctx.project["engine"] != "web":
+        raise ToolFailure("制作契约适用于 Web 工程")
+    store, pid = ctx.services.storage, ctx.project_id
+    versions = _file_versions(ctx)
+    with store._lock:
+        documents, receipt = args.documents(store.game_dir(pid), ctx.state.get("game_production"))
+        writes, digests, changed = [], {}, []
+        for path, data in documents.items():
+            key = store.game_file_key(pid, path)
+            digests[key] = content_revision(data)
+            try:
+                current, _ = store.game_file_digest(pid, path)
+            except FileNotFoundError:
+                current = None
+            if current != digests[key]:
+                changed.append(path)
+            writes.append((path, data, versions.get(key)))
+        store.write_game_files(pid, writes, allow_identical=True)
+        versions.update(digests)
+    for path in changed:
+        ctx.emit("file.changed", {"path": path, "size": len(documents[path])})
+    return dict(files=list(documents), changed=changed, **receipt)
 
 
 class SearchAssets(BaseModel):

@@ -25,6 +25,17 @@
 .project-memory > div { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 8px; }
 .project-memory .memory-merged { display: block; color: var(--text-dim); margin-top: 4px; }
 .project-memory .memory-stale { display: block; color: var(--warn); margin-top: 4px; }
+.rule-origin { display: block; margin-top: 5px; color: var(--text-dim); }
+.rule-queue { margin-block: 16px; }
+.rule-proposal { margin-block: 12px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; }
+.rule-proposal small, .rule-track small { display: block; margin-block: 4px; color: var(--text-dim); line-height: 1.6; }
+.rule-proposal p { margin-block: 6px; white-space: pre-wrap; }
+.rule-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-block: 10px; }
+.rule-comparison > div { padding: 8px 12px; border-radius: 8px; background: var(--surface-2); }
+.rule-comparison > div + div { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.rule-proposal textarea { display: block; width: 100%; box-sizing: border-box; min-height: 74px; margin-block: 8px; }
+.project-memory .rule-track { flex: 1 0 100%; min-width: 0; box-sizing: border-box; margin-top: 0; gap: 6px; }
+.rule-track .workspace-actions { margin-top: 4px; }
 .memory-dream { margin: 12px 0; padding: 12px 14px; border: 1px dashed var(--border, #ddd); border-radius: 10px; }
 .memory-dream .workspace-actions { margin-top: 0; }
 .memory-dream small { color: var(--text-dim); line-height: 1.6; }
@@ -32,6 +43,7 @@
 .memory-dream details summary { font-weight: 400; }
 .memory-dream details button { margin-top: 6px; }
 @media (max-width: 760px) {
+  .rule-comparison { grid-template-columns: minmax(0, 1fr); }
   .history-panel { padding: 12px; }
   .history-layout { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .version-list { max-height: 300px; }

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "parameters": [
+    {"id":"ride_ms","name":"列车行驶时长","value":260,"min":100,"max":400,"step":20},
+    {"id":"stamp_ms","name":"收件反馈时长","value":200,"min":100,"max":400,"step":20},
+    {"id":"lift_px","name":"收件反馈位移","value":5,"min":2,"max":8,"step":1},
+    {"id":"cargo_px","name":"邮袋数字大小","value":20,"min":18,"max":24,"step":1}
+  ]
+}

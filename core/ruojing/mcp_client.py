@@ -119,7 +119,11 @@ async def peer(config):
     else:
         headers = {**config["headers"], "Accept": "application/json, text/event-stream"}
         loopback = urlsplit(config["url"]).hostname in {"127.0.0.1", "localhost", "::1"}
-        async with httpx.AsyncClient(timeout=30, follow_redirects=False, trust_env=not loopback) as client:
+        from .process_env import managed_proxy_env
+        proxy = None if loopback else (managed_proxy_env.get() or {}).get("HTTPS_PROXY")
+        async with httpx.AsyncClient(timeout=30, follow_redirects=False,
+                                     trust_env=not loopback and proxy is None,
+                                     proxy=proxy) as client:
             async def send(message):
                 def received(item):
                     result = checked(item)

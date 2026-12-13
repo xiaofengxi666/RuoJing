@@ -39,6 +39,7 @@ type Payloads = {
   'knowledge.read': KnowledgeRead
   log: { level?: string; message?: string }
   'mcp.app': NonNullable<Run['mcp_apps']>[number]
+  'permission.live': { cards: NonNullable<Run['live_permissions']> }
   'peer_review.report': { passed?: boolean; summary?: string }
   'plan.created': Plan
   'plan.decided': { action?: 'approve' | 'revise'; feedback?: string }
@@ -48,6 +49,7 @@ type Payloads = {
   'project.restored': object
   'project.updated': { project: Project }
   'project.version': { kind?: string; run_status?: RunStatus }
+  'wechat.preview.updated': object
   'run.budget': TokenBudget & { action?: string; stage_id?: string; message?: string; usage?: Run['usage'] }
   'run.cost': Pick<Run, 'cost_summary'>
   'run.phase': Pick<Run, 'phase'>
@@ -82,11 +84,11 @@ const eventTypes = {
   'agent.recovery': true, 'agent.resumed': true, 'agent.retry': true, 'agent.steered': true, 'agent.waiting': true,
   'acceptance.updated': true, 'asset.created': true, 'decisions.recalled': true, 'file.changed': true, 'file.updated': true,
   'harness.hook': true, 'job.background': true, 'job.delivered': true, 'knowledge.read': true, log: true,
-  'mcp.app': true, 'peer_review.report': true, 'plan.created': true, 'plan.decided': true, 'plan.proposed': true,
+  'permission.live': true, 'mcp.app': true, 'peer_review.report': true, 'plan.created': true, 'plan.decided': true, 'plan.proposed': true,
   'producer.handoff_review': true, 'project.baselines': true, 'project.restored': true, 'project.updated': true,
   'project.version': true, 'run.budget': true, 'run.cost': true, 'run.phase': true, 'run.routing': true,
   'run.status': true, 'run.steering': true, 'skill.loaded': true, 'subagent.status': true, 'task.execution_plan': true, 'task.status': true,
-  'team.note': true, 'tool.completed': true, 'tool.progress': true, 'tool.started': true,
+  'team.note': true, 'tool.completed': true, 'tool.progress': true, 'tool.started': true, 'wechat.preview.updated': true,
 } satisfies Record<keyof Payloads, true>
 
 export function decodeRuoEvent(raw: unknown): RuoEvent | null {

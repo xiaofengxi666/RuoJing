@@ -129,6 +129,8 @@ rmSync(target, { recursive: true, force: true })
 mkdirSync(target, { recursive: true })
 for (const name of ['LICENSE', 'NOTICE']) copyFileSync(path.join(root, name), path.join(target, name))
 const sections = [section('前端界面（web/dist）', webPackages()),
+  section('试玩画面标注', [{ name: 'modern-screenshot', version: '4.6.6', license: 'MIT',
+    files: [path.join(root, 'core', 'ruojing', 'preview_assets', 'modern-screenshot-LICENSE.txt')] }]),
   section('游戏 DSL 编译器（dsl/dist/rjc.mjs）', dslCompilerPackages()),
   section('内置 Python 运行时与 core 依赖', pythonPackages()),
   section('内置游戏开发技能包', skillPackages()),

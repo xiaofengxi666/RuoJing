@@ -1,9 +1,0 @@
-{
-  "checks": [
-    "default directory saves through the settings UI",
-    "mobile creation uses the default folder and shows the actual source path",
-    "a project can override the default without changing global settings",
-    "opening and removing an existing project leaves its source intact"
-  ],
-  "passed": true
-}

@@ -124,6 +124,44 @@ def test_skill_and_team_capability_validation_crud_and_export(tmp_path, monkeypa
         assert "secret-image-key" not in skill_md
 
 
+def test_skill_recipient_preflight_matches_submission_without_generation_bindings(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch) as http:
+        svc = http.app.state.services
+        pid = svc.storage.create_project('技能接手人', 'web', '2d')['id']
+        run_url = f'/api/projects/{pid}/runs'
+        preview_url = '/api/capabilities/creation'
+        for selection in [dict(expert_roles=['web_engineer', 'qa'], skill_ids=['game-art']),
+                          dict(production_route='html', skill_ids=['game-modeling']),
+                          dict(workflow='direct', skill_ids=['game-art'])]:
+            preview = http.post(preview_url, json=dict(project_id=pid, engine='web', **selection))
+            assert preview.status_code == 422 and '没有适用的专家' in preview.text
+            launch = http.post(run_url, json=dict(prompt='调整界面', mode='team', **selection))
+            assert launch.status_code == 400 and '没有适用的专家' in launch.text
+        assert http.get(run_url).json() == []
+        for scope in [dict(mode='agent'), dict(mode='expert', role='artist'), dict(mode='auto', expert_roles=['designer'])]:
+            response = http.post(preview_url, json=dict(project_id=pid, engine='web', skill_ids=['game-art'], **scope))
+            assert response.status_code == 200 and response.json() == []
+        direct = dict(engine='web', workflow='direct', skill_ids=['game-qa'])
+        for reviewer in ['qa', 'playtester']:
+            assert http.post(preview_url, json={**direct, 'expert_roles': ['web_engineer', reviewer]}).status_code == 200
+        assert http.post(preview_url, json={**direct, 'expert_roles': ['web_engineer']}).status_code == 422
+        engine_only = dict(engine='godot', workflow='default', production_route='engine')
+        assert http.post(preview_url, json=dict(**engine_only, skill_ids=['game-art'])).status_code == 422
+        assert http.post(preview_url, json=dict(**engine_only, skill_ids=['game-qa'])).status_code == 200
+
+
+def test_skill_budget_is_shared_by_one_agent_but_separate_across_experts(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch) as http:
+        ids = [http.post('/api/skills', json=dict(name=role, description='独立岗位方法', instructions='好' * 8000,
+                                                  roles=[role])).json()['id']
+               for role in ['artist', 'modeler', 'designer', 'web_engineer']]
+        preview = dict(engine='web', skill_ids=ids)
+        url = '/api/capabilities/creation'
+        assert http.post(url, json=dict(mode='team', **preview)).status_code == 200
+        result = http.post(url, json=dict(mode='agent', **preview))
+        assert result.status_code == 422 and '24000' in result.text
+
+
 def test_creation_preflight_and_submission_respect_experts_route_and_generation_choices(tmp_path, monkeypatch):
     with client(tmp_path, monkeypatch) as http:
         svc = http.app.state.services

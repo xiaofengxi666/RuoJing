@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { MapPin, Search, TriangleAlert } from 'lucide-react'
+import { dialogueTemplateName } from '../../canvas-dialogue'
 import type { CanvasNode, CanvasQuest, CanvasQuestStatus } from '../../types'
 import {
   linkQuest,
@@ -23,6 +24,7 @@ export default function QuestDesign({
   add,
   mutate,
   assist,
+  addDialogue,
   initialId,
   openPlace
 }: {
@@ -31,6 +33,7 @@ export default function QuestDesign({
   add: (lane: CanvasQuest['lane']) => CanvasNode
   mutate: DesignEditor
   assist: (id: string) => void
+  addDialogue: () => void
   openPlace: (id: string) => void
 }) {
   const quests = doc.nodes.filter((n): n is Rule => n.type === 'rule' && !!n.data.quest)
@@ -79,8 +82,8 @@ export default function QuestDesign({
   const ownIssues = node ? issues.filter((i) => i.id === node.id) : []
   return (
     <div className="design-quests">
-      {!!quests.length && (
-        <div className="design-toolbar">
+      <div className="design-toolbar">
+        {!!quests.length && <>
           <label className="design-search"><Search size={15} /><input value={query} onChange={e => setQuery(e.target.value)}
             aria-label="搜索任务或地点" placeholder="搜索任务、条件或地点" /></label>
           <select aria-label="筛选制作进度" value={filterStatus} onChange={e => setFilterStatus(e.target.value)}>
@@ -90,8 +93,9 @@ export default function QuestDesign({
           <button className="btn" aria-pressed={onlyIssues} onClick={() => setOnlyIssues(!onlyIssues)}>
             <TriangleAlert size={14} />待完善 · {flagged.size}
           </button>
-        </div>
-      )}
+        </>}
+        <button className="btn" onClick={addDialogue}>添加{dialogueTemplateName}</button>
+      </div>
       {searching && <section className="design-quest-results" aria-label="任务查找结果">
         <span role="status">{matches.length ? '匹配 ' + matches.length + ' 个任务' : '没有匹配的任务'}</span>
         {matches.map(q => <button className="cv-quest-chip" key={q.id} aria-pressed={q.id === node?.id}

@@ -6,16 +6,19 @@ import tempfile
 import threading
 import time
 import uuid
+from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from . import config
-from .engines import Engine, create_engines
+from .engines import BuildResult, Engine, create_engines
 from .events import EventBus, now
 from .llm import ChatModel, OpenAICompatible, image_part, parse_json
 from .model_policy import select_model
 from .library import Library
 from .modeling import gltf
+from .modeling.gait import WalkSettings
 from .modeling.clip_merge import merge_clips
 from .modeling.blender import Blender
 from .modeling.blender_gui import BlenderGUI
@@ -25,6 +28,7 @@ from .providers import model3d as model3d_providers
 from .providers import game_audio, task_receipts, tts, video as video_providers
 from .runtime.roles import Role, load_roles
 from .runtime.harness import HarnessSnapshot
+from .runtime.egress_scope import LivePermissions, managed_egress
 from .runtime.tools import Lanes
 from .preview import PreviewServer
 from .native_play import NativePlay
@@ -32,7 +36,7 @@ from .payments.community import CommunityPayments
 from .storage import Storage, _atomic_write, content_revision, safe_join
 from .operations import ObservedModel, OperationMonitor
 
-CRITIQUE_PROMPT = """你是游戏美术质检。下面是同一个 3D 资产的四张检查视图（正视、侧视、俯视、透视）。
+CRITIQUE_PROMPT = """你是游戏美术质检。下面是同一个 3D 资产的{views}。
 资产意图：{intent}
 请评估：轮廓辨识度、比例、结构是否合理（悬空/穿插/缺件）、材质颜色是否符合意图、是否适合作为游戏资产。
 只输出 JSON：{{"score": 0~1, "decision": "accept"|"revise", "issues": [{{"severity": "high"|"medium"|"low", "detail": "...", "fix": "具体修改建议（引用零件 id）"}}], "summary": "一句话"}}"""
@@ -70,6 +74,8 @@ class Services:
     console: dict[str, list] = field(default_factory=dict)  # web game runtime errors per project
     operations: OperationMonitor = field(default_factory=OperationMonitor)
     mcp_app_requests: dict = field(default_factory=dict, init=False, repr=False)
+    live_permissions: LivePermissions = field(default_factory=LivePermissions, init=False, repr=False)
+    egress_proxy: Any = field(default=None, init=False, repr=False)
     # Isolated evaluations pin their configuration for the whole experiment.
     # Ordinary services continue loading the selected bundle at submission time.
     harness_snapshot: HarnessSnapshot | None = field(default=None, repr=False)
@@ -117,8 +123,25 @@ class Services:
         self.development = Development(self)
         from .modeling.scene_observer import SceneObserver
         self.scene_observer = SceneObserver(self)
+        self.egress_proxy = self._init_egress_proxy()
+
+    def _init_egress_proxy(self):
+        domains = os.environ.get("RUOJING_EGRESS_PROXY_DOMAINS", "").strip()
+        if not domains:
+            return None
+        from .egress_proxy import EgressProxy, WebsitePolicy
+        denied = os.environ.get("RUOJING_EGRESS_PROXY_DENY", "").strip()
+        return EgressProxy(WebsitePolicy.from_csv(domains, denied))
+
+    async def ensure_egress_proxy(self):
+        if self.egress_proxy is None:
+            return None
+        await self.egress_proxy.start()
+        return self.egress_proxy
 
     def redact(self, text: str) -> str:
+        if self.egress_proxy is not None:
+            text = self.egress_proxy.redact(text)
         return self.library.redact(self.settings.redact(text))
 
     def context_snapshot(self, project, prompt, skill_ids=None, **kwargs):
@@ -181,6 +204,22 @@ class Services:
         settings = config.Settings(root / "settings.json")
         return cls(settings=settings, storage=Storage(root), bus=EventBus(),
                    model=model or OpenAICompatible(lambda: settings.section("llm")), harness_snapshot=harness_snapshot)
+
+    async def close_runtime(self, team, *, close_model=True):
+        """Release host resources in reverse dependency order, even if one closer fails."""
+        async with AsyncExitStack() as cleanup:
+            if self.egress_proxy is not None:
+                cleanup.push_async_callback(self.egress_proxy.close)
+            cleanup.push_async_callback(asyncio.to_thread, self.blender_gui.backend.close)
+            cleanup.push_async_callback(asyncio.to_thread, self.preview.close)
+            if close_model and (close := getattr(self.model, "aclose", None)):
+                cleanup.push_async_callback(close)
+            cleanup.push_async_callback(self.scene_observer.close)
+            if team is not None:
+                cleanup.push_async_callback(team.shutdown)
+            cleanup.push_async_callback(self.development.shutdown)
+            cleanup.push_async_callback(self.skilldev.shutdown)
+            cleanup.push_async_callback(self.library.sources.close)
 
     def engine_for(self, project: dict) -> Engine:
         return self.engines[project["engine"]]
@@ -288,7 +327,8 @@ class Services:
             return asset
 
     async def generate_video(self, pid: str, prompt: str, *, size: str = "1280x720", seconds: int = 5,
-                             image_asset_id: str | None = None, provider: str | None = None, name: str = "") -> dict:
+                             image_asset_id: str | None = None, provider: str | None = None, name: str = "",
+                             reference_url: str | None = None) -> dict:
         with task_receipts.tracking(), task_receipts.guard():
             from .generation_results import committed_results
             selected = task_receipts.recovery_provider(f"video.{provider}" if provider else None, kind="video")
@@ -303,7 +343,10 @@ class Services:
                 if asset["kind"] != "image":
                     raise video_providers.VideoError("视频首帧参考资产必须是图片", error_code="INVALID_INPUT")
                 image_path = self.storage.asset_path(pid, asset)
-            with self.operations.track(source, "image_to_video" if image_path else "text_to_video", cfg,
+            reference = {"reference_url": reference_url} if reference_url else {}
+            if reference and provider_id != "pixverse":
+                raise video_providers.VideoError("公网首帧链接适用于 PixVerse 视频", error_code="INVALID_INPUT")
+            with self.operations.track(source, "image_to_video" if image_path or reference else "text_to_video", cfg,
                                        remote=True, project_id=pid) as observation, task_receipts.guard():
                 if not video_providers.configured(cfg):
                     raise video_providers.VideoError(
@@ -311,7 +354,7 @@ class Services:
                         error_code="NOT_CONFIGURED",
                     )
                 receipt = video_providers.generation_receipt(cfg, prompt, size=size, seconds=seconds,
-                                                             image=image_path, provider=provider_id)
+                                                             image=image_path, provider=provider_id, **reference)
                 previous = committed_results(self.storage, pid, "video", source, receipt)
                 if previous:
                     observation["artifacts"].append(previous[0]["id"])
@@ -319,7 +362,7 @@ class Services:
                 async with self.lanes.use("video"):
                     observation["invoked"] = True
                     content, suffix, task_id = await video_providers.generate(
-                        cfg, prompt, size=size, seconds=seconds, image=image_path, provider=provider_id)
+                        cfg, prompt, size=size, seconds=seconds, image=image_path, provider=provider_id, **reference)
                     observation["connected"] = True
                 path = self.storage.new_asset_path(pid, "video", suffix, name or "video")
                 _atomic_write(path, content)
@@ -353,7 +396,7 @@ class Services:
         reference, reference_meta = None, {}
         if reference_asset_id:
             if not backend.supports_reference:
-                raise image_providers.ImageError("所选图片服务未接入参考图编辑，请配置可灵 AI 或支持 Images edits 的服务。",
+                raise image_providers.ImageError("所选图片服务不支持参考图编辑，请选择千问图片、可灵 AI 或支持图片编辑的 OpenAI 兼容服务。",
                                                  error_code="UNSUPPORTED_OPERATION")
             asset = self.storage.get_asset(pid, reference_asset_id)
             if asset["kind"] != "image":
@@ -513,6 +556,8 @@ class Services:
                    if cls.rig_types and cls(self.settings.get(f"model3d.{provider_id}", {})).configured()]
         rig = (f"可用（{'、'.join(riggers)}；按次计费，人形约 20–90 credits/角色）" if riggers
                else "不可用：未配置 Tripo 或 Meshy")
+        if self.blender.executable():
+            rig += "。四足站姿 GLB 可显式选 blender，本机生成 walk，需要声明原始正面轴"
         sprites = ("可用（Blender）" if self.blender.executable() else "可用（本机浏览器 / three.js）"
                    if self.engines["web"].browser() else "不可用：请配置 Blender 或 Edge / Chrome")
         return ("# 角色动画管线\n"
@@ -531,7 +576,8 @@ class Services:
         raise model3d_providers.Model3DError("自动绑骨需要先配置 Tripo 或 Meshy（设置 → 3D 生成）")
 
     async def rig_and_animate(self, pid: str, asset_id: str, *, motions: list[str], rig_type: str | None = None,
-                              provider: str | None = None, height: float = 1.7, name: str = "") -> dict:
+                              provider: str | None = None, height: float = 1.7, name: str = "",
+                              walk_settings: WalkSettings | None = None) -> dict:
         """服务商绑骨并套用标准动作，合并同骨架剪辑，验收通过后入库。"""
         asset = self.storage.get_asset(pid, asset_id)
         if asset["kind"] != "model":
@@ -539,10 +585,44 @@ class Services:
         if asset["meta"].get("clips"):
             raise ValueError(f"该模型已经带动画；要换动作请对原始模型 {asset['meta'].get('parent_asset_id')} 重新绑骨")
         provider_id = provider or self._rig_provider(asset, rig_type)
+        if provider_id == "blender":
+            if rig_type not in (None, "quadruped") or "walk" not in motions or not walk_settings:
+                raise ValueError("Blender 四足步态需要 quadruped、walk 以及 walk_settings.forward_axis")
+            return await self._local_walk(pid, asset, motions, walk_settings, name)
+        if walk_settings is not None:
+            raise ValueError("walk_settings 仅适用于本地 Blender 四足步态")
         with self.operations.track(f"model3d.{provider_id}", "animate", self.settings.get(f"model3d.{provider_id}"),
                                    remote=True, project_id=pid) as observation:
             return await self._animate(pid, asset_id, asset=asset, provider_id=provider_id, motions=motions,
                                        rig_type=rig_type, height=height, name=name, observation=observation)
+
+    async def _local_walk(self, pid, asset, motions, settings, name):
+        source = self.storage.asset_path(pid, asset)
+        if source.suffix.lower() != ".glb":
+            raise ValueError("本地四足步态需要静态 GLB")
+        with tempfile.TemporaryDirectory(prefix="rj-gait-") as folder:
+            # Fit and verify the same immutable input even if the source is replaced concurrently.
+            snapshot, output = Path(folder) / "source.glb", Path(folder) / "walk.glb"
+            data = source.read_bytes()
+            snapshot.write_bytes(data)
+            async with self.lanes.use("blender"):
+                evidence = await self.blender.call("quadruped_walk", path=str(snapshot), out_glb=str(output),
+                                                   **settings.model_dump())
+            animated = output.read_bytes()
+        report = gltf.rig_report(animated)
+        if not report["skinned"] or not any(c["name"] == "walk" and c["duration"] > 0 for c in report["clips"]):
+            raise ValueError("本地四足 GLB 缺少蒙皮或有效的 walk 剪辑")
+        meta = {**report, **evidence, "parent_asset_id": asset["id"], "source_sha256": content_revision(data),
+                "rig_type": "quadruped", "rig_input": "local", "walk_settings": settings.model_dump(),
+                "unsupported_motions": [m for m in motions if m != "walk"], "credits": 0}
+        out = self.storage.new_asset_path(pid, "model", ".glb", name or "quadruped_walk")
+        _atomic_write(out, animated)
+        try:
+            return self.storage.add_asset(pid, "model", out, name=name or f"{asset['name']}（四足步行）",
+                                          source="blender", prompt=asset.get("prompt", ""), meta=meta)
+        except Exception:
+            out.unlink(missing_ok=True)
+            raise
 
     async def _animate(self, pid, asset_id, *, asset, provider_id, motions, rig_type, height, name, observation):
         backend = model3d_providers.create(provider_id, self.settings)
@@ -680,7 +760,7 @@ class Services:
         return dict(path=path.relative_to(self.storage.project_dir(pid)).as_posix(),
                     url=self.storage.url(pid, path), errors=len(report["errors"]))
 
-    async def _visual_critique(self, pid, asset, prompt, views, *, chat=None, reference_asset_id="", source_hash=None, render_manifest=None, reference_view="unspecified", review_context=None):
+    async def _visual_critique(self, pid, asset, prompt, views, *, chat=None, reference_asset_id="", source_hash=None, render_manifest=None, reference_view="unspecified", review_context=None, check_orientation=False):
         from .visual import image_source, snapshot_image
         from .visual_context import visual_context, visual_context_prompt
         if review_context is None:
@@ -716,29 +796,46 @@ class Services:
         if verdict.get("decision") not in {"accept", "revise"} or not isinstance(verdict.get("issues", []), list):
             raise ValueError("视觉评审结果格式无效")
         verdict.setdefault("issues", [])
+        if check_orientation:
+            if ("forward_axis" not in verdict or verdict["forward_axis"] not in ("+X", "-X", "+Z", "-Z", None)
+                    or not isinstance(verdict.get("facing_evidence"), str) or not verdict["facing_evidence"].strip()):
+                raise ValueError("朝向评审需要可见依据，以及有效的水平正面轴或 null")
         verdict["evidence"] = evidence
         report = directory / "report.json"
         evidence["report_url"] = f"/files/{pid}/{report.relative_to(self.storage.project_dir(pid)).as_posix()}"
         _atomic_write(report, json.dumps(verdict, ensure_ascii=False, indent=2).encode())
+        if check_orientation:
+            self.storage.update_asset_meta(pid, asset["id"], {"orientation_review": {
+                "sha256": evidence["asset_sha256"], "forward_axis": verdict["forward_axis"], "report_url": evidence["report_url"]}})
         if chat:
             verdict["_usage"] = reply.usage
         return verdict
 
-    async def critique_model(self, pid: str, asset_id: str, intent: str, *, chat=None, reference_asset_id="", reference_view="unspecified", review_context=None) -> dict:
+    async def critique_model(self, pid: str, asset_id: str, intent: str, *, chat=None, reference_asset_id="", reference_view="unspecified", review_context=None, check_orientation=False) -> dict:
         asset = self.storage.get_asset(pid, asset_id)
         glb = self.storage.asset_path(pid, asset)
         source_hash = content_revision(glb.read_bytes())
         out_dir = self.storage.project_dir(pid) / "runtime/visual" / ("model_" + uuid.uuid4().hex)
-        rendered = await self._model_render("views", path=str(glb), out_dir=str(out_dir), px=768)
-        views = [out_dir / f"{name}.png" for name in ("front", "side", "top", "perspective")]
-        if not all(v.is_file() for v in views):
-            raise ValueError("渲染器未生成完整的四张检查视图")
-        return await self._visual_critique(pid, asset, CRITIQUE_PROMPT.format(intent=intent),
-            list(zip(views, ("正视", "侧视", "俯视", "透视"))), chat=chat,
+        labels = {"front": "正视", "side": "侧视", "top": "俯视", "perspective": "透视"}
+        prompt = CRITIQUE_PROMPT.format(intent=intent, views="四张检查视图（正视、侧视、俯视、透视）")
+        if check_orientation:
+            labels = {"front": "相机位于 glTF +Z", "back": "相机位于 glTF -Z",
+                      "side": "相机位于 glTF +X", "left": "相机位于 glTF -X", "top": "俯视", "perspective": "透视"}
+            prompt = CRITIQUE_PROMPT.format(intent=intent, views="四张水平轴视图、俯视图和透视图")
+            prompt += ("\n结合相对视角，按脸、车头等可见结构判定哪个轴朝向模型正面。"
+                       "在 JSON 中补充 forward_axis（+X、-X、+Z、-Z 之一；模糊、对称或无正面时为 null）"
+                       "和 facing_evidence（指出具体视图与可见依据）。相机标签仅指拍摄方向。")
+        rendered = await self._model_render("views", path=str(glb), out_dir=str(out_dir), px=768,
+                                            names=list(labels) if check_orientation else None)
+        views = [(out_dir / f"{name}.png", label) for name, label in labels.items()]
+        if not all(path.is_file() for path, _ in views):
+            raise ValueError("渲染器未生成完整的模型检查视图")
+        return await self._visual_critique(pid, asset, prompt, views, chat=chat, check_orientation=check_orientation,
             reference_asset_id=reference_asset_id, source_hash=source_hash, render_manifest=(rendered or {}).get("render_manifest"), reference_view=reference_view, review_context=review_context)
 
     async def critique_animation(self, pid: str, asset_id: str, intent: str, *, chat=None, reference_asset_id="", review_context=None) -> dict:
         """动画视觉评审：精灵图直接用；带动画的模型先渲染一张斜 45° 的临时精灵图。都铺灰底画格线后交给视觉模型。"""
+        from .modeling.web_capture import motion_review_hints
         asset = self.storage.get_asset(pid, asset_id)
         source_hash = content_revision(self.storage.asset_path(pid, asset).read_bytes())
         with tempfile.TemporaryDirectory() as tmp:
@@ -761,6 +858,8 @@ class Services:
             rows = "\n".join(f"- 第 {a['row'] + 1} 行 {a['name']}：{a['frames']} 帧，时长 {a['duration']} 秒，"
                              f"loop={str(a['loop']).lower()}" for a in sheet["animations"])
             prompt = ANIMATION_PROMPT.format(view=sheet["view"], intent=intent, rows=rows)
+            if hints := motion_review_hints(sheet):
+                prompt += "\n" + hints
             verdict = await self._visual_critique(pid, asset, prompt, [(contact, "动作总览")],
                 chat=chat, reference_asset_id=reference_asset_id, source_hash=source_hash, review_context=review_context,
                 render_manifest=sheet.get("render_manifest"))
@@ -810,6 +909,10 @@ class Services:
                     frozen_web_revision: str | None = None) -> dict:
         if action not in {"detect", "open", "validate", "run", "export"}:
             raise ValueError("未知引擎操作")
+        project = self.storage.get_project(pid)
+        if action == "export" and target == "preview" and project["engine"] != "wechat":
+            return BuildResult(False, action, "请先构建微信小游戏产物，再以微信工程打开含 project.config.json 的产物目录并导出预览。",
+                               target=target, error_code="UNSUPPORTED_TARGET").public()
         from .asset_lineage import require_current_imports
         if action in {"validate", "run", "export"}:
             await self.scene_observer.refresh_imports(pid)
@@ -817,11 +920,11 @@ class Services:
         if action == "export":
             from .asset_delivery import require_passed
             require_passed(self.storage, pid)
-        project = self.storage.get_project(pid)
         with self.operations.track(f"engine.{project['engine']}", action, self.settings.section("engines"),
                                    project_id=pid, target=target) as observation:
-            result = await self._build(pid, action, target, base_url, before_execute=before_execute, observation=observation,
-                                       frozen_web_revision=frozen_web_revision)
+            async with managed_egress(self, f"engine_{action}"):
+                result = await self._build(pid, action, target, base_url, before_execute=before_execute,
+                                           observation=observation, frozen_web_revision=frozen_web_revision)
             if action in {"validate", "run", "export"}:
                 await self.scene_observer.refresh_imports(pid)
                 require_current_imports(self.storage, pid)
@@ -863,12 +966,38 @@ class Services:
                 result.target = "web"
                 assert_revision(self.storage, pid, frozen_web_revision)
             elif isinstance(engine, LocalToolchain):
+                from . import wechat_review
+                check_wechat = project["engine"] == "wechat" and (action == "run" or action == "export" and target == "preview")
+                revision = wechat_review.review_revision(self.storage, pid) if check_wechat else None
                 result = await engine.execute(action, game_dir, target)
+                if revision and result.details.get("compile_type") == "game":
+                    if result.ok and result.target == "preview":
+                        try:
+                            result.details["wechat_preview"] = wechat_review.record_preview(self.storage, pid, revision, result)
+                            self.bus.publish("wechat.preview.updated", pid, {})
+                        except (ValueError, OSError) as error:
+                            result = BuildResult(False, action, str(error), target=target, error_code="PREVIEW_UNCONFIRMED")
+                    elif result.error_code == "DEVICE_REVIEW_REQUIRED":
+                        result = wechat_review.device_run(self.storage, pid, revision, result)
             elif action in {"detect", "open"}:
-                from .engines.base import BuildResult
                 result = BuildResult(False, action, "该引擎尚未实现此操作。", error_code="UNSUPPORTED_OPERATION")
             elif action == "validate":
-                result = await engine.validate(game_dir)
+                from .engines.godot import reviewed_forward_axes
+                native_delivery = project["engine"] == "godot" and (game_dir / "MODEL_DELIVERY.json").is_file()
+                checked_revision = self.storage.game_revision(pid) if native_delivery else None
+                axes = reviewed_forward_axes(self.storage.list_assets(pid)) if project["engine"] == "godot" else {}
+                options = {"reviewed_axes": axes} if axes else {}
+                result = await engine.validate(game_dir, **options)
+                if checked_revision is not None:
+                    from .asset_delivery import record_runtime
+                    # A clean Godot import can add source sidecars. Bind evidence only
+                    # to a revision that remained stable for a complete validation.
+                    after = self.storage.game_revision(pid)
+                    if result.ok and after != checked_revision:
+                        checked_revision = after
+                        result = await engine.validate(game_dir, **options)
+                    record_runtime(self.storage, pid, checked_revision, dict(engine="godot", ok=result.ok,
+                        model_observations=result.details.get("model_observations", [])))
             elif action == "export":
                 result = await engine.export(game_dir, target)
             elif project["engine"] == "web":

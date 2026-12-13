@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .acceptance import AcceptanceContract, normalize_contract
 from .capabilities import BROWSER_ENGINES
 from .delivery import current_delivery
+from .game_health import GameHealthReport, game_health
 from .iteration import ensure_idle
 from .library import LibraryConflict
 from .runtime.rollout import RecoveryRequired
@@ -29,6 +30,16 @@ async def delivery(request: Request, pid: str):
         return current_delivery(request.app.state.services.storage, pid)
     except KeyError:
         raise HTTPException(404, "项目不存在") from None
+    except (ValueError, OSError) as error:
+        raise HTTPException(409, str(error)) from None
+
+
+@router.get("/game-health")
+def health(request: Request, pid: str) -> GameHealthReport:
+    try:
+        return game_health(request.app.state.services.storage, pid)
+    except KeyError:
+        raise HTTPException(404, "项目或交付记录不存在") from None
     except (ValueError, OSError) as error:
         raise HTTPException(409, str(error)) from None
 

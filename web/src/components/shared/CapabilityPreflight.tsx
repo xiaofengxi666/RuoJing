@@ -1,10 +1,10 @@
 import { useEffect, useEffectEvent, useState } from 'react'
-import { api, errMsg } from '../../api'
+import { api, ApiError, errMsg } from '../../api'
 import type { CapabilityCheck, CapabilitySettings, CreationCapabilityInput, GenerationOptions } from '../../types'
 import './capability-preflight.css'
 
 export function useCapabilityPreflight(key: string | null, load: (signal: AbortSignal) => Promise<CapabilityCheck[]>) {
-  const [received, setReceived] = useState<{ key: string; checks: CapabilityCheck[]; error?: string }>()
+  const [received, setReceived] = useState<{ key: string; checks: CapabilityCheck[]; error?: string; invalid?: boolean }>()
   const loadChecks = useEffectEvent(load)
   useEffect(() => {
     if (!key) return
@@ -13,14 +13,14 @@ export function useCapabilityPreflight(key: string | null, load: (signal: AbortS
       .then(checks => {
         if (!controller.signal.aborted) setReceived({ key, checks })
       }).catch(error => {
-        if (!controller.signal.aborted) setReceived({ key, checks: [], error: errMsg(error) })
+        if (!controller.signal.aborted) setReceived({ key, checks: [], error: errMsg(error), invalid: error instanceof ApiError && error.status === 422 })
       })
     return () => controller.abort()
   }, [key])
   const current = received?.key === key ? received : undefined
   const checks = current?.checks ?? []
   const pending = Boolean(key && !current)
-  return { checks, pending, blocked: pending || checks.some(check => check.status === 'blocked'), error: current?.error }
+  return { checks, pending, blocked: pending || !!current?.invalid || checks.some(check => check.status === 'blocked'), error: current?.error }
 }
 
 export function useCreationPreflight(input: CreationCapabilityInput | undefined) {

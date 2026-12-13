@@ -7,7 +7,10 @@ import NativePlayPanel from './NativePlayPanel'
 import PlaytestRegressionDialog from './PlaytestRegressionDialog'
 import BallSpeedPanel from './BallSpeedPanel'
 import GameTuningPanel from './GameTuningPanel'
+import PlayAnnotation from './PlayAnnotation'
+import { editablePreview } from '../../play-annotation'
 import type { Tab } from '../../ui'
+import { wechatPreviewHint } from '../../toolchains'
 import { fixRequest, MAX_ISSUES } from '../../preview-issues'
 import { usePreviewIssues } from '../../preview-frame'
 import { regressionSummary } from '../../playtest-regression'
@@ -48,10 +51,11 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
   const [recordError, setRecordError] = useState('')
   const [recordSaved, setRecordSaved] = useState('')
   const sep = visibleSrc.includes('?') ? '&' : '?'
-  const frameSrc = loadedNonce ? visibleSrc + sep + '_r=' + loadedNonce : visibleSrc
+  const supportsRegression = project.engine === 'web' || project.engine === 'dsl'
+  const previewSrc = loadedNonce ? visibleSrc + sep + '_r=' + loadedNonce : visibleSrc
+  const frameSrc = supportsRegression && !tuningPreview ? editablePreview(previewSrc) : previewSrc
   const trace = useRuntimeEntityTrace({ pid: project.id, frame, src: project.engine === 'dsl' ? frameSrc : '',
     sourceRevision, sourceSignal: latestRevision })
-  const supportsRegression = project.engine === 'web' || project.engine === 'dsl'
   const regressionLabel = regressionSummary(regression, latestRevision)
   const tuningOrigin = src ? new URL(src, window.location.href).origin : ''
   const autoStateDiff = summarizeStateDiff(recorder.initialState, recorder.finalState)
@@ -156,10 +160,11 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
             <span />
             <span />
           </div>
-          <h2>做好之后，就在这里试玩。</h2>
+          <h2>{project.engine === 'wechat' ? '微信扫码预览' : '做好之后，就在这里试玩。'}</h2>
           <p>
             {project.engine === 'web'
               ? '网页小游戏会在网页工程师完成后自动生成预览。'
+              : project.engine === 'wechat' ? wechatPreviewHint
               : project.engine === 'dsl' ? '这个 DSL 项目还没有可试玩的网页版本。'
               : '请在工程页运行或导出 Web 版本，导出后即可在这里试玩。'}
           </p>
@@ -189,6 +194,9 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
             </span>
             <span className="toolbar-hint ellipsis">{previewRevision ? `版本 ${previewRevision.slice(0, 8)}` : '准备预览'}</span>
             <span className="grow" />
+            <PlayAnnotation key={frameSrc} project={project} frame={frame} src={frameSrc} revision={previewRevision}
+              disabled={active || loading || !!tuningPreview || tuningDraft || recorder.recording || previewRevision !== latestRevision}
+              onStarted={onRefresh} />
             {(gameTuning || project.example_id === 'neon-breakout') && <button type="button" className="text-button" aria-expanded={tuningOpen}
               onClick={() => { setTuningOpen(value => !value); setTuningPreview(null) }}>
               <Settings2 size={13} /> 调参数
@@ -330,7 +338,7 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
       </div>
       {supportsRegression && regressionOpen && <PlaytestRegressionDialog key={project.id} pid={project.id} active={active}
         versionSignal={versionSignal} onClose={() => setRegressionOpen(false)} onHistory={() => onOpenTab('history')}
-        onReport={setRegression} onAskFix={onAskFix}/>}
+        onReport={setRegression} onAskFix={onAskFix} onOpenSource={onOpenSource}/>}
     </div>
   )
 }

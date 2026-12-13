@@ -40,6 +40,25 @@ test('changing expert engines retains engineering instructions and adjusts requi
   assert.ok(web.members.some(member => member.role === 'qa'))
 })
 
+test('switching Web and DSL teams retains playtest duties and compatible skill bindings', () => {
+  const roster = { ...team, members: team.members.map(member => member.role === 'playtester' ? { ...member, instructions: '记录重开结果' } : member),
+    skill_ids: ['qa-method', 'browser-trial', 'web-engineering', 'web-only'] }
+  const catalog = [
+    { id: 'qa-method', roles: ['qa'], engines: [] }, { id: 'browser-trial', roles: ['playtester'], engines: ['web', 'dsl'] },
+    { id: 'web-engineering', roles: ['web_engineer'], engines: [] }, { id: 'web-only', roles: [], engines: ['web'] },
+  ]
+  const dsl = changeExpertEngine(roster, 'dsl', catalog)
+  assert.deepEqual(dsl.skill_ids, ['qa-method', 'browser-trial'])
+  assert.deepEqual(dsl.members.filter(member => member.role.endsWith('_engineer')), [{ role: 'dsl_engineer', instructions: '工程分工' }])
+  assert.deepEqual(dsl.members.filter(member => member.role === 'playtester'), [{ role: 'playtester', instructions: '记录重开结果' }])
+  const web = changeExpertEngine(dsl, 'web', catalog)
+  assert.deepEqual(web.members, roster.members)
+  assert.deepEqual(web.skill_ids, dsl.skill_ids)
+  const godot = changeExpertEngine(dsl, 'godot', catalog)
+  assert.deepEqual(godot.skill_ids, ['qa-method'])
+  assert.ok(!godot.members.some(member => ['playtester', 'dsl_engineer'].includes(member.role)))
+})
+
 test('renaming package skills preserves canvas references', () => {
   const updated = renamePluginSkill(plugin, 0, { ...skill, name: '更新后的检查技能' })
   assert.deepEqual(updated.canvas[0].skill_names, ['更新后的检查技能'])

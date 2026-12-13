@@ -6,6 +6,7 @@ import { createTilemap, fillRect } from '../src/canvas-tilemap.ts'
 import type { Asset, CanvasDoc, CanvasNode } from '../src/types.ts'
 
 const image = { id: 'selected_image', kind: 'image', name: 'Chosen portrait' } as Asset
+const sound = { id: 'selected_audio', kind: 'audio', name: '金币音效', path: 'assets/audio/coin.wav' } as Asset
 const fixture = () => {
   const game = createNode('game', 800, 0), text = createNode('text', 0, 0), portrait = createNode('image', 400, 0)
   if (game.type !== 'game' || text.type !== 'text' || portrait.type !== 'image') throw Error('fixture type')
@@ -38,6 +39,31 @@ test('game composition follows incoming links and passes full outputs with the c
   assert.deepEqual(body.nodeIds, [game.id])
   doc.edges = doc.edges.filter(edge => edge.from !== portrait.id)
   assert.deepEqual(canvasGameRequest(doc, game.id, [image]).attachments, [])
+})
+
+test('audio linked through a gameplay rule is packaged as an asset and playtest is excluded', () => {
+  const game = createNode('game', 800, 0, '金币收集')
+  const audio = createNode('audio', 0, 0, '金币音效')
+  const rule = createNode('rule', 400, 0, '拾取金币')
+  const playtest = createNode('playtest', 1200, 0, '桌面与手机验收')
+  if (game.type !== 'game' || audio.type !== 'audio' || rule.type !== 'rule' || playtest.type !== 'playtest') throw Error('fixture type')
+  game.data.summary = '收集金币并达到目标分数'
+  audio.data.asset_id = sound.id
+  audio.data.audio_kind = 'sfx'
+  rule.data.when = '玩家拾取金币'
+  rule.data.then = '分数加一并播放金币音效'
+  const doc: CanvasDoc = { ...emptyDoc(), nodes: [game, audio, rule, playtest], edges: [
+    { id: 'audio_rule', from: audio.id, to: rule.id, kind: 'influence' },
+    { id: 'rule_game', from: rule.id, to: game.id, kind: 'influence' },
+    { id: 'game_playtest', from: game.id, to: playtest.id, kind: 'influence' },
+  ] }
+  const result = canvasGameRequest(doc, game.id, [sound])
+  assert.deepEqual(result.attachments, [{ kind: 'asset', ref: sound.id }])
+  assert.match(result.prompt, /金币音效；用途参考：游戏音效/)
+  assert.match(result.prompt, /拾取金币/)
+  assert.ok(!result.designNodeIds.includes(playtest.id))
+  assert.ok(!result.nodeIds.includes(playtest.id))
+  assert.deepEqual(result.nodeIds, [game.id, rule.id])
 })
 
 test('indirect composition preserves roles and rules, terminates cycles and stops at other games', () => {

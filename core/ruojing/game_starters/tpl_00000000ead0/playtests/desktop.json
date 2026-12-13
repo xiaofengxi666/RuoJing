@@ -78,6 +78,8 @@
       "action": "key",
       "label": "切换到落雷",
       "key": "Digit3",
+      "capture": true,
+      "framing": ["camp_crystal", "reticle"],
       "expect": {
         "area": "controls",
         "path": "spell",

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent, KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { ArrowDown, ArrowLeft, ArrowUp, Code2, Copy, Eye, LayoutTemplate, LoaderCircle, Maximize2, MousePointer2, Puzzle, Trash2 } from 'lucide-react'
 import { api, errMsg } from '../../api'
+import { fieldBinding, ruleBinding } from '../../canvas-rules'
 import { newId } from '../../canvas'
 import {
   clampRect, createSlot, defaultSlotRect, exportConflicts, layoutOf, MAX_SLOTS, rescaleSlots, resizeRect, SCREEN_PRESETS, slotFit, slotKeys, slotLayout, snapMove, validSlug,
@@ -12,7 +13,7 @@ import type { CanvasNode, CanvasNodeData, ComponentParamValues, InstalledGameCom
 import { useToast } from '../../ui'
 import Modal from '../shared/Modal'
 import { NumberInput } from './CanvasNodes'
-import { ComponentParams, ScaledFrame, useInstalledComponents, usePreviewUrl } from './ComponentNode'
+import { ComponentParams, previewLayout, previewParams, ScaledFrame, useInstalledComponents, usePreviewUrl } from './ComponentNode'
 import { useMedia } from './useCanvasMedia'
 import './page-workbench.css'
 
@@ -28,8 +29,9 @@ function SlotFrame({ pid, component, slot, zoom }: { pid: string; component: Ins
   // Same geometry as the generated page: lay out at layout.width × layout.height, then scale onto the slot.
   const layout = slotLayout(slot, component?.preview)
   const w = Math.max(8, layout.width), h = Math.max(8, layout.height)
-  const key = component?.preview ? `c:${pid}:${component.id}@${component.version}:${w}x${h}:${JSON.stringify(slot.params)}` : null
-  const state = usePreviewUrl(key, signal => api.previewGameComponent(pid, component!.id, slot.params, signal, { width: w, height: h }), 450)
+  const params = previewParams(slot.params, useMedia()?.doc.nodes ?? [])
+  const key = component?.preview ? `c:${pid}:${component.id}@${component.version}:${w}x${h}:${JSON.stringify(params)}` : null
+  const state = usePreviewUrl(key, signal => api.previewGameComponent(pid, component!.id, params, signal, { width: w, height: h }), 450)
   if (!component?.preview) return <div className="pw-slot-missing">{component ? '组件版本没有预览，请更新' : `未安装 ${slot.component_id}`}</div>
   return <>
     {state.url && <iframe src={state.url} title={`${slot.name} 预览`} tabIndex={-1} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer"
@@ -86,8 +88,9 @@ export default function PageWorkbench({ node, close }: { node: PageNode; close: 
     .map(edge => media.doc.nodes.find(n => n.id === edge.from))
     .filter((n): n is Extract<CanvasNode, { type: 'component' }> => n?.type === 'component' && !!n.data.component_id), [media.doc, node.id])
 
-  const pagePreviewKey = mode === 'preview' && slots.length ? `p:${media.pid}:${JSON.stringify(layoutOf(data))}` : null
-  const pagePreview = usePreviewUrl(pagePreviewKey, signal => api.previewPage(media.pid, layoutOf(data), signal), 200)
+  const layout = previewLayout(data, media.doc.nodes)
+  const pagePreviewKey = mode === 'preview' && slots.length ? `p:${media.pid}:${JSON.stringify(layout)}` : null
+  const pagePreview = usePreviewUrl(pagePreviewKey, signal => api.previewPage(media.pid, layout, signal), 200)
 
   function addSlot(component: InstalledGameComponent, at?: { x: number; y: number }, params: ComponentParamValues = {}, name?: string) {
     if (slots.length >= MAX_SLOTS) { notify(`一个页面最多摆放 ${MAX_SLOTS} 个组件`); return }
@@ -176,6 +179,7 @@ export default function PageWorkbench({ node, close }: { node: PageNode; close: 
     if (!validSlug(data.slug)) { setExportError('页面目录名只能用小写字母、数字和短横线，并以字母或数字开头'); return }
     setExporting(true); setExportError('')
     try {
+      await media.flush()
       const result = await api.exportPage(media.pid, { layout: layoutOf(data), revisions: data.exported?.revisions ?? {}, overwrite })
       set({ exported: { path: result.path, revisions: result.revisions } }, 'exported')
       notify(`布局代码已写入 ${result.path}`)
@@ -203,7 +207,8 @@ export default function PageWorkbench({ node, close }: { node: PageNode; close: 
     `import { mountPage } from './${data.exported.path}'`, '',
     `const page = mountPage(document.getElementById('app'), {`,
     ...keys.slice(0, 3).map(key => `  '${key}': { /* 覆盖参数或传入回调，如 onStart() {} */ },`),
-    '})', '// page.slots[键] 是组件挂载的返回值，page.destroy() 卸载整页',
+    slots.some(s => Object.values(s.params).some(v => fieldBinding(v) || ruleBinding(v))) ? '}, runtime) // 传入游戏创建的画布运行时' : '})',
+    '// page.slots[键] 是组件挂载的返回值，page.destroy() 卸载整页',
   ].join('\n') : ''
 
   return <Modal className="model-workbench-modal page-workbench" wide fullWindow onClose={close}

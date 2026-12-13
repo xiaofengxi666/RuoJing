@@ -8,11 +8,13 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from .config import DEFAULTS, SECRET_KEYS
+from .capabilities import ENGINE_IDS
 from .library import KnowledgeInput, LibraryConflict, SkillInput
 from .knowledge_sources import SourceInput, SourcePatch, SyncInput, ResolveInput
 from .llm import OpenAICompatible
 from .model_protocols import ModelProtocol
 from .skillhub import SkillHubExport, export_skill_package
+from .skillpacks import preset_options
 
 router = APIRouter(prefix="/api")
 
@@ -35,9 +37,23 @@ def mutate(action):
 
 
 @router.get("/skills")
-async def skills(request: Request, project_id: str | None = None):
-    workspace = mutate(lambda: request.app.state.services.workspaces.get(project_id)) if project_id is not None else None
-    return library(request).skills_for(workspace)
+async def skills(request: Request, project_id: str | None = None, team_id: str | None = None):
+    if project_id is None and team_id is None:
+        return library(request).skills()
+    svc = request.app.state.services
+    workspace = mutate(lambda: svc.workspaces.get(project_id)) if project_id is not None else None
+    engine = svc.storage.get_project(project_id)["engine"] if project_id is not None else None
+    if team_id is None:
+        return svc.library.skills_for(workspace, engine=engine)
+    team = mutate(lambda: svc.library.team_snapshot(team_id, engine))
+    return svc.library.skills_for(workspace, engine=team["engine"], team_presets=team.get("skill_presets", ()))
+
+
+@router.get("/skills/presets")
+async def game_skill_presets(engine: str):
+    if engine not in ENGINE_IDS:
+        raise HTTPException(422, "请选择有效的游戏引擎")
+    return preset_options(engine, [])
 
 
 @router.post("/skills", status_code=201)
@@ -231,8 +247,13 @@ async def preview_context(request: Request, body: ContextPreview):
         # Empty id cannot match a saved project scope. Skills use the creation default.
         project = {"id": "", "engine": services.settings.get("creation.engine", "web")}
     snapshot = services.context_snapshot(project, body.prompt, knowledge_enabled=body.knowledge_enabled)
-    snapshot["project_memories"] = (services.storage.memory.retrieve(project["id"], body.prompt)
-                                    if body.project_id and services.settings.get("memory.enabled", True) else [])
+    mem = services.storage.memory
+    if body.project_id and services.settings.get("memory.enabled", True):
+        snapshot["project_memories"], comparison = mem.recall(project["id"], body.prompt, services.settings.section("agent"))
+        if comparison is not None:
+            snapshot["memory_evaluation"] = comparison
+    else:
+        snapshot["project_memories"] = []
     return snapshot
 
 

@@ -3,6 +3,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..capabilities import ENGINEER_ROLES, engineer_for
+
 ROLES_DIR = Path(__file__).resolve().parents[1] / "roles"
 
 
@@ -17,6 +19,13 @@ class Role:
     color: str = "#8b9bb4"
     engines: list[str] = field(default_factory=list)  # empty = every engine
     prompt: str = ""
+
+    def id_for_engine(self, engine: str) -> str:
+        if not self.engines or engine in self.engines:
+            return self.id
+        if self.id in ENGINEER_ROLES:
+            return engineer_for(engine)
+        raise ValueError(f"{self.name} 暂不支持当前项目引擎")
 
     def public(self) -> dict:
         return dict(id=self.id, name=self.name, title=self.title, description=self.description, lane=self.lane,

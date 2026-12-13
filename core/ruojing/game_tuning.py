@@ -82,11 +82,12 @@ def read_tuning(store, pid):
     return parse_tuning(data), data, sha
 
 
-def undo_document(store, pid, revision, head):
+def undo_source(store, pid, revision, head):
     if not head or head["kind"] != "game_tuning" or evidence_revision(head) != revision:
         return None
     parent = store.history.get(pid, head["parent_id"])
-    return parse_tuning(store.history.blob(pid, parent["files"][FILE]))
+    entry = parent["files"].get(FILE)
+    return store.history.blob(pid, entry) if entry else None
 
 
 def head_version(store, pid):
@@ -107,7 +108,7 @@ def get_game_tuning(pid: str, request: Request):
         with store._lock:
             document, _, _ = read_tuning(store, pid)
             revision = store.game_revision(pid)
-            return tuning_state(document, revision, undo_document(store, pid, revision, head_version(store, pid)) is not None)
+            return tuning_state(document, revision, undo_source(store, pid, revision, head_version(store, pid)) is not None)
     except FileNotFoundError:
         return None
     except (OSError, ValueError, PathError, HistoryError) as error:
@@ -134,16 +135,16 @@ def apply_tuning(request, pid, expected_revision, values):
             revision = current_revision(store, pid, expected_revision)
             document, original, sha = read_tuning(store, pid)
             head = head_version(store, pid)
-            previous = undo_document(store, pid, revision, head)
+            previous = undo_source(store, pid, revision, head)
             if values is None and previous is None:
                 raise FileConflictError("当前版本没有可撤销的调参记录")
-            target = previous if values is None else document.with_values(values)
+            target = parse_tuning(previous) if values is None else document.with_values(values)
             if target == document:
                 return tuning_state(document, revision, previous is not None)
             if not head or evidence_revision(head) != revision:
                 head = store.history.capture(pid, kind="game_tuning_before", label="调参前")
             current_revision(store, pid, expected_revision)
-            updated = (json.dumps(target.model_dump(), ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+            updated = previous if values is None else (json.dumps(target.model_dump(), ensure_ascii=False, indent=2) + "\n").encode("utf-8")
             store.write_game_files(pid, [(FILE, updated, sha)])
             try:
                 kind, label = ("game_tuning_undo", "撤销玩法参数") if values is None else ("game_tuning", "保存玩法参数")

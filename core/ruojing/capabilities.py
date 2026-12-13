@@ -9,6 +9,8 @@ SPECIALIST_SPECS = {"systems_designer": "BALANCE.md", "level_designer": "LEVEL.m
                     "narrative_designer": "NARRATIVE.md", "ux_designer": "UX.md"}
 ROLE_IDS = {"producer", "designer", "architect", "artist", "modeler", "sound_designer", "vfx_engineer", "motion_designer",
             "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer", "qa", "playtester", *SPECIALIST_SPECS}
+ENGINEER_ROLES = {"godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer"}
+MAX_SELECTED_EXPERTS = len(ROLE_IDS - {"producer"})
 ENGINE_IDS = {"godot", "web", "dsl", "aot", "wechat", "android", "cocos", "unity", "unreal"}
 BROWSER_ENGINES = {"web", "dsl"}
 
@@ -130,6 +132,13 @@ def engineer_for(engine: str) -> str:
     return {"godot": "godot_engineer", "web": "web_engineer", "dsl": "dsl_engineer"}.get(engine, "engine_engineer")
 
 
+def roles_for_engine(engine: str) -> set[str]:
+    roles = ROLE_IDS - ENGINEER_ROLES | {engineer_for(engine)}
+    if engine not in BROWSER_ENGINES:
+        roles.discard("playtester")
+    return roles
+
+
 class Definition(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     name: str = Field(min_length=1, max_length=80)
@@ -149,6 +158,7 @@ class TeamInput(Definition):
     instructions: str = Field("", max_length=8000)
     members: list[TeamMember] = Field(min_length=3, max_length=len(ROLE_IDS))
     skill_ids: list[str] = Field(default_factory=list, max_length=100)
+    skill_presets: list[str] = Field(default_factory=list, max_length=100)
     capabilities: list[CapabilityId] = Field(default_factory=list, max_length=MAX_CAPABILITY_BINDINGS)
 
     @field_validator("capabilities")
@@ -160,15 +170,18 @@ class TeamInput(Definition):
     def validate_members(self):
         members = [member.role for member in self.members]
         required = {"producer", "qa", engineer_for(self.engine)}
-        allowed = ROLE_IDS - {"godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer"} | {engineer_for(self.engine)}
-        if self.engine not in BROWSER_ENGINES:
-            allowed.discard("playtester")
+        allowed = roles_for_engine(self.engine)
         if len(set(members)) != len(members) or not set(members) <= allowed:
             raise ValueError("专家不能重复，且须适用于所选引擎")
         if not required <= set(members):
             raise ValueError("专家团需包含制作人、对应引擎工程师和 QA")
         if self.engine in BROWSER_ENGINES and "playtester" not in members:
             self.members.append(TeamMember(role="playtester"))
+        if self.skill_presets:
+            from .skillpacks import compatible_presets
+            if invalid := set(self.skill_presets) - compatible_presets(self.engine):
+                raise ValueError("技能组合不存在或不适用于团队引擎：" + "、".join(sorted(invalid)))
+            self.skill_presets = list(dict.fromkeys(self.skill_presets))
         self.skill_ids = list(dict.fromkeys(self.skill_ids))
         return self
 

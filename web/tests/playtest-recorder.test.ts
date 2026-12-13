@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buildTextExpectation, formatRecordedEvent, summarizeStateDiff } from '../src/playtest-recorder-utils.ts'
+import { regressionRepair } from '../src/playtest-regression.ts'
 import { checkpointChecks, checkpointStatus } from '../src/run-champion.ts'
 
 test('recorder helpers summarize state diffs, format actions, and construct text assertions', () => {
@@ -25,6 +26,37 @@ test('recorder helpers summarize state diffs, format actions, and construct text
   assert.deepEqual(buildTextExpectation('通关'), {
     area: 'progress', source: 'text', path: 'phase', operator: 'contains', value: '通关',
   })
+})
+
+test('playtest regression repair includes the failing input handler and its module caller', () => {
+  const sha = 'a'.repeat(64)
+  const source = { id: 'base_1', revision: 1, scenario: { name: 'WASD', device: 'desktop', steps: [] } }
+  const info = {
+    current_revision: sha,
+    items: [source],
+    report: {
+      id: 'reg_1', revision: sha, completed_at: '2026-12-09T00:00:00Z',
+      results: [{
+        baseline_id: source.id, baseline_revision: 1, name: 'WASD', device: 'desktop' as const,
+        status: 'failed' as const, detail: '右移断言失败', evidence: {
+          id: 'pt_1', name: 'WASD', device: 'desktop' as const, ok: false, revision: sha,
+          report_url: '/report', screenshots: [], checks: [{
+            area: 'controls', label: 'right', passed: false, actual: 0,
+            input_bindings: [{
+              event: 'keydown', key: 'KeyD',
+              registration: { path: 'src/input.js', line: 8, column: 3, symbol: 'bindInput', definition_line: 1 },
+              callers: [{ path: 'src/main.js', line: 27, column: 1 }],
+            }],
+          }], errors: [],
+        },
+      }],
+    },
+  }
+
+  const prompt = regressionRepair(info)
+  assert.match(prompt, /src\/input\.js:1/)
+  assert.match(prompt, /src\/main\.js:27/)
+  assert.match(prompt, /keydown · KeyD/)
 })
 
 test('champion checkpoint status maps promoted, critical regression, regression, and stale', () => {

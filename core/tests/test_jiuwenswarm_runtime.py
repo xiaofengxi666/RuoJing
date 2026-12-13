@@ -296,3 +296,46 @@ def test_jiuwenswarm_process_start_failure_is_reported_as_task_failure(services,
 
     assert result.status == "failed"
     assert "JiuwenSwarm ACP 运行失败" in result.error
+
+
+def test_acp_session_load_config_options_and_permission_bridge(services, monkeypatch):
+    from ruojing.runtime import jiuwenswarm_acp
+
+    resume_server = r'''
+import json, sys
+def write(v):
+    sys.stdout.buffer.write((json.dumps(v, ensure_ascii=False) + "\n").encode("utf-8"))
+    sys.stdout.buffer.flush()
+seen_configs = {}
+for raw in sys.stdin.buffer:
+    msg = json.loads(raw.decode("utf-8"))
+    method, params, rid = msg.get("method"), msg.get("params") or {}, msg.get("id")
+    if method == "initialize":
+        write({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": True}}})
+    elif method == "session/load":
+        assert params["sessionId"] == "prev-sess-42"
+        write({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": "prev-sess-42"}})
+    elif method == "session/set_config_option":
+        seen_configs[params["configId"]] = params["value"]
+        write({"jsonrpc": "2.0", "id": rid, "result": {"ok": True}})
+    elif method == "session/prompt":
+        assert seen_configs == {"model": "grok-code", "reasoning_effort": "high"}
+        write({"jsonrpc": "2.0", "id": "perm-1", "method": "session/request_permission",
+               "params": {"options": [{"optionId": "allow-1", "kind": "allow_once"}, {"optionId": "deny-1", "kind": "reject_once"}]}})
+        perm = json.loads(sys.stdin.buffer.readline().decode("utf-8"))
+        assert perm["result"]["outcome"]["optionId"] == "allow-1"
+        write({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "prev-sess-42",
+              "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "已恢复并放行"}}}})
+        write({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+'''
+    service = services(lambda *_: None)
+    _, _, context = _runtime_context(service)
+    context.state["acp_config_options"] = {"model": "grok-code", "reasoning_effort": "high"}
+    context.state["acp_permission_handler"] = lambda params: "allow_once"
+    monkeypatch.setattr(jiuwenswarm_acp, "_acp_command", lambda *_: (sys.executable, "-u", "-c", resume_server))
+    runner = JiuwenSwarmAcpAgent(context, system="sys", max_steps=3, reopen={"previous_session_id": "prev-sess-42"})
+    result = asyncio.run(runner.run("继续"))
+    assert result.status == "completed" and result.text == "已恢复并放行"
+    assert result.diagnostics["session_id"] == "prev-sess-42"
+    assert result.diagnostics["session_resumed"] is True
+    assert result.diagnostics["config_options"] == {"model": "grok-code", "reasoning_effort": "high"}

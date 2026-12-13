@@ -224,7 +224,108 @@ def test_project_map_and_static_view_scan_persist_and_detect_drift(services):
     assert facts["drawing"]["primitive_calls"] == 1
     assert facts["drawing"]["authored_calls"] == 1
     assert facts["drawing"]["authored_ratio"] == 0.5
+    assert facts["emoji"] == {"count": 0, "locations": []}
     assert "未引用：assets/orphan_enemy.png" in render_static_view(facts)
+
+    svc.storage.write_game_file(pid, "src/hud.js", (
+        "// 注释里的 🐉 不算源码占位\n"
+        "export const ICON = '🗡️';\n"
+        "export const ENEMY = '👾';\n"
+    ))
+    svc.storage.write_game_file(pid, "index.html", "<!-- 🚀 -->\n<div>🏆</div>\n")
+    facts2 = scan_static_view(root, "web")
+    assert facts2["emoji"]["count"] == 3
+    assert set(facts2["emoji"]["locations"]) == {"src/hud.js:2", "src/hud.js:3", "index.html:2"}
+    rendered_facts2 = render_static_view(facts2)
+    assert "源码表情符号：3 处" in rendered_facts2 and "src/hud.js:2" in rendered_facts2
+
+
+def test_symbol_definition_and_cross_file_reference_navigation(services):
+    from ruojing.code_view import find_symbol_definitions, find_symbol_references, navigate_symbol
+
+    svc = services(lambda m, t: reply("ok"))
+    pid = svc.storage.create_project("符号导航", "web", "2d")["id"]
+    root = svc.storage.game_dir(pid)
+    svc.storage.write_game_file(pid, "src/player.js", (
+        "// 玩家跳跃\nfunction jumpPlayer(state) {\n  return state.vy = -10;\n}\n"
+    ))
+    svc.storage.write_game_file(pid, "src/input.js", (
+        "import { jumpPlayer } from './player.js';\n"
+        "function handleKey(state) {\n  jumpPlayer(state);\n  const jumpPlayerCopy = 1;\n}\n"
+    ))
+
+    defs = find_symbol_definitions(root, "jumpPlayer")
+    assert len(defs) == 1
+    assert defs[0]["path"] == "src/player.js" and defs[0]["line"] == 2
+    assert defs[0]["doc"] == "玩家跳跃"
+
+    refs = find_symbol_references(root, "jumpPlayer")
+    assert [(item["path"], item["line"]) for item in refs] == [
+        ("src/input.js", 1),
+        ("src/input.js", 3),
+    ]
+    assert all(not item["is_definition"] for item in refs)
+
+    nav = navigate_symbol(root, "jumpPlayer")
+    assert nav["definition_count"] == 1 and nav["reference_count"] == 2
+    assert find_symbol_definitions(root, "JUMPPLAYER")[0]["name"] == "jumpPlayer"
+    assert find_symbol_references(root, "invalid-ident!") == []
+
+    from ruojing.code_view import render_symbol_navigation
+    hint = render_symbol_navigation(root, "请修复 jumpPlayer 跳跃高度异常")
+    assert "# 关键符号引用导航（自动扫描）" in hint
+    assert "`jumpPlayer` 定义：src/player.js:2" in hint
+    assert "引用：src/input.js:1, src/input.js:3" in hint
+    assert render_symbol_navigation(root, "不涉及任何已知符号") == ""
+
+
+def test_incremental_symbol_index_csharp_and_navigation_tools(services):
+    import asyncio
+    from ruojing.code_view import get_symbol_index
+    from ruojing.runtime.tools import ToolContext, registry
+
+    svc = services(lambda m, t: reply("ok"))
+    pid = svc.storage.create_project("增量符号图", "web", "2d")["id"]
+    root = svc.storage.game_dir(pid)
+    svc.storage.write_game_file(pid, "src/PlayerController.cs", (
+        "// 角色控制器\npublic class PlayerController {\n"
+        "    public void ApplyDamage(int amount) {\n        hp -= amount;\n    }\n}\n"
+    ))
+    svc.storage.write_game_file(pid, "src/Combat.cs", (
+        "public class Combat {\n    public void Hit(PlayerController p) { p.ApplyDamage(5); }\n}\n"
+    ))
+
+    idx = get_symbol_index(root)
+    defs = idx.goto_definition("ApplyDamage")
+    assert len(defs) == 1 and defs[0]["path"] == "src/PlayerController.cs" and defs[0]["line"] == 3
+    initial_parses = idx.parse_count
+    assert initial_parses == 2
+
+    # Second query without file changes should not re-parse any file.
+    refs = idx.goto_references("ApplyDamage")
+    assert [(r["path"], r["line"]) for r in refs] == [("src/Combat.cs", 2)]
+    assert idx.parse_count == initial_parses
+
+    # Updating a single file triggers incremental FileEvent re-parse for only that file.
+    svc.storage.write_game_file(pid, "src/Combat.cs", (
+        "public class Combat {\n    public void Hit(PlayerController p) {\n        p.ApplyDamage(5);\n        p.ApplyDamage(10);\n    }\n}\n"
+    ))
+    assert idx.parse_count == initial_parses + 1
+    refs2 = idx.goto_references("ApplyDamage")
+    assert [(r["path"], r["line"]) for r in refs2] == [("src/Combat.cs", 3), ("src/Combat.cs", 4)]
+    assert idx.parse_count == initial_parses + 1
+
+    # Read-only tools goto_definition and goto_references work end-to-end.
+    ctx = ToolContext(svc, pid, role="web_engineer")
+    ok_def, out_def = asyncio.run(registry.call(ctx, "goto_definition", {"symbol": "ApplyDamage"}, ["goto_definition"]))
+    assert ok_def and "src/PlayerController.cs:3-" in out_def.text
+    ok_ref, out_ref = asyncio.run(registry.call(ctx, "goto_references", {"symbol": "ApplyDamage"}, ["goto_references"]))
+    assert ok_ref and "src/Combat.cs:3:" in out_ref.text and "src/Combat.cs:4:" in out_ref.text
+
+    # Deleting a file drops its references immediately via FileEvent.
+    _, _, rev = svc.storage.read_game_file_page(pid, "src/Combat.cs", 0, 1)
+    svc.storage.delete_game_file(pid, "src/Combat.cs", expected_revision=rev)
+    assert idx.goto_references("ApplyDamage") == []
 
 
 def test_focused_repair_dispatch_prioritizes_primary_defers_overflow_and_flags_repeats(services):
@@ -721,3 +822,173 @@ def test_freeze_recorded_trace_and_record_baseline_api(tmp_path, monkeypatch):
         # Stale revision returns 409.
         stale = http.post(f"/api/projects/{pid}/playtest-baselines/record", json={**payload, "expected_revision": "0" * 64})
         assert stale.status_code == 409
+
+
+def test_single_agent_champion_auto_restores_on_regression_and_injects_negative_prior(services):
+    """Single-agent mode promotes verified checkpoints, auto-restores on critical regression, and injects a negative prior."""
+    from ruojing.runtime.team import Team
+
+    good_code = "console.log('good-build');\n"
+    bad_code = "function broken( {\n"
+    seen_messages = []
+    turn = 0
+
+    def model(messages, tools):
+        nonlocal turn
+        turn += 1
+        seen_messages.append([m.get("content", "") for m in messages if m.get("role") == "user"])
+        if turn == 1:
+            return reply("", call("read_file", path="src/main.js"))
+        if turn == 2:
+            return reply("", call("write_file", path="src/main.js", content=good_code))
+        if turn == 3:
+            return reply("", call("engine_validate"))
+        if turn == 4:
+            return reply("", call("write_file", path="src/main.js", content=bad_code))
+        if turn == 5:
+            return reply("", call("engine_validate"))
+        return reply("已保留通过校验的稳定版本。")
+
+    svc = services(model)
+    pid = svc.storage.create_project("单智能体回滚测试", "web", "2d")["id"]
+    team = Team(svc)
+
+    async def execute():
+        run = team.start(pid, "修改入口脚本", mode="agent")
+        await team.active[run["id"]]
+        return run
+
+    run = asyncio.run(execute())
+    done = svc.storage.find_run(run["id"])
+
+    champion = done.get("champion") or {}
+    assert champion.get("best_id") == "cp_00_r3"
+    assert len(champion.get("restores") or []) == 1
+    assert len(champion.get("negative_priors") or []) == 1
+    assert any("负先验约束" in text for text in seen_messages[-1])
+    assert svc.storage.read_game_file(pid, "src/main.js") == good_code
+    assert done["tasks"][0]["diagnostics"].get("champion_restores") == 1
+
+
+def test_single_agent_refreshes_evidence_without_replacing_the_same_snapshot(services):
+    from ruojing.runtime.evolution import record_agent_champion_checkpoint
+    from ruojing.runtime.rollout import rollout_dir
+
+    store = services(lambda *_: reply("ok")).storage
+    pid = store.create_project("补充手机试玩", "web", "2d")["id"]
+    store.write_game_file(pid, "src/main.js", "console.log('ready');\n")
+    revision = store.game_revision(pid)
+    run = dict(id="run_agent_refresh", project_id=pid, mode="agent")
+    state = dict(playtests={"desktop": dict(id="pt_desktop", device="desktop", ok=True, revision=revision)})
+    first = record_agent_champion_checkpoint(run, store, pid, label="桌面", round_no=1, state=state)
+    state["playtests"]["mobile"] = dict(id="pt_mobile", device="mobile", ok=True, revision=revision)
+    second = record_agent_champion_checkpoint(run, store, pid, label="双端", round_no=2, state=state)
+
+    champion = run["champion"]
+    assert second["evidence_refreshed"] and not second["promoted"]
+    assert champion["best_id"] == first["id"] == second["champion_after"]
+    assert champion["best_metrics"]["playtest_ok_count"] == 2
+    assert {row["device"] for row in champion["best_agent_evidence"]["playtests"]} == {"desktop", "mobile"}
+    snapshots = rollout_dir(store, pid, run["id"]) / "checkpoints"
+    assert [path.stem for path in snapshots.glob("cp_*.json")] == [first["id"]]
+
+
+def test_single_agent_playtest_regression_classified_as_critical(services):
+    """A passing playtest regressing to a failed playtest on a newer revision triggers critical_regression."""
+    from ruojing.runtime.evolution import record_agent_champion_checkpoint
+
+    svc = services(lambda m, t: reply("ok"))
+    pid = svc.storage.create_project("单智能体试玩退化测试", "web", "2d")["id"]
+    store = svc.storage
+    run = {"id": "run_agent_pt", "project_id": pid, "mode": "agent", "tasks": []}
+
+    store.write_game_file(pid, "src/main.js", "console.log('v1');\n")
+    rev1 = store.game_revision(pid)
+    state1 = {
+        "engine_checks": {"validate": {"ok": True, "revision": rev1}},
+        "playtests": {"pt1": {"id": "pt1", "revision": rev1, "ok": True, "device": "desktop",
+                             "checks": [{"passed": True, "operator": "gt"}]}},
+    }
+    first = record_agent_champion_checkpoint(run, store, pid, label="初版试玩", round_no=1, state=state1)
+    assert first["promoted"] is True
+    assert run["champion"]["best_id"] == first["id"]
+
+    store.write_game_file(pid, "src/main.js", "console.log('v2-broken-play');\n")
+    rev2 = store.game_revision(pid)
+    state2 = {
+        "engine_checks": {"validate": {"ok": True, "revision": rev2}},
+        "playtests": {"pt2": {"id": "pt2", "revision": rev2, "ok": False, "device": "desktop", "checks": []}},
+    }
+    second = record_agent_champion_checkpoint(run, store, pid, label="打磨后试玩", round_no=2, state=state2)
+    assert second["promoted"] is False
+    assert second["critical_regression"] is True
+    assert any("试玩退化" in reason for reason in second["reasons"])
+
+
+@pytest.mark.parametrize("device, seed, key, critical", [
+    ("mobile", 123, "ArrowRight", False),
+    ("desktop", 456, "ArrowRight", False),
+    ("desktop", 123, "ArrowLeft", False),
+    ("desktop", 123, "ArrowRight", True),
+])
+def test_agent_champion_only_rolls_back_a_previously_passing_route(services, device, seed, key, critical):
+    from ruojing.runtime.evolution import record_agent_champion_checkpoint
+
+    store = services(lambda *_: reply("ok")).storage
+    pid = store.create_project("冰湖打磨", "web", "2d")["id"]
+    run = dict(id="run_ice_polish", project_id=pid, mode="agent", tasks=[])
+
+    def checkpoint(number, platform, route_seed, direction, passed):
+        store.write_game_file(pid, "index.html", f"<title>冰湖 {number}</title>")
+        revision = store.game_revision(pid)
+        scenario = dict(name=f"试玩 {number}", seed=route_seed, device=platform,
+                        steps=[dict(action="key", key=direction)])
+        entry = dict(id=f"pt_{number}", device=platform, revision=revision, ok=passed, scenario=scenario)
+        state = dict(playtests={entry["id"]: entry}, engine_checks={"validate": dict(revision=revision, ok=True)})
+        return record_agent_champion_checkpoint(run, store, pid, label="试玩", round_no=number,
+                                                state=state, delivery_passed=passed)
+
+    first = checkpoint(1, "desktop", 123, "ArrowRight", True)
+    second = checkpoint(2, device, seed, key, False)
+    assert first["promoted"] and not second["promoted"]
+    assert second["critical_regression"] is critical
+    assert second["metrics"]["playtest_failed_count"] == 1
+    assert run["champion"]["best_id"] == first["id"]
+
+
+def test_single_agent_finalize_restores_champion_when_ending_unverified(services):
+    """If a single-agent run ends on an unverified weaker revision, finalize restores the best verified checkpoint."""
+    from ruojing.runtime.team import Team
+
+    good_code = "console.log('verified-v1');\n"
+    unverified_code = "console.log('unverified-v2');\n"
+    turn = 0
+
+    def model(messages, tools):
+        nonlocal turn
+        turn += 1
+        if turn == 1:
+            return reply("", call("read_file", path="src/main.js"))
+        if turn == 2:
+            return reply("", call("write_file", path="src/main.js", content=good_code))
+        if turn == 3:
+            return reply("", call("engine_validate"))
+        if turn == 4:
+            return reply("", call("write_file", path="src/main.js", content=unverified_code))
+        return reply("结束。")
+
+    svc = services(model)
+    pid = svc.storage.create_project("单智能体收尾回退测试", "web", "2d")["id"]
+    team = Team(svc)
+
+    async def execute():
+        run = team.start(pid, "制作一个完整平台跳跃游戏", mode="agent", creation_stage="deliver")
+        await team.active[run["id"]]
+        return run
+
+    run = asyncio.run(execute())
+    done = svc.storage.find_run(run["id"])
+
+    assert done["status"] == "incomplete"
+    assert svc.storage.read_game_file(pid, "src/main.js") == good_code
+    assert len((done.get("champion") or {}).get("restores") or []) == 1

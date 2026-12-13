@@ -42,6 +42,12 @@ async function main() {
     if (!files.has(resolved)) throw Error(`打包依赖不存在：${resolved}`);
     return resolved;
   }
+  function resolveLocalUrl(value, importer) {
+    if (/^[a-z][a-z\d+.-]*:|^\/\/|[?#\\]/i.test(value)) throw Error(`资源需要不带查询参数的本地路径：${value}`);
+    let decoded;
+    try { decoded = decodeURIComponent(value); } catch { throw Error(`资源路径编码无效：${value}`); }
+    return resolve(decoded.startsWith('/') || decoded.startsWith('.') ? decoded : './' + decoded, importer, false);
+  }
   function inlineModuleUrls(source, importer) {
     const ast = parser.parse(source, { sourceType: 'module', createImportExpressions: true });
     const pending = [ast], replacements = [];
@@ -59,10 +65,7 @@ async function main() {
           && base.object.meta.name === 'import' && base.object.property.name === 'meta') {
         if (url.type !== 'StringLiteral') throw Error(`资源 URL 需要固定路径：${importer}`);
         if (!url.value.startsWith('data:')) {
-          if (/^[a-z][a-z\d+.-]*:|^\/\/|[?#\\]/i.test(url.value)) throw Error(`资源需要不带查询参数的本地路径：${url.value}`);
-          let decoded;
-          try { decoded = decodeURIComponent(url.value); } catch { throw Error(`资源路径编码无效：${url.value}`); }
-          const name = resolve(decoded.startsWith('/') || decoded.startsWith('.') ? decoded : './' + decoded, importer, false);
+          const name = resolveLocalUrl(url.value, importer);
           const ext = path.extname(name).toLowerCase();
           if (!mimeTypes[ext]) throw Error(`暂不支持 URL 资源类型：${name}`);
           if (isModel(name)) {
@@ -103,7 +106,9 @@ async function main() {
     plugins: [{ name: 'project-snapshot', setup(build) {
       build.onResolve({ filter: /.*/ }, args => {
         if (args.path.startsWith('data:') || args.path.startsWith('#')) return { path: args.path, external: true };
-        const name = modelSpecifiers.get(args.path) ?? resolve(args.path, args.importer || '');
+        const cssUrl = args.kind === 'url-token' || args.kind === 'import-rule';
+        const name = cssUrl ? resolveLocalUrl(args.path, args.importer)
+          : modelSpecifiers.get(args.path) ?? resolve(args.path, args.importer || '');
         if (args.kind === 'url-token' && isModel(name)) return { path: modelUrl(name), external: true };
         return { path: name, namespace: 'snapshot' };
       });

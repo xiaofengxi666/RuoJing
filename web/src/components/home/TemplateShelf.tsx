@@ -10,7 +10,7 @@ import Modal from '../shared/Modal'
 import TemplateCover from './TemplateCover'
 import './game-templates.css'
 
-function RemixDialog({ template, onClose, onCreated }: {
+export function RemixDialog({ template, onClose, onCreated }: {
   template: GameTemplate; onClose: () => void; onCreated: (project: Project, prompt?: string) => void
 }) {
   const { engines } = useMeta()
@@ -74,7 +74,7 @@ function RemixDialog({ template, onClose, onCreated }: {
   </Modal>
 }
 
-export default function TemplateShelf({ busy, onCreated }: { busy: boolean; onCreated: (project: Project, prompt?: string) => void }) {
+export default function TemplateShelf({ busy, onCreated, onOpenAll }: { busy: boolean; onCreated: (project: Project, prompt?: string) => void; onOpenAll?: () => void }) {
   const confirm = useConfirm()
   const [templates, setTemplates] = useState<GameTemplate[] | null>(null)
   const [error, setError] = useState('')
@@ -111,16 +111,21 @@ export default function TemplateShelf({ busy, onCreated }: { busy: boolean; onCr
     finally { setRemoving('') }
   }
   const matched = templates?.filter(item => `${item.name} ${item.description} ${item.tags.join(' ')} ${engineShort(item.engine)}`.toLowerCase().includes(query.trim().toLowerCase())) ?? []
-  const visible = expanded ? matched : matched.slice(0, 6)
+  const compactLimit = onOpenAll ? 3 : 6
+  const visible = expanded ? matched : matched.slice(0, compactLimit)
 
   return <section className="template-shelf" aria-label="游戏模板">
     <header className="template-shelf-heading">
       <h2>游戏模板</h2>
-      {!!templates?.length && <label className="template-search">
+      {!onOpenAll && !!templates?.length && <label className="template-search">
         <Search size={15} aria-hidden="true"/>
         <input type="search" aria-label="搜索游戏模板" placeholder="搜索名称、标签或引擎" value={query} onChange={event => { setQuery(event.target.value); setExpanded(false) }}/>
       </label>}
-      <button className="text-button" onClick={load} aria-label="刷新我的模板"><RefreshCw size={14}/>刷新</button>
+      {onOpenAll ? (
+        <button className="text-button" onClick={onOpenAll}>查看全部{templates?.length ? `（${templates.length}）` : ''}</button>
+      ) : (
+        <button className="text-button" onClick={load} aria-label="刷新我的模板"><RefreshCw size={14}/>刷新</button>
+      )}
     </header>
     {error ? <p className="template-error" role="alert">{error}<button className="text-button" onClick={load}>重试</button></p> : templates === null ? <p className="muted" role="status">正在读取创作库…</p> : !templates.length ? <div className="template-shelf-empty"><Layers size={22} aria-hidden="true"/><span>项目通过验收后，可在项目页选择「保存为模板」。</span></div> : <>
       <div className="template-grid">{visible.map(template => <article className="template-card" key={template.id}>
@@ -133,7 +138,7 @@ export default function TemplateShelf({ busy, onCreated }: { busy: boolean; onCr
           <button className="primary" disabled={busy || !!removing} aria-label={`使用模板「${template.name}」`} onClick={() => setRemixing(template)}><CopyPlus size={14}/>使用模板</button></div>
       </article>)}</div>
       {!matched.length && <p className="muted">没有匹配的模板，试试其他名称或标签。</p>}
-      {!expanded && matched.length > visible.length && <button className="text-button" onClick={() => setExpanded(true)}>查看全部 {matched.length} 个模板</button>}
+      {!onOpenAll && !expanded && matched.length > visible.length && <button className="text-button" onClick={() => setExpanded(true)}>查看全部 {matched.length} 个模板</button>}
     </>}
     {remixing && <RemixDialog key={remixing.id} template={remixing} onClose={() => setRemixing(null)} onCreated={(project, prompt) => {
       setRemixing(null)

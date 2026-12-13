@@ -3,10 +3,10 @@ import { mergeValues, same, type MergeChoices, type MergeConflict } from './canv
 import type { CanvasItem, CanvasDoc, CanvasDraftNode, CanvasExtract, CanvasNode, CanvasReference, CanvasRuleStructure, CanvasViewport, Run } from './types.ts'
 import type { Rect } from './canvas.ts'
 import { remapDesign } from './canvas-design.ts'
-import { remapRule, resolveReference, resolveRule, ruleReferences } from './canvas-rules.ts'
+import { remapRuntime, resolveReference, resolveRule, runtimeReferences } from './canvas-rules.ts'
 
 export const EVENT_LABELS = { custom: '自定义事件', start: '游戏开始', collision: '碰撞', timer: '计时触发', input: '玩家输入' }
-export const ACTION_LABELS = { custom: '自定义动作', set: '设置数值', add: '增减数值', spawn: '生成对象', destroy: '移除对象', notify: '显示提示' }
+export const ACTION_LABELS = { custom: '自定义动作', set: '设置数值', add: '增减数值', spawn: '生成对象', destroy: '移除对象', notify: '显示提示', chain: '执行规则' }
 export function ruleStructure(when: string, then: string): CanvasRuleStructure {
   return { event: { kind: 'custom', subject: '', detail: when }, match: 'all', conditions: [], actions: [{ id: newId('a'), kind: 'custom', target: '', value: then }] }
 }
@@ -15,7 +15,8 @@ export function ruleText(structure: CanvasRuleStructure, nodes?: CanvasNode[]) {
   const e = structure.event
   const event = [e.kind === 'custom' ? '' : EVENT_LABELS[e.kind], e.subject, e.detail].filter(Boolean).join(' · ')
   const conditions = structure.conditions.map(c => `${c.field} ${c.operator} ${c.value}`).join(structure.match === 'all' ? ' 且 ' : ' 或 ')
-  const then = structure.actions.map(a => [a.kind === 'custom' ? '' : ACTION_LABELS[a.kind], a.target, a.value].filter(Boolean).join(' · ')).join('；')
+  const describe = (actions: CanvasRuleStructure['actions']) => actions.map(a => [a.delay_ms && ('等待 ' + a.delay_ms + ' ms'), a.kind === 'custom' ? '' : ACTION_LABELS[a.kind], a.target, a.value].filter(Boolean).join(' · ')).join('；')
+  const then = describe(structure.actions) + (structure.else_actions?.length ? '；否则：' + describe(structure.else_actions) : '')
   return { when: (event + (conditions ? `；满足${structure.match === 'all' ? '全部' : '任一'}条件：${conditions}` : '')).slice(0, 600), then: then.slice(0, 1200) }
 }
 
@@ -23,7 +24,7 @@ export function ruleText(structure: CanvasRuleStructure, nodes?: CanvasNode[]) {
 export function refreshRuleReferences(nodes: CanvasNode[]) {
   let changed = false
   const next = nodes.map(n => {
-    if (n.type !== 'rule' || !n.data.structure || !ruleReferences(n.data.structure).length) return n
+    if (n.type !== 'rule' || !n.data.structure || !runtimeReferences(n).length) return n
     const structure = resolveRule(n.data.structure, nodes)
     const data = { ...n.data, structure, ...ruleText(structure) }
     if (same(data, n.data)) return n
@@ -37,6 +38,7 @@ function itemKey(item: Pick<CanvasItem, 'key' | 'binding'>) {
   const { binding } = item
   if (!binding) return `key:${item.key}`
   if ('target' in binding) return `dsl:${binding.target}`
+  if ('parameter' in binding) return `${binding.file}:${binding.parameter}`
   return `${binding.file}:${item.key || binding.anchor.replace(/(?:-?\d+(?:\.\d+)?|true|false)\s*$/i, '#')}`
 }
 const sourceFile = (key?: string | null) => key?.match(/^(?:json|code):([^:]+):/)?.[1]
@@ -49,8 +51,7 @@ function sourceKey(node: CanvasDraftNode) {
 
 function obsoleteDependencyNodes(doc: CanvasDoc, directories: string[]) {
   const byId = new Map(doc.nodes.map(node => [node.id, node]))
-  const referenced = new Set(doc.nodes.flatMap(node => node.type === 'rule' && node.data.structure
-    ? ruleReferences(node.data.structure).map(ref => ref.node_id) : []))
+  const referenced = new Set(doc.nodes.flatMap(runtimeReferences))
   return doc.nodes.filter(node => {
     if (node.type !== 'params' || !node.synced || !same(node.data, node.synced) || node.exec || node.evidence ||
       node.layout_group || referenced.has(node.id) || !node.data.items.length) return false
@@ -227,7 +228,7 @@ export function appendGraph(target: CanvasDoc, source: CanvasDoc, at: { x: numbe
   if (target.nodes.length + source.nodes.length > 400 || target.edges.length + source.edges.length > 1200) throw Error('超过画布上限：400 个节点 / 1200 条连线')
   const ids = new Map(source.nodes.map(n => [n.id, newId()]))
   const itemIds = new Map(source.nodes.flatMap(n => hasItems(n) ? n.data.items.map(i => [`${n.id}:${i.id}`, newId('i')] as const) : []))
-  const external = new Map(source.nodes.flatMap(n => n.type === 'rule' && n.data.structure ? ruleReferences(n.data.structure).filter(r => !ids.has(r.node_id)).map(r => [r.node_id, newId('missing')] as const) : []))
+  const external = new Map([...new Set(source.nodes.flatMap(runtimeReferences))].filter(id => !ids.has(id)).map(id => [id, newId('missing')]))
   const copyGroups = (names: (string | null | undefined)[], occupied: (string | null | undefined)[]) => {
     const used = new Set(occupied), result = new Map<string, string>()
     for (const name of new Set(names)) if (name) {
@@ -247,7 +248,7 @@ export function appendGraph(target: CanvasDoc, source: CanvasDoc, at: { x: numbe
     if (node.layout_group) node.layout_group = groups.get(node.layout_group)
     if (node.exec?.group) node.exec = { ...node.exec, group: taskGroups.get(node.exec.group) }
     if (hasItems(node)) node.data.items = node.data.items.map(i => ({ ...i, id: itemIds.get(`${n.id}:${i.id}`)!, binding: null }))
-    if (node.type === 'rule' && node.data.structure) node.data.structure = remapRule(node.data.structure, ids, itemIds, external)
+    remapRuntime(node, ids, itemIds, external)
     return remapDesign(node, id => ids.get(id))
   })
   return { ...target, nodes: refreshRuleReferences([...target.nodes, ...nodes]), edges: [...target.edges, ...source.edges.filter(e => ids.has(e.from) && ids.has(e.to)).map(e => ({ ...e, id: newId('e'), from: ids.get(e.from)!, to: ids.get(e.to)!, ...(e.points ? { points: e.points.map(p => ({ x: p.x - x + at.x, y: p.y - y + at.y })) } : {}) }))] }

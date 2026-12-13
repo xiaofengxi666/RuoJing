@@ -16,12 +16,12 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from conftest import creator_client
-from ruojing.cloud_model import Login, ModelOffer, PointPackage
+from ruojing.cloud_model import Login, ModelOffer, PointPackage, manage, recharge
 from ruojing.cloud_model.catalog import MAAS_MODELS, offers_from_env
-from ruojing.cloud_model.gateway import MAAS_CHAT, create_gateway
+from ruojing.cloud_model.gateway import MAAS_CHAT, _chat_body, create_gateway
 from ruojing.cloud_model.ledger import AdmissionError, Ledger
 from ruojing.cloud_model.recharge import Recharges
-from ruojing.payments.alipay import Alipay, PayConfig, canonical
+from ruojing.payments.alipay import Alipay, PayConfig, PaymentError, canonical
 from test_gateway_recovery import settled
 
 OFFER = ModelOffer(model="deepseek-v4.1-flash-1017", max_output_tokens=1024, input_points_per_1k=10,
@@ -160,6 +160,93 @@ def test_configured_catalog_uses_documented_capabilities(monkeypatch):
     assert offers_from_env()[0].model == TEXT_OFFER.model
     monkeypatch.setenv("RUOJING_MAAS_MODELS", json.dumps(rows + rows[:1]))
     with pytest.raises(ValueError):
+        offers_from_env()
+
+
+def test_glm54_places_images_before_text_without_reordering_either_kind():
+    caption, png = image_message()["content"]
+    jpeg = image_message("jpeg")["content"][1]
+    question = {"type": "text", "text": "比较第一张和第二张图片"}
+    parts = [caption, png, question, jpeg]
+    message = {"role": "user", "content": parts}
+    payload, _ = _chat_body({"stream": True, "messages": [message]}, VISION_OFFER)
+    assert payload["messages"][0]["content"] == [png, jpeg, caption, question]
+    assert message["content"] == [caption, png, question, jpeg]
+
+
+def test_media_gateway_scopes_accounts_tasks_and_upstream_requests(tmp_path):
+    ledger = Ledger(tmp_path / "media.db")
+    for user in (ALICE, BOB):
+        ledger.create_account(Login(**user))
+    calls = []
+
+    def upstream(request):
+        assert request.url.host == "api.modelarts-maas.com"
+        assert request.headers["Authorization"] == "Bearer " + FIXTURE_KEY
+        calls.append(request.url.path)
+        if request.method == "GET":
+            return httpx.Response(200, json={"task_id": "video_1", "status": "succeeded",
+                                             "content": {"result_url": "https://example.com/boat.mp4"}})
+        if request.url.path == "/v1/images/generations":
+            assert json.loads(request.content)["response_format"] == "b64_json"
+            return httpx.Response(200, json={"data": [{"b64_json": "image-bytes"}]})
+        assert json.loads(request.content) == {"model": "pixverse/pixverse-v6-it2v",
+            "input": {"prompt": "boat", "media": [{"type": "image_url", "url": "https://example.com/frame.jpg"}]},
+            "parameters": {"duration": 4, "resolution": "720p", "ratio": "16:9"}}
+        return httpx.Response(200, json={"task_id": "video_1"})
+
+    app = create_gateway(ledger.path, OFFER, FIXTURE_KEY, media_accounts=[ALICE["username"]],
+                         transport=httpx.MockTransport(upstream))
+    with TestClient(app) as http:
+        alice, bob = login(http), login(http, BOB)
+        start = "/v1/media/video/generations"
+        body = {"model": "pixverse/pixverse-v6-it2v", "prompt": "boat", "seconds": 4,
+                "size": "1280x720", "image": "https://example.com/frame.jpg"}
+        assert http.get("/v1/wallet", headers=alice).json()["media_enabled"]
+        assert not http.get("/v1/wallet", headers=bob).json()["media_enabled"]
+        assert http.post(start, json=body).status_code == 401
+        assert http.post(start, headers=bob, json=body).status_code == 403
+        assert http.post(start, headers=alice, json={**body, "image": "data:image/png;base64,AA=="}).status_code == 422
+        assert http.post(start, headers=alice, json=body).json()["task_id"] == "video_1"
+        assert http.get(start + "/unknown", headers=alice).status_code == 404
+        assert http.get(start + "/video_1", headers=alice).json()["url"] == "https://example.com/boat.mp4"
+        image = http.post("/v1/media/images/generations", headers=alice,
+                          json={"model": "qwen-image", "prompt": "boat", "size": "1024x1024"})
+        assert image.json() == {"data": [{"b64_json": "image-bytes"}]}
+    assert calls == ["/v1/video/generations", "/v1/video/generations/video_1", "/v1/images/generations"]
+    # Refreshing permissions on restart must not transfer earlier tasks to another account.
+    with TestClient(create_gateway(ledger.path, OFFER, FIXTURE_KEY, media_accounts=[BOB["username"]],
+                                   transport=httpx.MockTransport(upstream))) as http:
+        assert http.get(start + "/video_1", headers=login(http, BOB)).status_code == 404
+
+
+def test_arkts_legacy_config_and_request_use_provider_id(monkeypatch, tmp_path):
+    old, current = "glm-5.2-arkts-spark", "glm.5.2-arkts-spark"
+    rates = {"input_points_per_1k": 16, "cached_points_per_1k": 4, "output_points_per_1k": 32}
+    monkeypatch.setenv("RUOJING_MAAS_RUN_LIMIT_POINTS", "3000")
+    monkeypatch.setenv("RUOJING_MAAS_MODEL", old)
+    row = {"model": old, **rates}
+    monkeypatch.setenv("RUOJING_MAAS_MODELS", json.dumps([row]))
+    offer, = offers_from_env()
+    assert offer.model == current
+
+    def upstream(request):
+        body = json.loads(request.content)
+        assert body["model"] == current and body["max_completion_tokens"] == 1024
+        return response(chunk({"content": "OK"}, "stop"), {"choices": [], "usage": USAGE}, "[DONE]")
+
+    ledger = Ledger(tmp_path / "cloud.db")
+    ledger.create_account(Login(**ALICE))
+    ledger.grant(ALICE["username"], 1000, "trial")
+    with TestClient(create_gateway(ledger.path, offer, FIXTURE_KEY, transport=httpx.MockTransport(upstream))) as http:
+        headers = login(http)
+        completed = chat(http, headers, "old_session", model=old).raise_for_status()
+        assert "data: [DONE]" in completed.text
+        charges = http.get("/v1/runs/run_test/charges", headers=headers).raise_for_status().json()
+        assert charges["entries"][0]["model"] == current
+
+    monkeypatch.setenv("RUOJING_MAAS_MODELS", json.dumps([row, {**row, "model": current}]))
+    with pytest.raises(ValueError, match="重复"):
         offers_from_env()
 
 
@@ -322,10 +409,10 @@ def test_native_run_pauses_for_points_and_resumes_on_cloud(tmp_path, monkeypatch
         assert ledger.authenticate(token) is None
 
 
-def pay_provider():
+def pay_provider(mode="sandbox"):
     app_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     signing_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    provider = Alipay(PayConfig(app_id="123456", seller_id="7890", public_url="https://cloud.example.test",
+    provider = Alipay(PayConfig(mode=mode, app_id="123456", seller_id="7890", public_url="https://cloud.example.test",
         private_key=app_key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                                           serialization.NoEncryption()).decode(),
         alipay_public_key=signing_key.public_key().public_bytes(serialization.Encoding.PEM,
@@ -333,12 +420,14 @@ def pay_provider():
     return provider, signing_key
 
 
-def test_recharge_signed_amount_order_owner_replay_and_full_refund(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("mode", "host"), [("sandbox", "openapi-sandbox.dl.alipaydev.com"),
+                                           ("production", "openapi.alipay.com")])
+def test_recharge_signed_amount_order_owner_replay_and_full_refund(tmp_path, monkeypatch, mode, host):
     path = tmp_path / "cloud.db"
     ledger = Ledger(path)
     for user in (ALICE, BOB):
         ledger.create_account(Login(**user))
-    provider, signing_key = pay_provider()
+    provider, signing_key = pay_provider(mode)
     gateway = create_gateway(path, OFFER, FIXTURE_KEY, configure_recharges=lambda path: Recharges(path, provider,
         [PointPackage(id="trial-pack", points=500, price_cents=125)]))
 
@@ -347,15 +436,19 @@ def test_recharge_signed_amount_order_owner_replay_and_full_refund(tmp_path, mon
         params["sign"] = base64.b64encode(signing_key.sign(canonical(params, notify=True), padding.PKCS1v15(), hashes.SHA256())).decode()
         return http.post("/recharge/notify", data=params)
 
-    with TestClient(gateway) as http:
+    with TestClient(gateway, base_url=provider.config.public_url) as http:
         headers, others = login(http), login(http, BOB)
         pack = {"package": "trial-pack"}
         order = http.post("/v1/recharges", headers=headers, json=pack).raise_for_status().json()
         oid = order["id"]
         assert http.post("/v1/recharges", headers=headers, json=pack).json()["id"] == oid
         assert http.post(f"/v1/recharges/{oid}/refresh", headers=others).status_code == 404
-        checkout = http.get(httpx.URL(order["checkout_url"]).path).raise_for_status().text
-        assert "openapi-sandbox.dl.alipaydev.com" in checkout and "%2Frecharge%2Freturn" in checkout
+        page = http.get(httpx.URL(order["checkout_url"]).path).raise_for_status()
+        cashier_domain = "alipaydev.com" if mode == "sandbox" else "alipay.com"
+        assert f"form-action https://*.{cashier_domain};" in page.headers["Content-Security-Policy"]
+        checkout = page.text
+        assert f"https://{host}/gateway.do" in checkout and "alipay.trade.page.pay" in checkout
+        assert "%2Frecharge%2Freturn%2F" + oid in checkout and "%2Frecharge%2Fnotify" in checkout
         assert "请回到若境刷新订单" in http.get("/recharge/return", params={"trade_status": "TRADE_SUCCESS"}).text
         assert http.get("/v1/wallet", headers=headers).json()["available"] == 0
         params = {"app_id": "123456", "seller_id": "7890", "out_trade_no": oid,
@@ -363,11 +456,18 @@ def test_recharge_signed_amount_order_owner_replay_and_full_refund(tmp_path, mon
         assert http.post("/recharge/notify", data=params).status_code == 400
         assert post_notification(http, **{**params, "total_amount": "1.24"}).status_code == 400
         assert post_notification(http, **{**params, "seller_id": "9999"}).status_code == 400
+        assert post_notification(http, **{**params, "trade_status": "NOT_CREATED"}).status_code == 400
+        missing_amount = {k: v for k, v in params.items() if k != "total_amount"}
+        assert post_notification(http, **{**missing_amount, "trade_status": "TRADE_CLOSED"}).status_code == 400
 
         async def query(_):
             return params
 
         monkeypatch.setattr(provider, "query", query)
+        landing = "/recharge/return/" + oid
+        with TestClient(gateway, base_url=provider.config.public_url) as other_browser:
+            assert "请回到若境刷新订单" in other_browser.get(landing, params={"trade_status": "TRADE_SUCCESS"}).text
+        assert "已到账 500 积分" in http.get(landing, params={"trade_status": "TRADE_CLOSED"}).text
         assert http.post(f"/v1/recharges/{oid}/refresh", headers=headers).json()["status"] == "paid"
         for notice in ("n1", "n1", "n2"):
             assert post_notification(http, **params, notify_id=notice).text == "success"
@@ -377,3 +477,96 @@ def test_recharge_signed_amount_order_owner_replay_and_full_refund(tmp_path, mon
         assert post_notification(http, **{**params, "trade_status": "TRADE_CLOSED"}, notify_id="refund").text == "success"
         assert post_notification(http, **params, notify_id="late").text == "success"
         assert http.get("/v1/wallet", headers=headers).json()["available"] == 0
+        assert "充值订单已关闭" in http.get(landing).text
+
+
+def test_pending_recharge_recovers_after_restart_without_browser(tmp_path, monkeypatch):
+    path = tmp_path / "wallet.db"
+    ledger = Ledger(path)
+    ledger.create_account(Login(**ALICE))
+    account, _ = ledger.sign_in(Login(**ALICE))
+    provider, _ = pay_provider()
+    packages = [PointPackage(id="trial-pack", points=500, price_cents=125)]
+    before_restart = Recharges(path, provider, packages)
+    order = before_restart.checkout(account, "trial-pack")
+    other_provider, _ = pay_provider("production")
+    other = Recharges(path, other_provider, packages).checkout(account, "trial-pack")
+    with before_restart.orders.connect() as db:
+        db.execute("UPDATE orders SET created=created-120")
+    received = threading.Event()
+    attempts = []
+
+    async def query(row):
+        attempts.append(row["id"])
+        if len(attempts) == 1:
+            raise PaymentError("暂时无法查询")
+        received.set()
+        return {"out_trade_no": row["id"], "trade_no": "T-retry", "trade_status": "TRADE_SUCCESS", "total_amount": "1.25"}
+
+    monkeypatch.setattr(provider, "query", query)
+    monkeypatch.setattr(recharge, "RECHECK_SECONDS", 0.05)
+    gateway = create_gateway(path, OFFER, FIXTURE_KEY, configure_recharges=lambda p: Recharges(p, provider, packages))
+    with TestClient(gateway):
+        assert received.wait(4)
+        deadline = time.monotonic() + 4
+        while before_restart.orders.get(order.id)["status"] != "paid" and time.monotonic() < deadline:
+            time.sleep(0.01)
+    assert attempts == [order.id, order.id]
+    assert before_restart.orders.get(other.id)["status"] == "pending"
+    assert ledger.wallet(account, OFFER).available == 500
+
+
+def test_recharge_operator_checks_config_and_refund_settles_once(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "wallet.db"
+    monkeypatch.setenv("RUOJING_CLOUD_DB", str(path))
+    ledger = Ledger(path)
+    ledger.create_account(Login(**ALICE))
+    account, _ = ledger.sign_in(Login(**ALICE))
+    provider, _ = pay_provider("production")
+    packages = [PointPackage(id="pack", points=500, price_cents=125)]
+    payments = Recharges(path, provider, packages)
+    monkeypatch.setattr(manage, "load_recharges", lambda _: payments)
+    manage.main(["check-payment"])
+    output = capsys.readouterr().out
+    assert "production" in output and "500 积分" in output and "1.25 元" in output and "KEY" not in output
+    order = payments.checkout(account, "pack")
+    manage.main(["show-recharge", order.id])
+    before_payment = capsys.readouterr().out
+    assert "待付款确认" in before_payment and "支付宝交易号" not in before_payment
+    payments.orders.apply({"out_trade_no": order.id, "trade_no": "T-refund", "trade_status": "TRADE_SUCCESS",
+                           "total_amount": "1.25"})
+    manage.main(["show-recharge", order.id])
+    receipt = capsys.readouterr().out
+    assert f"若境订单号 {order.id}" in receipt and "订单状态 已到账" in receipt and "支付宝交易号 T-refund" in receipt
+    other_provider, _ = pay_provider("sandbox")
+    other_payments = Recharges(path, other_provider, packages)
+    other = other_payments.checkout(account, "pack")
+    with pytest.raises(SystemExit) as missing:
+        manage.main(["show-recharge", other.id])
+    assert missing.value.code != 0
+    with monkeypatch.context() as scoped:
+        scoped.setattr(manage, "load_recharges", lambda _: other_payments)
+        other_payments.orders.apply({"out_trade_no": other.id, "trade_no": "T-sandbox", "trade_status": "WAIT_BUYER_PAY",
+                                     "total_amount": "1.25"})
+        manage.main(["show-recharge", other.id])
+        assert "支付宝沙箱交易号 T-sandbox" in capsys.readouterr().out
+    requests = []
+
+    async def refund(row, request, amount):
+        assert row["id"] == order.id and amount == 125
+        requests.append(request)
+        return {"out_trade_no": order.id, "fund_change": "N"}
+
+    async def lookup(row, request):
+        assert request == requests[0]
+        return {"out_trade_no": row["id"], "out_request_no": request, "refund_amount": "1.25",
+                "refund_status": "REFUND_SUCCESS"}
+
+    monkeypatch.setattr(provider, "refund", refund)
+    monkeypatch.setattr(provider, "refund_query", lookup)
+    manage.main(["refund-recharge", order.id])
+    manage.main(["refund-recharge", order.id])
+    assert len(requests) == 2 and requests[0] == requests[1] and ledger.wallet(account, OFFER).available == 500
+    manage.main(["refund-query", order.id])
+    manage.main(["refund-query", order.id])
+    assert ledger.wallet(account, OFFER).available == 0 and payments.orders.get(order.id)["status"] == "closed"

@@ -11,10 +11,12 @@ import RoadmapDesign from './RoadmapDesign'
 import WorldDesign from './WorldDesign'
 import RecipeDesign from './RecipeDesign'
 import ConceptBoard from './ConceptBoard'
+import BlueprintPreview from './BlueprintPreview'
+import { buildBlueprintFromDoc } from '../../canvas-blueprint'
 import './design-workspace.css'
 
 const pages = {
-  overview: '设计概览', characters: '角色档案', relations: '角色关系网', quests: '剧情任务线',
+  overview: '设计概览', blueprint: '蓝图预演', characters: '角色档案', relations: '角色关系网', quests: '剧情任务线',
   maps: '地图设计', concepts: '概念图板', items: '物品与数值', recipes: '合成配方',
   documents: '导入设计文档', roadmap: '开发路线图',
 } as const
@@ -22,7 +24,7 @@ export type DesignPage = keyof typeof pages
 type Navigate = (page: DesignPage, id?: string) => void
 
 const sections: { label: string; pages: DesignPage[] }[] = [
-  { label: '项目', pages: ['overview', 'roadmap', 'documents'] },
+  { label: '项目', pages: ['overview', 'blueprint', 'roadmap', 'documents'] },
   { label: '叙事', pages: ['characters', 'relations', 'quests'] },
   { label: '场景', pages: ['maps', 'concepts'] },
   { label: '道具', pages: ['items', 'recipes'] },
@@ -36,12 +38,13 @@ type Props = {
   mutate: DesignEditor
   add: (draft: CanvasDraftNode) => CanvasNode
   importOffice: (rows: CanvasDraftNode[], current: () => boolean) => Promise<void>
+  addDialogue: () => void
   assist: (id: string) => void
   openCanvas: (id: string) => void
   saveStatus: ReactNode
   close: () => void
 }
-export default function DesignWorkspace({ initialPage, initialId, project, doc, mutate, add, importOffice, assist, openCanvas, saveStatus, close }: Props) {
+export default function DesignWorkspace({ initialPage, initialId, project, doc, mutate, add, importOffice, addDialogue, assist, openCanvas, saveStatus, close }: Props) {
   const [page, setPage] = useState(initialPage)
   const [target, setTarget] = useState(initialId)
   const [visitedOffice, setVisitedOffice] = useState(initialPage === 'documents')
@@ -70,11 +73,12 @@ export default function DesignWorkspace({ initialPage, initialId, project, doc, 
     </div>} onClose={close} className="cv-design-dialog cv-design-workspace" headerActions={saveStatus}>
       <main className={page === 'maps' ? 'design-content design-page-maps' : 'design-content'} ref={content} tabIndex={-1} aria-label={pages[page]}>
         {page === 'overview' && <Overview doc={doc} project={project} navigate={navigate} />}
+        {page === 'blueprint' && <BlueprintPreview blueprint={buildBlueprintFromDoc(project.name, doc)} onSelectNode={openCanvas} />}
         {(page === 'characters' || page === 'relations') && <CharacterDesign view={page} onView={navigate}
           initialId={target} doc={doc} mutate={mutate} assist={assist} openPlace={id => navigate('maps', id)} add={() => add({
             type: 'entity', name: '新角色', data: { items: [], description: '', character: { identity: '', motivation: '', portrait: null, relations: [] } }
           })} />}
-        {page === 'quests' && <QuestDesign initialId={target} doc={doc} mutate={mutate} assist={assist}
+        {page === 'quests' && <QuestDesign initialId={target} doc={doc} mutate={mutate} assist={assist} addDialogue={addDialogue}
           openPlace={id => navigate('maps', id)} add={lane => add({
             type: 'rule', name: '新' + questLanes[lane] + '任务', data: { when: '', then: '', enabled: true, quest: { lane, next: [] } }
           })} />}

@@ -64,6 +64,25 @@ def test_spritesheet_review_sends_contact_sheet_and_row_legend(review):
     assert "黑衣骑士" in text and "视角：side" in text
     assert "第 1 行 idle：4 帧，时长 0.375 秒，loop=true" in text and "第 2 行 death：6 帧" in text
     assert image["image_url"]["url"].startswith("data:image/png;base64,")
+    assert "动作体检" not in text
+
+
+def test_motion_peaks_guide_visual_review_without_overriding_the_verdict(review):
+    svc, pid, add, _ = review
+    manifest = {"motion_checks": [
+        {"row": 0, "available": False, "reason": "unavailable"},
+        {"row": 1, "available": True, "peaks": [
+            {"column": 2, "signals": [{"kind": "stretch", "bone": "untrusted-name"}, {"kind": "torso"}, {"kind": "floor"}]},
+            {"column": 6, "signals": [{"kind": "compression"}]},
+            {"column": 3, "signals": [{"kind": "untrusted-label"}]}]},
+    ]}
+    sheet = add("image", {"sheet": {**SHEET, "render_manifest": manifest}})
+    verdict = asyncio.run(svc.critique_animation(pid, sheet["id"], "刻意夸张的动作"))
+    assert verdict["decision"] == "accept" and verdict["issues"] == VERDICT["issues"]
+    assert verdict["evidence"]["render_manifest"] == manifest
+    prompt = svc.model.requests[-1]["messages"][0]["content"][0]["text"]
+    assert "第 2 行第 3 格（拉伸、手臂进入躯干估算区、低于静止底面）" in prompt and "勿仅凭指标判退" in prompt
+    assert "untrusted-" not in prompt and "第 7 格" not in prompt
 
 
 def test_animated_model_review_renders_first_and_hard_render_issues_force_revise(review):

@@ -4,7 +4,7 @@ version = "0.4.2"
 description = "若境 — 游戏开发专家团 Agent 核心"
 requires-python = ">=3.11"
 license = "Apache-2.0"
-dependencies = ["fastapi>=0.115", "uvicorn[standard]>=0.30", "httpx>=0.27", "msgpack>=1.0,<2", "pydantic>=2.8", "cryptography>=43", "websockets>=15", "pillow>=12.0", "PyYAML>=6.0.3,<7", "quickjs-ng>=0.18.0.2,<0.19"]
+dependencies = ["fastapi>=0.115", "uvicorn[standard]>=0.30", "httpx>=0.27", "h11>=0.16,<1", "msgpack>=1.0,<2", "pydantic>=2.8", "cryptography>=43", "websockets>=15", "pillow>=12.0", "PyYAML>=6.0.3,<7", "quickjs-ng>=0.18.0.2,<0.19"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
@@ -23,17 +23,20 @@ testpaths = ["tests"]
 [tool.setuptools.package-data]
 "ruojing.player_web" = ["*.js", "*.css"]
 "ruojing.modeling" = ["vendor/*.mjs", "vendor/*LICENSE.txt"]
-"ruojing.engines" = ["*.json", "templates/aot/*.rs", "scripts/*.cjs", "scripts/*.gd", "vendor/ruojing-*.js", "vendor/ruojing-starters/*.js", "vendor/ruojing-starters/*.css"]
+"ruojing.engines" = ["*.json", "templates/aot/*.rs", "scripts/*.cjs", "scripts/*.gd", "vendor/ruojing-*.js", "vendor/ruojing-*.css", "vendor/ruojing-starters/*.js", "vendor/ruojing-starters/*.css"]
 "ruojing.payments" = ["*.html", "*.md", "env.example"]
-"ruojing.skillpacks" = ["*/pack.json", "*/LICENSE", "*/NOTICE", "*/skills/**/*.md", "*/skills/**/*.json", "*/skills/**/*.txt"]
-"ruojing" = ["game_probe.js", "game_assets/*.json", "game_assets/*.glb", "game_assets/*.txt", "tool-guides.json", "lifecycle.json", "agent-runtimes.json", "pinoc-browser.mjs", "roles/*.md", "promo_templates/*.html", "engines/guides/*.md", "engines/vendor/three/three.module.js", "engines/vendor/three/three.core.js", "engines/vendor/three/LICENSE", "engines/vendor/three/addons/**/*.js", "examples/*/template.json", "examples/*/cover.webp", "examples/*/playtests/*.json", "examples/*/game/**/*", "game_starters/*/template.json", "game_starters/*/cover.webp", "game_starters/*/playtests/*.json", "game_starters/*/game/.gitignore", "game_starters/*/game/**/*"]
+"ruojing.skillpacks" = [
+    "*/pack.json", "*/LICENSE", "*/NOTICE", "*/skills/**/*.md", "*/skills/**/*.json", "*/skills/**/*.txt", "*/skills/**/assets/*.js",
+    "*/examples/*/*.md", "*/examples/*/project.godot", "*/examples/*/*.gd", "*/examples/*/*.tscn", "*/examples/*/*.json",
+]
+"ruojing" = ["preview_assets/*.js", "preview_assets/*.mjs", "preview_assets/*LICENSE.txt", "codex_catalog/catalog.json", "codex_catalog/*.zip", "game_probe.js", "canvas_runtime.mjs", "canvas_bindings.mjs", "key_source_probe.js", "game_assets/*.json", "game_assets/*.glb", "game_assets/*.png", "game_assets/*.txt", "tool-guides.json", "lifecycle.json", "agent-runtimes.json", "pinoc-browser.mjs", "roles/*.md", "promo_templates/*.html", "engines/guides/*.md", "engines/vendor/three/three.module.js", "engines/vendor/three/three.core.js", "engines/vendor/three/LICENSE", "engines/vendor/three/addons/**/*.js", "examples/*/template.json", "examples/*/cover.webp", "examples/*/playtests/*.json", "examples/*/game/**/*", "game_starters/*/template.json", "game_starters/*/cover.webp", "game_starters/*/playtests/*.json", "game_starters/*/game/.gitignore", "game_starters/*/game/**/*"]
 
 [tool.setuptools.packages.find]
 include = ["ruojing*"]
 namespaces = false
 
 [tool.setuptools.data-files]
-"share/ruojing/benchmarks" = ["benchmarks/web-v1.json", "benchmarks/web-quality-v1.json", "benchmarks/godot-v1.json"]
+"share/ruojing/benchmarks" = ["benchmarks/web-v1.json", "benchmarks/web-quality-v1.json", "benchmarks/web-transfer-v1.json", "benchmarks/godot-v1.json"]
 "share/ruojing/benchmarks/godot-input" = ["benchmarks/godot-input/*.gd"]
 "share/ruojing/benchmarks/fixtures/grid" = ["benchmarks/fixtures/grid/*.html", "benchmarks/fixtures/grid/*.css"]
 "share/ruojing/benchmarks/fixtures/grid/src" = ["benchmarks/fixtures/grid/src/*.js"]

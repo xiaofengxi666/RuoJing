@@ -97,6 +97,49 @@ def test_rig_from_other_provider_uploads_the_glb(rigging, monkeypatch):
     assert source.task_id is None and source.glb == svc.storage.asset_path(pid, hero)
 
 
+def test_local_quadruped_reimports_deformed_meshes(services, tmp_path):
+    from ruojing.modeling.gait import WalkSettings
+    from ruojing.modeling.spec import ModelSpec
+
+    svc = services([])
+    if not svc.blender.executable():
+        pytest.skip("requires Blender")
+    pid = svc.storage.create_project("四足步态", "godot", "3d")["id"]
+    parts = [dict(id="body", shape="box", size=[.5, 1.3, .42], position=[0, 0, .73], material="fur")]
+    for i, (x, y) in enumerate(((-.21, -.45), (.21, -.45), (-.21, .45), (.21, .45))):
+        parts.append(dict(id=f"leg{i}", shape="box", size=[.13, .14, .64], position=[x, y, .32], material="fur"))
+    spec = ModelSpec(title="步态测试", description="四足模型", materials=[dict(id="fur", color=[.4, .2, .1])], parts=parts)
+    path = svc.storage.new_asset_path(pid, "model", ".glb", "source")
+    asyncio.run(svc.blender.call("model", spec=spec.model_dump(), out_blend=str(tmp_path / "raw.blend"), out_glb=str(path)))
+    # Instanced geometry is common in mechanical quadrupeds.
+    doc, binary = gltf.read_glb(path.read_bytes())
+    legs = [node for node in doc["nodes"] if node["name"].startswith("leg")]
+    for node in legs:
+        node["mesh"] = legs[0]["mesh"]
+    path.write_bytes(gltf.write_glb(doc, binary))
+    src = svc.storage.add_asset(pid, "model", path, name="四足", source="upload")
+    original = path.read_bytes()
+    out = asyncio.run(svc.rig_and_animate(pid, src["id"], provider="blender", motions=["walk", "run"],
+                      rig_type="quadruped", walk_settings=WalkSettings(forward_axis="+Z", cycle_seconds=1.2)))
+    meta = out["meta"]
+    assert original == path.read_bytes() and meta["source_sha256"] == content_revision(original)
+    assert meta["parent_asset_id"] == src["id"] and out["source"] == "blender" and meta["credits"] == 0
+    assert len(meta["foot_travel_m"]) == 4 and min(meta["foot_travel_m"].values()) > .005
+    assert meta["bones"] == 9 and meta["unsupported_motions"] == ["run"]
+    assert meta["clips"][0]["duration"] == pytest.approx(1.2, abs=.001)
+    assert gltf.animation_names(svc.storage.asset_path(pid, out).read_bytes()) == ["walk"]
+    from ruojing.modeling.blender import BlenderError
+    from ruojing.blockout_api import catalog_model
+    _, cube = catalog_model("crate-wood")
+    flat = svc.storage.new_asset_path(pid, "model", ".glb", "base")
+    flat.write_bytes(cube.read_bytes())
+    solid = svc.storage.add_asset(pid, "model", flat, name="底座", source="upload")
+    with pytest.raises(BlenderError):
+        asyncio.run(svc.rig_and_animate(pid, solid["id"], provider="blender", motions=["walk"],
+                    walk_settings=WalkSettings(forward_axis="+Z")))
+    assert len(svc.storage.list_assets(pid)) == 3
+
+
 @pytest.mark.parametrize("meta", [
     {"provider_task_id": "img_1"},  # 记录指纹之前生成的旧资产
     {"provider_task_id": "img_1", "provider_glb_sha256": content_revision(b"original")},  # 生成后本地改过

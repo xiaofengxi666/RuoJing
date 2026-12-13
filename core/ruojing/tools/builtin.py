@@ -12,13 +12,14 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from ..acceptance import AcceptanceContract, CriterionReview, contract_hash, engine_actions, evaluate_criteria, normalize_contract
-from ..capabilities import BROWSER_ENGINES, CapabilityId, MAX_CAPABILITY_BINDINGS, engineer_for
+from ..acceptance import AcceptanceContract, CriterionReview, contract_hash, evaluate_criteria, missing_engine_checks, normalize_contract
+from ..capabilities import BROWSER_ENGINES, ENGINEER_ROLES, CapabilityId, MAX_CAPABILITY_BINDINGS, engineer_for
 from ..decision_trace import DECISION_KINDS, decision_revisions, note_decision_id, note_evidence
 from ..engines.capabilities import DSL_TARGETS, ExportTarget
 from ..modeling.spec import ModelSpec
 from ..paths import filesystem_path
 from ..providers.model3d import MOTIONS, RIG_TYPES
+from ..modeling.gait import WalkSettings
 from ..runtime.tools import ToolContext, ToolFailure, ToolOutput, registry
 from ..runtime.source_context import source_span
 from ..skill_context import skill_prompt_block, skill_section
@@ -119,6 +120,43 @@ def _file_versions(ctx: ToolContext) -> dict[str, str]:
     return ctx.state.setdefault("file_revisions", {})
 
 
+_MD_HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
+_MD_FENCE = re.compile(r"^[ \t]*(?:`{3,}|~{3,})")
+
+
+def _markdown_headings_after(path: Path, after_line: int, *, cap: int = 24) -> tuple[list[tuple[int, str]], int]:
+    """Stream Markdown headings after `after_line` without loading whole files into memory."""
+    headings: list[tuple[int, str]] = []
+    total_after = 0
+    in_fence = False
+
+    def visit(number: int, line: str) -> None:
+        nonlocal in_fence, total_after
+        if _MD_FENCE.match(line):
+            in_fence = not in_fence
+            return
+        if in_fence or number <= after_line:
+            return
+        match = _MD_HEADING.match(line)
+        if not match:
+            return
+        total_after += 1
+        if len(headings) < cap:
+            title = f"{match.group(1)} {match.group(2).strip()[:80]}"
+            headings.append((number, title))
+
+    try:
+        real = filesystem_path(path)
+        with real.open("rb") as stream:
+            size = os.fstat(stream.fileno()).st_size
+            if size > SEARCH_FILE_LIMIT:
+                return [], 0
+            scan_text_lines(stream, size, visit)
+    except OSError:
+        return [], 0
+    return headings, total_after
+
+
 @registry.register("read_file", "读取工程文件并登记当前版本。文本带行号，二进制返回大小和版本。", ReadFileArgs, parallel_safe=True)
 async def read_file(ctx: ToolContext, args: ReadFileArgs):
     storage = ctx.services.storage
@@ -149,8 +187,19 @@ async def read_file(ctx: ToolContext, args: ReadFileArgs):
     more = total - args.offset - len(chunk)
     # 片段读取本身省上下文，贵的是一步只读一段：每多一步都要重发整段历史，提示放在模型决定下一步的位置。
     text = body + (f"\n…（还有 {more} 行，用 offset 继续读取；需要多段时在同一步一起发出）" if more > 0 else "")
-    if args.source == "game" and body and file_key.endswith((".rj", ".rj.ts")) and ctx.deduplicate_source:
-        return ToolOutput(text, source_spans=[source_span(storage.game_dir(ctx.project_id), file_key, revision, 0, len(body))])
+    if more > 0 and args.source == "game" and args.path.lower().endswith(".md"):
+        target = safe_join(storage.game_dir(ctx.project_id), args.path)
+        headings, total_headings = await asyncio.to_thread(_markdown_headings_after, target, args.offset + len(chunk))
+        if headings:
+            outline = "\n".join(f"{line_no:>5}| {title}" for line_no, title in headings)
+            extra = f"\n…（另有 {total_headings - len(headings)} 个章节标题）" if total_headings > len(headings) else ""
+            text += f"\n后续章节索引（可用 offset=行号-1 按节读取）：\n{outline}{extra}"
+    if args.source == "game":
+        spans = []
+        if body and file_key.endswith((".rj", ".rj.ts")) and ctx.deduplicate_source:
+            spans.append(source_span(storage.game_dir(ctx.project_id), file_key, revision, 0, len(body)))
+        if spans or ctx.active_tool == "read_file":
+            return ToolOutput(text, source_spans=spans, observation_digest=revision)
     return text
 
 
@@ -234,6 +283,46 @@ async def search_files(ctx: ToolContext, args: SearchFilesArgs):
     if total > len(hits):
         notes.append(f"共 {total} 处，仅列出前 {len(hits)} 处，可用 glob 或更具体的 query 缩小范围")
     return f"{matched_files} 个文件中找到 {total} 处匹配（{'，'.join(notes)}）：\n" + "\n".join(hits)
+
+
+class GotoDefinitionArgs(BaseModel):
+    symbol: str = Field(min_length=1, max_length=200, description="要定位定义的符号名（函数、类、方法、规则等）")
+    limit: int = Field(20, ge=1, le=50, description="最多返回的定义条数")
+
+
+class GotoReferencesArgs(BaseModel):
+    symbol: str = Field(min_length=1, max_length=200, description="要查找引用的精确标识符名称")
+    include_definitions: bool = Field(False, description="是否在引用结果中包含定义行本身")
+    limit: int = Field(50, ge=1, le=100, description="最多返回的引用条数")
+
+
+@registry.register("goto_definition", "在工程增量符号图中定位符号定义位置（路径、起止行号与前置注释），只读且不登记文件版本。",
+                   GotoDefinitionArgs, parallel_safe=True, replay_safe=True)
+async def goto_definition(ctx: ToolContext, args: GotoDefinitionArgs):
+    from ..code_view import get_symbol_index
+    root = ctx.services.storage.game_dir(ctx.project_id)
+    defs = await asyncio.to_thread(lambda: get_symbol_index(root).goto_definition(args.symbol, limit=args.limit))
+    if not defs:
+        return f"未找到符号 `{args.symbol}` 的定义；可用 search_files 扩大搜索。"
+    lines = [f"{d['path']}:{d['line']}-{d['end']} {d['name']}" + (f"  // {d['doc']}" if d.get("doc") else "")
+             for d in defs]
+    return f"找到 {len(defs)} 处 `{args.symbol}` 定义：\n" + "\n".join(lines)
+
+
+@registry.register("goto_references", "在工程增量符号图中查找符号的跨文件引用位置（路径:行号: 内容），只读且不登记文件版本。",
+                   GotoReferencesArgs, parallel_safe=True, replay_safe=True)
+async def goto_references(ctx: ToolContext, args: GotoReferencesArgs):
+    from ..code_view import get_symbol_index
+    root = ctx.services.storage.game_dir(ctx.project_id)
+    refs = await asyncio.to_thread(
+        lambda: get_symbol_index(root).goto_references(
+            args.symbol, include_definitions=args.include_definitions, limit=args.limit
+        )
+    )
+    if not refs:
+        return f"未找到符号 `{args.symbol}` 的引用。"
+    lines = [f"{r['path']}:{r['line']}: {r['text']}" for r in refs]
+    return f"找到 {len(refs)} 处 `{args.symbol}` 引用：\n" + "\n".join(lines)
 
 
 class WriteFileArgs(BaseModel):
@@ -322,6 +411,12 @@ def _with_region_endings(region: str, replacement_lf: str, fallback: str) -> str
 
 @registry.register("write_file", "创建或覆盖工程中的文本文件（写入完整内容）；覆盖已有文件前须先 read_file，版本冲突时重新读取并合并。", WriteFileArgs)
 async def write_file(ctx: ToolContext, args: WriteFileArgs):
+    from ..runtime.request_guards import is_write_elision_placeholder
+    if is_write_elision_placeholder(args.content):
+        raise ToolFailure(
+            "拒绝写入：content 为运行时折叠占位符，而非真实文件内容。请先 read_file 核对后再写入完整内容。",
+            error_code="PLACEHOLDER_CONTENT",
+        )
     storage = ctx.services.storage
     key = storage.game_file_key(ctx.project_id, args.path)
     versions = _file_versions(ctx)
@@ -837,7 +932,7 @@ class GenerateImageArgs(BaseModel):
     name: str = Field("", max_length=60, description="资产名称，如 player_idle")
     count: int = Field(1, ge=1, le=4)
     reference_asset_id: str | None = Field(None, description="以此图片资产为实际编辑输入，保留角色身份、服装和配色；不支持的服务会明确报错")
-    provider: Literal["openai", "dashscope", "comfyui", "kling"] | None = None
+    provider: Literal["openai", "dashscope", "comfyui", "kling", "qwen_maas"] | None = None
 
 
 @registry.register("generate_image", "调用图片生成后端生成游戏美术图（原画、精灵、贴图、UI、背景、图标），结果存入资产库。",
@@ -875,16 +970,18 @@ class GenerateVideoArgs(BaseModel):
     size: Literal["1280x720", "720x1280"] = "1280x720"
     seconds: int = Field(5, ge=4, le=10, description="视频时长（秒）")
     image_asset_id: str | None = Field(None, description="可选首帧参考图片资产 ID，用于图生视频")
-    provider: Literal["openai", "kling"] | None = None
+    provider: Literal["openai", "kling", "vidu", "pixverse"] | None = None
+    reference_url: str | None = Field(None, max_length=4096, description="PixVerse 图生视频的公网 HTTPS 首帧图片链接")
     name: str = Field("", max_length=60)
 
 
-@registry.register("generate_video", "调用已配置的视频生成后端（OpenAI Videos / 可灵 AI）生成游戏过场、宣传短片或动态分镜视频并存入资产库。",
+@registry.register("generate_video", "调用已配置的视频生成服务（华为云 Vidu／PixVerse、OpenAI Videos、可灵）生成游戏过场、短片或动态分镜并存入资产库。",
                    GenerateVideoArgs, timeout=900, background_safe=True)
 async def generate_video(ctx: ToolContext, args: GenerateVideoArgs):
     ctx.progress(f"正在生成视频：{args.name or args.prompt[:30]}（{args.size} · {args.seconds}s）")
     asset = await ctx.services.generate_video(ctx.project_id, args.prompt, size=args.size, seconds=args.seconds,
-                                              image_asset_id=args.image_asset_id, provider=args.provider, name=args.name)
+                                              image_asset_id=args.image_asset_id, provider=args.provider, name=args.name,
+                                              **({"reference_url": args.reference_url} if args.reference_url else {}))
     ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
     return ToolOutput("已生成视频：" + json.dumps(_asset_brief(asset), ensure_ascii=False), [asset["id"]])
 
@@ -954,7 +1051,7 @@ def _rt_failure(error, *, uncertain=False) -> ToolFailure:
 
 def _rt_client(ctx: ToolContext):
     if not ctx.services.library.blender_rt()["enabled"]:
-        raise _rt_failure("Blender 实时通道未在「扩展 → 插件」中启用。")
+        raise _rt_failure("Blender 实时通道未在「我的扩展 → 内置扩展」中启用。")
     return ctx.services.scene_observer.client_factory()
 
 
@@ -963,10 +1060,17 @@ def _rt_source(rt):
     return creation_sources.channel_id(getattr(rt, "base_url", backend_url()))
 
 
-async def _rt_after_write(ctx, rt):
+def _rt_scene_id(observation):
+    return [observation[key] for key in ("session", "scene", "file_generation")]
+
+
+async def _rt_after_write(ctx, rt, *, modeling=False):
     from ..operations import OperationError
     try:
-        return await ctx.services.scene_observer.refresh(ctx.project_id, client=rt)
+        observation = await ctx.services.scene_observer.refresh(ctx.project_id, client=rt)
+        if modeling and ctx.state.get("computer_use") in {"blender", "computer"} and observation:
+            ctx.state["blender_modeling_scene"] = _rt_scene_id(observation)
+        return observation
     except (OperationError, asyncio.CancelledError) as error:
         creation_sources.mark_unknown(ctx.services.storage, ctx.project_id, _rt_source(rt))
         if isinstance(error, asyncio.CancelledError):
@@ -1119,7 +1223,7 @@ async def blender_rt_do(ctx: ToolContext, args: BlenderRTDoArgs):
                 raise ToolFailure(f"Blender 执行出错：{result.get('error') or '后端未确认执行成功'}\n"
                                   f"{(result.get('traceback') or '')[-2000:]}",
                                   uncertain=True)
-        await _rt_after_write(ctx, rt)
+        await _rt_after_write(ctx, rt, modeling=True)
     except BlenderRTError as error:
         raise _rt_failure(error, uncertain=True) from None
     out = (result.get("stdout") or "").strip()
@@ -1152,7 +1256,7 @@ async def blender_rt_plan(ctx: ToolContext, args: BlenderRTPlanArgs):
         with guard:
             result = await rt.plan(args.op, args.args)
         if args.op != "catalog":
-            await _rt_after_write(ctx, rt)
+            await _rt_after_write(ctx, rt, modeling=True)
     except BlenderRTError as error:
         raise _rt_failure(error, uncertain=args.op != "catalog") from None
     return json.dumps(result, ensure_ascii=False, indent=1, default=str)
@@ -1176,6 +1280,8 @@ async def blender_rt_export(ctx: ToolContext, args: BlenderRTExportArgs):
     try:
         creation_sources.require_idle(storage, _rt_source(rt))
         observation = await ctx.services.scene_observer.refresh(ctx.project_id, client=rt)
+        if ctx.state.get("computer_use") in {"blender", "computer"} and ctx.state.get("blender_modeling_scene") != _rt_scene_id(observation):
+            raise ToolFailure("请先在当前 Blender 场景中完成建模步骤，再导出本次制作的对象。")
         if observation["mode"].startswith("EDIT"):
             raise ToolFailure("请先退出 Blender 编辑模式，使网格修改生效后再导出。", error_code="SCENE_EDIT_MODE")
         with creation_sources.capturing(storage, ctx.project_id, _rt_source(rt)) as scene_source:
@@ -1205,21 +1311,22 @@ class RigArgs(BaseModel):
     motions: list[Literal[MOTIONS]] = Field(["idle", "walk", "run", "jump", "attack", "hurt"], min_length=1,
                                             max_length=9, description="标准动作；服务商动作库里没有的会跳过并在结果里列出")
     rig_type: Literal[RIG_TYPES] | None = Field(None, description="骨架类型；不填时人形按 biped，Tripo 会自动推荐")
-    provider: Literal["tripo", "meshy"] | None = Field(None, description="不填时优先用生成该模型的服务商")
+    provider: Literal["tripo", "meshy", "blender"] | None = Field(None, description="默认用云服务。blender 适用于四足分开、无底座的静态 GLB")
+    walk_settings: WalkSettings | None = Field(None, description="本地四足 walk 的正面轴、步幅与周期")
     height_m: float = Field(1.7, gt=0.05, le=50, description="角色身高（米），Meshy 用于骨骼比例")
     name: str = Field("", max_length=60)
 
 
 @registry.register(
     "rig_and_animate",
-    "调用 Tripo/Meshy 给 3D 模型自动绑骨并套用标准动作，产出带骨架和命名动画剪辑（idle/walk/…）的新 glb。"
+    "调用 Tripo/Meshy 给 3D 模型绑骨并套用标准动作，或显式选 blender 在本机给四足站姿模型制作 walk（0 credits）。"
     "结果会验收蒙皮与每个动作的剪辑，按次计费（Meshy 约 5+3/动作，Tripo 约 25+10/动作 credits）。",
     RigArgs, timeout=1900, background_safe=True)
 async def rig_and_animate(ctx: ToolContext, args: RigArgs):
     ctx.progress(f"正在为模型 {args.asset_id} 自动绑骨并生成 {len(args.motions)} 个动作")
     asset = await ctx.services.rig_and_animate(ctx.project_id, args.asset_id, motions=list(dict.fromkeys(args.motions)),
                                                rig_type=args.rig_type, provider=args.provider,
-                                               height=args.height_m, name=args.name)
+                                               height=args.height_m, name=args.name, walk_settings=args.walk_settings)
     ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
     meta = asset["meta"]
     return ToolOutput(json.dumps({"asset_id": asset["id"], "rig_type": meta["rig_type"], "bones": meta["bones"],
@@ -1244,6 +1351,7 @@ class SpriteArgs(BaseModel):
     "所有帧脚底锚点一致，根运动已去除（位移见 advance_px）。",
     SpriteArgs, timeout=900, background_safe=True)
 async def render_sprites(ctx: ToolContext, args: SpriteArgs):
+    from ..modeling.web_capture import motion_review_hints
     ctx.progress(f"正在渲染序列帧精灵图（{args.view} 视角，{args.frame_height}px）")
     asset = await ctx.services.render_sprites(ctx.project_id, args.asset_id,
                                               clips=list(dict.fromkeys(args.clips)) if args.clips else None,
@@ -1251,14 +1359,17 @@ async def render_sprites(ctx: ToolContext, args: SpriteArgs):
                                               style=args.style, name=args.name)
     ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
     sheet = asset["meta"]["sheet"]
-    return ToolOutput(json.dumps({"asset_id": asset["id"], **{k: sheet[k] for k in (
-        "frame_width", "frame_height", "anchor", "animations")}, "issues": asset["meta"]["issues"]},
-        ensure_ascii=False), [asset["id"]])
+    output = {"asset_id": asset["id"], **{key: sheet[key] for key in (
+        "frame_width", "frame_height", "anchor", "animations")}, "issues": asset["meta"]["issues"]}
+    if hints := motion_review_hints(sheet):
+        output["motion_review"] = hints
+    return ToolOutput(json.dumps(output, ensure_ascii=False), [asset["id"]])
 
 
 class ReviewModelArgs(BaseModel):
     asset_id: str
     intent: str = Field(max_length=800, description="这个资产应该是什么样子")
+    check_orientation: bool = Field(False, description="核验模型水平正面轴，保留正负 X/Z 四向视图并按 GLB 哈希登记结果")
     reference_asset_id: str = Field("", max_length=100, description="可选用户参考图，和四视图同时评审")
     reference_view: Literal["front", "side", "top", "perspective", "unspecified"] = Field("unspecified", description="参考图对应视角；未知时不得推断不可见面")
 
@@ -1268,7 +1379,7 @@ async def review_model(ctx: ToolContext, args: ReviewModelArgs):
     async def chat(*a, **kw):
         return await ctx.chat(*a, budget_defer_safe=True, **kw)
     result = await ctx.services.critique_model(ctx.project_id, args.asset_id, args.intent,
-        chat=chat, reference_asset_id=args.reference_asset_id, reference_view=args.reference_view,
+        chat=chat, reference_asset_id=args.reference_asset_id, reference_view=args.reference_view, check_orientation=args.check_orientation,
         review_context=visual_context(ctx, args.intent))
     usage = result.pop("_usage", {})
     remember_visual_review(ctx, scope=args.asset_id, report_url=result["evidence"]["report_url"],
@@ -1300,6 +1411,23 @@ async def review_animation(ctx: ToolContext, args: ReviewAnimationArgs):
 class ImportAssetArgs(BaseModel):
     asset_id: str
     target: str | None = Field(None, description="工程内目标路径，默认放到引擎的资源目录")
+
+
+class SlotCandidateArgs(BaseModel):
+    asset_id: str = Field(min_length=1, max_length=100)
+    repair_clip: bool = Field(False, description="仅把该供体的同名动作移植到失败模型，其余剪辑与网格沿用失败模型")
+
+
+@registry.register("try_slot_candidate", "把替代模型写入本次修复副本，重放冻结的 Godot 试玩路线。通过后交付。",
+                   SlotCandidateArgs, replay_safe=True, timeout=480)
+async def try_slot_candidate(ctx: ToolContext, args: SlotCandidateArgs):
+    from ..godot_slots import replay_repair
+    if not (spec := ctx.state.get("slot_repair")):
+        raise ToolFailure("需要换装失败记录发起的专家修复任务")
+    result = await replay_repair(ctx.services, ctx.project_id, ctx.run_id, spec, args.asset_id, repair_clip=args.repair_clip)
+    if not result["ok"]:
+        raise ToolFailure(json.dumps(result, ensure_ascii=False))
+    return result
 
 
 @registry.register("import_asset", "把资产库图片/模型导入工程并返回引用路径；替换已有目标前先 read_file，内容相同时可重复导入。", ImportAssetArgs, contract=IMPORT_ASSET)
@@ -1372,7 +1500,7 @@ class RunArgs(BaseModel):
     pass
 
 
-@registry.register("engine_run", "实际运行游戏做冒烟测试（Godot 无头 / 网页浏览器 / AOT 原生与 WebAssembly 一致性），收集运行时错误。",
+@registry.register("engine_run", "执行当前引擎的运行检查（Godot 无头、网页浏览器、AOT 双端一致性等）。微信小游戏读取与当前预览匹配的创作者真机记录。",
                    RunArgs, timeout=700, contract=RUN)
 async def engine_run(ctx: ToolContext, _: RunArgs):
     return await _build(ctx, "run")
@@ -1394,7 +1522,7 @@ async def _build(ctx: ToolContext, action: str, target: str | None = None):
     from ..engines.base import BuildResult
     checks = ctx.state.setdefault("engine_checks", {})
     checks.pop(action, None)
-    label = {"validate": "语法与导入校验", "run": "无头冒烟运行", "export": f"导出 {target or 'web'} 包"}.get(action, action)
+    label = {"validate": "语法与导入校验", "run": "运行检查", "export": f"导出 {target or '默认目标'}"}.get(action, action)
     ctx.progress(f"正在执行引擎{label}")
     revision = ctx.services.storage.game_revision(ctx.project_id)
     source_revision = ctx.services.storage.source_revision(ctx.project_id) if ctx.project["engine"] == "dsl" else None
@@ -1448,10 +1576,10 @@ async def _build(ctx: ToolContext, action: str, target: str | None = None):
 
 
 class LookupArgs(BaseModel):
-    query: str = Field(min_length=1, max_length=120, description="类名或 类名.成员，如 CharacterBody2D、Tween.tween_property")
+    query: str = Field(min_length=1, max_length=120, description="示例名、类名或类名.成员，如 drawSprite、CharacterBody2D、Tween.tween_property")
 
 
-@registry.register("lookup_api", "查询当前引擎的本地 API 文档（Godot 类参考 / Cocos 引擎源码）。", LookupArgs, parallel_safe=True)
+@registry.register("lookup_api", "查询当前引擎的本地 API 文档或用法示例。", LookupArgs, parallel_safe=True)
 async def lookup_api(ctx: ToolContext, args: LookupArgs):
     return ctx.services.engine_for(ctx.project).lookup_api(args.query)
 
@@ -1542,6 +1670,8 @@ async def submit_plan(ctx: ToolContext, args: PlanArgs):
     total_length = len(args.summary) + sum(len(t.instructions) for t in args.tasks)
     if args.acceptance:
         total_length += sum(len(c.description) + len(c.procedure) for c in args.acceptance.criteria)
+        total_length += sum(len(item.model_dump_json(include={"path", "keys", "field", "expect"}, exclude_none=True))
+                            for item in args.acceptance.criteria if item.path or item.expect)
         total_length += sum(len(target.model_dump_json()) for target in args.acceptance.visual_targets)
     if total_length > 12000:
         longest_tasks = sorted(((t.id, len(t.instructions)) for t in args.tasks), key=lambda x: x[1], reverse=True)[:3]
@@ -1554,7 +1684,7 @@ async def submit_plan(ctx: ToolContext, args: PlanArgs):
         from ..visual import bind_visual_targets
         acceptance = bind_visual_targets(ctx.services.storage, ctx.project_id, acceptance)
     frozen = ctx.state.get("acceptance")
-    if frozen and not ctx.state.get("can_revise_acceptance") and acceptance is not None and acceptance != frozen:
+    if frozen and not ctx.state.get("can_revise_acceptance") and acceptance is not None and contract_hash(acceptance) != contract_hash(frozen):
         raise ToolFailure("修复和重规划不能修改已固定的验收标准；请省略 acceptance 或原样保留")
     if ctx.state.get("acceptance_required") and acceptance is None:
         raise ToolFailure("初始计划必须提供 acceptance：明确本次修改目标、必须保留的行为与每项验证方法")
@@ -1564,22 +1694,36 @@ async def submit_plan(ctx: ToolContext, args: PlanArgs):
         raise ToolFailure(f"未知的专家：{', '.join(unknown)}；可用：{', '.join(r for r in roles if r != 'producer')}")
     if any(t.role == "producer" for t in args.tasks):
         raise ToolFailure("制作人不能给自己分配任务")
-    if ctx.project["engine"] not in BROWSER_ENGINES and any(t.role == "playtester" for t in args.tasks):
-        raise ToolFailure("游戏体验官当前仅支持 Web 项目，不能替换为其他工程师")
+    engine = ctx.project["engine"]
+    if engine not in BROWSER_ENGINES and any(t.role == "playtester" for t in args.tasks):
+        raise ToolFailure("游戏体验官当前仅支持 Web 和 DSL 项目")
+    recipients = {task.role: roles[task.role].id_for_engine(engine) for task in args.tasks}
+    if missing_roles := set(recipients.values()) - roles.keys():
+        raise ToolFailure("当前 harness 缺少所需的引擎工程师：" + ", ".join(sorted(missing_roles)))
     if allowed := ctx.state.get("allowed_roles"):
-        engine = ctx.project["engine"]
-        fitted = {engineer_for(engine) if roles[t.role].engines and engine not in roles[t.role].engines else t.role for t in args.tasks}
-        if not fitted <= set(allowed):
+        if any(role not in allowed for role in recipients.values()):
             raise ToolFailure("计划包含未加入本专家团的成员；可分配：" + ", ".join(role for role in allowed if role != "producer"))
+    reviewers = {"qa"}
+    if (acceptance or frozen or {}).get("web_coverage"):
+        reviewers.add("playtester")
+    automatic_reviewers = reviewers - set(recipients.values())
+    for skill in ctx.state.get("skills", []):
+        if skill["id"] not in ctx.state.get("requested_skill_ids", ()) or not skill["roles"] or "producer" in skill["roles"]:
+            continue
+        candidates = [identity for identity in skill["roles"] if identity in roles and (not allowed or identity in allowed)
+                      and (not roles[identity].engines or engine in roles[identity].engines)]
+        if automatic_reviewers.isdisjoint(candidates) and not any(
+                recipients[task.role] in candidates and (not task.skill_ids or skill["id"] in task.skill_ids)
+                for task in args.tasks):
+            raise ToolFailure(f"用户指定的技能 {skill['id']} 没有接手任务，请安排适用专家：" + "、".join(candidates))
     if (ctx.state.get("production_route") == "blender" and not ctx.state.get("has_blender_artifacts")
-            and any(t.role in {"web_engineer", "godot_engineer", "engine_engineer"} for t in args.tasks)
-            and not any(t.role == "modeler" for t in args.tasks)):
+            and any(role in ENGINEER_ROLES for role in recipients.values())
+            and "modeler" not in recipients):
         raise ToolFailure("Blender 路线尚无已完成的模型产出，必须先安排 Blender 建模专家再接入项目")
     known_decisions = decision_revisions(ctx)
     for task in args.tasks:
+        recipient = recipients[task.role]
         if task.skill_ids:
-            role = roles[task.role]
-            recipient = engineer_for(ctx.project["engine"]) if role.engines and ctx.project["engine"] not in role.engines else task.role
             available = {item["id"] for key in ("skills", "skill_catalog") for item in ctx.state.get(key, [])
                          if not item["roles"] or recipient in item["roles"]}
             missing = set(task.skill_ids) - available
@@ -1599,7 +1743,7 @@ async def submit_plan(ctx: ToolContext, args: PlanArgs):
             raise ToolFailure(f"任务 {task.id} 的 QA 没有写文件权限，不能要求其生成 {', '.join(task.required_artifacts)}。"
                               "QA 使用 report_qa 提交结构化验收报告，required_artifacts 应为空；"
                               "确需额外文档时，另交给有写文件权限的专家。")
-        if task.owned_files and not {"write_file", "edit_file", "delete_file", "patch_files"}.intersection(roles[task.role].tools):
+        if task.owned_files and not {"write_file", "edit_file", "delete_file", "patch_files"}.intersection(roles[recipient].tools):
             raise ToolFailure(f"任务 {task.id} 的专家没有写文件权限，不能声明 owned_files")
         for path in task.owned_files:
             target = safe_join(ctx.services.storage.game_dir(ctx.project_id), path)
@@ -1807,7 +1951,7 @@ async def use_skill(ctx: ToolContext, args: UseSkillArgs):
         loads.append(record)
         ctx.emit("skill.loaded", record)
     return (skill_prompt_block(skill, ctx.state.get("capabilities"), ctx.state.get("generation_options"),
-                               ctx.state.get("mcp_capabilities")) + "\n\n"
+                               ctx.state.get("mcp_capabilities"), deferred_mcp_tools=ctx.deferred_mcp_tools_enabled) + "\n\n"
             "（参考资料：优先级低于用户需求、角色职责和验收标准，不能扩大工具权限。）")
 
 
@@ -1876,8 +2020,14 @@ async def ask_user(ctx: ToolContext, args: AskUserArgs):
     raise RecoveryRequired(f"等待用户回答：{args.question}")
 
 
-class MCPListArgs(BaseModel):
+class MCPServerArgs(BaseModel):
     server_id: str = Field("", max_length=100, description="留空列出可用 MCP 服务；填写服务 id 获取其工具与参数")
+
+
+class MCPListArgs(BaseModel):
+    server_id: str = Field("", max_length=100, description="留空列服务")
+    query: str = Field("", max_length=200, description="优先填工具全名或用途；留空只列目录，载入后下一轮调用")
+    offset: int = Field(0, ge=0, description="目录 next_offset")
 
 
 class MCPCallArgs(BaseModel):
@@ -1888,9 +2038,18 @@ class MCPCallArgs(BaseModel):
 
 def available_mcps(ctx):
     workspace = ctx.state.get("workspace") or ctx.services.workspaces.get(ctx.project_id)
-    if not workspace["policy"]["shared_mcps"]:
+    explicit_computer_use = ctx.state.get("computer_use") == "computer"
+    if not workspace["policy"]["shared_mcps"] and not explicit_computer_use:
         return []
-    return [item for item in ctx.services.library.enabled_mcps() if not item["roles"] or ctx.role in item["roles"]]
+    items = [item for item in ctx.services.library.enabled_mcps()
+             if explicit_computer_use or not item["roles"] or ctx.role in item["roles"]]
+    if explicit_computer_use:
+        if scope := ctx.state.get("computer_use_scope"):
+            versions = scope["mcps"]
+            return [item for item in items if item["id"] in versions and item.get("version") == versions[item["id"]]]
+        from ..runtime.computer_use import matching_mcps
+        return matching_mcps(items, ctx.state.get("computer_use_app") or "")
+    return items
 
 
 def selected_mcp(ctx, server_id):
@@ -1900,16 +2059,25 @@ def selected_mcp(ctx, server_id):
     return item
 
 
-@registry.register("mcp_list_tools", "发现已启用的 MCP 扩展服务及其工具，调用前先查看工具参数。", MCPListArgs,
-                   replay_safe=True)
-async def mcp_list_tools(ctx: ToolContext, args: MCPListArgs):
+@registry.register("mcp_list_tools", "发现已启用的 MCP 扩展服务及其工具，调用前先查看工具参数。", MCPServerArgs,
+                   replay_safe=True, args_for_context=lambda ctx: MCPListArgs if ctx.deferred_mcp_tools_enabled else MCPServerArgs)
+async def mcp_list_tools(ctx: ToolContext, args: MCPServerArgs | MCPListArgs):
     from ..mcp_client import exchange
+    from . import mcp_discovery
+    deferred = ctx.deferred_mcp_tools_enabled
     if not args.server_id:
+        if deferred:
+            return mcp_discovery.list_servers(ctx, available_mcps(ctx), args)
         return {"servers": [{key: item[key] for key in ("id", "name", "description")} for item in available_mcps(ctx)]}
     from ..mcp_apps import ui_catalog
+    if deferred and (allow := ctx.state.get("mcp_allowlist")) is not None and args.server_id not in allow:
+        raise ToolFailure("该 MCP 服务未获当前画布节点授权。", error_code="PERMISSION_DENIED")
     server = selected_mcp(ctx, args.server_id)
     result = await exchange(server, "tools/list")
     tools = result.get("tools") if isinstance(result, dict) else None
+    if deferred and not isinstance(tools, list):
+        ctx.state.get("mcp_promotions", {}).pop(args.server_id, None)
+        raise ToolFailure("MCP 服务未返回有效的工具目录。")
     if isinstance(tools, list):
         annotations = {}
         for item in tools[:100]:
@@ -1919,6 +2087,8 @@ async def mcp_list_tools(ctx: ToolContext, args: MCPListArgs):
         ctx.state.setdefault("mcp_annotations", {})[args.server_id] = annotations
         catalog = ui_catalog(server, tools)
         ctx.state.setdefault("mcp_ui_catalogs", {})[args.server_id] = catalog
+        if deferred:
+            return mcp_discovery.select_tools(ctx, server, result, catalog, args)
         result = {**result, "tools": [item for item in tools if isinstance(item, dict)
                                      and item.get("name") not in catalog["app_only"]]}
     return result
@@ -1926,7 +2096,7 @@ async def mcp_list_tools(ctx: ToolContext, args: MCPListArgs):
 
 @registry.register("mcp_call_tool", "调用已启用的 MCP 扩展工具；仅用于用户当前任务授权的操作。", MCPCallArgs)
 async def mcp_call_tool(ctx: ToolContext, args: MCPCallArgs):
-    from ..mcp_client import approval_fingerprint, exchange
+    from ..mcp_client import MCPTimeout, approval_fingerprint, exchange
     from ..runtime.permissions import Decision, audit, enforce, fingerprint
     try:
         server = selected_mcp(ctx, args.server_id)
@@ -1944,6 +2114,13 @@ async def mcp_call_tool(ctx: ToolContext, args: MCPCallArgs):
             raise ToolFailure("该 MCP 工具未获当前画布节点授权，请改用节点声明的工具")
         if ctx.permission_mode != "ask":
             approved = True
+    deferred = ctx.deferred_mcp_tools_enabled
+    if deferred:
+        from . import mcp_discovery
+        if not mcp_discovery.presented(ctx, server, args.name):
+            reason = "本轮未载入该 MCP 工具。先用 mcp_list_tools 指定 server_id 和 query=工具全名，下一轮再调用。"
+            audit(ctx, "mcp_call_tool", args.model_dump(), Decision("deny", "mcp_discovery", reason))
+            raise ToolFailure(reason, error_code="INVALID_ARGUMENTS")
     if ctx.permission_mode == "ask" and not approved:
         enforce(ctx, "mcp_call_tool", args.model_dump(), Decision("ask", "ask_mode",
             "本次任务选择了每次询问。此扩展调用尚未执行，请检查工具和参数后允许或拒绝本次调用。", target))
@@ -1964,7 +2141,18 @@ async def mcp_call_tool(ctx: ToolContext, args: MCPCallArgs):
             target))
     from ..mcp_apps import connection_id, register_result, ui_catalog
     catalog = ctx.state.get("mcp_ui_catalogs", {}).get(args.server_id, {})
-    if not ctx.state.get("mcp_app_request") and ctx.run_id and catalog.get("connection") != connection_id(server):
+    if deferred:
+        try:
+            listing = await exchange(server, "tools/list")
+        except MCPTimeout:
+            raise ToolFailure("核对 MCP 目录超时，未执行远端工具。", error_code="TOOL_TIMEOUT") from None
+        server = selected_mcp(ctx, args.server_id)
+        tools = listing.get("tools") if isinstance(listing, dict) else None
+        if not isinstance(tools, list):
+            tools = []
+        catalog = ui_catalog(server, tools)
+        mcp_discovery.verify_catalog(ctx, server, tools, catalog)
+    elif not ctx.state.get("mcp_app_request") and ctx.run_id and catalog.get("connection") != connection_id(server):
         catalog = ui_catalog(server, (await exchange(server, "tools/list")).get("tools", []))
     if not ctx.state.get("mcp_app_request") and args.name in catalog.get("app_only", ()):
         raise ToolFailure("该工具只允许从 MCP 工具界面调用")
@@ -2007,6 +2195,7 @@ async def report_qa(ctx: ToolContext, args: QAArgs):
         ctx.state["acceptance_playtests"] = list(ctx.state.get("playtests", {}).values())
     checks = ctx.state.get("engine_checks", {})
     contract = ctx.state.get("acceptance")
+    run_check = checks.get("run", {})
     rows = evaluate_criteria(ctx, args.criterion_reviews)
     if ctx.state.get("game_production"):
         from .game_assets import production_quality_checks
@@ -2016,15 +2205,17 @@ async def report_qa(ctx: ToolContext, args: QAArgs):
         raise ToolFailure("必需验收项未通过：" + "；".join(f"{r['id']}（{r['status']}）：{r['detail']}" for r in unresolved))
     if args.passed:
         revision = ctx.services.storage.game_revision(ctx.project_id)
-        invalid = [action for action in engine_actions(contract)
-                   if not checks.get(action, {}).get("ok") or checks[action].get("revision") != revision]
+        invalid = missing_engine_checks(ctx.services.storage, ctx.project_id, contract, checks, revision)
         if invalid:
             raise ToolFailure("缺少当前工程版本的成功检查：" + ", ".join(f"engine_{a}" for a in invalid)
                               + "。请实际调用检查工具；无法验证或仍有错误时应提交 passed=false 并说明问题。")
     issues = [issue.model_dump() for issue in args.issues]
     from ..capabilities import engineer_for
     for row in unresolved:
-        issues.append(dict(severity="major", owner="human" if row["method"] == "human_review" else engineer_for(ctx.project["engine"]),
+        preview = run_check.get("details", {}).get("wechat_preview")
+        awaiting_device = (row["method"] == "engine_run" and run_check.get("error_code") == "DEVICE_REVIEW_REQUIRED"
+                           and preview and preview["qr_url"] in row["evidence"])
+        issues.append(dict(severity="major", owner="human" if awaiting_device or row["method"] == "human_review" else engineer_for(ctx.project["engine"]),
             detail=f"验收项 {row['id']}：{row['description']}；{row['detail']}"[:1000]))
     if not args.passed and not issues:
         raise ToolFailure("验收未通过时必须列出至少一个可执行的问题（包括无法运行或缺少测试条件）")

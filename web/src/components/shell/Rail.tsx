@@ -1,19 +1,21 @@
-import { FolderOpen, Moon, Settings, Sparkles, Users2, WandSparkles, Workflow } from 'lucide-react'
+import { FolderOpen, LayoutTemplate, Moon, Package, Settings, Sparkles, Users2, Workflow } from 'lucide-react'
 import type { View } from '../../workspace-routes'
 
 type Props = {
   view: View
   onHome: () => void
   onProjects: () => void
+  onTemplates: () => void
+  onAssets: () => void
   onSettings: () => void
   onCommunity: () => void
   onCanvas: () => void
-  onEffects: () => void
+  assetsActive: boolean
   ecosystemActive: boolean
   onEcosystem: () => void
 }
 
-export default function Rail({ view, onHome, onProjects, onSettings, onCommunity, onCanvas, onEffects, ecosystemActive, onEcosystem }: Props) {
+export default function Rail({ view, onHome, onProjects, onTemplates, onAssets, onSettings, onCommunity, onCanvas, assetsActive, ecosystemActive, onEcosystem }: Props) {
   const item = (active: boolean, label: string) => ({
     className: 'rail-item' + (active ? ' active' : ''),
     'aria-label': label,
@@ -37,7 +39,14 @@ export default function Rail({ view, onHome, onProjects, onSettings, onCommunity
       <button {...item(view.kind === 'canvas' || view.kind === 'components', '创作画布')} onClick={onCanvas} title="创作画布：图片、文本、视频、3D 与游戏规则节点">
         <Workflow size={19} /><span>画布</span>
       </button>
-      <button {...item(view.kind === 'effects', '游戏特效')} onClick={onEffects}><WandSparkles size={19}/><span>特效</span></button>
+      <button {...item(view.kind === 'templates', '模板库')} onClick={onTemplates} title="模板库：官方精选与我的创作模板">
+        <LayoutTemplate size={19} />
+        <span>模板</span>
+      </button>
+      <button {...item(assetsActive, '我的产物与资产')} onClick={onAssets} title="我的产物与资产、游戏特效">
+        <Package size={19} />
+        <span>资产</span>
+      </button>
       <button {...item(ecosystemActive, '生态与扩展')} onClick={onEcosystem}><Moon size={19}/><span>生态与扩展</span></button>
       <button {...item(view.kind === 'community', '创作者社区')} onClick={onCommunity}>
         <Users2 size={19} /><span>社区</span>

@@ -1,15 +1,17 @@
 import { useConfirm } from '../shared/ConfirmDialog'
-import type { ExtensionSection } from './CapabilityPage'
+import type { CapabilityView, ExtensionSection } from '../../workspace-routes'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Box, Check, Download, FlaskConical, Globe, Package, Pencil, Play, Plug, Plus, Puzzle, Sparkles, Terminal, Trash2, Upload } from 'lucide-react'
+import { ArrowUpRight, Box, Check, Code2, Download, FlaskConical, Globe, Package, Pencil, Play, Plug, Plus, Sparkles, Terminal, Trash2, Upload } from 'lucide-react'
 import { api, coreUrl, errMsg } from '../../api'
 import { useMeta } from '../../meta'
-import type { BlenderRTExtension, MCPDiscovery, MCPFields, MCPServer, Plugin, PluginManifest } from '../../types'
+import type { BlenderRTExtension, CatalogPlugin, MCPDiscovery, MCPFields, MCPServer, Plugin, PluginManifest, Skill } from '../../types'
 import Modal from '../shared/Modal'
 import { Failure, Field, Loading, Toggle, useUnsaved } from '../settings/controls'
-import SkillMarket from '../settings/SkillMarket'
 import { PIXELFX_PLUGIN } from '../../pixel-effects-plugin'
+import minutePanel from './first-minute.html?raw'
 import { engineMcpDraft } from '../../engine-mcp'
+import ExtensionCatalog from './ExtensionCatalog'
+import { InstalledNavigation } from './ExtensionNavigation'
 import './extensions.css'
 
 const blank = (): MCPFields => ({ name: '', description: '', enabled: false, trusted: false, transport: 'http', url: '', command: '', args: [], env: {}, headers: {}, roles: [] })
@@ -24,6 +26,12 @@ const object = (text: string, label: string): Record<string, string> => {
   return parsed as Record<string, string>
 }
 const sample: PluginManifest = { name: '游戏交付工具包', description: '一套可复用的游戏交付检查方法。', version: '1.0.0', skills: [{ name: '交付前检查', description: '检查操作说明、入口与已知问题。', instructions: '逐项验证游戏入口、控制方式、胜负和重开流程，记录实际检查结果。交付时附上文件路径、操作说明和仍待解决的问题。', roles: ['qa', 'producer'], engines: [], enabled: true }] }
+
+const minutePlugin: PluginManifest = {
+  name: '首局观察台', version: '1.0.0', host_api_version: 1, skills: [],
+  description: '手动记录玩家首分钟的操作、误触与提示，生成可复制的匿名时间线。不连接游戏，不上传或保存记录。',
+  panels: [{ key: 'first-minute', name: '首局观察台', html: minutePanel }],
+}
 
 function PluginPanelFrame({ name, html }: { name: string; html: string }) {
   const frame = useRef<HTMLIFrameElement>(null)
@@ -40,12 +48,24 @@ function PluginPanelFrame({ name, html }: { name: string; html: string }) {
   return <iframe ref={frame} className="plugin-panel-frame" title={name} sandbox="allow-scripts" referrerPolicy="no-referrer" src={coreUrl('/mcp-app-sandbox.html')}/>
 }
 
-export default function ExtensionsPage({ tab, onTab, onEffects }: { tab: ExtensionSection; onTab: (section: ExtensionSection) => void; onEffects: () => void }) {
+type Props = { tab: Exclude<ExtensionSection, 'installed-skills'>; onNavigate: (view: CapabilityView) => void
+  onEffects: () => void; onUseSkill: (prompt: string, skill?: Skill) => void; onDevelop: () => void }
+
+export default function ExtensionsPage({ tab, onNavigate, onEffects, onUseSkill, onDevelop }: Props) {
   const confirm = useConfirm()
   const { roles } = useMeta()
   const file = useRef<HTMLInputElement>(null)
+  const loadNumber = useRef(0)
   const [plugins, setPlugins] = useState<Plugin[] | null>(null)
   const [servers, setServers] = useState<MCPServer[] | null>(null)
+  const [skills, setSkills] = useState<Skill[] | null>(null)
+  const [catalog, setCatalog] = useState<CatalogPlugin[] | null>(null)
+  const [catalogError, setCatalogError] = useState('')
+  const browsing = tab === 'featured' || tab === 'plugins' || tab === 'skills' || tab === 'mcp'
+  const builtins = tab === 'builtins'
+  const [query, setQuery] = useState('')
+  const needle = query.trim().toLocaleLowerCase()
+  const matches = (item: Plugin | MCPServer) => [item.name, item.description, item.id].join(' ').toLocaleLowerCase().includes(needle)
   const [blender, setBlender] = useState<BlenderRTExtension | null>(null)
   const [loadError, setLoadError] = useState('')
   const [error, setError] = useState('')
@@ -57,14 +77,36 @@ export default function ExtensionsPage({ tab, onTab, onEffects }: { tab: Extensi
   const [preview, setPreview] = useState<PluginManifest | null>(null)
   const [panel, setPanel] = useState<{ pluginId: string; key: string } | null>(null)
   const openPanel = plugins?.find(item => item.enabled && item.id === panel?.pluginId)?.panels?.find(item => item.key === panel?.key)
-  const visibleServers = servers?.filter(server => !server.plugin_id || plugins?.some(item => item.id === server.plugin_id && item.enabled))
+  const visiblePlugins = plugins?.filter(matches)
+  const visibleServers = servers?.filter(server => matches(server) && (!server.plugin_id || plugins?.some(item => item.id === server.plugin_id && item.enabled)))
   const dirty = !!editor && JSON.stringify(editor.form) !== editor.initial
   useUnsaved(dirty, true)
-  const load = useCallback(() => {
+  const load = useCallback(async () => {
+    const number = ++loadNumber.current
     setLoadError('')
-    Promise.all([api.plugins(), api.mcps(), api.blenderRt()]).then(([packs, connections, channel]) => { setPlugins(packs); setServers(connections); setBlender(channel) }).catch(e => setLoadError(errMsg(e)))
+    async function update<Value>(request: Promise<Value>, apply: (value: Value) => void) {
+      try {
+        const value = await request
+        if (loadNumber.current === number) apply(value)
+      } catch (failure) {
+        if (loadNumber.current === number) setLoadError(errMsg(failure))
+      }
+    }
+    if (!browsing) setSkills(null)
+    if (builtins) setServers(null)
+    else setBlender(null)
+    await Promise.all([
+      update(api.plugins(), setPlugins),
+      builtins ? update(api.blenderRt(), setBlender) : update(api.mcps(), setServers),
+      browsing && update(api.skills(), setSkills),
+    ])
+  }, [browsing, builtins])
+  const loadCatalog = useCallback(async () => {
+    setCatalogError('')
+    try { setCatalog(await api.extensionCatalog()) } catch (e) { setCatalogError(errMsg(e)) }
   }, [])
-  useEffect(load, [load])
+  useEffect(() => { void load() }, [load])
+  useEffect(() => { if (browsing) void loadCatalog() }, [browsing, loadCatalog])
   const edit = (item?: MCPServer, engine?: 'ue' | 'unity') => {
     const initial = formFor(item ?? blank()), form = engine ? formFor(engineMcpDraft(engine)) : initial
     setError(''); setEditor({ item, form, initial: JSON.stringify(initial) })
@@ -143,36 +185,38 @@ export default function ExtensionsPage({ tab, onTab, onEffects }: { tab: Extensi
   }
   const form = editor?.form.values
   const pixelMethodAdded = plugins?.some(item => item.name === PIXELFX_PLUGIN.name)
-  const selectTab = (next: ExtensionSection) => { if (next !== tab) onTab(next) }
+  const observation = plugins?.find(item => item.name === minutePlugin.name && item.panels?.some(entry => entry.key === 'first-minute'))
   useEffect(() => {
+    setQuery('')
     setError('')
     setNotice('')
   }, [tab])
 
   return <>
-    <div className="extensions-bar">
-      <nav className="capability-tabs extensions-tabs" aria-label="扩展分类">
-        <button data-settings-tab aria-current={tab === 'plugins' ? 'page' : undefined} onClick={() => selectTab('plugins')}><Puzzle size={16}/>插件</button>
-        <button data-settings-tab aria-current={tab === 'market' ? 'page' : undefined} onClick={() => selectTab('market')}><Globe size={16}/>在线市场</button>
-        <button data-settings-tab aria-current={tab === 'mcp' ? 'page' : undefined} onClick={() => selectTab('mcp')}><Plug size={16}/>MCP 服务</button>
-      </nav>
-      <div className="extensions-actions">
-        {tab === 'plugins' ? <>
-          <button className="btn small" onClick={download}><Download size={15}/>下载插件示例</button>
-          <button className="btn small primary" disabled={busy} onClick={() => file.current?.click()}><Upload size={15}/>添加插件</button>
-        </> : tab === 'mcp' && <button className="btn small primary" disabled={busy || !!testing} onClick={() => edit()}><Plus size={15}/>添加 MCP</button>}
-      </div>
-      <input ref={file} type="file" accept=".json" hidden onChange={e => { const input = e.target.files?.[0]; if (input) void readPlugin(input); e.target.value = '' }}/>
-    </div>
+    {loadError && <Failure error={loadError} retry={load}/>}
+    {browsing ? <>
+      {catalogError && <Failure error={catalogError} retry={loadCatalog}/>}
+      <ExtensionCatalog key={tab} tab={tab} onNavigate={onNavigate} onUse={onUseSkill} catalog={catalog} plugins={plugins ?? []}
+        skills={skills ?? []} servers={servers ?? []} onChanged={load} loadingLibrary={!plugins || !servers || !skills || !!loadError} loadingCatalog={!catalog && !catalogError}
+        onConfigure={server => { onNavigate({ kind: 'extensions', section: 'connections' }); if (server) edit(server) }}/>
+      {notice && <p className="pref-success" role="status"><Check size={15}/>{notice}</p>}
+    </> : <div className="store-layout">
+    <InstalledNavigation tab={tab} onNavigate={onNavigate} search={builtins ? undefined : { query, onQuery: setQuery }}>
+      {tab === 'manage' ? <>
+        <button className="store-button" onClick={onDevelop}><Code2 size={15}/>开发插件包</button>
+        <button className="store-button solid" disabled={busy} onClick={() => file.current?.click()}><Upload size={15}/>添加插件</button>
+        <input ref={file} type="file" accept=".json" hidden onChange={e => { const input = e.target.files?.[0]; if (input) void readPlugin(input); e.target.value = '' }}/>
+      </> : tab === 'connections' && <button className="store-button solid" disabled={busy || !!testing} onClick={() => edit()}><Plus size={15}/>添加 MCP</button>}
+    </InstalledNavigation>
 
     <div className="capability-content extensions-content">
-      {loadError && <Failure error={loadError} retry={load}/>}
       {error && !editor && !preview && <Failure error={error}/>}
       {notice && <p className="pref-success" role="status"><Check size={16}/>{notice}</p>}
 
-      {tab === 'market' ? <SkillMarket scope="plugin" onChanged={load}/> : tab === 'plugins' ? <>
+      {builtins ? <>
         <section className="extensions-section" aria-labelledby="extensions-builtins">
           <h2 id="extensions-builtins">内置扩展</h2>
+          {!blender && !loadError && <Loading/>}
           <div className="extensions-grid">
             <article className="extensions-card pixel-extension">
               <div className="extensions-card-head">
@@ -187,6 +231,19 @@ export default function ExtensionsPage({ tab, onTab, onEffects }: { tab: Extensi
                   {pixelMethodAdded ? <Check size={14}/> : <Plus size={14}/>}
                   {pixelMethodAdded ? '专家方法已添加' : '添加专家使用方法'}
                 </button>
+              </div>
+            </article>
+            <article className="extensions-card minute-extension">
+              <div className="extensions-card-head">
+                <span className="extensions-symbol"><FlaskConical size={22}/></span>
+                <div><h3>{minutePlugin.name}</h3><small>玩家研究 · 本地插件</small></div>
+              </div>
+              <p>{minutePlugin.description}</p>
+              <small>配合「首局黄金 60 秒」使用。关闭面板前请复制记录。</small>
+              <div className="extensions-card-actions">
+                {!observation ? <button className="btn small" disabled={busy || !plugins} onClick={() => setPreview(minutePlugin)}><Plus size={14}/>添加观察台</button>
+                  : observation.enabled ? <button className="btn small" onClick={() => setPanel({ pluginId: observation.id, key: 'first-minute' })}><Play size={14}/>打开观察台</button>
+                  : <button className="btn small" onClick={() => onNavigate({ kind: 'extensions', section: 'manage' })}>前往已安装插件启用</button>}
               </div>
             </article>
             {blender && <article className="extensions-card">
@@ -209,18 +266,22 @@ export default function ExtensionsPage({ tab, onTab, onEffects }: { tab: Extensi
           </div>
         </section>
 
+      </> : tab === 'manage' ? <>
         <section className="extensions-section" aria-labelledby="extensions-installed">
-          <h2 id="extensions-installed">已安装插件{plugins && <small>{plugins.length} 个</small>}</h2>
+          <div className="extensions-list-heading">
+            <h2 id="extensions-installed">已安装插件{visiblePlugins && <small>{visiblePlugins.length} 个 · 已启用 {visiblePlugins.filter(item => item.enabled).length} 个</small>}</h2>
+            <button className="extensions-text-action" onClick={download}><Download size={15}/>下载插件示例</button>
+          </div>
           {!plugins && !loadError && <Loading/>}
-          {plugins?.map(item => <article className="extensions-record" key={item.id}>
+          {visiblePlugins?.map(item => <article className="extensions-record" key={item.id}>
             <div className="extensions-record-main">
               <span className="extensions-symbol"><Package size={21}/></span>
               <div className="extensions-record-copy">
                 <h3>{item.name}<small>v{item.manifest_version}</small></h3>
                 <p>{item.description}</p>
                 <small>{[
-                  item.marketplace ? 'Agentic Hub' : '',
-                  item.skills.length ? `${item.skills.length} 个 Skill` : '',
+                  item.marketplace?.market_url === 'https://github.com/openai/plugins' ? 'OpenAI 插件目录' : item.marketplace ? 'Agentic Hub' : '',
+                  item.skills.length ? `${item.skills.length} 个技能` : '',
                   item.canvas?.length ? `${item.canvas.length} 个画布模板` : '',
                   item.panels?.length ? `${item.panels.length} 个面板` : '',
                   item.project_types?.length ? `${item.project_types.length} 个项目类型` : '',
@@ -232,20 +293,24 @@ export default function ExtensionsPage({ tab, onTab, onEffects }: { tab: Extensi
                   <span>{item.enabled ? '已启用' : '已停用'}</span>
                   <Toggle label={`启用 ${item.name}`} checked={item.enabled} disabled={busy} onChange={enabled => void togglePlugin(item, enabled)}/>
                 </div>
+                {!!item.skills.length && <button className="btn small" onClick={() => onNavigate({ kind: 'extensions', section: 'installed-skills', skillSource: 'plugin:' + item.id })}>查看技能<ArrowUpRight size={14}/></button>}
                 <button className="btn small danger" disabled={busy} onClick={() => void removePlugin(item)}><Trash2 size={14}/>卸载</button>
               </div>
             </div>
             {item.enabled && !!item.panels?.length && <div className="extensions-actions plugin-panels">
               {item.panels.map(entry => <button className="btn small" key={entry.key} onClick={() => setPanel({ pluginId: item.id, key: entry.key })}>{entry.name}</button>)}
             </div>}
+            {item.enabled && !!item.mcp_server_ids?.length && <div className="extensions-actions plugin-panels">
+              {servers?.filter(s => item.mcp_server_ids?.includes(s.id)).map(s => <button className="btn small" key={s.id} onClick={() => edit(s)}><Plug size={14}/>配置 {s.name}</button>)}
+            </div>}
           </article>)}
-          {plugins?.length === 0 && <div className="extensions-empty">
+          {visiblePlugins?.length === 0 && !needle && <div className="extensions-empty">
             <Package size={24}/>
             <div><strong>尚未安装插件</strong><p>导入 JSON 插件，添加技能、画布模板、面板、项目类型或 MCP 工具。</p></div>
           </div>}
         </section>
       </> : <>
-        <section className="extensions-section" aria-labelledby="extensions-presets">
+        {!needle && <section className="extensions-section" aria-labelledby="extensions-presets">
           <h2 id="extensions-presets">引擎连接模板</h2>
           <div className="extensions-grid">
             <button className="extensions-preset" disabled={busy || !!testing} onClick={() => edit(undefined, 'ue')}>
@@ -257,7 +322,7 @@ export default function ExtensionsPage({ tab, onTab, onEffects }: { tab: Extensi
               <span><strong>接入 Unity Gateway</strong><small>使用 Unity 工程的 Gateway 命令与参数</small></span><ArrowUpRight size={16}/>
             </button>
           </div>
-        </section>
+        </section>}
 
         <section className="extensions-section" aria-labelledby="extensions-servers">
           <h2 id="extensions-servers">已配置服务{visibleServers && <small>{visibleServers.length} 个</small>}</h2>
@@ -291,13 +356,17 @@ export default function ExtensionsPage({ tab, onTab, onEffects }: { tab: Extensi
               {!results[item.id].tools.length && <p>服务连接正常，未提供可调用工具。</p>}
             </details>}
           </article>)}
-          {visibleServers?.length === 0 && <div className="extensions-empty">
+          {visibleServers?.length === 0 && !needle && <div className="extensions-empty">
             <Plug size={24}/>
             <div><strong>尚未配置 MCP 服务</strong><p>选择引擎模板，或点击「添加 MCP」填写服务地址或本地命令。</p></div>
           </div>}
         </section>
       </>}
+      {needle && (tab === 'manage' ? visiblePlugins : visibleServers)?.length === 0 && <div className="store-no-results">
+        <strong>没有匹配的{tab === 'manage' ? '插件' : 'MCP 服务'}</strong><button onClick={() => setQuery('')}>清除搜索</button>
+      </div>}
     </div>
+    </div>}
     {openPanel && <Modal wide title={openPanel.name} onClose={() => setPanel(null)}>
       <PluginPanelFrame name={openPanel.name} html={openPanel.html}/>
     </Modal>}

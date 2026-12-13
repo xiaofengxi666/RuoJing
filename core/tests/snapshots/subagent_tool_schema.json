@@ -6,11 +6,49 @@
       "parameters": {
         "additionalProperties": false,
         "properties": {
+          "context_mode": {
+            "default": "isolated",
+            "description": "默认 isolated 隔离；原生会话可选 snapshot，附上派发时的有限只读历史，不作为本次执行证据",
+            "enum": [
+              "isolated",
+              "snapshot"
+            ],
+            "type": "string"
+          },
+          "inputs": {
+            "description": "可选：声明交给子代理核查的输入契约项（如文件路径、符号或问题焦点）",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
           "instructions": {
-            "description": "自包含的只读任务说明，含目标、相关文件和期望返回的证据；子代理看不到父对话",
+            "description": "只读任务说明，含目标、相关文件和期望返回的证据；隔离时须提供必要背景",
             "maxLength": 12000,
             "minLength": 1,
             "type": "string"
+          },
+          "outputs": {
+            "description": "可选：声明期望子代理返回的输出契约项",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "resume_from": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "可选：续接本任务内已完成子代理的 id，沿用其上次结论继续追问"
           },
           "title": {
             "description": "子任务的简短名称",

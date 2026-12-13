@@ -1,0 +1,582 @@
+{
+  "date": "2026-12-12",
+  "type": "development",
+  "template": "tpl_000000001006",
+  "template_revision": "52c2d87a6af70200337564fab4a2e8bb7b89b0127c6220deeaf9632a69d10839",
+  "initial": "3eec95157517043994e02968fa6b5e015d5b82e2cb447ee7278bd542e205d144",
+  "limits": {
+    "requests": 8,
+    "tokens": 150000,
+    "seconds": 360,
+    "output_tokens": 4096
+  },
+  "original_live": "yard-repair-live-20261212.json",
+  "fixture_sha256": "1c4900cb3127e2f7ac6371a0e1cf7b3670e6e3a49a0c3710651773accf4f4d41",
+  "trials": [
+    {
+      "name": "yard-dev01",
+      "model": "gpt-6.3-astra",
+      "runtime": "ae2133c70b143955b18fdb131f7181537891896a4491c7c15f6fc96c9459120f",
+      "plan_sha256": "20acf93638bf963306180ad0c8f109156fc23ccf24cd8b76e25bfc9f25e4e2c1",
+      "controller_sha256": "b3bb580d18ac2f99ee1ced3e6ba347231659cf000463d7dc453a4caf60518999",
+      "final_revision": "932eade90ade9565837491e3c547fa454f5a24a80ce78a6f73afbc42fb9268c2",
+      "status": "completed",
+      "termination": "verified_delivery",
+      "seconds": 101.12,
+      "usage": {
+        "prompt_tokens": 92027,
+        "completion_tokens": 2429
+      },
+      "usage_complete": true,
+      "fixed_prompt_estimate": {
+        "system_chars": 12028,
+        "system_tokens": 6091,
+        "tool_schema_tokens": 5327,
+        "system_and_tools_tokens": 11418,
+        "tool_count": 13,
+        "estimated": true
+      },
+      "requests": [
+        {
+          "phase": "build",
+          "input": 17998,
+          "output": 151,
+          "tools": [
+            "play_game"
+          ]
+        },
+        {
+          "phase": "build",
+          "input": 19746,
+          "output": 376,
+          "tools": [
+            "edit_file"
+          ]
+        },
+        {
+          "phase": "build",
+          "input": 20146,
+          "output": 916,
+          "tools": [
+            "engine_validate",
+            "engine_run",
+            "play_game",
+            "play_game",
+            "play_game"
+          ]
+        },
+        {
+          "phase": "build",
+          "input": 27084,
+          "output": 171,
+          "tools": [
+            "read_runtime_errors",
+            "check_production_quality",
+            "review_playtest",
+            "review_playtest"
+          ]
+        },
+        {
+          "phase": "build",
+          "input": 3726,
+          "output": 371,
+          "tools": []
+        },
+        {
+          "phase": "build",
+          "input": 3327,
+          "output": 444,
+          "tools": []
+        }
+      ],
+      "discovered": [
+        "RRUL"
+      ],
+      "replayed": [
+        "RRUL"
+      ],
+      "qa": true,
+      "scope": true,
+      "passed": false,
+      "boards": [
+        {
+          "board": "original",
+          "revision": "932eade90ade9565837491e3c547fa454f5a24a80ce78a6f73afbc42fb9268c2",
+          "pushes": {
+            "lost": 38,
+            "playing": 48,
+            "won": 2
+          },
+          "guards": 3,
+          "failures": [],
+          "browser_passed": 12,
+          "browser_total": 12,
+          "uru": [
+            {
+              "device": "desktop",
+              "phase": "lost",
+              "pushes": 2,
+              "energy": 27
+            },
+            {
+              "device": "mobile",
+              "phase": "lost",
+              "pushes": 2,
+              "energy": 27
+            }
+          ]
+        },
+        {
+          "board": "holdout",
+          "revision": "5ac81b4f9ded3619763411c6dbfa5c474e119650e9fa181828b8db8691137c4b",
+          "pushes": {
+            "lost": 64,
+            "playing": 122,
+            "won": 2
+          },
+          "guards": 3,
+          "failures": [
+            {
+              "path": "URUDDRUU",
+              "phase": "lost",
+              "step": 8,
+              "field": "phase",
+              "expected": "lost",
+              "actual": "playing"
+            },
+            {
+              "path": "URUDRDRUU",
+              "phase": "lost",
+              "step": 9,
+              "field": "phase",
+              "expected": "lost",
+              "actual": "playing"
+            },
+            {
+              "path": "URDRUUDLU",
+              "phase": "lost",
+              "step": 9,
+              "field": "phase",
+              "expected": "lost",
+              "actual": "playing"
+            },
+            {
+              "path": "URRDRUUDLLU",
+              "phase": "lost",
+              "step": 11,
+              "field": "phase",
+              "expected": "lost",
+              "actual": "playing"
+            },
+            {
+              "path": "UURLDRRUDDRUU",
+              "phase": "lost",
+              "step": 13,
+              "field": "phase",
+              "expected": "lost",
+              "actual": "playing"
+            },
+            {
+              "path": "UURLDRRDRUUDLU",
+              "phase": "lost",
+              "step": 14,
+              "field": "phase",
+              "expected": "lost",
+              "actual": "playing"
+            }
+          ],
+          "browser_passed": 8,
+          "browser_total": 8,
+          "uru": []
+        }
+      ]
+    },
+    {
+      "name": "yard-dev02",
+      "model": "gpt-6.3-astra",
+      "runtime": "f43552bf0bc8f08a9659326e9fd92944cb83dfe7d112d8567ae3008e3e4b60c8",
+      "plan_sha256": "c76f44915954d34fd28ecec142c9ffc7787546b16ab7e6b9b5a9b7009059ef02",
+      "controller_sha256": "bd6510cba6d2dcf05e6c8fa2648f3395e051684984430c38d2751898b5c8cd50",
+      "final_revision": "ca381fb139e86d33f3ded2ad655086045ee4f4dedd8ebf7a8870a8fdba557551",
+      "status": "completed",
+      "termination": "verified_delivery",
+      "seconds": 106.7,
+      "usage": {
+        "prompt_tokens": 92874,
+        "completion_tokens": 2828
+      },
+      "usage_complete": true,
+      "fixed_prompt_estimate": {
+        "system_chars": 12028,
+        "system_tokens": 6091,
+        "tool_schema_tokens": 5327,
+        "system_and_tools_tokens": 11418,
+        "tool_count": 13,
+        "estimated": true
+      },
+      "requests": [
+        {
+          "phase": "build",
+          "input": 18099,
+          "output": 144,
+          "tools": [
+            "play_game"
+          ]
+        },
+        {
+          "phase": "build",
+          "input": 19828,
+          "output": 801,
+          "tools": [
+            "edit_file"
+          ]
+        },
+        {
+          "phase": "build",
+          "input": 20643,
+          "output": 895,
+          "tools": [
+            "engine_validate",
+            "engine_run",
+            "play_game",
+            "play_game",
+            "play_game"
+          ]
+        },
+        {
+          "phase": "build",
+          "input": 27346,
+          "output": 167,
+          "tools": [
+            "read_runtime_errors",
+            "check_production_quality",
+            "review_playtest",
+            "review_playtest"
+          ]
+        },
+        {
+          "phase": "build",
+          "input": 3712,
+          "output": 399,
+          "tools": []
+        },
+        {
+          "phase": "build",
+          "input": 3246,
+          "output": 422,
+          "tools": []
+        }
+      ],
+      "discovered": [
+        "URRR"
+      ],
+      "replayed": [
+        "URRR"
+      ],
+      "qa": true,
+      "scope": true,
+      "passed": false,
+      "boards": [
+        {
+          "board": "original",
+          "revision": "ca381fb139e86d33f3ded2ad655086045ee4f4dedd8ebf7a8870a8fdba557551",
+          "pushes": {
+            "lost": 38,
+            "playing": 48,
+            "won": 2
+          },
+          "guards": 3,
+          "failures": [
+            {
+              "path": "UDUDUDUDUDUDUDUDUDUDUDUDUDUDUD",
+              "phase": "guard",
+              "strict": true,
+              "step": 24,
+              "field": "phase",
+              "expected": "playing",
+              "actual": "lost"
+            }
+          ],
+          "browser_passed": 12,
+          "browser_total": 12,
+          "uru": [
+            {
+              "device": "desktop",
+              "phase": "lost",
+              "pushes": 2,
+              "energy": 27
+            },
+            {
+              "device": "mobile",
+              "phase": "lost",
+              "pushes": 2,
+              "energy": 27
+            }
+          ]
+        },
+        {
+          "board": "holdout",
+          "revision": "a8b2fc291491a2b387634c24fccfdb096060d3e365aef6142a4cfb94ee535598",
+          "pushes": {
+            "lost": 64,
+            "playing": 122,
+            "won": 2
+          },
+          "guards": 3,
+          "failures": [
+            {
+              "path": "UDUDUDUDUDUDUDUDUDUDUDUDUDUDUD",
+              "phase": "guard",
+              "strict": true,
+              "step": 22,
+              "field": "phase",
+              "expected": "playing",
+              "actual": "lost"
+            }
+          ],
+          "browser_passed": 8,
+          "browser_total": 8,
+          "uru": []
+        }
+      ]
+    }
+  ],
+  "shipped": {
+    "controller_sha256": "f4c48169bb42d594df09ff4ae6c20494b9a087ca31a66ad6635701212ce42e85",
+    "html_sha256": "d6248bf48288bd5a189890af142774cc12ae9aa0898aa99795f4b090f3259954",
+    "boards": [
+      {
+        "board": "original",
+        "revision": "f6a1256c1382714c1dd2f7bf0ff788de9112cb3e3e0712ca9f5d133b639ef32c",
+        "pushes": {
+          "lost": 38,
+          "playing": 48,
+          "won": 2
+        },
+        "guards": 3,
+        "failures": [],
+        "browser_passed": 12,
+        "browser_total": 12,
+        "uru": [
+          {
+            "device": "desktop",
+            "phase": "lost",
+            "pushes": 2,
+            "energy": 27
+          },
+          {
+            "device": "mobile",
+            "phase": "lost",
+            "pushes": 2,
+            "energy": 27
+          }
+        ]
+      },
+      {
+        "board": "holdout",
+        "revision": "03e0c3dfb6b9a836f650b4471e88269f1dfc402dc743966f468968bf1515be63",
+        "pushes": {
+          "lost": 64,
+          "playing": 122,
+          "won": 2
+        },
+        "guards": 3,
+        "failures": [],
+        "browser_passed": 8,
+        "browser_total": 8,
+        "uru": []
+      }
+    ],
+    "gates": [
+      {
+        "id": "production_scaffold",
+        "status": "passed"
+      },
+      {
+        "id": "production_input",
+        "status": "passed"
+      },
+      {
+        "id": "production_mobile_hud",
+        "status": "passed"
+      },
+      {
+        "id": "production_touch_targets",
+        "status": "passed"
+      },
+      {
+        "id": "production_audio",
+        "status": "passed"
+      },
+      {
+        "id": "production_feedback",
+        "status": "passed"
+      },
+      {
+        "id": "production_tuning",
+        "status": "passed"
+      },
+      {
+        "id": "production_design",
+        "status": "passed"
+      },
+      {
+        "id": "production_assets",
+        "status": "passed"
+      },
+      {
+        "id": "production_performance",
+        "status": "passed"
+      }
+    ],
+    "visual": "unverified",
+    "local_file": [
+      {
+        "width": 800,
+        "height": 440,
+        "step": 3,
+        "state": {
+          "steps": 3,
+          "pushes": 2,
+          "parked": 0,
+          "position": 16,
+          "energy": 27,
+          "phase": "lost",
+          "overflow": false
+        }
+      },
+      {
+        "width": 800,
+        "height": 440,
+        "step": 4,
+        "state": {
+          "steps": 0,
+          "pushes": 0,
+          "parked": 0,
+          "position": 29,
+          "energy": 30,
+          "phase": "playing",
+          "overflow": false
+        }
+      },
+      {
+        "width": 1440,
+        "height": 900,
+        "step": 3,
+        "state": {
+          "steps": 3,
+          "pushes": 2,
+          "parked": 0,
+          "position": 16,
+          "energy": 27,
+          "phase": "lost",
+          "overflow": false
+        }
+      },
+      {
+        "width": 1440,
+        "height": 900,
+        "step": 4,
+        "state": {
+          "steps": 0,
+          "pushes": 0,
+          "parked": 0,
+          "position": 29,
+          "energy": 30,
+          "phase": "playing",
+          "overflow": false
+        }
+      },
+      {
+        "width": 390,
+        "height": 844,
+        "step": 3,
+        "state": {
+          "steps": 3,
+          "pushes": 2,
+          "parked": 0,
+          "position": 16,
+          "energy": 27,
+          "phase": "lost",
+          "overflow": false
+        }
+      },
+      {
+        "width": 390,
+        "height": 844,
+        "step": 4,
+        "state": {
+          "steps": 0,
+          "pushes": 0,
+          "parked": 0,
+          "position": 29,
+          "energy": 30,
+          "phase": "playing",
+          "overflow": false
+        }
+      }
+    ]
+  },
+  "offline_walk_replays": [
+    {
+      "name": "walk-yard-dev01-reject",
+      "reason": "final_response",
+      "walk": [
+        {
+          "revision": "3eec95157517043994e02968fa6b5e015d5b82e2cb447ee7278bd542e205d144",
+          "status": "baseline",
+          "step": 30,
+          "energy": 0
+        },
+        {
+          "revision": "932eade90ade9565837491e3c547fa454f5a24a80ce78a6f73afbc42fb9268c2",
+          "status": "preserved",
+          "step": 30,
+          "energy": 0
+        }
+      ]
+    },
+    {
+      "name": "walk-yard-dev02-reject",
+      "reason": "starter_regression",
+      "walk": [
+        {
+          "revision": "3eec95157517043994e02968fa6b5e015d5b82e2cb447ee7278bd542e205d144",
+          "status": "baseline",
+          "step": 30,
+          "energy": 0
+        },
+        {
+          "revision": "ca381fb139e86d33f3ded2ad655086045ee4f4dedd8ebf7a8870a8fdba557551",
+          "status": "early_loss",
+          "step": 24,
+          "energy": 6
+        }
+      ]
+    },
+    {
+      "name": "walk-yard-dev02-recheck",
+      "reason": "final_response",
+      "walk": [
+        {
+          "revision": "3eec95157517043994e02968fa6b5e015d5b82e2cb447ee7278bd542e205d144",
+          "status": "baseline",
+          "step": 30,
+          "energy": 0
+        },
+        {
+          "revision": "ca381fb139e86d33f3ded2ad655086045ee4f4dedd8ebf7a8870a8fdba557551",
+          "status": "early_loss",
+          "step": 24,
+          "energy": 6
+        },
+        {
+          "revision": "de7cec7b5d43da1a8dc25b3f3ba2c5cf0c6d224641b60c7e23cf9f4b3e422a5e",
+          "status": "preserved",
+          "step": 30,
+          "energy": 0
+        }
+      ]
+    }
+  ]
+}

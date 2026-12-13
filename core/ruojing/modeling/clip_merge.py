@@ -135,3 +135,23 @@ def merge_clips(files: list[bytes]) -> bytes:
         return write_glb(base.doc, bytes(binary))
     except (ValueError, IndexError, KeyError, TypeError, AttributeError, RecursionError, OverflowError, struct.error) as error:
         raise GLBError(f"合并动作失败：{error}") from error
+
+
+def replace_clip(model: bytes, donor: bytes, name: str) -> bytes:
+    """Replace only the named skeletal animation, preserving its index and the mesh."""
+    try:
+        base, source = Geometry(model), Geometry(donor)
+        matches = [i for i, anim in enumerate(base.doc["animations"]) if anim.get("name") == name]
+        clips = [anim for anim in source.doc["animations"] if anim.get("name") == name]
+        if len(matches) != 1 or len(clips) != 1:
+            raise GLBError(f"两个模型都须有唯一的 {name} 动作")
+        source.doc["animations"] = clips
+        mapping = _align(base, _rig(base), source)
+        binary = bytearray(base.buffers[0])
+        _append_tracks(base, binary, source, mapping, set(), first=False)
+        base.doc["animations"][matches[0]] = base.doc["animations"].pop()
+        base.doc["buffers"][0].pop("uri", None)
+        base.doc["buffers"][0]["byteLength"] = len(binary)
+        return write_glb(base.doc, bytes(binary))
+    except (ValueError, IndexError, KeyError, TypeError, AttributeError, RecursionError, OverflowError, struct.error) as error:
+        raise GLBError(f"替换动作失败：{error}") from error

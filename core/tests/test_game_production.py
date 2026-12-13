@@ -4,9 +4,10 @@ import json
 import pytest
 from PIL import Image
 
+from benchmarks.audio_pickup import BROKEN_RESTORE, FULL_ROUTE, MISSING_UNMUTE, RESTORE, install_pickup, pickup_steps
 from conftest import call, reply, tool_results
 from ruojing.engines import web
-from ruojing.game_production import RUBRIC
+from ruojing.game_production import RUBRIC, _audio_route_issue, action_feedback, production_results
 from ruojing.playtest_assets import read_json
 from ruojing.playtesting import PlayScenario, run_scenario
 from ruojing.skeletons import match_template, verified_template
@@ -17,22 +18,107 @@ from ruojing.template_manifest import read_bundled_file
 ICE = "tpl_00000000100e"
 
 
+@pytest.mark.parametrize("changes,sound,expected", [
+    ([0, .0001, 0, 0], True, "几乎相同"), ([.03, .03, .02, .01], False, "结果提示"),
+    ([1, .95, .9, .82], True, "镜头"), ([.01, .05, .02, .03], True, "原因与结果"),
+])
+def test_burst_feedback_describes_samples_without_confusing_them_with_response_time(changes, sound, expected):
+    report = dict(burst=dict(step_index=0, changed_pixel_fractions=changes), initial=dict(text="same"),
+                  steps=[dict(index=0, action=dict(action="key", purpose="core"), observation=dict(text="same"),
+                              check=dict(passed=True, previous=1, actual=2),
+                              runtime=dict(response_ms=42, audio_peak=dict(sfx=.2 if sound else 0)))])
+    observation = action_feedback(report)
+    assert expected in observation["advice"] and observation["response_ms"] == 42
+    assert observation["changed_pixel_fractions"] == changes
+    report["steps"][0]["check"]["actual"] = 1
+    assert "操作生效" in action_feedback(report)["advice"]
+    report["steps"][0]["blocked_input"] = {"reason": "hidden"}
+    assert action_feedback(report) is None
+    assert action_feedback({}) is None
+
+
+def audio_step(purpose, selector, **signal):
+    return dict(action=dict(action="click", selector=selector, purpose=purpose),
+                runtime=dict(target={"width": 48, "height": 48}, audio_peak=signal))
+
+
 @pytest.mark.parametrize("mute_first", [False, True])
 def test_audio_gate_accepts_both_documented_mute_sequences(mute_first):
-    from ruojing.game_production import _audible_route
+    core = audio_step("core", "#wait", music=.001, sfx=.02)
+    steps = [audio_step("mute", "#mute"), audio_step("muted_core", "#wait", music=0, sfx=0),
+             audio_step("unmute", "#mute"), core]
+    assert _audio_route_issue(steps if mute_first else [core, *steps]) is None
 
-    def step(purpose, action, music=0, sfx=0):
-        return dict(action={"action": "click", "selector": action, "purpose": purpose},
-                    runtime={"target": {"width": 48, "height": 48},
-                             "audio_peak": {"music": music, "sfx": sfx}})
 
-    audible = step("core", "#wait", .01, .02)
-    mute = step("mute", "#mute")
-    muted_core = step("muted_core", "#wait")
-    unmute = step("unmute", "#mute")
-    restored = step("core", "#wait", .01, .02)
-    steps = [mute, muted_core, unmute, restored] if mute_first else [audible, mute, muted_core, unmute, restored]
-    assert _audible_route(steps)
+@pytest.mark.parametrize("stage,signal,blocked,selector,reason", [
+    ("muted_core", {"music": .001, "sfx": 0}, False, "#wait", "unexpected_level"),
+    ("muted_core", {"music": 0}, False, "#wait", "missing_sample"),
+    ("muted_core", {"music": 0, "sfx": 0}, True, "#wait", "input_unconfirmed"),
+    ("restored_core", {"music": .02, "sfx": 0}, False, "#wait", "unexpected_level"),
+    ("restored_core", {"music": .02}, False, "#wait", "missing_sample"),
+    ("restored_core", {"music": .02, "sfx": .03}, False, "#other", "different_input"),
+])
+def test_audio_diagnosis_uses_matching_input_and_measured_channels(stage, signal, blocked, selector, reason):
+    steps = [audio_step("mute", "#mute")]
+    purpose = "muted_core"
+    if stage == "restored_core":
+        steps.extend([audio_step("muted_core", "#wait", music=0, sfx=0), audio_step("unmute", "#mute")])
+        purpose = "core"
+    steps.append(dict(audio_step(purpose, selector, **signal), blocked_input=blocked))
+    if stage == "restored_core":
+        steps.append(audio_step("core", "#unrelated", music=.01, sfx=.02))
+    issue = _audio_route_issue(steps)
+    assert (issue["stage"], issue["reason"]) == (stage, reason)
+    assert issue["next_action"] == ("inspect_audio" if reason == "unexpected_level" else "replay")
+    if reason == "unexpected_level":
+        assert issue["affected"] == (["music"] if stage == "muted_core" else ["sfx"])
+
+
+def test_audio_gate_keeps_reports_separate_and_honors_silent_policy(tmp_path):
+    def report(url, steps):
+        return dict(entry="index.html", ok=True, device="mobile", steps=steps, screenshots=[], checks=[], report_url=url)
+
+    first = [audio_step("mute", "#mute"), audio_step("muted_core", "#wait", music=0, sfx=0)]
+    second = [audio_step("unmute", "#mute"), audio_step("core", "#wait", music=.01, sfx=.01)]
+    reports = [report("first", first), report("second", second)]
+    policy = dict(gates=["audio"], silent=False)
+    gate, = production_results(tmp_path, policy, reports, "revision")
+    assert gate["status"] == "failed"
+    assert gate["device_issues"]["desktop"]["reason"] == "missing_report"
+    issue = gate["device_issues"]["mobile"]
+    assert (issue["report"], issue["stage"], issue["reason"]) == ("first", "unmute", "missing_step")
+    reports.append(report("full", first + second))
+    gate, = production_results(tmp_path, policy, reports, "revision")
+    assert set(gate["device_issues"]) == {"desktop"}
+    gate, = production_results(tmp_path, dict(policy, silent=True), [], "revision")
+    assert gate["status"] == "passed" and "device_issues" not in gate
+
+
+def test_current_failed_route_explains_performance_but_never_supplies_passing_evidence(tmp_path):
+    policy = dict(gates=["performance"])
+    sample = dict(available=True, frames=dict(sufficient_sample=True), max_long_task_ms=90)
+    desktop = dict(device="desktop", revision="final", entry="index.html", ok=True, steps=[], checks=[],
+                   screenshots=[], performance=sample, report_url="desktop.json")
+    mobile = dict(desktop, device="mobile", ok=False, report_url="slow.json", steps=[dict(action=dict(label="出发"))],
+                  performance=dict(sample, max_long_task_ms=200, max_long_task_step=0, max_long_task_forced_layout_ms=4.5))
+
+    def measure(*trials):
+        gate, = production_results(tmp_path, policy, [desktop, *trials], "final")
+        return gate
+
+    stalled = measure(mobile)
+    assert stalled["status"] == "failed" and "slow.json" in stalled["evidence"]
+    assert all(value in stalled["detail"] for value in ("mobile", "200 ms", "步骤 0「出发」", "4.5 ms"))
+    for audio_ms, suggest in ((8, False), (160, True)):
+        diagnostic = measure(dict(mobile, performance=dict(mobile["performance"], max_long_task_audio_context_ms=audio_ms)))
+        assert diagnostic["status"] == "failed" and f"AudioContext 创建耗时 {audio_ms} ms" in diagnostic["detail"]
+        assert ("audio.prepare()" in diagnostic["detail"]) == suggest
+    for change in (dict(revision="old"), dict(standalone=True), dict(capture_environment=dict(visual_setup=True)),
+                   dict(entry="test.html"), dict(performance=sample)):
+        gate = measure({**mobile, **change})
+        assert gate["status"] == "unverified" and "slow.json" not in gate["evidence"]
+    later = measure(mobile, dict(desktop, device="mobile", report_url="valid.json"))
+    assert later["status"] == "passed" and later["evidence"] == ["desktop.json", "valid.json"]
 
 
 def test_game_production_tools_return_serialized_results(services):
@@ -86,6 +172,64 @@ def quality_route(base):
         {**repeat, "label": "有声时重复右滑"},
         down, straight, goal, layout, restart, ready,
     ])
+
+
+@pytest.mark.parametrize("fault", ["missing_unmute", "silent_sfx_after_unmute"])
+def test_browser_audio_feedback_selects_replay_or_repair(services, tmp_path, fault):
+    svc = services(lambda *_: pytest.fail("受控音频实验无需模型调用"))
+    project = svc.storage.create_project("拾取音效对照", "web", "2d")
+    if not svc.engine_for(project).browser():
+        pytest.skip("Chromium unavailable")
+    pid = project["id"]
+    install_pickup(svc.storage, pid, broken_restore=fault == "silent_sfx_after_unmute")
+    html = svc.storage.read_game_file(pid, "index.html")
+    svc.storage.write_game_file(pid, "index.html", html.replace('id="toggle"', 'id="toggle" data-rj-mute'))
+    revision = svc.storage.game_revision(pid)
+    ctx = ToolContext(svc, pid, state={"game_production": dict(gates=["audio"], silent=False)})
+    allowed = ["play_game", "check_production_quality", "read_file", "edit_file"]
+    calls = []
+
+    async def invoke(tool_name, **args):
+        ok, output = await registry.call(ctx, tool_name, args, allowed)
+        assert ok, output.text
+        calls.append(tool_name)
+        return output.text
+
+    async def replay(device, *, omit_unmute=False):
+        steps = pickup_steps(device, MISSING_UNMUTE if omit_unmute else FULL_ROUTE)
+        result = json.loads(await invoke("play_game", name="拾取路线", device=device, steps=steps))
+        assert result["ok"], result["errors"]
+
+    async def gate():
+        row, = json.loads(await invoke("check_production_quality"))["gates"]
+        return row
+
+    async def experiment():
+        await replay("desktop")
+        await replay("mobile", omit_unmute=fault == "missing_unmute")
+        before = await gate()
+        assert before["status"] == "failed" and set(before["device_issues"]) == {"mobile"}
+        issue = before["device_issues"]["mobile"]
+        if issue["next_action"] == "inspect_audio":
+            assert (issue["stage"], issue["reason"], issue["affected"]) == ("restored_core", "unexpected_level", ["sfx"])
+            assert issue["label"] == "恢复后拾取" and issue["input"] == dict(action="touch", selector="#collect")
+            assert issue["audio_peak"]["music"] >= .001 and issue["audio_peak"]["sfx"] == 0
+            await invoke("read_file", path="index.html")
+            await invoke("edit_file", path="index.html", edits=[dict(old=BROKEN_RESTORE, new=RESTORE)])
+            assert set((await gate())["device_issues"]) == {"desktop", "mobile"}
+            await replay("desktop")
+        else:
+            assert (issue["stage"], issue["reason"], issue["next_action"]) == ("unmute", "missing_step", "replay")
+        await replay("mobile")
+        after = await gate()
+        assert after["status"] == "passed", after
+        changed = svc.storage.game_revision(pid) != revision
+        assert changed == ("edit_file" in calls) == (fault == "silent_sfx_after_unmute")
+        (tmp_path / "audio-feedback.json").write_text(json.dumps(
+            dict(fault=fault, before=before, after=after, calls=calls, game_changed=changed),
+            ensure_ascii=False, indent=2), encoding="utf-8")
+
+    asyncio.run(experiment())
 
 
 @pytest.mark.parametrize("quality,variant,expected", [
@@ -179,6 +323,10 @@ def test_browser_production_gate_uses_final_frames_and_measured_signals(services
                svc.storage.find_run(run["id"]).get("events", [])) <= 1
     if quality == "high":
         assert {key for key, row in rows.items() if row["status"] != "passed"} == ({"visual"} if placeholder else set()), rows
+        metrics = run["champion"]["checkpoints"][-1]["metrics"]
+        assert metrics["production_passed"] == sum(row["status"] == "passed" for row in rows.values())
+        assert metrics["visual_rubric_score"] == (14 if placeholder else 18)
+        assert bool(metrics["major_count"]) == placeholder
         assert rows["assets"]["coverage"]["skater"]
         assert all(scores["feedback"]["region"] for scores in rows["visual"]["scores"].values())
         if placeholder:
@@ -189,6 +337,15 @@ def test_browser_production_gate_uses_final_frames_and_measured_signals(services
         assert run["remix_route"]["installed"] and run["remix_route"]["revision"] == record.source.revision
         assert len(run["baseline_results"]) == len(scenarios) == 6
         assert all(row["status"] == "passed" for row in run["baseline_results"].values())
+        from ruojing.runtime.evolution import evaluate_single_agent_checkpoint
+        current = evaluate_single_agent_checkpoint(run, svc.storage, pid, task=run["tasks"][-1])
+        assert current["baseline_passed_count"] == 6 and current["baselines_ok"]
+        baseline = run["project_baselines"][0]
+        outdated = dict(run["baseline_results"])
+        outdated[baseline["id"]] = dict(outdated[baseline["id"]], revision="old")
+        stale = evaluate_single_agent_checkpoint(dict(run, baseline_results=outdated), svc.storage, pid)
+        assert stale["baseline_passed_count"] == 5 and not stale["baselines_ok"]
+        assert stale["coverage"]["baselines"][baseline["id"]] == "unverified"
         assert "<title>熔岩信使</title>" in svc.storage.read_game_file(pid, "index.html")
         runs = svc.storage.project_dir(pid)
         covered_devices = set()
@@ -248,6 +405,36 @@ def test_playtest_reports_runtime_blocking_and_blank_canvas(tmp_path, stall, bla
         assert reports[0]["warnings"]
 
 
+@pytest.mark.parametrize("gates,passes", [(["audio"], True), (["audio", "performance"], False)])
+def test_play_game_applies_only_selected_performance_gate(services, gates, passes):
+    from ruojing.tools.playtest import record_playtest
+
+    svc = services(lambda *_: pytest.fail("受控试玩无需模型调用"))
+    project = svc.storage.create_project("长任务验收对照", "web", "2d")
+    if not svc.engine_for(project).browser():
+        pytest.skip("Chromium unavailable")
+    svc.storage.write_game_file(project["id"], "index.html", """<!doctype html>
+        <button id="go">Go</button><script>
+        let moves = 0;
+        window.__ruojingInspect = () => ({moves});
+        document.querySelector('#go').onclick = () => {
+            const end = performance.now() + 320;
+            while (performance.now() < end) {}
+            ++moves;
+        };</script>""")
+    ctx = ToolContext(svc, project["id"], state={"game_production": {"gates": gates}})
+    scenario = PlayScenario(name="点击长任务", steps=[dict(action="click", selector="#go", label="前进",
+        duration_ms=500, expect=dict(area="controls", path="moves", operator="changed"))])
+    report, _ = asyncio.run(record_playtest(ctx, scenario))
+    assert report["checks"][0]["passed"]
+    assert report["performance"]["max_long_task_ms"] >= 200
+    assert report["performance"]["max_long_task_step"] == 0
+    assert report["ok"] is passes, report["errors"]
+    assert any("长任务" in error for error in report["errors"]) is (not passes)
+    if not passes:
+        assert any("步骤 0「前进」" in error for error in report["errors"])
+
+
 @pytest.mark.parametrize("prompt,dimension,target", [
     ("把磁铁货件放上移动传送带，做一个传送带分拣游戏", "2d", "tpl_000000001001"),
     ("用古树积木做一款 rhythm game", "2d", "tpl_000000001002"),
@@ -289,3 +476,283 @@ def test_production_prompt_states_id_pattern_and_slot_kinds():
     text = production_prompt(dict(capabilities={}, silent=False, gates=["tuning", "assets"]))
     assert "^[a-z][a-z0-9_]{0,39}$" in text and "run_speed" in text
     assert "kind 只能是 image 或 model" in text
+
+
+def test_onboarding_is_required_even_without_polish_or_learned_preferences():
+    from ruojing.game_production import production_prompt
+
+    text = production_prompt(dict(gates=[], silent=True))
+    assert "目标、第一步怎么做、会发生什么" in text
+    assert "可跳过" in text and "复看规则且不丢进度" in text and "冷启动" in text
+    assert "第一步" in RUBRIC["readability"]
+
+
+def test_wait_turn_prompt_separates_matched_inputs_from_equal_turn_design_advice():
+    from ruojing.game_production import production_prompt
+
+    routes = dict(seed=123, metric="tileId", wait_turn=True)
+    policy = dict(gates=[], silent=False, choice_routes=routes)
+    text = production_prompt(policy)
+    assert "wait-turn" in text and "duration_ms" in text and "相同回合数" in text
+    routes["wait_turn"] = False
+    assert "相同回合数" not in production_prompt(policy)
+
+
+def test_first_route_feedback_capture_preserves_core_and_explicit_frames():
+    from ruojing.game_production import production_prompt
+    from ruojing.playtesting import PlayStep, planned_captures
+
+    text = production_prompt(dict(gates=["visual"], silent=True, choice_routes=dict(seed=123)))
+    assert "首轮双端 A" in text and "expect.area=feedback" in text and "unchanged" in text
+    steps = [PlayStep(action="touch", selector="#slide", label=str(index),
+                      expect=dict(area="progress", path="turn", operator="changed")) for index in range(12)]
+    steps[0].capture = True
+    steps[5].purpose = "core"
+    steps[7].expect.area = "feedback"
+    steps[7].expect.operator = "unchanged"
+    steps[10].expect.area = "ending"
+    assert planned_captures(steps) == {0, 1, 5, 7, 8, 10, 11}
+    steps[7].allow_blocked = True
+    assert planned_captures(steps) == {0, 1, 2, 3, 5, 10, 11}
+    assert planned_captures(steps, reserved=(1, 2, 3, 4, 6)) == {0, 1, 2, 3, 4, 6, 11}
+
+
+def test_save_production_contract_round_trip_and_conflicts(services, monkeypatch):
+    svc = services(lambda *_: pytest.fail("local contracts need no model"))
+    pid = svc.storage.create_project("契约写入", "web", "2d")["id"]
+    record, directory, _ = verified_template(svc, ICE)
+    def source(name):
+        return read_bundled_file(directory, name, record.files[name])
+    design = json.loads(source("game-design.json"))
+    tuning = json.loads(source("tuning.json"))
+    assets = json.loads(source("game-assets.json"))
+    assets.pop("fallbacks")
+    style = source("STYLE.md").decode().strip()
+    store = svc.storage
+    ctx = ToolContext(svc, pid, state={"game_production": dict(silent=False, capabilities={})})
+
+    def save(success=True, **args):
+        ok, out = asyncio.run(registry.call(ctx, "save_production_contract", args, ["save_production_contract"]))
+        assert ok == success, out.text
+        return json.loads(out.text) if ok else out.text
+
+    assert save(design=design)["pending_tuning_ids"] == design["tuning_ids"]
+    assert "assets.slots[0].path" in save(False, tuning=tuning, assets=assets)
+    assert not (store.game_dir(pid) / "tuning.json").exists()
+    path = assets["slots"][0]["path"]
+    store.write_game_bytes(pid, path, b"")
+    assert "为空" in save(False, assets=assets)
+    store.write_game_bytes(pid, path, source(path))
+    param = next(p for p in tuning["parameters"] if p["id"] == "wall_cost")
+    param["value"] = .34
+    assert "步长" in save(False, tuning=tuning)
+    param.update(value=.25000000000000006, max=2.0000000000000004)
+    saved = save(design=design, tuning=tuning, assets=assets, style_en=style)
+    assert set(saved["changed"]) == {"tuning.json", "game-assets.json", "STYLE.md"}
+    assert {x["after"] for x in saved["adjustments"]} == {.25, 2}
+    assert set(saved["inferred_fallbacks"]) == {"image", "music", "sfx"}
+    assert not save(tuning=tuning)["changed"]
+    ctx.state["game_production"]["silent"] = True
+    assert set(save(assets=assets)["inferred_fallbacks"]) == {"image"}
+    param["id"] = "renamed"
+    assert "wall_cost" in save(False, tuning=tuning)
+    param.update(id="wall_cost", value=.5)
+    before = store.read_game_file(pid, "tuning.json")
+    import ruojing.storage as storage_module
+    write = storage_module._atomic_write
+    def fail_style(target, data):
+        if target.name == "STYLE.md":
+            raise OSError("blocked style")
+        write(target, data)
+    with monkeypatch.context() as patch:
+        patch.setattr(storage_module, "_atomic_write", fail_style)
+        assert "blocked style" in save(False, tuning=tuning, style_en=style + " Gold snow.")
+    assert store.read_game_file(pid, "tuning.json") == before
+    store.write_game_file(pid, "STYLE.md", "A newer hand edited style description.")
+    assert "版本冲突" in save(False, tuning=tuning, style_en=style + " Pale moon.")
+    assert store.read_game_file(pid, "tuning.json") == before
+    ctx.state["permission_rules"] = [dict(id="lock-style", effect="deny", path_patterns=["STYLE.md"])]
+    assert "lock-style" in save(False, tuning=tuning, style_en="A locked local project art direction.")
+    assert store.read_game_file(pid, "tuning.json") == before
+
+
+def test_inert_artwork_is_visible_without_changing_hit_targets(services, tmp_path):
+    service = services(lambda *_: pytest.fail("本地素材探针不需要模型"))
+    project = service.storage.create_project("冰面角色", "web", "2d")
+    browser = service.engine_for(project).browser()
+    if not browser:
+        pytest.skip("Chromium unavailable")
+    game = service.storage.game_dir(project["id"])
+    game.mkdir(exist_ok=True, parents=True)
+    for name in ("direct", "inherited", "hidden", "transparent", "covered", "outside"):
+        (game / f"{name}.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">'
+                                         '<circle cx="16" cy="16" r="15" fill="red"/></svg>', "utf-8")
+    (game / "index.html").write_text('''<!doctype html><style>
+      body{display:flex;gap:10px}div{position:relative;pointer-events:none}img{display:block}
+      #cover{position:absolute;inset:0;background:black;pointer-events:auto}
+    </style><img id="direct" style="pointer-events:none!important;opacity:0.9" src="direct.svg">
+    <div><img id="inherited" src="inherited.svg"></div><div hidden><img src="hidden.svg"></div>
+    <div style="opacity:0"><img src="transparent.svg"></div>
+    <div><img src="covered.svg"><span id="cover"></span></div>
+    <div style="transform:translateX(-2000px)"><img src="outside.svg"></div>
+    <script>const direct = document.getElementById('direct'), inherited = document.getElementById('inherited');
+    const original = direct.getAttribute('style');
+    window.__ruojingInspect = () => ({restored: direct.getAttribute('style') === original &&
+      !inherited.hasAttribute('style') && getComputedStyle(inherited).pointerEvents === 'none'});</script>''', "utf-8")
+    scenario = PlayScenario(name="真实角色", steps=[dict(action="inspect", label="确认未改变游戏", capture=True,
+                             expect=dict(area="progress", path="restored", value=True))])
+    result = asyncio.run(run_scenario(browser, game, tmp_path / "capture", scenario, production=True,
+                                      require_performance=False, require_audio=False))
+    assert result["ok"], (result["errors"], result["checks"])
+    assert len(result["screenshots"]) == 2
+    for frame in result["screenshots"]:
+        assert set(frame["runtime"]["assets"]) == {"direct.svg", "inherited.svg"}
+
+
+def test_missing_asset_diagnostic_keeps_each_check_and_path_on_its_own_frame(tmp_path):
+    (tmp_path / "hero.png").write_bytes(b"asset")
+    (tmp_path / "STYLE.md").write_text("A small amber courier on ice.", "utf-8")
+    slot = dict(id="hero", priority="P0", kind="image", path="hero.png", source="original",
+                license="Apache-2.0", check_id="slide")
+    (tmp_path / "game-assets.json").write_text(json.dumps(dict(version=1, slots=[slot])), "utf-8")
+    steps = [dict(action=dict(action="key", purpose="core"), check=dict(passed=True, check_id=i))
+             for i in ("slide", "other")]
+    shots = [dict(step_index=i, file=f"{i}.png", label=f"frame {i}", blank_canvas=False, runtime=dict(assets=[path]))
+             for i, path in enumerate(["old.png", "hero.png"])]
+    report = dict(ok=True, entry="index.html", device="desktop", steps=steps, screenshots=shots, checks=[])
+    gate, = production_results(tmp_path, dict(gates=["assets"], capabilities={"image": True}, silent=True), [report], "r")
+    assert gate["status"] == "failed"
+    assert {(f["check_id"], tuple(f["assets"])) for f in gate["slot_issues"]["hero"]["observed_frames"]} == {
+        ("slide", ("old.png",)), ("other", ("hero.png",))}
+    shots[0]["runtime"]["assets"] = ["hero.png"]
+    steps[0]["action"].pop("purpose")
+    gate, = production_results(tmp_path, dict(gates=["assets"], capabilities={"image": True}, silent=True), [report], "r")
+    assert gate["status"] == "failed" and "frame 0" in gate["detail"] and "purpose=core" in gate["detail"]
+    assert gate["slot_issues"]["hero"]["unmarked_frame"] == "0.png"
+    steps[0]["action"]["purpose"] = "core"
+    gate, = production_results(tmp_path, dict(gates=["assets"], capabilities={"image": True}, silent=True), [report], "r")
+    assert gate["status"] == "passed" and gate["coverage"]["hero"] == ["0.png"]
+
+
+@pytest.mark.parametrize("device", ["desktop", "mobile"])
+def test_ice_feedback_pair_survives_the_last_browser_page(services, device):
+    from ruojing.game_production import feedback_frames
+    from ruojing.tools.playtest import record_playtest, verify_playtest_files
+
+    svc = services(lambda *_: pytest.fail("feedback evidence needs no model"))
+    project = svc.storage.create_project("冰岸受阻与恢复", "web", "2d")
+    if not svc.engine_for(project).browser():
+        pytest.skip("Chromium unavailable")
+    pid = project["id"]
+    record, directory, scenarios = verified_template(svc, ICE)
+    for name, file in record.files.items():
+        svc.storage.write_game_bytes(pid, name, read_bundled_file(directory, name, file))
+    base = next(scenario for scenario in scenarios if scenario.device == device)
+    steps = base.model_dump()["steps"][:3]
+    steps[2].update(purpose="core", expect=dict(area="progress", path="position", operator="changed"))
+    steps.insert(2, dict(steps[1], label="再次向右撞岸", capture=False,
+                         expect=dict(area="feedback", path="position", operator="unchanged")))
+    route = PlayScenario(name="冰岸改向", device=device, steps=steps)
+    ctx = ToolContext(svc, pid, state=dict(used_playtest_pages=11, game_production=dict(gates=["audio"], silent=False)))
+    summary, _ = asyncio.run(record_playtest(ctx, route))
+    report = verify_playtest_files(svc.storage, pid, summary)
+    assert report["ok"] and not report["blocked_requests"] and ctx.state["used_playtest_pages"] == 12
+    attempt, recovery = report["steps"][2:]
+    assert attempt["check"]["previous"] == attempt["check"]["actual"] == 12
+    assert recovery["check"]["actual"] != 12
+    assert feedback_frames(report) == (attempt["screenshot"], recovery["screenshot"])
+
+
+@pytest.mark.parametrize("rearm", [True, False])
+def test_audio_check_preserves_ice_route_and_diagnoses_ineffective_input(services, rearm):
+    svc = services(lambda *_: pytest.fail("local audio check needs no model"))
+    project = svc.storage.create_project("独立冰岸复测", "web", "2d")
+    if not svc.engine_for(project).browser():
+        pytest.skip("Chromium unavailable")
+    pid = project["id"]
+    record, directory, scenarios = verified_template(svc, ICE)
+    for name, file in record.files.items():
+        svc.storage.write_game_bytes(pid, name, read_bundled_file(directory, name, file))
+    ctx = ToolContext(svc, pid, state={"game_production": dict(gates=["audio"], silent=False)})
+    async def collect():
+        from ruojing.tools.playtest import record_playtest
+        for base in scenarios[:2]:
+            steps = base.model_dump()["steps"]
+            steps[1]["purpose"] = "core"
+            back = (dict(action="touch", selector="#left") if base.device == "mobile" else dict(action="key", key="ArrowLeft"))
+            check = {"rearm_steps": [dict(back, label="回到西岸")]} if rearm else None
+            route = PlayScenario(name=base.name, device=base.device, steps=steps, audio_check=check)
+            summary, _ = await record_playtest(ctx, route)
+            saved = read_json(svc.storage.project_dir(pid) / summary["directory"] / "report.json")
+            assert saved["ok"] and len(saved["steps"]) == len(steps)
+            assert saved["checks"][2]["actual"] == 2
+            assert saved["browser_runs"] == 2 and saved["audio_trial"]["source_step"] == 1
+            assert saved["audio_trial"]["mode"] == ("configured" if rearm else "detected")
+            if not rearm:
+                assert saved["steps"][1]["mute_selector"] == "#mute"
+        ok, out = await registry.call(ctx, "check_production_quality", {}, ["check_production_quality"])
+        assert ok
+        gate, = json.loads(out.text)["gates"]
+        assert (gate["status"] == "passed") == rearm, gate
+        if not rearm:
+            assert all(i["reason"] == "input_unconfirmed" for i in gate["device_issues"].values())
+            for issue in gate["device_issues"].values():
+                assert issue["stage"] == "restored_core" and issue["next_action"] == "replay"
+                assert "position 仍为 12" in issue["detail"] and "audio_check.rearm_steps" in issue["detail"]
+    asyncio.run(collect())
+
+
+@pytest.mark.parametrize("case,reason", [
+    ("ambiguous", "mute_control_unavailable"),
+    ("last_page", "page_budget"),
+    ("silent", None),
+])
+def test_implicit_audio_requires_one_reachable_control_and_a_spare_page(services, case, reason):
+    from ruojing.tools.playtest import record_playtest, verify_playtest_files
+
+    svc = services(lambda *_: pytest.fail("local audio checks need no model"))
+    project = svc.storage.create_project("拾取", "web", "2d")
+    if not svc.engine_for(project).browser():
+        pytest.skip("Chromium unavailable")
+    pid = project["id"]
+    install_pickup(svc.storage, pid)
+    html = svc.storage.read_game_file(pid, "index.html")
+    html = html.replace('id="toggle"', 'id="toggle" data-rj-mute')
+    if case == "ambiguous":
+        html = html.replace('<output', '<button data-rj-mute>另一音轨</button><output')
+    svc.storage.write_game_file(pid, "index.html", html)
+    used = 11 if case == "last_page" else 0
+    ctx = ToolContext(svc, pid, state=dict(game_production=dict(gates=["audio"], silent=case == "silent"),
+                                          used_playtest_pages=used))
+    route = PlayScenario(name="拾取包裹", steps=pickup_steps("desktop", ("start", "collect")))
+    summary, _ = asyncio.run(record_playtest(ctx, route))
+    report = verify_playtest_files(svc.storage, pid, summary)
+    assert report["ok"] and report["checks"][-1]["actual"] == 1 and "audio_trial" not in report
+    assert ctx.state["used_playtest_pages"] == used + 1
+    assert summary.get("audio_check_skipped", {}).get("reason") == reason
+    gate, = production_results(svc.storage.game_dir(pid), ctx.state["game_production"], [report], report["revision"])
+    if reason:
+        assert gate["device_issues"]["desktop"]["reason"] == reason
+    else:
+        assert gate["status"] == "passed" and "mute_selector" not in report["steps"][1]
+
+
+@pytest.mark.parametrize("silent", [False, True])
+def test_requested_audio_check_on_a_custom_button(services, silent):
+    from ruojing.tools.playtest import record_playtest
+
+    svc = services(lambda *_: pytest.fail("local audio checks need no model"))
+    project = svc.storage.create_project("自定义音量开关", "web", "2d")
+    if not svc.engine_for(project).browser():
+        pytest.skip("Chromium unavailable")
+    pid = project["id"]
+    install_pickup(svc.storage, pid)
+    ctx = ToolContext(svc, pid, state=dict(game_production=dict(gates=["input"], silent=silent)))
+    route = PlayScenario(name="拾取包裹", steps=pickup_steps("desktop", ("start", "collect")),
+                         audio_check={"mute_selector": "#toggle"})
+    summary, _ = asyncio.run(record_playtest(ctx, route))
+    assert summary["ok"] and ctx.state["used_playtest_pages"] == (1 if silent else 2)
+    if silent:
+        assert "audio_trial" not in summary
+    else:
+        assert summary["audio_trial"]["mode"] == "configured" and summary["audio_trial"]["ok"]

@@ -20,6 +20,29 @@ PRESETS = {"web": ("Web", "Web", "build/web/index.html"), "windows": ("Windows",
 BENIGN = re.compile(r"(--import|No export template found.*mono|ERROR: Condition \"!is_inside_tree\(\)\".*editor)")
 
 
+def reviewed_forward_axes(assets: list[dict]) -> dict[str, str]:
+    axes = {}
+    for asset in assets:
+        review = (asset.get("meta") or {}).get("orientation_review")
+        if asset["kind"] != "model" or not isinstance(review, dict):
+            continue
+        digest, axis = review.get("sha256"), review.get("forward_axis")
+        if isinstance(digest, str) and re.fullmatch("[0-9a-f]{64}", digest) and axis in ("+X", "-X", "+Z", "-Z"):
+            axes.setdefault(digest, set()).add(axis)
+    return {digest: next(iter(values)) for digest, values in axes.items() if len(values) == 1}
+
+
+def playtest_environment(profile: str, reviewed_axes: dict[str, str] | None) -> dict[str, str]:
+    catalog = Path(__file__).resolve().parents[1] / "game_assets" / "catalog.json"
+    axes = dict(reviewed_axes or {})
+    axes.update({item["sha256"]: item["forward_axis"] for item in json.loads(catalog.read_text("utf-8"))
+                 if "forward_axis" in item})
+    axis_file = Path(profile) / "model-forward-axes.json"
+    axis_file.write_text(json.dumps(axes), encoding="utf-8")
+    return dict(APPDATA=profile, LOCALAPPDATA=profile, HOME=profile, XDG_DATA_HOME=profile,
+                XDG_CONFIG_HOME=profile, XDG_CACHE_HOME=profile, RUOJING_GODOT_FORWARD_AXES=str(axis_file))
+
+
 PROJECT = """; Engine configuration file.
 ; 由若境生成，可直接用 Godot 4 编辑器打开。
 config_version=5
@@ -178,10 +201,10 @@ class GodotEngine(Engine):
             code, log = await run_process([exe, "--headless", "--editor", "--quit", "--path", str(game_dir)], timeout=300, env=env)
         return code, log
 
-    async def validate(self, game_dir: Path) -> BuildResult:
-        return await self.validate_playable(game_dir)
+    async def validate(self, game_dir: Path, **options) -> BuildResult:
+        return await self.validate_playable(game_dir, **options)
 
-    async def validate_playable(self, game_dir: Path) -> BuildResult:
+    async def validate_playable(self, game_dir: Path, *, reviewed_axes: dict[str, str] | None = None) -> BuildResult:
         """Validate the staged project with a fresh player profile and its optional input scenario."""
         if not (game_dir / "project.godot").is_file():
             return BuildResult(False, "validate", "缺少 project.godot")
@@ -191,8 +214,7 @@ class GodotEngine(Engine):
             return BuildResult(False, "validate", "ruojing-playtest.json 须为普通文件")
         interactive = scenario.is_file()
         with tempfile.TemporaryDirectory(prefix="ruojing-godot-") as profile:
-            env = dict(APPDATA=profile, LOCALAPPDATA=profile, HOME=profile, XDG_DATA_HOME=profile,
-                       XDG_CONFIG_HOME=profile, XDG_CACHE_HOME=profile)
+            env = playtest_environment(profile, reviewed_axes)
             import_code, import_log = await self._import(exe, game_dir, env=env)
             errors = [line for line in error_lines(import_log) if not BENIGN.search(line)]
             if import_code != 0 or errors:
@@ -208,7 +230,7 @@ class GodotEngine(Engine):
         ok = code == 0 and not errors and (not interactive or "RUOJING_PLAYTEST_PASSED" in log.splitlines())
         scope = "主场景与输入状态断言" if interactive else "主场景启动"
         return BuildResult(ok, "validate", f"{scope}检查{'通过' if ok else '失败'}。\n" + "\n".join(errors) + "\n" + log[-5000:],
-                           details={"godot_playable": "interaction" if interactive else "startup"})
+                           details={"godot_playable": "interaction" if interactive else "startup", **playtest_details(log)})
 
     async def run(self, game_dir: Path, seconds: float = 8, action: str = "run") -> BuildResult:
         exe = self._require()
@@ -242,7 +264,8 @@ class GodotEngine(Engine):
             log += "\n提示：缺少导出模板。请在 Godot 编辑器 → 编辑器 → 管理导出模板 中下载与编辑器版本一致的模板。"
         return BuildResult(ok, "export", log[-8000:], [output] if ok else [])
 
-    async def capture_frames(self, game_dir: Path, output_dir: Path, *, allow_window: bool = False) -> BuildResult:
+    async def capture_frames(self, game_dir: Path, output_dir: Path, *, allow_window: bool = False,
+                             reviewed_axes: dict[str, str] | None = None, record: bool = False) -> BuildResult:
         """Run ruojing-playtest.json and capture viewport PNGs when a renderer is available.
 
         Never fabricates frames: headless mode honestly reports capture_unavailable so callers
@@ -259,13 +282,12 @@ class GodotEngine(Engine):
             )
         exe = self._require()
         output_dir.mkdir(parents=True, exist_ok=True)
+        recording_dir = Path(tempfile.mkdtemp(prefix="sequence-", dir=output_dir)).resolve() if record and allow_window else None
         runner = Path(__file__).with_name("scripts") / "godot_playtest.gd"
         with tempfile.TemporaryDirectory(prefix="ruojing-godot-cap-") as profile:
-            env = dict(
-                APPDATA=profile, LOCALAPPDATA=profile, HOME=profile, XDG_DATA_HOME=profile,
-                XDG_CONFIG_HOME=profile, XDG_CACHE_HOME=profile,
-                RUOJING_GODOT_CAPTURE_DIR=str(output_dir),
-            )
+            env = playtest_environment(profile, reviewed_axes)
+            env["RUOJING_GODOT_CAPTURE_DIR"] = str(output_dir)
+            env["RUOJING_GODOT_RECORD_DIR"] = str(recording_dir) if recording_dir else ""
             import_code, import_log = await self._import(exe, game_dir, env=env)
             errors = [line for line in error_lines(import_log) if not BENIGN.search(line)]
             if import_code != 0 or errors:
@@ -295,6 +317,8 @@ class GodotEngine(Engine):
                     for item in raw:
                         if not isinstance(item, dict) or not isinstance(item.get("file"), str):
                             continue
+                        if not re.fullmatch(r"step-[0-9]{2}(?:-initial)?\.png", item["file"]):
+                            continue
                         path = output_dir / item["file"]
                         if path.is_file() and path.stat().st_size > 0:
                             captures.append({
@@ -302,12 +326,29 @@ class GodotEngine(Engine):
                                 "label": str(item.get("label") or ""),
                                 "step_index": item.get("step_index"),
                             })
-        if captures:
+        recording = {}
+        if recording_dir:
+            from .godot_recording import read_recording, encode_recording
+            try:
+                sequence = read_recording(recording_dir)
+                recording["recording"] = sequence
+            except (ValueError, OSError, KeyError, TypeError) as error:
+                passed = False
+                log += f"\nGodot 连续帧采集失败：{error}"
+            else:
+                from ..trailer import media_tools
+                ffmpeg, ffprobe = media_tools(self.settings)
+                if ffmpeg and ffprobe:
+                    try:
+                        sequence["video_file"] = await encode_recording(recording_dir, sequence, ffmpeg, ffprobe)
+                    except (ValueError, OSError, KeyError, TypeError) as error:
+                        sequence["video_error"] = str(error)
+        if captures or recording:
             return BuildResult(
                 passed, "capture",
-                f"Godot 视口截帧完成：已保存 {len(captures)} 张 PNG。",
+                f"Godot 视口截帧完成：已保存 {len(captures)} 张 PNG。\n" + log[-5000:],
                 artifacts=[c["file"] for c in captures],
-                details={"available": True, "captures": captures},
+                details={"available": True, "captures": captures, **recording, **playtest_details(log)},
             )
         limitation = unavailable_reason or ("headless_no_renderer" if not allow_window else "no_frames_captured")
         note = ("当前 Godot 运行在无头模式（无渲染视口），未能抓取真实画面；可传 allow_window=True 或导出 build/web/index.html 后通过 play_game 进行视觉验收。"
@@ -315,7 +356,8 @@ class GodotEngine(Engine):
         return BuildResult(
             False, "capture",
             note + ("\n" + "\n".join(errors) if errors else ""),
-            details={"available": False, "captures": [], "limitation": limitation, "playtest_passed": passed},
+            details={"available": False, "captures": [], "limitation": limitation, "playtest_passed": passed,
+                     **playtest_details(log)},
         )
 
     def lookup_api(self, query: str) -> str:
@@ -344,6 +386,42 @@ class GodotEngine(Engine):
         if hits:
             lines.append(f"包含成员 {query} 的类：" + ", ".join(hits) + "（用 类名.成员 查询详情）")
         return "\n".join(lines) or f"没有找到与 {query} 相关的 Godot API。"
+
+
+def model_observations(log: str) -> list[dict]:
+    rows = []
+    for line in log.splitlines():
+        if not line.startswith("RUOJING_MODEL_PROBE="):
+            continue
+        try:
+            row = json.loads(line.partition("=")[2])
+        except ValueError:
+            continue
+        if isinstance(row, dict) and isinstance(row.get("target"), str) and type(row.get("ok")) is bool:
+            rows.append(row)
+    return rows
+
+
+def route_check(log: str) -> dict | None:
+    checks = []
+    for line in log.splitlines():
+        if not line.startswith("RUOJING_ROUTE_CHECK="):
+            continue
+        try:
+            row = json.loads(line.partition("=")[2])
+        except ValueError:
+            continue
+        if (isinstance(row, dict) and type(row.get("total")) is int and type(row.get("passed")) is int
+                and 0 <= row["passed"] <= row["total"] <= 64):
+            checks.append(row)
+    return checks[-1] if checks else None
+
+
+def playtest_details(log: str) -> dict:
+    details = {"model_observations": model_observations(log)}
+    if checks := route_check(log):
+        details["route_check"] = checks
+    return details
 
 
 def _clean_stale_export(game_dir: Path, output: str) -> int:

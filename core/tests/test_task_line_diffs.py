@@ -182,6 +182,11 @@ def test_read_api_requires_creator_auth_and_persisted_task_membership(services, 
         result = client.get(endpoint)
         assert result.status_code == 200 and len(result.json()["changes"]) == 1
         assert result.json()["net_changes"] == [dict(path="a.txt", status="added", operations=1)]
+        hunk_summary = result.json()["hunk_summary"]
+        assert hunk_summary["agent_hunks"] == 1 and hunk_summary["files_touched"] == 1
+        assert hunk_summary["externally_modified_paths"] == []
+        svc.storage.write_game_file(pid, "a.txt", "externally edited\n")
+        assert client.get(endpoint).json()["hunk_summary"]["externally_modified_paths"] == ["a.txt"]
         assert client.get(endpoint, headers={"Authorization": ""}).status_code == 401
         assert client.get("/api/runs/run_diffs/tasks/foreign/changes").status_code == 404
         assert client.get("/api/runs/foreign/tasks/one/changes").status_code == 404

@@ -145,6 +145,8 @@ test('restored malformed attachments are rejected and file identity is not reduc
 
 test('steering restores old text drafts and image-only drafts with their original submission identity', async () => {
   assert.ok(isSteeringDraft({ text: '调整对比度', target: 'design' }))
+  assert.ok(isSteeringDraft({ text: '调整对比度', target: 'design', memoryScope: 'run' }))
+  assert.equal(isSteeringDraft({ text: '调整对比度', target: '', memoryScope: 'global' }), false)
   const backend = new MemoryBackend(), first = new DraftStore(backend)
   const key = draftKey('local', 'game', 'steering', 'run-one')
   const image = new File(['pixels'], 'phone.png', { type: 'image/png' })

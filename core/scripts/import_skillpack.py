@@ -3,7 +3,7 @@
 用法（core/ 目录下）：python scripts/import_skillpack.py [--check] <上游仓库目录>
 
 只复制 pack.json 中收录的技能：SKILL.md、references/ 与 assets/ 中的文本资料，外加上游 LICENSE 与 NOTICE。
-文件原样复制，不做修改；若境的适配说明在加载时附加（见 ruojing/skillpacks）。scripts/ 中的脚本在若境中不可执行，不复制。
+上游文件原样复制，保留清单标注的若境本地改编文件。中文执行步骤在加载时附加。只导入文本资料。
 """
 import argparse
 import json
@@ -26,30 +26,40 @@ def upstream_files(source: Path, manifest: dict) -> dict[str, bytes]:
         raise ValueError("pack.json 必须收录有效的 skills/<分类>/<技能名> 路径")
     if len({Path(path).name for path in selected}) != len(selected):
         raise ValueError("pack.json 收录了重名技能")
-    excluded = {entry["path"] for entry in manifest["excluded"]}
+    origins = {}
+    for entry in manifest["skills"]:
+        relative = entry["path"]
+        origin = entry.get("source", relative + "/SKILL.md")
+        if origin not in {relative + "/SKILL.md", "router/SKILL.md"} or Path(origin).parent.name != Path(relative).name:
+            raise ValueError(f"无效的技能来源：{origin}")
+        origins[relative] = origin.removesuffix("/SKILL.md")
+    excluded = {entry["path"] for entry in manifest.get("excluded", [])}
     upstream = {path.parent.relative_to(source).as_posix() for path in source.glob("skills/*/*/SKILL.md")}
-    unlisted = sorted(path for path in upstream.difference(selected)
+    if (source / "router/SKILL.md").is_file():
+        upstream.add("router")
+    unlisted = sorted(path for path in upstream.difference(origins.values())
                       if not any(path == item or path.startswith(item + "/") for item in excluded))
     if unlisted:
         raise ValueError("上游有未登记的技能，请在 pack.json 中收录或排除：\n  " + "\n  ".join(unlisted))
 
     files = {}
 
-    def read(relative: str) -> str:
+    def read(relative: str, destination: str | None = None) -> str:
         path = source / relative
         if not path.resolve().is_relative_to(source) or not path.is_file():
             raise ValueError(f"上游目录缺少文件或路径越界：{relative}")
-        files[relative] = path.read_bytes()
+        raw = path.read_bytes()
+        files[destination or relative] = raw
         try:
-            return files[relative].decode("utf-8")
+            return raw.decode("utf-8")
         except UnicodeDecodeError as error:
             raise ValueError(f"上游文件不是 UTF-8 文本：{relative}") from error
 
     for name in NOTICES:
         if not read(name).strip():
             raise ValueError(f"上游文件为空：{name}")
-    for relative in selected:
-        body = read(f"{relative}/SKILL.md")
+    for relative, origin in origins.items():
+        body = read(f"{origin}/SKILL.md", f"{relative}/SKILL.md")
         head = re.match(r"---\r?\n(.*?)\r?\n---(?:\r?\n|$)", body, re.S)
         if not head or not re.search(rf"^name:[ \t]*{re.escape(Path(relative).name)}[ \t]*\r?$", head[1], re.M):
             raise ValueError(f"{relative}/SKILL.md 的 name 与目录名不一致")
@@ -57,11 +67,11 @@ def upstream_files(source: Path, manifest: dict) -> dict[str, bytes]:
         if not body:
             raise ValueError(f"{relative}/SKILL.md 缺少正文")
         for folder in ("references", "assets"):
-            directory = source / relative / folder
+            directory = source / origin / folder
             if directory.exists():
                 for path in directory.iterdir():
                     if path.suffix in TEXT and path.is_file():
-                        read(path.relative_to(source).as_posix())
+                        read(path.relative_to(source).as_posix(), f"{relative}/{folder}/{path.name}")
         for resource in sorted(set(RESOURCE_LINK.findall(body))):
             if f"{relative}/{resource}" not in files:
                 raise ValueError(f"{relative}/SKILL.md 引用了未收录的资料：{relative}/{resource}")
@@ -119,6 +129,12 @@ def main(source: Path, *, check: bool = False) -> int:
             raise ValueError("上游目录与内置技能包目录不能相同或相互包含")
         manifest = json.loads((pack / "pack.json").read_text("utf-8"))
         files = upstream_files(source, manifest)
+        for entry in manifest["skills"]:
+            for filename in entry.get("adapted_files", []):
+                relative = f"{entry['path']}/{filename}"
+                if relative not in files:
+                    raise ValueError(f"上游缺少已改编文件：{relative}")
+                files[relative] = (pack / relative).read_bytes()
         changes = differences(pack, files)
         summary = f"{len(manifest['skills'])} 个技能，{len(files)} 个文件（含 LICENSE、NOTICE）"
         if not changes:

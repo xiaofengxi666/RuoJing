@@ -1,31 +1,48 @@
 """Runtime-owned evidence for a complete Web game made in one agent session."""
+import json
 import re
 
 from ..acceptance import contract_hash, normalize_contract
-from ..game_production import production_results
+from ..acceptance_checks import declarative_results
+from ..game_production import device_rubrics, gameplay_frames, production_results
+from ..llm import ToolCall
 from ..playtesting import CORE_AREAS, is_controlled_visual, scenario_key
+from ..quality_routes import comparison_problem, observed_choice, route_specs
 from ..visual import active_visual_issues
+from . import goal_review
 from .workflows import is_model_asset_request, is_presentation_request
 
 
 GAME_GENRE = re.compile(r"游戏|平台跳跃|跑酷|塔防|三消|视觉小说|打砖块|贪吃蛇|俄罗斯方块|射击|卡牌战|解谜|"
                         r"\b(?:game|platformer|shooter|puzzle|tower defense|visual novel|runner)\b")
+GAMEPLAY_PROCEDURE = ("分别用 desktop 键鼠和 mobile 触控调用 play_game，在最终版本实际走过开始、操作、进展、"
+                      "结局或里程碑、重开。给每个阶段加对应 area 的 expect。至少一条 controls 或 progress 断言"
+                      "放在直接输入的步骤上，核对玩家操作改变的状态。保留局内截图。")
+
+
+def _game_request(prompt):
+    request = re.split(r"[。；;\n]", prompt.strip().casefold(), maxsplit=1)[0]
+    return re.sub(r"^(?:(?:请|麻烦|帮我|给我|为我|please\b)\s*)+", "", request)
+
+
+def continues_game(prompt):
+    return bool(re.fullmatch(r"(?:继续(?:制作|完成|上次的游戏)?|重试|重新验收|continue|retry)[！!？?\s]*",
+                             _game_request(prompt)))
 
 
 def game_contract(project, run, storage=None):
-    if (project["engine"] != "web" or run["mode"] != "agent" or run.get("creation_stage") in {"prototype", "refine"}
+    if (run.get("computer_use") or project["engine"] != "web" or run["mode"] != "agent" or run.get("creation_stage") in {"prototype", "refine"}
             or run.get("workflow") == "custom" or run.get("character_stage")
             or run.get("validation_brief") or run.get("iteration_feedback")):
         return None
     prompt = run["prompt"]
-    request = re.split(r"[。；;\n]", prompt.strip().casefold(), maxsplit=1)[0]
-    request = re.sub(r"^(?:(?:请|麻烦|帮我|给我|为我|please\b)\s*)+", "", request)
-    if storage is not None and re.fullmatch(r"(?:继续(?:制作|完成|上次的游戏)?|重试|重新验收|continue|retry)[！!？?\s]*", request):
+    if storage is not None and continues_game(prompt):
         previous = storage.run_index.latest_delivery(project["id"])
         if previous:
             prior = storage.find_run(previous["id"], include_events=False)
             if prior.get("agent_game_gate"):
                 return prior["acceptance"]
+    request = _game_request(prompt)
     clauses = re.split(r"[，,]", request)
     objective = clauses[0]
     convert = r"^[把将].+?(?:制作|开发|改编|打造|实现|做|制|改|变)成"
@@ -40,7 +57,7 @@ def game_contract(project, run, storage=None):
         rf"(?:{GAME_GENRE.pattern})(?:游戏)?[\s。.!！]*$", objective[conversion.end():])
     # A project can retain its deliver stage on later, narrowly scoped turns.
     if not creates_game and re.search(
-        r"^(?:只[需改做]|仅|修改|修复|修正|调整|优化|添加|增加|把|将|给.{0,24}(?:加|改|做一张)|"
+        r"^(?:只[需改做]|仅|只?(?:修改|修复|修正|调整|优化|添加|增加)|把|将|给.{0,24}(?:加|改|做一张)|"
         r"为.{0,24}(?:添加|修复)|换|fix\b|change\b|update\b|adjust\b|add\b|replace\b)", request
     ):
         return None
@@ -58,10 +75,7 @@ def game_contract(project, run, storage=None):
     return normalize_contract(dict(goal=prompt.strip()[:2000], scope="game", criteria=[
         dict(id="validate", method="engine_validate", description="最终工程校验通过", procedure="调用 engine_validate。"),
         dict(id="run", method="engine_run", description="最终工程实际运行通过", procedure="调用 engine_run。"),
-        dict(id="gameplay", method="playtest", description="桌面和手机均走通核心玩法",
-             procedure="分别用 desktop 键鼠和 mobile 触控调用 play_game，在最终版本实际走过开始、操作、进展、"
-                       "结局或里程碑、重开。给每个阶段加对应 area 的 expect。至少一条 controls 或 progress 断言"
-                       "放在直接输入的步骤上，核对玩家操作改变的状态。保留局内截图。")]), "web")
+        dict(id="gameplay", method="playtest", description="桌面和手机均走通核心玩法", procedure=GAMEPLAY_PROCEDURE)]), "web")
 
 
 def device_evidence(device, entries):
@@ -93,6 +107,126 @@ def device_evidence(device, entries):
     return ""
 
 
+def route_findings(routes, records, requirement=None):
+    """Compare observations from the exact saved scenarios, one complete run per branch."""
+    values, problems, _ = assess_routes(routes, records, requirement or {})
+    return values, problems
+
+
+def assess_routes(routes, records, requirement):
+    by_scenario = {scenario_key(entry["scenario"]): entry for entry in records}
+    matched = {name: by_scenario.get(scenario_key(scenario.model_dump())) for name, scenario in routes.items()}
+    observations, problems, failed = {}, [], False
+    for name, scenario in routes.items():
+        entry = matched[name]
+        if not entry:
+            problems.append(f"{name} 缺少该路线当前版本的试玩报告")
+            continue
+        if problem := device_evidence(scenario.device, [entry]):
+            failure = next((c for c in entry["checks"] if not c["passed"]), None)
+            if failure:
+                failed = True
+                problem += (f"；步骤 {failure.get('step')} {failure.get('label')}，{failure.get('path')} "
+                            f"预期 {failure.get('operator')} {failure.get('value')!r}，实测 {failure.get('actual')!r}")
+                if touch := failure.get("touch_retarget"):
+                    problem += f"；按下 #{touch['pressed']} 后 click 命中 #{touch['clicked']}。{touch['advice']}"
+            elif entry.get("errors"):
+                problem += "；" + str(entry["errors"][0])[:400]
+            problems.append(f"{name}：{problem}")
+        value, problem = observed_choice(entry, requirement, name.rsplit("-", 1)[1], scenario=scenario)
+        if problem:
+            failed = failed or value is not None
+            problems.append(f"{name}：{problem}")
+        else:
+            observations[name] = value
+    for device in dict.fromkeys(s.device for s in routes.values()):
+        branches = (f"{device}-A", f"{device}-B")
+        if all(b in observations for b in branches):
+            values = [observations[b] for b in branches]
+            pair = [matched[name] for name in branches]
+            if problem := comparison_problem(device, values, requirement, records=pair):
+                failed = True
+                problems.append(problem)
+    return observations, problems, failed
+
+
+async def review_delivery_frames(agent):
+    """Review one verified set of gameplay captures per unscored device."""
+    from ..tools.playtest import verify_playtest_files
+    from .route_verification import _feedback
+    from .starter_regression import replay_issue, review_outcomes
+
+    ctx = agent.ctx
+    if "review_playtest" not in agent._call_scope():
+        return
+    storage = ctx.services.storage
+    revision = storage.game_revision(ctx.project_id)
+    checks = ctx.state.get("engine_checks", {})
+    if not all(checks.get(name, {}).get("ok") and checks[name].get("revision") == revision for name in ("validate", "run")):
+        return
+    checksum = contract_hash(ctx.state["acceptance"])
+    latest = {scenario_key(row["scenario"]): row for row in ctx.state.get("playtests", {}).values()
+              if row.get("revision") == revision and row.get("run_id") == ctx.run_id and row.get("contract_hash") == checksum}
+    devices = ctx.state["acceptance"]["web_coverage"]["devices"]
+    if any(device_evidence(device, latest.values()) for device in devices):
+        return
+    try:
+        reports = [verify_playtest_files(storage, ctx.project_id, row) for row in latest.values()]
+    except (KeyError, ValueError, OSError, TypeError):
+        return
+    playable = [report for report in reports if report.get("ok") and report.get("entry") == "index.html"
+                and not report.get("standalone") and not is_controlled_visual(report) and any(gameplay_frames(report))]
+    scored = device_rubrics(playable)
+    attempts = agent.execution.setdefault("delivery_visual_attempts", [])
+    prior = len(attempts)
+    witness = agent.execution.get("starter_walk", {}).get("replay")
+    if witness and (issue := replay_issue(ctx, revision, witness)):
+        _feedback(agent, issue)
+        return
+    selected = []
+    for device in devices:
+        if agent._has_steering(interrupt_only=False) or storage.game_revision(ctx.project_id) != revision:
+            return
+        rubric = scored.get(device)
+        if rubric and (not witness or rubric["feedback"]["score"] is not None
+                       or any(item["score"] == 0 for item in rubric.values())):
+            continue
+        options = [item for item in playable if item["device"] == device]
+        if witness:
+            report = await review_outcomes(agent, revision, options, witness)
+            if not report:
+                if not agent._has_steering(interrupt_only=False) and storage.game_revision(ctx.project_id) == revision:
+                    _feedback(agent, f"{device} 缺少胜负对照，未自动送审。用 play_game 在同一页通关、重开、复走原死局，"
+                              "拍下核心推箱前后和两种结局，核心推箱标 purpose=core。不要重审只有胜利的截图。")
+                return
+        else:
+            report = max(options, key=lambda item: len(item["steps"]), default=None)
+        if not report or report["id"] in attempts:
+            continue
+        selected.append(report)
+    for report in selected:
+        if agent._has_steering(interrupt_only=False) or storage.game_revision(ctx.project_id) != revision:
+            break
+        device = report["device"]
+        identity = report["id"]
+        key = "delivery-visual:" + identity
+        args = dict(evidence_id=identity, focus=f"复核 {device} 最终局内画面：主体、风格、操作反馈、布局与素材。")
+        _, output = await agent._call(ToolCall(key, "review_playtest", json.dumps(args, ensure_ascii=False)), key)
+        attempts.append(identity)
+        agent.result.artifacts.extend(item for item in output.artifacts if item not in agent.result.artifacts)
+        agent._checkpoint()
+    return len(attempts) > prior
+
+
+def verify_session_delivery(ctx, run):
+    task = dict(id=ctx.task_id, engine_checks=ctx.state.get("engine_checks", {}),
+                playtests=list(ctx.state.get("playtests", {}).values()))
+    delivery = verify_agent_delivery(ctx.services.storage, run, [task])
+    if ctx.state.get("agent_goal_loop") and delivery[0] == "completed":
+        ctx.state["goal_facts"] = goal_review.facts(task)
+    return delivery
+
+
 def verify_agent_delivery(storage, run, tasks, *, legacy_contract=None):
     """Build the same history/preview verdicts as QA using the maker's archived tool results."""
     from ..tools.playtest import verify_playtest_files
@@ -121,12 +255,26 @@ def verify_agent_delivery(storage, run, tasks, *, legacy_contract=None):
         except (KeyError, OSError, TypeError, ValueError) as exc:
             problems.append(f"{entry['device']} 试玩证据失效：{exc}")
             continue
-    if not problems:
+    choice_values = {}
+    choice_failed = False
+    policy = run.get("game_production") or {}
+    if requirement := policy.get("choice_routes"):
+        try:
+            routes = route_specs(storage.game_dir(run["project_id"]), requirement, requirement["seed"])
+            choice_values, defects, choice_failed = assess_routes(routes, verified, requirement)
+            problems.extend(defects)
+        except (OSError, ValueError) as exc:
+            problems.append(str(exc))
+    elif not problems:
         problems.extend(error for device in contract["web_coverage"]["devices"]
                         if (error := device_evidence(device, records)))
     problems.extend(issue["detail"] for issue in issues)
+    automatic = declarative_results(storage, run["project_id"], contract, revision, verified)
     rows = []
     for criterion in contract["criteria"]:
+        if criterion["id"] in automatic:
+            rows.append(automatic[criterion["id"]])
+            continue
         action = criterion["method"].removeprefix("engine_")
         if action == "playtest":
             detail = "；".join(problems)
@@ -143,18 +291,35 @@ def verify_agent_delivery(storage, run, tasks, *, legacy_contract=None):
             evidence = [criterion["method"]] if not detail else []
         rows.append({**criterion, "revision": revision, "status": "unverified" if detail else "passed",
                      "detail": detail or criterion["description"], "evidence": evidence})
-    gameplay_detail = rows[-1]["detail"]
+        if action == "playtest" and requirement:
+            rows[-1].update(choice_values=choice_values, choice_relation=requirement.get("relation", "different"))
+            if choice_failed:
+                rows[-1]["status"] = "failed"
+    play_errors = [row["detail"] for row in rows if row.get("expect") and row["required"] and row["status"] != "passed"]
+    gameplay_detail = "；".join(problems + play_errors) or next((row["detail"] for row in rows if row["method"] == "playtest"), "")
     if legacy_contract is None and (production := run.get("game_production")):
         quality = production_results(storage.game_dir(run["project_id"]), production, verified, revision)
         run["quality_results"] = quality
         rows.extend(quality)
-    missing = [row["detail"] for row in rows if row["status"] != "passed"]
+    missing = [row["detail"] for row in rows if row.get("required", True) and row["status"] != "passed"]
+    if problems and "；".join(problems) not in missing:
+        missing.append("；".join(problems))
+    if automatic and storage.game_revision(run["project_id"]) != revision:
+        missing.append("验收期间工程版本发生变化，请重新验证")
     summary = "；".join(missing) or "最终版本的工程检查和桌面、手机试玩均已通过"
     final = tasks[-1]
     run.update(final_qa_id=final["id"], final_playtest_id=final["id"])
     final["qa"] = dict(kind="runtime", passed=not missing, summary=summary, revision=revision,
                        contract_hash=checksum, checks=checks, issues=issues, acceptance_results=rows)
-    final["experience"] = dict(kind="runtime", passed=not problems, summary=gameplay_detail, revision=revision,
+    final["experience"] = dict(kind="runtime", passed=not (problems or play_errors), summary=gameplay_detail, revision=revision,
                                contract_hash=checksum, evidence=records, evidence_ids=[e["id"] for e in records],
-                               issues=issues, suggestions=[], unverified=problems)
+                               issues=issues, suggestions=[], unverified=problems + play_errors)
+    if goal_review.enabled(run):
+        review = (final.get("diagnostics") or {}).get("goal_review") or {}
+        if review:
+            final["qa"]["goal_review"] = dict(review)
+        if not missing and not goal_review.approved(final):
+            summary = goal_review.BLOCKERS.get(review.get("stop_reason"), "缺少当前目标、工程版本与试玩证据对应的独立验收通过记录")
+            final["qa"].update(passed=False, summary=summary)
+            return "incomplete", summary
     return ("incomplete", summary) if missing else ("completed", "")

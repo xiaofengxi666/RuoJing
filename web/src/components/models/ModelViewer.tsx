@@ -15,9 +15,11 @@ import { ModelViewerSync, playbackTime, readCamera } from '../../model-viewer-st
 import type { PartInspection, Playback, ProportionAdjustment, ReferenceOverlay, Vec3 } from '../../model-viewer-state'
 import { applyProportions, glbParts, modelParts, rememberTransforms } from '../../model-transforms'
 import { ModelPartInspection } from '../../model-part-inspection'
+import { motionReviewer, poseClip, type MotionReviewer } from '../../motion-review'
 import { useResourceUrl } from '../shared/Resource'
 import './model-inspection.css'
 import AvatarControls from './AvatarControls'
+import MotionCheck from './MotionCheck'
 import type { AvatarInfo, AvatarOptions } from './AvatarControls'
 import { AvatarPlayback } from '../../avatar-playback'
 import { bindAvatarControls, loadMotion, resetAvatarPose, type AvatarMotion, type MotionClip } from '../../avatar-motion'
@@ -71,6 +73,7 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
   const [error, setError] = useState(''), [info, setInfo] = useState<ModelInfo | null>(null)
   const [playback, setPlayback] = useState(idlePlayback), [time, setTime] = useState(0)
   const playbackRef = useRef(playback); playbackRef.current = playback
+  const reviewRef = useRef<MotionReviewer | null>(null)
   const [skeleton, setSkeleton] = useState(false)
   const skeletonRef = useRef(skeleton); skeletonRef.current = skeleton
   const [avatarInfo, setAvatarInfo] = useState<AvatarInfo | null>(null)
@@ -333,14 +336,16 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
       }
       root = gltf.scene; display.add(root); baseline = rememberTransforms(root)
       if (partsRef.current?.length) partInspection = new ModelPartInspection(root, partsRef.current, object => gltf.parser.associations.get(object)?.nodes)
-      let triangles = 0, meshes = 0, bones = 0
+      let triangles = 0, meshes = 0, bones = 0, skinned = false
       root.traverse(object => {
         if ((object as THREE.Bone).isBone) bones++
+        if ((object as THREE.SkinnedMesh).isSkinnedMesh) skinned = true
         const mesh = object as THREE.Mesh
         if (!mesh.isMesh || !mesh.geometry) return
         meshes++; triangles += (mesh.geometry.index?.count ?? mesh.geometry.attributes.position?.count ?? 0) / 3
       })
       baseClips = gltf.animations; clips = baseClips; mixer = new THREE.AnimationMixer(root)
+      if (interactive && !isAvatar && skinned && clips.length) reviewRef.current = motionReviewer(root, baseline, clips)
       helper = new THREE.SkeletonHelper(root); helper.visible = sync?.skeleton ?? skeletonRef.current
       const material = helper.material as THREE.LineBasicMaterial
       material.depthTest = false; material.transparent = true; helper.renderOrder = 5; scene.add(helper)
@@ -387,7 +392,11 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
           else root.traverse(object => { if ((object as THREE.SkinnedMesh).isSkinnedMesh) (object as THREE.SkinnedMesh).pose() })
           avatarRef.current?.reset()
         }
-        if (selected) mixer.setTime(playbackTime(playing, now, selected.duration))
+        if (selected) {
+          const seconds = playbackTime(playing, now, selected.duration)
+          if (reviewRef.current) poseClip(mixer, selected, seconds)
+          else mixer.setTime(seconds)
+        }
         if (avatar && selected && externalClips.has(selected) && motionRef.current) {
           const adjustment = motionRef.current
           const plan = adjustment.plantFeet ? footContacts(avatar.vrm, selected) : undefined
@@ -410,7 +419,7 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
       if (cameraKey && root) sessionStorage.setItem(cameraKey, JSON.stringify({ view: settingsRef.current.view,
         position: camera.position.toArray(), target: controls.target.toArray(), up: camera.up.toArray(), zoom: camera.zoom }))
       disposed = true; observer.disconnect(); renderer.setAnimationLoop(null); unsubscribe?.(); sync?.remove(identity)
-      controlsRef.current = null; infoCallback.current?.(null); clearOverlay()
+      controlsRef.current = null; reviewRef.current = null; infoCallback.current?.(null); clearOverlay()
       mixer?.stopAllAction(); if (root) { mixer?.uncacheRoot(root); if (isAvatar) VRMUtils.deepDispose(root); else disposeObject(root) }
       avatarRef.current = null
       if (helper) { helper.geometry.dispose(); (helper.material as THREE.Material).dispose() }
@@ -438,8 +447,10 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
           <option value={-1}>静止姿势</option>{info.animations.map((name, index) => <option key={index} value={index}>{info.animationLabels?.[index] ?? name}</option>)}
         </select>
         <select aria-label="动画播放速度" value={playback.speed} onChange={e => changePlayback({ speed: Number(e.target.value) })}>{[.25, .5, 1, 2].map(speed => <option key={speed} value={speed}>{speed}×</option>)}</select>
-        <input aria-label="动画时间" type="range" min={0} max={playback.duration || 1} step={.01} disabled={clipIndex < 0} value={Math.min(time, playback.duration)} onChange={e => changePlayback({ time: Number(e.target.value), playing: false })} />
-        <span>{time.toFixed(1)} s</span>
+        <input aria-label="动画时间" type="range" min={0} max={playback.duration || 1} step={reviewRef.current ? .001 : .01} disabled={clipIndex < 0} value={Math.min(time, playback.duration)} onChange={e => changePlayback({ time: Number(e.target.value), playing: false })} />
+        <span>{time.toFixed(reviewRef.current && !playback.playing ? 3 : 1)} s</span>
+        {reviewRef.current && clipIndex >= 0 && <MotionCheck key={`${url}:${clipIndex}`} review={reviewRef.current} index={clipIndex}
+          seek={seconds => changePlayback({ time: seconds, duration: info.durations[clipIndex], playing: false })} />}
       </div>}
       {motion && <p className={'model-motion-status'+(motionError || motionResource.error ? ' error' : '')}>
         {!isAvatar ? '此预览为 GLB；VRMA 重定向需要 VRM 角色。' : motionError || motionResource.error || motionStatus}{correctionStatus && ' · ' + correctionStatus}</p>}

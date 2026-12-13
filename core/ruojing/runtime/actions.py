@@ -99,8 +99,8 @@ def capability_status(ctx, spec: ActionSpec) -> dict:
         public = engine.public()
         available = public.get("operations", {}).get(operation, available)
         reason, code = f"{engine.name} 尚未实现 {operation} 操作。", "UNSUPPORTED_OPERATION"
-        # Target-specific prerequisites are checked by the adapter at invocation.
-        if available and not public.get("targets") and not public["available"]:
+        # WeChat source checks and existing game reviews work without the DevTools CLI.
+        if available and engine.id != "wechat" and not public.get("targets") and not public["available"]:
             available, reason, code = False, public.get("detail", "引擎尚未配置"), "NOT_CONFIGURED"
         if available and engine.id == "web" and operation == "run" and not engine.browser():
             available, reason, code = False, "未找到 Edge/Chrome，请配置浏览器路径。", "NOT_CONFIGURED"

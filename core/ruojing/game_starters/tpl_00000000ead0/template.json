@@ -40,7 +40,7 @@
     "project_name": "若境内置游戏模板",
     "version_id": "tpl_00000000ead0",
     "run_id": null,
-    "revision": "604a20ad7bf547d59c3b02cf698620f0391fe6950dbe298abcb3a07b280ed713",
+    "revision": "794a7e66409daa99f79ea94264ded1934b8553a8ae64884619bad3f43864dd32",
     "accepted": false
   },
   "files": {
@@ -105,8 +105,8 @@
       "size": 7032
     },
     "src/main.js": {
-      "hash": "d24ee99d3acc662b92fddc8cfe9cede539f7287bee1a94899aac86c621604bc2",
-      "size": 37241
+      "hash": "c3e63932798d4fee15f76418fecebd7bcbb3424526a13160fbc81f543e2455a0",
+      "size": 38070
     },
     "src/occlusion.js": {
       "hash": "4a67af40f99e022f0e1824de640ef7a3c04c0b05f4187cdcc48e2ad096dc91af",
@@ -201,12 +201,12 @@
   },
   "playtests": {
     "desktop": {
-      "hash": "d0a22f81f833e5b302b6e483677219f24be11ddf3dac89bf9aee3094129fe11b",
-      "size": 3048
+      "hash": "41c6b27a4df2895e9be7e135bef51af07cc34fda20624e4facffe957026ba255",
+      "size": 3117
     },
     "mobile": {
-      "hash": "6df9d9b3e53de67432c5911b9149e9ee4759afeb33b1a4805867373c21d83ca7",
-      "size": 3145
+      "hash": "9166c294b26c2e77ee0ab5e40c834798916d4bf9b2cd332d1e707da079f11a29",
+      "size": 4156
     }
   }
 }

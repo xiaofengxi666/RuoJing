@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>晚霞邮车</title>
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; min-height:100svh; display:grid; place-items:center; padding:10px 0; background:#142b38; color:#193346; font:16px/1.5 system-ui,sans-serif }
+  main { width:min(464px,95vw); background:#fff1cd; border-radius:19px; overflow:hidden; box-shadow:0 18px 54px #091c28 }
+  header,section,#controls { display:flex; align-items:center; justify-content:space-between; gap:8px }
+  header { padding:14px 18px 12px }
+  h1 { margin:0; font:900 27px serif }
+  small { display:block; font-size:12px; font-weight:700; color:#865332 }
+  #stats { text-align:right; font-size:21px; font-variant-numeric:tabular-nums }
+  svg { display:block; width:100% }
+  #train { transition:transform var(--ride) ease-out }
+  article { padding:12px 14px 16px }
+  #rule { font-size:14px; font-weight:700; text-align:center; color:#863f24 }
+  section { margin:12px 0 0; gap:5px }
+  section div { text-align:center; flex:1; border:2px solid #d9c195; border-radius:8px; padding:6px 0; font-size:14px }
+  section span { display:block; color:#6b5343; padding:2px 0 }
+  strong { font-size:var(--cargo); color:#193346; font-variant-numeric:tabular-nums }
+  .active { border-color:#b4482c; background:#fffdf0; box-shadow:0 3px #d98151 }
+  .taken { background:#cedecc; border-color:#abc1ad }
+  .taken small { color:#1e5c51 }
+  p { min-height:48px; margin:14px 0 10px }
+  button { min-height:54px; width:100%; font:inherit; font-weight:700; border:0; border-radius:10px; background:#b13c27; color:white; cursor:pointer }
+  #south { background:#126057 }
+  #controls[hidden] { display:none }
+  button:focus-visible { outline:3px solid #193346; outline-offset:2px }
+  button:active { transform:translateY(2px) }
+  @media (prefers-reduced-motion:reduce) { #train { transition:none } }
+</style>
+<main>
+  <header>
+    <div><small>山海线　·　末班车</small><h1>晚霞邮车</h1></div>
+    <b id="stats" data-rj-hud></b>
+  </header>
+  <svg viewBox="0 0 448 128" role="img" aria-label="晚霞下运送邮件的绿皮列车，沿高架桥逐站前进">
+    <defs>
+      <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#d96448"/><stop offset="1" stop-color="#ffda81"/></linearGradient>
+      <pattern id="bridge" width="56" height="32" patternUnits="userSpaceOnUse"><path fill="#274554" d="M0 0H56V32H49V25A21 21 0 0 0 7 25V32H0Z"/></pattern>
+    </defs>
+    <path fill="url(#sky)" d="M0 0H448V128H0Z"/><circle fill="#fff1a8" cx="322" cy="46" r="33"/>
+    <path fill="#ffe6aa" d="M38 22h30l17 -7h39l15 7h32v3H38zm220 16h56l14 -5h56l9 5h38v3H258z"/>
+    <path fill="#ad5353" d="M0 74L72 36L111 60L184 23L275 76L360 56L411 27L448 52V128H0Z"/>
+    <path fill="#6b4656" d="M0 69L94 47L187 85L243 60L327 88L448 53V128H0Z"/>
+    <path fill="#355468" d="M0 52L100 90L160 69L289 95L403 69L448 77V128H0Z"/>
+    <path fill="#e79a63" d="M0 96H448V128H0Z"/><path fill="url(#bridge)" d="M0 96H448V128H0Z"/>
+    <path stroke="#162f42" stroke-width="4" d="M0 95H448"/>
+    <g id="train">
+      <path fill="#173243" d="M8 66H84L98 76V90H8Z"/><path fill="#157666" d="M9 68H83L96 78V87H9Z"/>
+      <path fill="#ffe69a" d="M13 71h17v11H13zm22 0h9v7h-9zm13 0h9v7h-9zm23 0h10l8 7H71zM9 84H96v2H9z"/>
+      <path fill="none" stroke="#b13c27" d="M13 71l8 6 9-6"/><path stroke="#182d37" d="M63 67V88"/>
+      <g fill="#162e3a"><circle cx="20" cy="90" r="4"/><circle cx="51" cy="90" r="4"/><circle cx="77" cy="90" r="4"/><circle cx="87" cy="90" r="4"/></g>
+    </g>
+  </svg>
+  <article>
+    <div id="rule"></div>
+    <section id="schedule" aria-label="三站邮袋与进站换轨代价"></section>
+    <p id="message" aria-live="polite"></p>
+    <button id="start">检票出发</button>
+    <div id="controls" hidden><button id="north"></button><button id="south"></button></div>
+    <button id="restart" hidden>原班重试</button>
+  </article>
+</main>
+<script type="module" src="src/main.js"></script>
+</html>

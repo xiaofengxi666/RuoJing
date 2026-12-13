@@ -13,11 +13,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .canvas_api import ID, _check_revision, _read
 from .canvas_media import GENERATION_TYPES, GenerationInput
+from .cloud_model.media import public_image_url
 from .llm import cache_creation_tokens, cached_tokens, image_part, tracked_chat
 from .generation_results import committed_results
 from .operations import OperationError
 from .pricing import price_snapshot
-from .providers import image as image_providers, model3d as model_providers, video, task_receipts
+from .providers import game_audio, image as image_providers, model3d as model_providers, tts, video, task_receipts
 from .storage import _atomic_write, _write_json, now
 from .usage import UsageLedger
 
@@ -44,7 +45,7 @@ class IncompleteText(ValueError):
 def generation_sources(doc: dict, node: dict) -> list[dict]:
     upstream_ids = {e["from"] for e in doc["edges"] if e["to"] == node["id"]}
     data = node["data"]
-    ignore_images = bool(data.get("reference_asset_id")) or (node["type"] == "model3d" and data["mode"] == "text")
+    ignore_images = bool(data.get("reference_asset_id") or data.get("reference_url")) or (node["type"] == "model3d" and data["mode"] == "text")
     return [source for source in doc["nodes"] if source["id"] in upstream_ids
             and not (ignore_images and source["type"] == "image")]
 
@@ -74,14 +75,14 @@ def generation_input(storage, pid: str, doc: dict, node: dict, *, pending: set[s
             images.append(value["asset_id"])
         else:
             raise HTTPException(400, "生成节点仅接收文本和图片输出")
-    if node["type"] == "image" and (images or pending_images):
-        raise HTTPException(400, "当前图片节点支持文生图，请连接文本节点")
+    if node["type"] == "audio" and (images or pending_images):
+        raise HTTPException(400, "音频生成接收文本节点的输出")
     if node["type"] == "model3d" and data["mode"] == "text":
         images = []
     elif data.get("reference_asset_id"):
         images = [data["reference_asset_id"]]
     images = list(dict.fromkeys(images))
-    if node["type"] in {"video", "model3d"} and len(images) + len(pending_images) > 1:
+    if node["type"] in {"image", "video", "model3d"} and len(images) + len(pending_images) > 1:
         raise HTTPException(400, "当前服务每次使用一张参考图，请在节点中明确选择")
     for asset_id in images:
         try:
@@ -97,6 +98,12 @@ def generation_input(storage, pid: str, doc: dict, node: dict, *, pending: set[s
         raise HTTPException(400, "请填写提示词，或连接已经生成结果的文本节点")
     if len(prompt) > 20000:
         raise HTTPException(400, "上游文本与提示词合计超过 20000 字，请精简后生成")
+    if node["type"] == "audio":
+        if data["audio_kind"] == "speech":
+            if len(prompt) > 10000:
+                raise HTTPException(400, "配音文本合计最多 10000 字")
+        elif len(prompt) > 800 or (len(prompt) < 3 and not pending_texts):
+            raise HTTPException(400, "音效和音乐的提示词合计需为 3–800 字")
     return {"data": data, "prompt": prompt, "images": images, "name": node["name"]}
 
 
@@ -199,6 +206,8 @@ class CanvasGenerationJobs:
             if not backend.configured():
                 raise HTTPException(400, "请先在设置 → 图片生成配置所选服务")
             data["provider"] = provider
+            if data.get("reference_asset_id") and not backend.supports_reference:
+                raise HTTPException(400, "所选图片服务不支持参考图编辑")
         elif kind == "model3d":
             provider = provider or settings.get("model3d.default")
             if provider == "parametric":
@@ -207,10 +216,24 @@ class CanvasGenerationJobs:
             if provider not in model_providers.PROVIDERS or not model_providers.create(provider, settings).configured():
                 raise HTTPException(400, "请先在设置 → 3D 生成配置 Tripo、Meshy 或混元 3D")
             data["provider"] = provider
+        elif kind == "audio":
+            if data["audio_kind"] == "speech":
+                provider = provider or settings.get("tts.default")
+                if provider not in tts.NAMES or not tts.configured(provider, settings.get(f"tts.{provider}", {})):
+                    raise HTTPException(400, "请先在设置中配置语音合成服务")
+                data["provider"] = provider
+            else:
+                config = settings.get(f"game_audio.{data['audio_kind']}", {})
+                if not game_audio.configured(config):
+                    raise HTTPException(400, "请先在设置中配置对应的游戏音效或音乐服务")
+                data["provider"] = config.get("provider", "custom")
         elif kind == "video":
             provider = provider or settings.get("video.default")
             if provider not in video.NAMES:
                 raise HTTPException(400, "未知的视频生成服务")
+            if data.get("reference_url") and (provider != "pixverse" or data.get("reference_asset_id")
+                                               or not public_image_url(data["reference_url"])):
+                raise HTTPException(400, "PixVerse 首帧请填写公网 HTTPS 图片链接")
             if not video.configured(settings.get(f"video.{provider}", {})):
                 raise HTTPException(400, "请先在设置 → 视频生成填写服务地址、API Key 和模型名称")
             data["provider"] = provider
@@ -226,7 +249,7 @@ class CanvasGenerationJobs:
         _check_revision(revision, body)
         node = next((n for n in (doc or {}).get("nodes", []) if n["id"] == body.node_id), None)
         if not node or node["type"] not in GENERATION_TYPES:
-            raise HTTPException(400, "请选择图片、文本、视频或 3D 生成节点")
+            raise HTTPException(400, "请选择媒体生成节点")
         return self.start_snapshot(pid, doc, node, body.request_id, acknowledge_job_id=body.acknowledge_job_id)
 
     def start_snapshot(self, pid, doc, node, request_id, *, workflow_id=None, workflow_attempt=None,
@@ -256,7 +279,14 @@ class CanvasGenerationJobs:
         # unchanged node appear stale. The provider adapters retain resolved metadata.
         inputs = GenerationInput(type=node["type"], prompt=snapshot["prompt"], images=snapshot["images"],
             provider=snapshot["data"]["provider"], size=snapshot["data"].get("size"),
-            seconds=snapshot["data"].get("seconds"), mode=snapshot["data"].get("mode")).model_dump()
+            seconds=None if snapshot["data"].get("audio_kind") == "speech" else snapshot["data"].get("seconds"),
+            audio_kind=snapshot["data"].get("audio_kind"), mode=snapshot["data"].get("mode")).model_dump()
+        if node["type"] != "audio":
+            inputs.pop("audio_kind")
+        if url := snapshot["data"].get("reference_url"):
+            inputs["reference_url"] = url
+        else:
+            inputs.pop("reference_url")
         if provider:
             snapshot["data"]["provider"] = provider
         self._check_provider(node["type"], snapshot["data"])
@@ -295,6 +325,8 @@ class CanvasGenerationJobs:
     def _job_lanes(kind, provider):
         if kind in {"image", "model3d"} and provider:
             return (kind, f"{kind}_{provider}")
+        if kind == "audio":
+            return ("tts",)
         return ("llm" if kind == "text" else kind,)
 
     def provider_available(self, kind, provider):
@@ -443,7 +475,15 @@ class CanvasGenerationJobs:
             job["text"] = await self._text(pid, snapshot)
         elif kind == "image":
             job["assets"] = await svc.generate_image(pid, snapshot["prompt"], size=data["size"],
-                                                     provider=data["provider"] or None, name=snapshot["name"])
+                provider=data["provider"] or None, name=snapshot["name"],
+                **({"reference_asset_id": snapshot["images"][0]} if snapshot["images"] else {}))
+        elif kind == "audio":
+            if data["audio_kind"] == "speech":
+                asset = await svc.generate_speech(pid, tts.SpeechInput(text=snapshot["prompt"], provider=data["provider"]))
+            else:
+                asset = await svc.generate_game_audio(pid, game_audio.GameAudioInput(
+                    kind=data["audio_kind"], prompt=snapshot["prompt"], seconds=data["seconds"], name=snapshot["name"]))
+            job["assets"] = [asset]
         elif kind == "model3d":
             job["assets"] = [await svc.generate_model(pid, prompt=snapshot["prompt"],
                 provider=data["provider"] or None, name=snapshot["name"],
@@ -453,13 +493,14 @@ class CanvasGenerationJobs:
             source = task_receipts.recovery_provider(f"video.{data['provider']}" if data["provider"] else None, kind="video")
             provider = source.removeprefix("video.")
             config = svc.settings.get(source, {})
+            reference = {"reference_url": data["reference_url"]} if data.get("reference_url") else {}
             receipt = video.generation_receipt(config, snapshot["prompt"], size=data["size"], seconds=data["seconds"],
-                                              image=image, provider=provider)
+                                              image=image, provider=provider, **reference)
             job["assets"] = committed_results(svc.storage, pid, "video", source, receipt)
             if not job["assets"]:
                 async with svc.lanes.use("video"):
                     content, suffix, task_id = await video.generate(config,
-                        snapshot["prompt"], size=data["size"], seconds=data["seconds"], image=image, provider=provider)
+                        snapshot["prompt"], size=data["size"], seconds=data["seconds"], image=image, provider=provider, **reference)
                 path = svc.storage.new_asset_path(pid, "video", suffix, snapshot["name"])
                 _atomic_write(path, content)
                 job["assets"] = [svc.storage.add_asset(pid, "video", path, name=snapshot["name"], source=source,

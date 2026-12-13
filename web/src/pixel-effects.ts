@@ -34,6 +34,7 @@ import bassQuake from './effects/3d/bass-quake.ts'
 import tideLotus from './effects/3d/tide-lotus.ts'
 import arrowRain from './effects/3d/arrow-rain.ts'
 import magmaVortex from './effects/3d/magma-vortex.ts'
+import phoenixRupture from './effects/3d/phoenix-rupture.ts'
 import { isSmallMagicPreset, SMALL_MAGIC_SOURCE, SPELL_EFFECTS } from './effects/3d/small-magic/index.ts'
 import type { EffectComposition } from './effect-composition.ts'
 
@@ -122,6 +123,8 @@ export const EFFECTS_3D: Stage3DEffect[] = [
     description: '落点亮起六角法阵并越转越快，七支光矢自左上方接连钉入阵内，每支荡开一圈冲击环；最后一支粗大的终结光矢落在阵心，白光炸开、火花四溅。适合箭雨、范围压制与远程大招，共四次命中。锚点在法阵中心。' },
   { id: 'ruojing/magma-vortex', name: '熔核漩涡', category: '环境', kind: '3d', module: magmaVortex, own: true,
     description: '一摊熔岩绕中心旋转，暗色冷却壳在亮橙岩浆上漂移，热流自中心升起，火星沿螺旋盘旋上升；外圈焦黑的裂纹环随热度明暗。适合岩浆陷阱、火山地带与持续灼烧区域。' },
+  { id: 'ruojing/phoenix-rupture', name: '焰凰破阵', category: '战斗', kind: '3d', module: phoenixRupture, own: true, previewTime: 1,
+    description: '两道火弧在目标身上交汇，压成一颗炽亮的火种。金红色凤凰破阵展翼，重击掀起环形火浪，飞羽化作余烬。适合火系二段攻击与范围终结技，锚点在目标脚下。' },
 ]
 // 特效训练场里可释放的招式：带命中时刻的 3D 攻击特效，先列演示页原有的四招，快捷键依次为 1、2、3……
 const ARENA_FIRST = [energyBolt, thunderSlash, skyMeteor, ultimateCombo]
@@ -157,6 +160,13 @@ export const FX_PALETTES = {
 }
 export type EffectOptions = { palette: keyof typeof FX_PALETTES; speed: .5 | 1 | 1.5 | 2; mirror: boolean; seed: number }
 export const DEFAULT_EFFECT_OPTIONS: EffectOptions = { palette: 'original', speed: 1, mirror: false, seed: 4 }
+export type ShieldFeedback = {
+  version: 1; event: 'shield_hit' | 'wave_blocked'; attachment: 'Chest' | 'ShieldHand'
+  sound: 'crystal' | 'metal' | 'silent'; volume_db: number; camera_shake: number
+}
+export const DEFAULT_SHIELD_FEEDBACK: ShieldFeedback = {
+  version: 1, event: 'shield_hit', attachment: 'Chest', sound: 'crystal', volume_db: -9, camera_shake: 0.12,
+}
 // style 为 smooth 的图集来自 2D 或 3D 特效，游戏中应按线性过滤绘制；pixel 保持 nearest 硬边。
 // dimension 为 3d 的图集由立体场景按固定俯角烘焙而成，帧布局与其余图集相同。
 export type PixelEffectSheet = {
@@ -164,6 +174,7 @@ export type PixelEffectSheet = {
   frame_width: number; frame_height: number; frames: number; columns: number;
   fps: 30; loop: boolean; origin: [number, number]; options: EffectOptions; preview_frame?: number;
   composition?: EffectComposition
+  feedback?: ShieldFeedback
   reference_effect_id?: string
 }
 

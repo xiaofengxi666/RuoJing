@@ -199,35 +199,40 @@ class RunTokenBudget:
             return min(prompt, last["prompt_tokens"], last["cached_tokens"])
         return 0
 
-    def _phase_hold(self, phase, limit, *, raw=False):
+    def _phase_hold(self, phase, limit, *, raw=False, verified_repair=False):
         """Preserve the unspent verification and repair allocations in the shared ledger."""
         verification = int(limit * self.data.get("verification_reserve", 0))
         repair = int(limit * self.data.get("repair_reserve", 0))
-        if phase == "build":
-            return verification + repair
         if self.data["version"] == 1:
+            if phase == "build":
+                return verification + repair
             return verification if phase == "repair" else 0
+        if phase == "build":
+            return self._phase_hold("verify", limit, raw=raw) + self._phase_hold("repair", limit, raw=raw)
         other, share = ("verify", verification) if phase == "repair" else ("repair", repair)
         if not share:
             return 0
         spent = sum(e["prompt_tokens"] + e["completion_tokens"] if raw else charged(e, self.data["cost_weighted"])
                     for e in self.data["entries"] if e.get("phase") == other)
-        return max(0, share - spent)
+        unspent = max(0, share - spent)
+        if verified_repair and phase == "repair":
+            return min(unspent, (share + 1) // 2)
+        return unspent
 
-    def _output_allowance(self, stage_id, phase, prompt, input_charge, rate, minimum, output, *, optional):
+    def _output_allowance(self, stage_id, phase, prompt, input_charge, rate, minimum, output, *, optional, verified_repair=False):
         scope = self.data if stage_id is None else self.data["stages"][stage_id]
         if not scope["limit"]:
             return output
         snapshot = self.snapshot(stage_id)
         minimum_charge = ceil(minimum * rate)
         headroom = snapshot["limit"] - snapshot["used"] - snapshot["reserved"] - input_charge
-        held = self._phase_hold(phase, scope["limit"]) if stage_id is None else 0
+        held = self._phase_hold(phase, scope["limit"], verified_repair=verified_repair) if stage_id is None else 0
         raw_headroom, raw_held, raw_increase = output, 0, 0
         reserved = snapshot["reserved"]
         if raw_limit := snapshot.get("raw_limit"):
             raw_headroom = raw_limit - snapshot["raw_used"] - snapshot["raw_reserved"] - prompt
             if self.data["version"] == 2:
-                raw_held = self._phase_hold(phase, raw_limit, raw=True)
+                raw_held = self._phase_hold(phase, raw_limit, raw=True, verified_repair=verified_repair)
             reserved = max(reserved, snapshot["raw_reserved"])
             raw_increase = (snapshot["raw_used"] + prompt + minimum + 3) // 4 - snapshot["used"]
 
@@ -288,7 +293,8 @@ class RunTokenBudget:
 
     async def chat(self, provider, messages, tools=None, *, identity, factor=1.0, stage_id=None,
                    on_admitted=lambda output: None, accounting=None, on_accounting=lambda data: None,
-                   check_pause=lambda: None, connection=None, optional=False, role=None, phase=None, **kwargs):
+                   check_pause=lambda: None, connection=None, optional=False, role=None, phase=None,
+                   verified_repair=False, **kwargs):
         # Store only a request hash and the response. Credentials/callbacks are never part of the ledger.
         request = {key: value for key, value in kwargs.items() if not key.startswith("on_")}
         if connection:
@@ -303,6 +309,8 @@ class RunTokenBudget:
             phase = "verify" if role in self.VERIFIERS or legacy_planner else "build"
         if phase not in PHASES:
             raise ValueError("预算阶段须为 build、repair 或 verify")
+        verified_repair = (verified_repair and phase == "repair" and role == "agent" and self.data["version"] == 2
+                           and stage_id is None and not optional)
         prompt = estimate_tokens(messages, tools, factor=factor)
         output = max(1, int(kwargs["max_tokens"]))
         minimal = min(256, output)
@@ -334,13 +342,16 @@ class RunTokenBudget:
                 input_charge = ceil((prompt - hit) * max(normal_rate, cache_rate, write_rate) + hit * cache_rate)
                 scopes = (None,) if stage_id is None else (None, stage_id)
                 available = min(self._output_allowance(
-                    name, phase, prompt, input_charge, output_rate, minimal, output, optional=optional) for name in scopes)
+                    name, phase, prompt, input_charge, output_rate, minimal, output, optional=optional,
+                    verified_repair=verified_repair) for name in scopes)
                 if available >= minimal:
                     output = available
                     break
                 await self.condition.wait()
             entry = dict(key=key, status="inflight", prompt_tokens=prompt, completion_tokens=output, output_limit=output,
                          phase=phase)
+            if verified_repair:
+                entry["verified_repair"] = True
             if session is not None:
                 entry["session"] = session
             if priced_ledger:

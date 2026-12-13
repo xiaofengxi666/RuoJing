@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { GitFork, History, Moon, RefreshCw, RotateCcw } from 'lucide-react'
 import { api, errMsg } from '../../api'
 import { useEvents, type Subscribe } from '../../events'
-import type { MemoryDream, Project, ProjectBaseline, ProjectMemory, ProjectVersion, VersionDetail } from '../../types'
+import type { MemoryDream, MemoryRuleChange, MemoryRulePatch, Project, ProjectBaseline, ProjectMemory, ProjectVersion, VersionDetail } from '../../types'
+import { PendingRules, RuleOrigin, TrackRule } from './MemoryRules'
 import { BaselineEditor, BaselineResults } from './ProjectBaselines'
 import ExperienceDetails from './ExperienceDetails'
 import AcceptanceDetails from '../team/AcceptanceDetails'
@@ -23,6 +24,8 @@ export default function HistoryPanel({ project, subscribe, onRestored, onForked 
 }) {
   const [versions, setVersions] = useState<ProjectVersion[]>([])
   const [memories, setMemories] = useState<ProjectMemory[]>([])
+  const [proposals, setProposals] = useState<MemoryRuleChange[]>([])
+  const [shadow, setShadow] = useState<Awaited<ReturnType<typeof api.projectMemories>>['memory_shadow']>()
   const [memoryEnabled, setMemoryEnabled] = useState(true)
   const [baselines, setBaselines] = useState<{ items: ProjectBaseline[]; limit: number }>({ items: [], limit: 0 })
   const supportsBaselines = project.engine === 'web' || project.engine === 'dsl'
@@ -39,19 +42,23 @@ export default function HistoryPanel({ project, subscribe, onRestored, onForked 
   const [newKind, setNewKind] = useState<ProjectMemory['kind']>('decision')
   const [dreams, setDreams] = useState<{ auto_dream: boolean; last_scan_at: string | null; batches: MemoryDream[] }>({ auto_dream: true, last_scan_at: null, batches: [] })
   const selection = useRef(0)
+  const refreshSequence = useRef(0)
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; selection.current++ } }, [])
 
   const refresh = useCallback(async () => {
+    const sequence = ++refreshSequence.current
     try {
       const [result, memory, dream, baselineList] = await Promise.all([api.versions(project.id), api.projectMemories(project.id), api.memoryDreams(project.id),
         supportsBaselines ? api.playtestBaselines(project.id) : null])
-      if (!mounted.current) return
+      if (!mounted.current || sequence !== refreshSequence.current) return
       setVersions(result.versions); setRevision(result.current_revision); setError('')
       setSourceRevision(result.current_source_revision ?? result.current_revision)
       setMemories(memory.items); setMemoryEnabled(memory.enabled); setDreams(dream)
+      setProposals(memory.pending_rule_changes ?? [])
+      setShadow(memory.memory_shadow)
       if (baselineList) setBaselines(baselineList)
-    } catch (e) { if (mounted.current) setError(errMsg(e)) }
+    } catch (e) { if (mounted.current && sequence === refreshSequence.current) setError(errMsg(e)) }
   }, [project.id, supportsBaselines])
   useEffect(() => { refresh() }, [refresh])
   useEvents(subscribe, ev => {
@@ -131,6 +138,15 @@ export default function HistoryPanel({ project, subscribe, onRestored, onForked 
     } catch (e) { setError(errMsg(e)) }
     finally { setBusy(false) }
   }
+  const saveRule = async (item: ProjectMemory, change: MemoryRulePatch, message: string) => {
+    if (busy) return
+    setBusy(true); setError(''); setNotice('')
+    try {
+      await api.editProjectMemory(project.id, item.id, { ...change, expected_revision: item.revision ?? 1 })
+      setNotice(message); await refresh()
+    } catch (error) { await refresh(); setError(errMsg(error)) }
+    finally { setBusy(false) }
+  }
 
   const active = (item: ProjectMemory) => item.enabled && (!item.state || item.state === 'active')
   // 可能复发的历史问题照常参考；已解决的若修复版本被撤回，也重新用于新任务。
@@ -153,12 +169,16 @@ export default function HistoryPanel({ project, subscribe, onRestored, onForked 
         <button disabled={busy} onClick={() => view(item.version_id)}><History size={14}/>查看来源版本</button>
       </div>)}
     </details>}
-    <details className="project-memories"><summary>项目记忆 · {memories.filter(m => active(m) || recurring(m)).length} 条可参考{staleCount ? ` · ${staleCount} 条待核对` : ''}{recurCount ? ` · ${recurCount} 条可能复发` : ''}{!memoryEnabled ? ' · 全局记忆已关闭' : ''}</summary>
+    <details className="project-memories"><summary>项目记忆 · {memories.filter(m => active(m) || recurring(m)).length} 条可参考{proposals.length ? ` · ${proposals.length} 条规则变更待审` : ''}{staleCount ? ` · ${staleCount} 条待核对` : ''}{recurCount ? ` · ${recurCount} 条可能复发` : ''}{!memoryEnabled ? ' · 全局记忆已关闭' : ''}</summary>
+      <PendingRules items={memories} proposals={proposals} busy={busy} save={saveRule}/>
+      {shadow && shadow.samples > 0 && <p className="muted">记忆影子评测 · 最近 {shadow.samples} 次有候选记忆的对照中，
+        {shadow.reordered} 次列表不同，其中 {shadow.changed_set} 次入选条目不同。用户修正入选数差值（混合 − 原排序）：
+        {shadow.correction_delta >= 0 ? ' +' : ' '}{shadow.correction_delta} 条。差异不代表交付质量提升。</p>}
       <p className="muted">自动保留设计决定、用户修正、否定方案与失败经验。已解决的问题和已被取代的决定不再用于新任务；已开始的运行保留当时引用的记录。工程恢复到更早版本后，被撤回改动中的设计决定标为待核对，只在相关时附注引用；历史问题照常参考，若记录或解决它的版本被撤回，则提示可能复发，已解决的也重新参考。恢复回来或确认后自动解除。</p>
       <div className="memory-dream" aria-label="Dream 记忆整理">
         <div className="workspace-actions">
           <button disabled={busy} onClick={() => dream(() => api.dreamMemories(project.id), batch => batch.changes.length ? `已合并 ${batch.changes.length} 条重复记忆，可在下方整理记录中一键回滚。` : '没有需要合并的重复记忆。')}><Moon size={14}/>立即整理</button>
-          <small>Dream 合并同类重复记忆，手动记录与修订过的记忆始终保留。{dreams.auto_dream ? '项目空闲 10 分钟后自动整理。' : '自动整理已在工作空间关闭。'}{dreams.last_scan_at ? ` 上次检查 ${new Date(dreams.last_scan_at).toLocaleString()}` : ''}</small>
+          <small>Dream 保留手动记录、修订和追踪中的规则。用户修正只合并完全相同的内容。{dreams.auto_dream ? '项目空闲 10 分钟后自动整理。' : '自动整理已在工作空间关闭。'}{dreams.last_scan_at ? ` 上次检查 ${new Date(dreams.last_scan_at).toLocaleString()}` : ''}</small>
         </div>
         {dreams.batches.slice(0, 5).map(batch => <details key={batch.id}>
           <summary>{new Date(batch.at).toLocaleString()} · {batch.trigger === 'idle' ? '空闲整理' : '手动整理'} · 合并 {batch.changes.length} 条{batch.undone_at ? ' · 已回滚' : ''}</summary>
@@ -181,6 +201,8 @@ export default function HistoryPanel({ project, subscribe, onRestored, onForked 
       {[...memories].reverse().map(item => <article key={item.id} className="project-memory">
         <strong>{memoryKinds[item.kind]} · 修订 {item.revision ?? 1}{memoryStates[item.state ?? 'active'] ?? ''}{active(item) && item.stale ? ' · 待核对' : ''}{recurring(item) ? ' · 可能复发' : ''}{!item.enabled ? ' · 已停用' : ''}</strong><p>{item.text}</p>
         <small>{new Date(item.created_at).toLocaleString()} · 来源 {item.source === 'user' ? '手动记录' : item.run_id}{item.task_id ? ` / ${item.task_id}` : ''}</small>
+        {item.rule_key && <small className="rule-origin">追踪主题：{item.rule_key}{!item.enabled && ' · 追踪已暂停'}</small>}
+        <RuleOrigin origin={item.rule_origin}/>
         {active(item) && item.stale && <small className="memory-stale">待核对：工程已恢复到更早的版本，这条记录产生于被撤回的改动，当前文件可能已不包含它。</small>}
         {recurring(item) && <small className="memory-stale">可能复发：{item.state === 'resolved' ? '标记已解决' : '记录这个问题'}时所在的版本已被撤回，当时的修复可能随之撤回。新任务会照常参考，并提醒专家动手前先检查。</small>}
         {item.state === 'merged' && item.merged_into && <small className="memory-merged">已合并到：{memories.find(other => other.id === item.merged_into)?.text.slice(0, 80) ?? item.merged_into}</small>}
@@ -192,10 +214,12 @@ export default function HistoryPanel({ project, subscribe, onRestored, onForked 
           {active(item) && item.stale && <button className="text-button" disabled={busy} onClick={() => confirmMemory(item)}>确认仍然有效</button>}
           {recurring(item) && item.state === 'resolved' && <button className="text-button" disabled={busy} onClick={() => changeMemoryState(item, 'resolved')}>确认当前版本已解决</button>}
           <button className="text-button" disabled={busy} onClick={() => setEditingMemory({ item, text: item.text })}>修订内容</button>
+          {active(item) && <TrackRule key={item.revision} item={item} busy={busy} save={saveRule}/>}
           <button className="text-button" disabled={busy} onClick={() => changeMemoryState(item)}>{item.state && item.state !== 'active' ? '重新作为参考' : item.kind === 'failure' ? '标记为已解决' : '标记为已被取代'}</button>
           {(!item.state || item.state === 'active') && <button className="text-button" disabled={busy} onClick={() => toggleMemory(item)}>{item.enabled ? '停用这条记忆' : '启用这条记忆'}</button>}</div>
         {!!item.history?.length && <details><summary>修订历史与回滚</summary>{[...item.history].reverse().map(revision => <div key={revision.revision}>
           <small>修订 {revision.revision} · {revision.enabled ? '已启用' : '已停用'}</small><p>{revision.text}</p>
+          <RuleOrigin origin={revision.rule_origin}/>
           <button disabled={busy} onClick={() => saveMemory(item, { restore_revision: revision.revision })}>恢复修订 {revision.revision}</button>
         </div>)}</details>}
         {item.kind === 'decision' && !!item.decision_links?.length &&

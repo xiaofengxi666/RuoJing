@@ -10,6 +10,10 @@ from .run_status import EXECUTING
 
 
 def current_delivery(store, pid, *, revision=None):
+    return delivery_snapshot(store, pid, revision=revision)[0]
+
+
+def delivery_snapshot(store, pid, *, revision=None):
     project = store.get_project(pid)
     revision = revision or store.game_revision(pid)
     result = dict(accepted=False, state="unverified", current_revision=revision,
@@ -35,6 +39,8 @@ def current_delivery(store, pid, *, revision=None):
     latest = store.run_index.latest_delivery(pid)
     if latest:
         run = store.find_run(latest["id"], include_events=False)
+        if run["project_id"] != pid:
+            raise ValueError("交付记录与项目不匹配，请刷新后重试。")
         version = next((v for v in versions if v.get("run_id") == run["id"] and v["kind"] == "run_end"), None)
         frozen = run.get("verification") or {}
         checked = frozen.get("expected_revision") or run.get("delivery_revision")
@@ -74,14 +80,22 @@ def current_delivery(store, pid, *, revision=None):
         elif checked and store.history._evidence(run, revision)["accepted"] and not run.get("history_error"):
             from .visual import validate_visual_sources
             try:
-                for entry in experience.get("evidence", []):
-                    if run.get("agent_game_gate"):
+                evidence = {url for row in result["results"] if row.get("expect") and row["required"] for url in row["evidence"]}
+                entries = experience.get("evidence", [])
+                if evidence and not entries:
+                    entries = [entry for task in tasks if task["id"] == run.get("final_qa_id")
+                               for entry in task.get("playtests", []) if entry.get("report_url") in evidence]
+                for entry in entries:
+                    if run.get("agent_game_gate") or entry.get("report_url") in evidence:
                         from .tools.playtest import verify_playtest_files
-                        verify_playtest_files(store, pid, entry)
+                        report = verify_playtest_files(store, pid, entry)
+                        evidence.discard(report.get("report_url"))
                     else:
                         validate_visual_sources(store, pid, entry.get("visual_review"))
+                if evidence:
+                    raise ValueError("固定断言的原始试玩报告缺失")
             except (ValueError, OSError, KeyError):
-                result.update(state="incomplete", reason="已保存的视觉证据缺失或发生变化，请重新验证。")
+                result.update(state="incomplete", reason="已保存的视觉证据或试玩报告缺失或发生变化，请重新验证。")
             else:
                 result.update(accepted=True, state="passed", reason="已通过所列范围的验证；范围外行为仍需另行检查。")
         elif frozen or qa or experience or run["status"] in {"failed", "incomplete", "interrupted", "cancelled"}:
@@ -91,7 +105,7 @@ def current_delivery(store, pid, *, revision=None):
             result.update(state="failed" if failed else "incomplete",
                           reason=run.get("error") or run.get("history_error") or
                           ("验证发现问题，请查看证据。" if failed else "验证证据不完整或仍需人工确认。"))
-        return result
+        return result, run
     # Compatibility with snapshots whose run files were not retained. Do not
     # search for any historical pass: only the newest delivery boundary counts.
     boundary = next((v for v in audit if v["kind"] in {"run_end", "restore", "template", "example"}), None)
@@ -103,4 +117,4 @@ def current_delivery(store, pid, *, revision=None):
             # Without the original run, keep the stored verdict historical. It
             # cannot be re-evaluated against today's source and evidence gates.
             result["reason"] = "保留了历史通过快照，但缺少原始运行，请重新验证当前版本。"
-    return result
+    return result, None

@@ -28,6 +28,7 @@ export type Meta = {
   /** Blender availability, inferred from the parametric 3D provider. */
   blender: boolean
   reloadMeta: () => void
+  modelSetupRequired: boolean
   promptForModel: () => boolean
 }
 
@@ -43,6 +44,7 @@ export const MetaContext = createContext<Meta>({
   changeModel: async () => {},
   blender: false,
   reloadMeta: () => {},
+  modelSetupRequired: false,
   promptForModel: () => false,
 })
 

@@ -245,6 +245,67 @@ def test_budgeted_delivery_verdict_counts_behavior_and_separates_transport_failu
     assert compare(rows, expected, variants, runtime)["delivery_effect"]["verdict"] == "证据不足"
 
 
+def test_live_settings_path_uses_the_same_history_and_rejects_missing_recall(tmp_path, monkeypatch):
+    async def scripted(self, messages, tools=None, **kwargs):
+        return reply("受控测试，不声称修复成功。")
+
+    async def oracle(*args):
+        checks = {f"{device}/core/reset-moves": False for device in ("desktop", "mobile")}
+        return dict(passed=False, evaluated=True, checks=checks, scenarios=[])
+
+    monkeypatch.setattr("ruojing.llm.OpenAICompatible.chat", scripted)
+    monkeypatch.setattr("ruojing.benchmark.evaluate", oracle)
+    args = options(tmp_path, case=["fix-restart"], memory_fixture="grid-v1", execution_mode="expert",
+                   compare_agent_settings=dict(memory_shadow=True, memory_hybrid=True))
+    report = asyncio.run(execute(args, {"model": "test-model"}))
+    baseline, candidate = report["records"]
+    assert report["settings_comparison"]["complete"], report["settings_comparison"]["problems"]
+    assert baseline["memory_fixture_sha"] == candidate["memory_fixture_sha"] == report["conditions"]["memory_fixture_sha"]
+    assert baseline["memory_recalled"] == candidate["memory_recalled"] == 8
+    for row in (baseline, candidate):
+        assert len(set(row["memory_fixture_selection"])) == 8
+        assert all(1 <= index <= 10 for index in row["memory_fixture_selection"])
+    assert baseline["memory_fixture_selection"] != candidate["memory_fixture_selection"]
+    assert baseline["memory_shadow_runs"] == 0 and candidate["memory_shadow_runs"] == 1
+    candidate["memory_recalled"] = 0
+    invalid = comparison(report["records"], report["expected"], report["harnesses"], report["conditions_sha"],
+                         report["runtime"], report["suite"]["sha256"], settings_arms=report["agent_settings_arms"])
+    assert not invalid["complete"] and invalid["candidate_minus_baseline"]["task_steps"] is None
+
+
+def test_shadow_comparison_requires_actual_sample_and_identical_applied_order():
+    rows, expected, variants, runtime = synthetic_comparison_inputs()
+    settings = {"baseline": {}, "candidate": {"memory_shadow": True}}
+    for row, planned in zip(rows, expected):
+        planned["memory_fixture_sha"] = "fixture"
+        row.update(memory_fixture_sha="fixture", memory_recalled=2, memory_fixture_selection=[2, 4],
+                   memory_shadow_runs=int(row["arm"] == "candidate"), agent_overrides=settings[row["arm"]])
+
+    def evaluate_pair():
+        return comparison(rows, expected, variants, "test-conditions", runtime, "test-suite", settings_arms=settings)
+
+    assert evaluate_pair()["complete"]
+    rows[1]["memory_fixture_selection"].reverse()
+    assert not evaluate_pair()["complete"]
+    rows[1]["memory_fixture_selection"].reverse()
+    rows[1]["memory_shadow_runs"] = 0
+    assert not evaluate_pair()["complete"]
+
+
+def test_runtime_metrics_are_paired_without_imputing_missing_steps():
+    from ruojing.harness_benchmark import markdown
+    rows, expected, variants, runtime = synthetic_comparison_inputs()
+    rows[0].update(task_steps=8, status_queries=0, memory_shadow_runs=0, memory_selection_changes=0)
+    rows[1].update(task_steps=6, status_queries=2, memory_shadow_runs=1, memory_selection_changes=0)
+    result = compare(rows, expected, variants, runtime)
+    assert result["candidate_minus_baseline"]["task_steps"] == -2
+    assert result["candidate_minus_baseline"]["status_queries"] == 2
+    assert result["candidate_minus_baseline"]["memory_shadow_runs"] == 1
+    assert "| 任务步数 | 8 | 6 | -2 |" in markdown(result)
+    del rows[0]["task_steps"]
+    assert compare(rows, expected, variants, runtime)["candidate_minus_baseline"]["task_steps"] is None
+
+
 def test_recovery_metrics_are_paired_and_missing_history_is_unknown():
     rows, expected, variants, runtime = synthetic_comparison_inputs()
     rows[0].update(repair_rounds=3, replans=1, repeated_failures=2)
@@ -257,6 +318,30 @@ def test_recovery_metrics_are_paired_and_missing_history_is_unknown():
     result = compare(rows, expected, variants, runtime)
     assert result["candidate_minus_baseline"]["repeated_failures"] is None
     assert result["by_arm"]["candidate"]["repeated_failures"] is None
+
+
+def test_archived_output_comparison_tracks_use_and_keeps_missing_history_unknown():
+    from ruojing.harness_benchmark import markdown
+
+    rows, expected, variants, runtime = synthetic_comparison_inputs()
+    rows[0].update(tool_outputs_saved=3, tool_output_synopses=2, read_tool_output_calls=1,
+                   mcp_discovery_rounds=1, mcp_list_output_chars=5800, mcp_call_attempts=2, mcp_call_errors=1,
+                   history_search_calls=0, history_read_calls=0, task_note_calls=0, history_sources=0, history_index_errors=0)
+    rows[1].update(tool_outputs_saved=3, tool_output_synopses=0, read_tool_output_calls=4,
+                   mcp_discovery_rounds=2, mcp_list_output_chars=900, mcp_call_attempts=1, mcp_call_errors=0,
+                   history_search_calls=2, history_read_calls=1, task_note_calls=3, history_sources=8, history_index_errors=0)
+    result = compare(rows, expected, variants, runtime)
+    changes = result["candidate_minus_baseline"]
+    assert (changes["tool_outputs_saved"], changes["tool_output_synopses"], changes["read_tool_output_calls"]) == (0, -2, 3)
+    assert "归档回读调用次数" in markdown(result, label="运行开关")
+    assert [changes[key] for key in ("history_search_calls", "history_read_calls", "task_note_calls", "history_sources", "history_index_errors")] == [2, 1, 3, 8, 0]
+    assert "任务历史搜索次数" in markdown(result, label="运行开关")
+    assert [changes[key] for key in ("mcp_discovery_rounds", "mcp_list_output_chars", "mcp_call_attempts", "mcp_call_errors")] == [1, -4900, -1, -1]
+    assert "MCP 发现轮数" in markdown(result, label="运行开关")
+    del rows[1]["history_search_calls"]
+    assert compare(rows, expected, variants, runtime)["candidate_minus_baseline"]["history_search_calls"] is None
+    del rows[1]["read_tool_output_calls"]
+    assert compare(rows, expected, variants, runtime)["candidate_minus_baseline"]["read_tool_output_calls"] is None
 
 
 def test_handoff_comparison_keeps_first_report_timing_and_unknown_tokens_honest():
@@ -474,6 +559,10 @@ def test_strategy_catalog_preserves_web_comparison_defaults_and_help(capsys):
         "session_resume_escalate_model": False, "directed_team_notes": False, "staged_run_workspace": False,
         "max_replans": 1, "max_continuations": 1, "web_wrap_up_limits": True, "reuse_regression_playtests": True,
         "status_line": False, "window_scaled_limits": False, "execution_plan": False, "native_image_input": False,
+        "task_continuity": False, "deferred_mcp_tools": False, "agent_goal_loop": False,
+        "inspect_run_status": False, "memory_hybrid": False, "memory_shadow": False,
+        "web_key_source_locations": True, "quality_report_preview": True, "web_decision_probe": True, "web_decision_recheck": True,
+        "tool_output_synopsis": True, "web_playtest_polish": True, "web_delivery_polish": True, "web_level_transfer": True,
     }
     with pytest.raises(SystemExit) as exited:
         main(["--help"])
@@ -788,6 +877,18 @@ def test_aa_run_measures_spread_and_feeds_later_ab(tmp_path, monkeypatch):
         check_options(options(tmp_path, aa=True, compare_agent_settings={"x": True}))
     with pytest.raises(ValueError):
         aa_reference(args.output / "harnesses/baseline-validation.json")
+
+
+def test_goal_review_comparison_preserves_unknown_metrics():
+    rows, expected, variants, runtime = synthetic_comparison_inputs()
+    rows[0].update(goal_review_eligible=1, goal_review_calls=0, goal_repairs=0, goal_no_progress_stops=0)
+    rows[1].update(goal_review_eligible=1, goal_review_calls=2, goal_repairs=1, goal_no_progress_stops=1)
+    result = compare(rows, expected, variants, runtime)
+    changes = result["candidate_minus_baseline"]
+    assert [changes[key] for key in ("goal_review_eligible", "goal_review_calls", "goal_repairs", "goal_no_progress_stops")] == [0, 2, 1, 1]
+    assert "| 独立目标评审请求数 | 0 | 2 | 2 |" in harness_markdown(result, "运行开关")
+    del rows[0]["goal_review_calls"]
+    assert compare(rows, expected, variants, runtime)["candidate_minus_baseline"]["goal_review_calls"] is None
 
 
 def test_comparison_aggregates_model_switches_and_directed_notes():

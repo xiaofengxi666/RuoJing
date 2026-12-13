@@ -14,7 +14,7 @@ import httpx
 from PIL import Image, ImageOps
 
 from ...operations import OperationError, http_error_code
-from .. import kling
+from .. import kling, maas
 from ..task_receipts import Generation, guard, pause_before_poll, result_meta
 
 PURPOSE_HINTS = {
@@ -189,6 +189,39 @@ class OpenAIImages(ImageProvider):
             return images
 
 
+class QwenMaaSImages(ImageProvider):
+    id = "qwen_maas"
+    name = "华为云 MaaS · 千问图片"
+    supports_reference = True
+
+    def generation_receipt(self, prompt, *, size="1024x1024", negative=NEGATIVE, n=1, reference=None):
+        return Generation(self.id, self.config.get("base_url", ""), maas.receipt_config(self.config),
+                          {"size": size, "n": n}, prompt=prompt, image=reference)
+
+    async def generate(self, prompt, *, size="1024x1024", negative=NEGATIVE, n=1, reference=None):
+        if n != 1:
+            raise ImageError("华为云千问每次生成一张图片", error_code="INVALID_INPUT")
+        if len(prompt) > 800:
+            raise ImageError("千问图片提示词含风格描述合计最多 800 字", error_code="INVALID_INPUT")
+        model = self.config["edit_model"] if reference else self.config["model"]
+        body = {"model": model, "prompt": prompt, "size": size}
+        if reference:
+            body["image"] = maas.reference_image(reference, edit=True)
+        generation = self.generation_receipt(prompt, size=size, n=n, reference=reference)
+        with guard(generation.records):
+            async with httpx.AsyncClient(timeout=180, trust_env=False) as client:
+                _, result = await maas.submit(client, self.config, "images", body, generation, ImageError)
+            try:
+                encoded = result["data"][0]["b64_json"].split(",")[-1]
+                data = base64.b64decode(encoded, validate=True)
+                with Image.open(io.BytesIO(data)) as picture:
+                    suffix = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}[picture.format]
+                    picture.verify()
+            except (IndexError, KeyError, TypeError, AttributeError, ValueError, OSError):
+                raise ImageError("千问未返回可读取的图片", error_code="ARTIFACT_MISSING") from None
+            return _results([GeneratedImage(data, suffix, {"model": model})], generation)
+
+
 class KlingImages(ImageProvider):
     id = "kling"
     name = "可灵 AI"
@@ -325,7 +358,7 @@ class ComfyUIImages(ImageProvider):
         raise ImageError("ComfyUI 生成超时", error_code="TIMEOUT", uncertain=True)
 
 
-PROVIDERS: dict[str, type[ImageProvider]] = {cls.id: cls for cls in (DashScopeImages, OpenAIImages, ComfyUIImages, KlingImages)}
+PROVIDERS: dict[str, type[ImageProvider]] = {cls.id: cls for cls in (DashScopeImages, OpenAIImages, ComfyUIImages, KlingImages, QwenMaaSImages)}
 
 
 def create(provider_id: str, settings) -> ImageProvider:

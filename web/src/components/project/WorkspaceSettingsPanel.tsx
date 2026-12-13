@@ -11,13 +11,16 @@ import SkillVersions from '../ecosystem/SkillVersions'
 import SkillCandidates from '../ecosystem/SkillCandidates'
 import FailurePatterns from '../ecosystem/FailurePatterns'
 import ProjectDoctor from './ProjectDoctor'
+import GameHealth from './GameHealth'
+import WorkspacePresets from './WorkspacePresets'
+import { notifyProjectSkillsChanged } from '../team/useComposerSkills'
 import type { DoctorSettings } from '../../types'
 
 const policies: { key: keyof WorkspacePolicy; title: string; description: string }[] = [
-  { key: 'shared_skills', title: '共享技能库', description: '自动参考设置中心的自定义技能与插件技能。内置制作规范始终可用。' },
+  { key: 'shared_skills', title: '共享技能库', description: '自动参考「我的扩展」中启用的自定义技能与插件技能。内置制作规范始终可用。' },
   { key: 'shared_memory', title: '个人长期偏好', description: '引用设置中心的全局偏好；本项目历史记忆始终单独保存。' },
   { key: 'shared_knowledge', title: '公共知识资料', description: '检索未绑定项目的已发布资料；其他项目的专属资料始终不可用。' },
-  { key: 'shared_mcps', title: 'MCP 扩展工具', description: '允许专家发现并调用扩展中心已启用的 MCP 服务。' },
+  { key: 'shared_mcps', title: 'MCP 扩展工具', description: '允许专家发现并调用「我的扩展」中已启用的 MCP 服务。' },
 ]
 const blankSkill = (): SkillFields => ({ name: '', description: '', instructions: '', roles: [], engines: [], enabled: true, activation: 'on_demand', capabilities: [] })
 const statusLabel: Record<string, string> = { scheduled: '待执行', queued: '排队中', planning: '规划中', running: '执行中', completed: '已完成', failed: '失败', incomplete: '未完成', cancelled: '已取消', interrupted: '等待恢复', awaiting_approval: '等待确认', blocked: '需要处理' }
@@ -45,12 +48,14 @@ const localTime = () => {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 }
 
-export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, onRuns, onConfigure }: {
+export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, onRuns, onConfigure, onOpenRun, onAskFix, onPlay }: {
   onConfigure: (tab: DoctorSettings) => void
+  onOpenRun: (id: string) => void; onAskFix: (text: string) => void; onPlay?: () => void
   project: Project; subscribe: Subscribe; onHistory: () => void; onRuns: () => void
 }) {
-  const { roles } = useMeta()
+  const { roles, engines } = useMeta()
   const [workspace, setWorkspace] = useState<WorkspaceContext | null>(null)
+  const [presetTarget, setPresetTarget] = useState<{ id: string } | null>(null)
   const [capCatalog, setCapCatalog] = useState<CapabilityCatalogItem[] | null>(null)
   const [jobs, setJobs] = useState<WorkspaceSchedule[]>([])
   const [reports, setReports] = useState<Awaited<ReturnType<typeof api.workspaceReports>>>({ directory: '', items: [] })
@@ -101,7 +106,6 @@ export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, 
   }
 
   const completed = usage?.runs.filter(run => run.status === 'completed').slice(0, 20) ?? []
-  const skillPresets = workspace?.skill_presets ?? []
   const distill = () => act(async () => {
     const result = await api.distillSkill(project.id, distillRun || completed[0].run_id)
     if (!mounted.current) return
@@ -118,6 +122,8 @@ export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, 
     <p className="muted">「{project.name}」的文件、记忆、专属技能与常驻任务在此独立沉淀。多个项目可同时制作，同一项目的制作按顺序执行。</p>
     {error && <p className="workspace-error" role="alert">{error}</p>}
     {notice && <p className="workspace-notice" role="status">{notice}</p>}
+    <GameHealth pid={project.id} workspace={workspace} subscribe={subscribe} onOpenRun={onOpenRun} onAskFix={onAskFix} onPlay={onPlay}
+      onViewPreset={id => setPresetTarget({ id })}/>
     <ProjectDoctor pid={project.id} engine={project.engine} onConfigure={onConfigure}/>
     {!workspace ? <p>正在读取工作空间…</p> : <>
       <section className="workspace-card"><h3>资料边界</h3>
@@ -135,17 +141,14 @@ export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, 
         </label></div>
         <button className="text-button" onClick={onHistory}>查看与修订白盒记忆 →</button>
       </section>
+      <WorkspacePresets key={project.id} workspace={workspace} engine={engines.find(item => item.id === project.engine)?.id} roles={roles} busy={busy}
+        target={presetTarget} onClearTarget={() => setPresetTarget(null)} onChange={(next, preset) => {
+        void act(() => api.updateWorkspace(project.id, workspace.policy, workspace.version, { skill_presets: next }),
+          `${preset.title}设置已保存，将用于本项目的新任务。`, () => notifyProjectSkillsChanged(project.id))
+      }}/>
       <section className="workspace-card"><div className="panel-toolbar"><h3>项目专属技能 · {workspace.skills.length}</h3><span className="grow"/>
         <button onClick={() => { setSkill(blankSkill()); setAsCandidate(false) }} disabled={busy}><Plus size={14}/>新建专属技能</button></div>
         <p className="muted">仅供本项目使用，可将反复验证有效的制作方法整理在这里。编辑技能不会改写历史任务。</p>
-        <div className="workspace-dream"><label>
-          <input type="checkbox" aria-label="塔防技能组合" checked={skillPresets.includes('tower-defense')} disabled={busy}
-            onChange={event => {
-              const next = event.target.checked ? [...skillPresets, 'tower-defense'] : skillPresets.filter(id => id !== 'tower-defense')
-              void act(() => api.updateWorkspace(project.id, workspace.policy, workspace.version, { skill_presets: next }), '塔防技能组合设置已保存，将用于本项目的新任务。')
-            }}/>
-          <span><strong>塔防技能组合</strong><small>塔防、资源经济与成长节奏、首关白盒与节奏、塔防前两波试玩与打磨</small></span>
-        </label></div>
         {!!completed.length && <div className="workspace-distill">
           <label>从已完成的制作沉淀<select value={distillRun || completed[0].run_id} disabled={busy} onChange={e => setDistillRun(e.target.value)}>
             {completed.map(run => <option key={run.run_id} value={run.run_id}>{new Date(run.created_at).toLocaleString()} · {run.prompt.slice(0, 40)}</option>)}</select></label>

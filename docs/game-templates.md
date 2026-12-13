@@ -44,6 +44,10 @@ Web 和 Godot 项目可以在「工作空间 → 候选技能与发布」完成�
 
 ## 保存范围与限制
 
+《潮汐信标》的「护盾受击」预设可以在特效页编辑并应用。模板支持按 H 触发护盾受击，也支持在码头边沿向外移动时触发格挡海浪。[预设操作](pixel-effects.md) · [Godot 换装对照实测](tide-beacon-benchmark.md)
+
+《潮汐信标》是可换装的 Godot 3D 探索模板。从首页的游戏模板创建独立项目后，进入项目画布，打开「模型换装与复验」。选择巡岛员、透镜或信标门，可以先复验当前灰盒，再选择内置骑士、法师或项目内的 GLB。每次复验都在工程副本中执行同一条拾取、开门、重开路线。通过后应用所选资产并保存版本。失败报告保留步骤、槽位、动作名和 Godot 日志。勾选实机帧时还可查看操作画面。需在设置中配置本地 Godot 4。[试玩路线](../core/ruojing/game_starters/tpl_00000000a31e/game/ruojing-playtest.json)
+
 - 每个本机数据目录最多保存 100 个模板，每个模板最多 2000 个文件、128 MiB、20 个关联 Skill 和 8 个改造项。
 - 模板是固定副本。修改说明、来源版本或关联方法时重新保存为新模板；现有模板不原地更新。
 - 本期提供项目成果和制作方法复用，没有新增专家训练、可执行代码插件、在线模板发布或整个创作过程的自动重放。
@@ -84,7 +88,7 @@ python -m ruojing.template_catalog run --device mobile --output "$env:TEMP/rj-ca
 
 桌面视口为 1440×900，手机视口为 390×844，手机操作由 Chromium 的触屏输入接口派发。每个 Web 工程须覆盖开始、操控、进展、结算和重开。草甸的基线使用低画质，在真实施法后等待 150 秒试炼自然结算。Godot 模板的 `playtests/native.json` 指向工程内的 `ruojing-playtest.json`，原生输入需由 Godot 执行。CI 在 Linux、Windows 上校验清单，并按桌面、手机分开执行 Windows Web 回放。
 
-2026-11-30 在本机 Windows 上校验了 23 份随包清单，22 个 Web 工程的桌面和手机回放各通过 22 份。手机使用 Edge 的触屏模拟。Godot 模板本轮通过清单校验，已有的 Godot 4.7.2 原生输入记录覆盖标题、开始、暂停和恢复。[本机复验记录](evidence/opengame-gap-review.md#p0-1-的本机复验)
+2026-11-30 在本机 Windows 上校验了 23 份随包清单，22 个 Web 工程的桌面和手机回放各通过 22 份。手机使用 Edge 的触屏模拟。Godot 模板本轮通过清单校验，已有的 Godot 4.7.2 原生输入记录覆盖标题、开始、暂停和恢复。
 
 同日用 `core/scripts/verify_postbox_template.mjs` 在生产界面复制了 3 封／45 秒和 5 封／60 秒两种邮差工程，创建与回归共使用 0 个模型任务。修改工程后，界面要求按新版本重放。关闭创作端并阻断浏览器外网后，从完整导出包启动的游戏仍能通关和重开。
 
@@ -101,5 +105,3 @@ node core/scripts/verify_templates_ui.mjs 'C:\Program Files (x86)\Microsoft\Edge
 ```
 
 浏览器验证使用临时数据目录、明确标注的合成来源验收记录和受控模型，覆盖生产界面中的模板整理、Skill 候选、保存、试玩、改造需求传递及 390px 手机布局。输出保存在 `.validation/templates-ui-*/`。这些结果不代表真实模型的模板提炼质量、复杂游戏泛化效果或外部引擎运行验证。
-
-本轮命令、结果和证据范围见 [创作模板验证记录](evidence/game-templates-validation.md)。

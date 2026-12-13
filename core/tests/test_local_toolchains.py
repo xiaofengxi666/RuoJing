@@ -111,7 +111,7 @@ def test_wechat_open_is_not_runtime_and_preview_needs_new_qr(tmp_path, monkeypat
     cfg = json.loads((root / 'project.config.json').read_text('utf-8'))
     cfg['compileType'] = 'game'
     (root / 'project.config.json').write_text(json.dumps(cfg))
-    assert asyncio.run(adapter.run(root)).error_code == 'UNSUPPORTED_OPERATION'
+    assert asyncio.run(adapter.run(root)).error_code == 'DEVICE_REVIEW_REQUIRED'
 
 
 def apk_files(root):

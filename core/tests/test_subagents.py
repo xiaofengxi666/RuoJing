@@ -362,3 +362,220 @@ def test_subagent_settings_reject_invalid_values_before_saving(tmp_path, key, va
     with pytest.raises(ValueError):
         settings.update({"agent": {key: value}})
     assert not settings.path.exists()
+
+
+def test_subagent_persona_resolution_and_capability_intersection(services):
+    from ruojing.runtime.subagents import intersect_subagent_tools, resolve_subagent_persona
+
+    assert resolve_subagent_persona("web_engineer", "定位逻辑").name == "code_investigator"
+    assert resolve_subagent_persona("qa", "复核验收").name == "acceptance_reviewer"
+    assert resolve_subagent_persona("artist", "核查素材").name == "asset_auditor"
+    assert resolve_subagent_persona("web_engineer", "[persona:asset_auditor] 核对贴图").name == "asset_auditor"
+
+    custom = {
+        "strict_reader": {
+            "description": "仅读文件",
+            "instructions": "只读取目标文件并报告接口签名。",
+            "expected_outputs": ["接口签名"],
+            "tools": ["read_file", "write_file"],  # write_file must be stripped by READ_TOOLS intersection
+        }
+    }
+    persona = resolve_subagent_persona("web_engineer", "[persona:strict_reader] 查接口", custom_personas=custom)
+    assert persona.name == "strict_reader"
+    assert intersect_subagent_tools({"read_file", "search_files", "write_file"}, persona) == {"read_file"}
+
+    svc = services(lambda m, t: reply("unused"))
+    team, run, task = make_parent(svc)
+    run["context"]["subagent_personas"] = custom
+    seen_child = []
+
+    def script(messages, tools):
+        if is_child(messages):
+            seen_child.append((messages[0]["content"], {t["function"]["name"] for t in tools}))
+            return reply("接口签名: scoreIncrement")
+        if not tool_results(messages):
+            return reply("", call("delegate_task", title="[persona:strict_reader] 查接口", instructions="读 logic.js"))
+        return reply("done")
+
+    svc.model.script = script
+    assert asyncio.run(parent_agent(team, run).run("inspect")).status == "completed"
+    assert task["subagents"][0]["persona"] == "strict_reader"
+    assert len(seen_child) == 1
+    assert "# 调查视角（strict_reader）" in seen_child[0][0]
+    assert "期望输出契约：接口签名" in seen_child[0][0]
+    assert seen_child[0][1] == {"read_file"}
+
+
+def test_subagent_resume_from_and_io_contract(services):
+    seen_child_systems = []
+    child_tasks = []
+
+    def script(messages, tools):
+        outputs = tool_results(messages)
+        if is_child(messages):
+            seen_child_systems.append(messages[0]["content"])
+            child_tasks.append(messages[1]["content"])
+            if "续接前序子代理" in messages[0]["content"]:
+                return reply("续接调查结论：已确认 comboMultiplier 在 logic.js 第 2 行。")
+            return reply("首次调查结论：logic.js 定义了 scoreIncrement = 7 [r9 read_file]。")
+        if len(outputs) == 0:
+            return reply("", call(
+                "delegate_task",
+                title="首轮调查",
+                instructions="查 logic.js 的分数增量",
+                inputs=["logic.js"],
+                outputs=["scoreIncrement 数值"],
+            ))
+        if len(outputs) == 1:
+            first_id = json.loads(outputs[0])["id"]
+            return reply("", call(
+                "delegate_task",
+                title="续接追问",
+                instructions="继续确认连击倍率",
+                resume_from=first_id,
+                outputs=["comboMultiplier 位置"],
+            ))
+        return reply("全部调查完成")
+
+    svc = services(script)
+    team, run, task = make_parent(svc)
+    agent = parent_agent(team, run)
+    result = asyncio.run(agent.run("检查计分逻辑"))
+    assert result.status == "completed"
+    assert len(task["subagents"]) == 2
+    first, second = task["subagents"]
+    assert first["io_contract"] == {"inputs": ["logic.js"], "outputs": ["scoreIncrement 数值"]}
+    assert second["resumed_from"] == first["id"]
+    assert "输入契约：logic.js" in seen_child_systems[0]
+    assert "期望输出契约：" in seen_child_systems[0] and "scoreIncrement 数值" in seen_child_systems[0]
+    assert f"续接前序子代理（{first['id']}）" in seen_child_systems[1]
+    assert "首轮调查" in child_tasks[1]
+    assert "scoreIncrement = 7" not in seen_child_systems[1]
+    assert "scoreIncrement = 7" in child_tasks[1] and "[r9 read_file]" not in child_tasks[1]
+
+
+def test_tool_receipt_helpers_and_citation_verification():
+    from ruojing.runtime.tool_receipts import (
+        TOOL_RECEIPT_KEY,
+        extract_tool_receipts,
+        make_tool_receipt,
+        parse_citations,
+        render_receipt_ledger,
+        validate_receipt_verdict,
+        verify_receipt_citations,
+    )
+
+    r1 = make_tool_receipt(
+        call_id="c1",
+        tool_name="read_file",
+        arguments='{"path": "logic.js"}',
+        ok=True,
+        output_text="export const scoreIncrement = 7;\n",
+    )
+    r2 = make_tool_receipt(
+        call_id="c2",
+        tool_name="search_files",
+        arguments={"query": "missing"},
+        ok=False,
+        output_text="错误：未找到匹配",
+        error_code="NOT_FOUND",
+    )
+    messages = [
+        {"role": "user", "content": "check"},
+        {"role": "tool", "tool_call_id": "c1", "content": "ok", TOOL_RECEIPT_KEY: r1},
+        {"role": "tool", "tool_call_id": "c2", "content": "err", TOOL_RECEIPT_KEY: r2},
+    ]
+    extracted = extract_tool_receipts(messages)
+    assert [item["id"] for item in extracted] == ["r1", "r2"]
+    assert extracted[0]["status"] == "success" and extracted[1]["status"] == "error"
+    assert extracted[1]["error_code"] == "NOT_FOUND"
+
+    ledger = render_receipt_ledger(extracted)
+    assert "[工具回执账本]" in ledger
+    assert "- r1 | read_file | status=success" in ledger
+    assert "- r2 | search_files | status=error" in ledger and "error_code=NOT_FOUND" in ledger
+
+    # Oversized digit sequences are ignored safely; duplicates preserve first-seen order.
+    assert parse_citations("见 [r1 read_file]、[r1 read_file]、[r2]、[r999999999999]") == [
+        ("r1", "read_file"),
+        ("r2", None),
+    ]
+
+    ok_verdict = verify_receipt_citations("logic.js 中 scoreIncrement = 7 [r1 read_file]", extracted)
+    assert ok_verdict["citation_resolved"] is True
+    assert ok_verdict["resolved"] == ["r1"]
+    assert ok_verdict["failed"] == [] and ok_verdict["unknown"] == []
+    assert ok_verdict["receipt_count"] == 2
+    assert validate_receipt_verdict(ok_verdict) == ok_verdict
+    assert validate_receipt_verdict({"source": "receipt_citations"}) is None
+
+    bad_verdict = verify_receipt_citations(
+        "结论 [r1 search_files] 与 [r2 search_files] 与 [r9 read_file]",
+        extracted,
+    )
+    assert bad_verdict["citation_resolved"] is False
+    assert bad_verdict["resolved"] == []
+    assert bad_verdict["unknown"] == ["r9"]
+    assert {item["id"] for item in bad_verdict["failed"]} == {"r1", "r2"}
+
+    empty_verdict = verify_receipt_citations("没有任何引用", extracted)
+    assert empty_verdict["citation_resolved"] is False
+    assert "UNVERIFIED" in empty_verdict["summary"]
+
+
+def test_subagent_receives_receipt_ledger_and_parent_verifies_citations(services):
+    child_requests = []
+
+    def script(messages, tools):
+        outputs = tool_results(messages)
+        assert all("_tool_receipt" not in m for m in messages)
+        if is_child(messages):
+            child_requests.append(json.loads(json.dumps(messages)))
+            if not outputs:
+                return reply("", call("read_file", path="logic.js"))
+            assert "[工具回执账本]" in messages[-1]["content"]
+            assert "- r1 | read_file | status=success" in messages[-1]["content"]
+            return reply("logic.js 定义了 scoreIncrement = 7 [r1 read_file]。")
+        if not outputs:
+            return reply("", delegation())
+        payload = json.loads(outputs[0])
+        verdict = payload["receipt_verdict"]
+        assert verdict["citation_resolved"] is True
+        assert verdict["resolved"] == ["r1"]
+        assert verdict["receipt_count"] == 1
+        return reply("父任务已核对子代理引用。")
+
+    svc = services(script)
+    team, run, task = make_parent(svc)
+    result = asyncio.run(parent_agent(team, run).run("inspect"))
+    assert result.status == "completed"
+    assert len(child_requests) == 2
+    child, = task["subagents"]
+    assert child["receipt_verdict"]["citation_resolved"] is True
+    assert child["receipt_verdict"]["resolved"] == ["r1"]
+
+
+def test_subagent_fabricated_or_mismatched_citations_surface_in_verdict(services):
+    def script(messages, tools):
+        outputs = tool_results(messages)
+        if is_child(messages):
+            if not outputs:
+                return reply("", call("read_file", path="logic.js"))
+            return reply("编造引用 [r9 read_file] 且锚点不匹配 [r1 search_files]。")
+        if not outputs:
+            return reply("", delegation())
+        payload = json.loads(outputs[0])
+        verdict = payload["receipt_verdict"]
+        assert payload["status"] == "completed"
+        assert verdict["citation_resolved"] is False
+        assert verdict["unknown"] == ["r9"]
+        assert len(verdict["failed"]) == 1 and verdict["failed"][0]["id"] == "r1"
+        return reply("已识别未解析引用。")
+
+    svc = services(script)
+    team, run, task = make_parent(svc)
+    result = asyncio.run(parent_agent(team, run).run("inspect"))
+    assert result.status == "completed"
+    child, = task["subagents"]
+    assert child["receipt_verdict"]["citation_resolved"] is False
+    assert child["receipt_verdict"]["unknown"] == ["r9"]

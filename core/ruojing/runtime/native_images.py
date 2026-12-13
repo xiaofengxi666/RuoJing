@@ -1,6 +1,6 @@
 """Native image attachments for the main expert's own model requests.
 
-Look-only tools (view_image, blender_rt_see) return bounded, hashed references to prepared images under
+Image tools and Web playtests return bounded, hashed references to prepared images under
 runtime/visual/. The transcript and journal keep only these references. Each request attaches the newest
 few as one user message placed after the whole tool-result group, so every wire protocol keeps its
 tool-call ordering. Images are re-read and hash-checked at send time; anything changed, missing,
@@ -37,7 +37,7 @@ def native_vision_supported(llm_settings, model, model_limits=()) -> bool:
 
 
 def native_main_vision(ctx) -> bool:
-    """A look-only tool may hand images to the calling expert instead of the separate vision model."""
+    """The calling expert can receive image attachments on its own model requests."""
     if not ctx.native_image_input:
         return False
     settings = ctx.services.settings
@@ -74,7 +74,10 @@ def retire_native_images(history, limit=MAX_REQUEST_IMAGES):
 def native_image(storage, pid, prepared, label) -> dict:
     """Write a bounded copy beside the prepared review input and return its reference."""
     with Image.open(filesystem_path(prepared)) as source:
-        image = source.copy()
+        return save_native_image(storage, pid, source.copy(), prepared, label)
+
+
+def save_native_image(storage, pid, image, prepared, label) -> dict:
     image.thumbnail((NATIVE_EDGE, NATIVE_EDGE))
     buffer = io.BytesIO()
     image.save(buffer, "PNG", optimize=True)

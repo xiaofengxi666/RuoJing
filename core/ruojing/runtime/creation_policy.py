@@ -105,7 +105,8 @@ def creator_role(roles: dict[str, Role], engine: str) -> Role:
                 tools.append(tool)
     tools.extend(tool for tool in ("search_game_assets", "reuse_project_asset") if tool not in tools)
     if engine == "web":
-        tools.extend(tool for tool in ("import_game_asset", "generate_game_audio", "check_production_quality") if tool not in tools)
+        tools.extend(tool for tool in ("import_game_asset", "generate_game_audio", "save_production_contract",
+                                       "check_production_quality") if tool not in tools)
     return Role(id="agent", name="创作智能体", title="单智能体创作", description="独立制作与自测",
                 tools=tools, prompt=AGENT_PROMPT, color="#8b9bb4")
 

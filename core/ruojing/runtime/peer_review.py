@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from ..capabilities import ENGINE_IDS, ROLE_IDS
 from ..storage import TEXT_SUFFIXES
 
-REVIEW_TOOLS = ["read_project", "list_files", "read_file", "search_files", "report_peer_review"]
+REVIEW_TOOLS = ["read_project", "list_files", "read_file", "search_files", "goto_definition", "goto_references", "report_peer_review"]
 
 
 class ReviewPolicy(BaseModel):

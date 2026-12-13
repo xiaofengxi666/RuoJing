@@ -83,6 +83,7 @@ class RechargeInput(BaseModel):
 
 
 class Wallet(ModelOffer):
+    media_enabled: bool = False
     username: str
     available: int
     reserved: int

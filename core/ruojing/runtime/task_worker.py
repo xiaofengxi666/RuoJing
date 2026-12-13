@@ -112,4 +112,7 @@ class TaskWorker:
             raise
         except (AgentRuntimeError, LLMError) as error:
             return TaskResult.capture(agent.result, ctx.state, error=str(error))
+        if ctx.state.get("computer_use") == "computer" and (journal := getattr(agent, "journal", None)):
+            from .computer_use import computer_use_receipt
+            result.diagnostics["computer_use"] = computer_use_receipt(journal.events)
         return TaskResult.capture(result, ctx.state)

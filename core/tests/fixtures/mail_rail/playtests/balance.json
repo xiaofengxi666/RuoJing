@@ -1,0 +1,13 @@
+{
+  "seed": 4100,
+  "seeds": 32,
+  "max_steps": 3,
+  "profiles": {"novice": [0.10, 0.60], "casual": [0.45, 0.95], "skilled": [0.90, 1]},
+  "difficulty": {
+    "actions": ["north", "south"], "period": 3, "score_key": "score",
+    "evolution": {
+      "key": "level", "mechanics": ["manual", "relay"], "generations": 3, "width": 5,
+      "browser": {"start": "#start", "controls": {"north": "#north", "south": "#south"}, "win_text": "送达 {score} 袋"}
+    }
+  }
+}

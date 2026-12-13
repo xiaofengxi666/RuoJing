@@ -132,6 +132,4 @@ python scripts/verify_live_scene.py --output ../.validation/live-scene --blender
 
 后两条需要本机 Blender、Node.js 和 Edge/Chrome，创建隔离集成工程，不调用模型或付费服务。`verify_creation_pipeline.py` 验证参数化宝箱 GLB 与文件依赖；`verify_live_scene.py` 启动实际 Blender GUI，在 Bridge 命令之外通过主线程计时器执行编辑器操作，验证场景变化、失效、重新导出/导入及实际浏览器加载和点击。后者保留真实截图，视觉回复适配器明确声明未做视觉语义评审；它不代表物理人工操作、外观质量或完整玩法验收。`--blender` 应替换为本机路径；添加 `--observe-only` 可仅验证 GUI 观察链路。
 
-验证记录见[动作契约验证](evidence/creation-actions-20261103.md)、[工具来源验证](evidence/creation-sources-20261103.md)和[真实场景观察验证](evidence/live-scene-observation-20261103.md)。
-
 设计参考用户提供的 `jiuwensymbiosis/api/decorators.py`、`api/world_state.py` 和 `docs/zh/explanation/architecture.md` 中的共享动作契约、能力过滤和观测优先原则。本实现未复制上游代码，也未添加其运行依赖。

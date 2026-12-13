@@ -21,6 +21,42 @@ def restart_scenario(score=0):
     ]).model_dump()
 
 
+def test_template_brief_exposes_frozen_controls_without_expanding_creator_traces():
+    from ruojing.runtime.prompts import _baseline_line
+
+    scenario = restart_scenario()
+    scenario["steps"][1]["expect"]["area"] = "controls"
+    brief = _baseline_line(dict(source="template", scenario=scenario))
+    assert "#move/150ms" in brief and "#restart/150ms[score=0" in brief
+    assert "#move" not in _baseline_line(dict(source="recorded", scenario=scenario))
+    assert "#move" not in _baseline_line(dict(source="template", scenario=restart_scenario()))
+    scenario["steps"] *= 15
+    long_brief = _baseline_line(dict(source="template", scenario=scenario))
+    assert long_brief.endswith("…") and len(long_brief) < 300
+
+
+def test_ice_template_brief_keeps_failure_limit_restart_and_idle_checks():
+    from ruojing.project_baselines import _unfinished_progress
+    from ruojing.runtime.prompts import _baseline_line
+    from ruojing.template_manifest import BUNDLED_STARTERS, bundled_scenarios, read_bundled_manifest
+
+    directory = BUNDLED_STARTERS / "tpl_00000000100e"
+    routes = bundled_scenarios(directory, read_bundled_manifest(directory, example=False))
+    for device in ("desktop", "mobile"):
+        weak = next(route.model_dump() for route in routes if route.device == device and route.name.endswith("弱操作"))
+        idle = next(route.model_dump() for route in routes if route.device == device and route.name.endswith("挂机"))
+        brief = _baseline_line(dict(source="template", scenario=weak))
+        assert "spent=14" in brief and 'phase="lost"' in brief and "spent=0" in brief and len(brief) < 240
+        assert "spent=1.0]" not in brief and "spent" not in _baseline_line(dict(source="recorded", scenario=weak))
+        idle_brief = _baseline_line(dict(source="template", scenario=idle))
+        assert "spent=0" in idle_brief and 'phase="playing"' in idle_brief
+        stopped = dict(state=dict(phase="lost", turn=12))
+        hint = _unfinished_progress(weak, [dict(step=12)], stopped)
+        assert "phase=lost" in hint and "turn=12" in hint and "spent=14" in hint
+        assert not _unfinished_progress(weak, [dict(step=14)], stopped)
+        assert not _unfinished_progress(weak, [dict(step=12)], dict(state=dict(phase="playing")))
+
+
 def snapshot(store, pid, scenario=None, **overrides):
     definition = scenario or restart_scenario()
     entry = dict(id="pt_" + uuid.uuid4().hex, revision=store.game_revision(pid), ok=True, scenario=definition,

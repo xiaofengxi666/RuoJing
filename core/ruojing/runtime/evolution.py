@@ -16,7 +16,9 @@ import re
 from pathlib import Path, PurePosixPath
 
 from ..acceptance import contract_hash, engine_actions
+from ..art_comparison import art_profile, compare_art, region_objection
 from ..events import now
+from ..game_production import device_rubrics
 from ..history import manifest_revision
 from ..paths import filesystem_path
 from ..project_baselines import baseline_problems, baseline_result_status, current_result
@@ -163,6 +165,27 @@ def _same_requirements(champion: dict, candidate: dict) -> bool:
     return scope is not None and scope == (candidate.get("coverage") or {}).get("scope_hash")
 
 
+def _baseline_coverage(run, baselines, revision):
+    return {baseline["id"]: baseline_result_status(baseline, current_result(run, baseline, revision))
+            for baseline in baselines}
+
+
+def _visual_score(playtests):
+    return sum(sum(item["score"] for item in rubric.values()) for rubric in device_rubrics(playtests).values()
+               if all(item["score"] is not None for item in rubric.values()))
+
+
+def _art_tiebreak(champion, candidate):
+    if not champion.get("art_profile") or not candidate.get("art_profile"):
+        return None
+    if champion["revision"] == candidate["revision"] or rank_tuple(champion) != rank_tuple(candidate):
+        return None
+    for field in ("engine", "baselines", "criteria", "playtests", "production"):
+        if champion["coverage"].get(field) != candidate["coverage"].get(field):
+            return dict(status="unverified", reason="验收项、成品检查或已测玩法范围改变，不以美术打破平局。")
+    return compare_art(champion["art_profile"], candidate["art_profile"])
+
+
 def evaluate_checkpoint(run: dict, storage, pid: str, *, delivery_passed: bool = False) -> dict:
     """Compute an objective, deterministic quality record for the current project revision."""
     revision = storage.game_revision(pid)
@@ -183,8 +206,7 @@ def evaluate_checkpoint(run: dict, storage, pid: str, *, delivery_passed: bool =
     engine = {action: latest_checks.get(action, "unverified") for action in engine_actions(contract)}
 
     baselines = run.get("project_baselines") or []
-    replay = {baseline["id"]: baseline_result_status(baseline, current_result(run, baseline, revision))
-              for baseline in baselines}
+    replay = _baseline_coverage(run, baselines, revision)
 
     if qa.get("revision", revision) != revision or qa.get("contract_hash") != checksum:
         qa = {}
@@ -225,18 +247,10 @@ def evaluate_checkpoint(run: dict, storage, pid: str, *, delivery_passed: bool =
             for entry in task.get("playtests") or []:
                 if entry.get("revision") == revision:
                     playtests.append(entry)
-    playtest_checks_passed = sum(
-        1 for entry in playtests if entry.get("ok")
-        for check in (entry.get("checks") or [])
-        if check.get("passed") and check.get("operator") != "unchanged"
-    )
-    rubric_by_device: dict[str, int] = {}
-    for entry in playtests:
-        rubric = (entry.get("visual_review") or {}).get("production_rubric") or {}
-        if rubric and all(isinstance(v, dict) and isinstance(v.get("score"), int) for v in rubric.values()):
-            rubric_by_device[entry.get("device", "unknown")] = sum(v["score"] for v in rubric.values())
-    visual_rubric_score = sum(rubric_by_device.values())
-
+    if run.get("game_production"):
+        playtests = list(_production_reports(storage, pid, run["id"], checksum,
+                         (entry for entry in playtests if entry.get("revision") == revision)))
+    coverage["playtests"], playtest_checks_passed = _playtest_metrics(playtests)
     metrics = {
         "revision": revision,
         "evaluated": not _missing_evidence(coverage),
@@ -248,7 +262,8 @@ def evaluate_checkpoint(run: dict, storage, pid: str, *, delivery_passed: bool =
         "blocker_count": blockers,
         "major_count": majors,
         "minor_count": minors,
-        "visual_rubric_score": visual_rubric_score,
+        "visual_rubric_score": _visual_score(playtests),
+        "art_profile": art_profile(playtests) if (run.get("game_production") or {}).get("playtest_polish") else {},
         "acceptance_passed": sum(status == "passed" for status in observed_rows.values()),
         "playtest_checks_passed": playtest_checks_passed,
         "issue_ids": issue_ids,
@@ -257,16 +272,18 @@ def evaluate_checkpoint(run: dict, storage, pid: str, *, delivery_passed: bool =
 
 
 def rank_tuple(metrics: dict) -> tuple:
-    """Higher tuple is strictly better."""
+    """Rank functional evidence first. Art requires a paired comparison, never an absolute sum."""
     return (
         int(bool(metrics.get("delivery_passed"))),
         int(bool(metrics.get("engine_ok"))),
+        int(metrics.get("engine_passed_count", 0)),
         int(bool(metrics.get("baselines_ok"))),
         int(metrics.get("baseline_passed_count", 0)),
         -int(metrics.get("blocker_count", 0)),
         -int(metrics.get("major_count", 0)),
-        int(metrics.get("visual_rubric_score", 0)),
+        int(metrics.get("production_passed", 0)),
         int(metrics.get("acceptance_passed", 0)),
+        int(metrics.get("playtest_ok_count", 0)),
         int(metrics.get("playtest_checks_passed", 0)),
         -int(metrics.get("minor_count", 0)),
     )
@@ -292,13 +309,15 @@ def classify_transition(champion: dict | None, candidate: dict) -> dict:
     floor_regressed = bool(floor_reasons)
     champ_rank = rank_tuple(champion)
     cand_rank = rank_tuple(candidate)
-    promoted = not gaps and not floor_regressed and cand_rank > champ_rank
+    art = _art_tiebreak(champion, candidate) if not gaps and not floor_regressed else None
+    promoted = not gaps and not floor_regressed and (cand_rank > champ_rank or (art or {}).get("status") == "preferred")
     regressed = floor_regressed or (not gaps and cand_rank < champ_rank)
     return {
         "promoted": promoted,
         "regressed": regressed,
         "critical_regression": floor_regressed,
-        "reasons": [*floor_reasons, *gaps],
+        "reasons": [*floor_reasons, *gaps, *([art["reason"]] if art else [])],
+        "art_comparison": art,
     }
 
 
@@ -448,6 +467,7 @@ def record_champion_checkpoint(
         "critical_regression": transition["critical_regression"],
         "reasons": transition["reasons"],
         "champion_after": state["best_id"],
+        "art_comparison": transition.get("art_comparison"),
         "at": now(),
     }
     state["checkpoints"].append(entry)
@@ -502,3 +522,388 @@ def check_saturation_stop(run: dict, *, patience: int = DEFAULT_PATIENCE) -> tup
     )
     state["stopped_reason"] = reason
     return True, reason
+
+
+def _collect_agent_evidence(state: dict | None, task: dict | None) -> tuple[dict, list[dict], list[dict]]:
+    """Collect engine checks, playtests, and visual reviews from live ctx.state or a persisted task."""
+    source = state if state is not None else (task or {})
+    engine_checks = dict(source.get("engine_checks") or {})
+    raw_playtests = source.get("playtests")
+    if isinstance(raw_playtests, dict):
+        playtests = [entry for entry in raw_playtests.values() if isinstance(entry, dict)]
+    elif isinstance(raw_playtests, list):
+        playtests = [entry for entry in raw_playtests if isinstance(entry, dict)]
+    else:
+        playtests = []
+    visual_reviews = [item for item in (source.get("visual_reviews") or []) if isinstance(item, dict)]
+    return engine_checks, playtests, visual_reviews
+
+
+def _production_reports(storage, pid, run_id, checksum, entries):
+    from ..playtesting import is_controlled_visual
+    from ..tools.playtest import verify_playtest_files
+
+    for entry in entries:
+        if entry.get("run_id") != run_id or entry.get("contract_hash") != checksum:
+            continue
+        try:
+            report = verify_playtest_files(storage, pid, entry)
+        except (KeyError, OSError, TypeError, ValueError):
+            continue
+        if report.get("entry") == "index.html" and not report.get("standalone") and not is_controlled_visual(report):
+            yield report
+
+
+def _playtest_metrics(playtests):
+    from ..playtesting import scenario_key
+
+    coverage = {}
+    assertions = {}
+    for entry in playtests:
+        scenario = dict(entry.get("scenario") or {})
+        device = entry.get("device") or scenario.get("device")
+        if not device or not isinstance(entry.get("ok"), bool):
+            continue
+        if scenario:
+            scenario.pop("name", None)
+        else:
+            scenario["legacy_name"] = entry.get("name")
+        scenario["device"] = device
+        identity = content_revision(scenario_key(scenario).encode())
+        if coverage.get(identity) != "failed":
+            coverage[identity] = "passed" if entry["ok"] else "failed"
+        passed = sum(1 for check in entry.get("checks") or []
+                     if check.get("passed") and check.get("operator") != "unchanged")
+        assertions[identity] = min(passed, assertions.get(identity, passed))
+    return coverage, sum(assertions[key] for key, status in coverage.items() if status == "passed")
+
+
+def evaluate_single_agent_checkpoint(
+    run: dict,
+    storage,
+    pid: str,
+    *,
+    state: dict | None = None,
+    task: dict | None = None,
+    delivery_passed: bool = False,
+) -> dict:
+    """Compute deterministic quality metrics for a single-agent checkpoint at the current revision."""
+    revision = storage.game_revision(pid)
+    contract = run.get("acceptance")
+    checksum = contract_hash(contract) if contract else None
+    engine_checks, all_playtests, visual_reviews = _collect_agent_evidence(state, task)
+
+    latest_checks: dict[str, str] = {}
+    for action, check in engine_checks.items():
+        if isinstance(check, dict) and check.get("revision") == revision and isinstance(check.get("ok"), bool):
+            latest_checks[action] = "passed" if check["ok"] else "failed"
+    actions = engine_actions(contract)
+    if not actions and latest_checks:
+        actions = tuple(sorted(latest_checks))
+    engine = {action: latest_checks.get(action, "unverified") for action in actions}
+
+    baselines = run.get("project_baselines") or []
+    replay = _baseline_coverage(run, baselines, revision)
+
+    playtests = [entry for entry in all_playtests if entry.get("revision") == revision]
+    if run.get("game_production"):
+        playtests = list(_production_reports(storage, pid, run["id"], checksum, playtests))
+    visual_reviews.extend(entry["visual_review"] for entry in playtests if entry.get("visual_review"))
+    routes, playtest_checks_passed = _playtest_metrics(playtests)
+    playtest_ok_count = sum(status == "passed" for status in routes.values())
+    playtest_failed_count = sum(status == "failed" for status in routes.values())
+    open_issues: list[dict] = []
+    for review in visual_reviews:
+        if review.get("revision") == revision:
+            for issue in review.get("issues") or []:
+                if isinstance(issue, dict) and issue.get("status", "open") == "open" and issue.get("kind") != "suggestion":
+                    open_issues.append(issue)
+    open_issues.extend(dict(severity="major", detail="项目回归：" + p) for p in baseline_problems(run, revision))
+    blockers = sum(1 for item in open_issues if item.get("severity") == "blocker")
+    majors = sum(1 for item in open_issues if item.get("severity") == "major")
+    minors = sum(1 for item in open_issues if item.get("severity") == "minor")
+    issue_ids = sorted({issue_identity(item) for item in open_issues if item.get("detail")})
+
+    production = {}
+    if policy := run.get("game_production"):
+        try:
+            from ..game_production import production_results
+            quality = production_results(storage.game_dir(pid), policy, playtests, revision)
+            production = {row["id"]: row["status"] for row in quality}
+        except (OSError, ValueError):
+            pass
+
+    criteria: dict[str, str] = {}
+    for criterion in (contract or {}).get("criteria", []):
+        if not criterion.get("required", True):
+            continue
+        method = criterion.get("method", "")
+        if method.startswith("engine_"):
+            action = method.removeprefix("engine_")
+            criteria[criterion["id"]] = latest_checks.get(action, "unverified")
+        elif method == "playtest":
+            if playtest_failed_count > 0:
+                criteria[criterion["id"]] = "failed"
+            elif playtest_ok_count > 0:
+                criteria[criterion["id"]] = "passed"
+            else:
+                criteria[criterion["id"]] = "unverified"
+        elif method == "visual_review":
+            has_rev = any(r.get("revision") == revision for r in visual_reviews)
+            if not has_rev:
+                criteria[criterion["id"]] = "unverified"
+            elif blockers or majors:
+                criteria[criterion["id"]] = "failed"
+            else:
+                criteria[criterion["id"]] = "passed"
+        else:
+            criteria[criterion["id"]] = "passed" if delivery_passed else "unverified"
+
+    steering_count = len(run.get("steering") or [])
+    scope = json.dumps(
+        {
+            "mode": "agent",
+            "contract_hash": checksum,
+            "steering_count": steering_count,
+            "engine": sorted(engine),
+            "baselines": sorted((baseline["id"], baseline["revision"]) for baseline in baselines),
+            "criteria": sorted(criteria),
+        },
+        sort_keys=True,
+    )
+    coverage = dict(
+        scope_hash=content_revision(scope.encode("utf-8")),
+        contract_hash=checksum,
+        engine=engine,
+        baselines=replay,
+        criteria=criteria,
+        playtests=routes, production=production,
+    )
+    engine_failed = any(status == "failed" for status in engine.values())
+    engine_passed_count = sum(1 for status in engine.values() if status == "passed")
+    engine_has_pass = engine_passed_count > 0
+    engine_ok = (not engine_failed) and (all(status == "passed" for status in engine.values()) if engine else True)
+    evaluated = bool(delivery_passed or engine_has_pass or engine_failed or playtests)
+    return {
+        "revision": revision,
+        "evaluated": evaluated,
+        "coverage": coverage,
+        "delivery_passed": bool(delivery_passed),
+        "engine_ok": engine_ok,
+        "engine_passed_count": engine_passed_count,
+        "baselines_ok": all(status == "passed" for status in replay.values()),
+        "baseline_passed_count": sum(status == "passed" for status in replay.values()),
+        "blocker_count": blockers,
+        "major_count": majors,
+        "minor_count": minors,
+        "production_passed": sum(status == "passed" for status in production.values()),
+        "visual_rubric_score": _visual_score(playtests),
+        "art_profile": art_profile(playtests) if (run.get("game_production") or {}).get("playtest_polish") else {},
+        "acceptance_passed": sum(status == "passed" for status in criteria.values()),
+        "playtest_ok_count": playtest_ok_count,
+        "playtest_failed_count": playtest_failed_count,
+        "playtest_checks_passed": playtest_checks_passed,
+        "issue_ids": issue_ids,
+    }
+
+
+def classify_agent_transition(champion: dict | None, candidate: dict) -> dict:
+    """Compare a single-agent candidate checkpoint against the retained champion."""
+    if not candidate.get("evaluated"):
+        return dict(promoted=False, regressed=False, critical_regression=False, reasons=["缺少当前版本验证证据"])
+
+    coverage = candidate["coverage"]
+    engine_failed = [k for k, v in coverage["engine"].items() if v == "failed"]
+    baseline_failed = [k for k, v in coverage["baselines"].items() if v == "failed"]
+
+    if not champion or not _same_requirements(champion, candidate):
+        has_positive_signal = bool(
+            candidate.get("delivery_passed")
+            or candidate.get("engine_passed_count", 0) > 0
+            or candidate.get("playtest_ok_count", 0) > 0
+        )
+        can_promote = bool(
+            candidate.get("delivery_passed")
+            or (
+                has_positive_signal
+                and not engine_failed
+                and not baseline_failed
+                and candidate.get("playtest_failed_count", 0) == 0
+                and candidate.get("blocker_count", 0) == 0
+            )
+        )
+        reasons = []
+        if engine_failed:
+            reasons.append(f"引擎检查未通过（{'、'.join(engine_failed)}）")
+        if candidate.get("playtest_failed_count", 0) > 0:
+            reasons.append(f"存在 {candidate['playtest_failed_count']} 项失败试玩")
+        return dict(promoted=can_promote, regressed=False, critical_regression=False, reasons=reasons)
+
+    # Additional verification on the same revision updates champion metrics without triggering a rollback.
+    if candidate.get("revision") == champion.get("revision"):
+        before, after = rank_tuple(champion), rank_tuple(candidate)
+        refreshed = before == after and candidate.get("art_profile") != champion.get("art_profile")
+        promoted = (
+            not engine_failed
+            and not baseline_failed
+            and candidate.get("playtest_failed_count", 0) == 0
+            and candidate.get("blocker_count", 0) <= champion.get("blocker_count", 0)
+            and (after > before or refreshed)
+        )
+        return dict(promoted=promoted, regressed=False, critical_regression=False, reasons=[])
+
+    floor_reasons: list[str] = []
+    for key, label in (("engine", "引擎检查退化"), ("baselines", "项目回归基线退化")):
+        previous = champion["coverage"][key]
+        failures = [
+            identity for identity, status in coverage[key].items()
+            if status == "failed" and previous.get(identity) == "passed"
+        ]
+        if failures:
+            floor_reasons.append(f"{label}（{'、'.join(failures)}）")
+    if candidate.get("blocker_count", 0) > champion.get("blocker_count", 0):
+        floor_reasons.append(
+            f"blocker 问题从 {champion.get('blocker_count', 0)} 个增至 {candidate.get('blocker_count', 0)} 个"
+        )
+    previous_routes = champion["coverage"].get("playtests", {})
+    regressed_routes = sum(
+        status == "failed" and previous_routes.get(identity) == "passed"
+        for identity, status in coverage.get("playtests", {}).items()
+    )
+    if regressed_routes:
+        floor_reasons.append(f"已有通过的试玩退化，{regressed_routes} 项同设备同路线复测失败")
+    if champion.get("delivery_passed") and not candidate.get("delivery_passed") and (engine_failed or baseline_failed or regressed_routes):
+        floor_reasons.append("已达标交付版本出现功能退化")
+
+    floor_regressed = bool(floor_reasons)
+    champ_rank = rank_tuple(champion)
+    cand_rank = rank_tuple(candidate)
+    art = _art_tiebreak(champion, candidate) if not floor_regressed else None
+    promoted = (
+        not floor_regressed
+        and not engine_failed
+        and not baseline_failed
+        and candidate.get("playtest_failed_count", 0) == 0
+        and (
+            candidate.get("delivery_passed")
+            or candidate.get("engine_passed_count", 0) > 0
+            or candidate.get("playtest_ok_count", 0) > 0
+        )
+        and (cand_rank > champ_rank or (art or {}).get("status") == "preferred")
+    )
+    regressed = floor_regressed or cand_rank < champ_rank
+    return {
+        "promoted": promoted,
+        "regressed": regressed,
+        "critical_regression": floor_regressed,
+        "reasons": [*floor_reasons, *([art["reason"]] if art else [])],
+        "art_comparison": art,
+    }
+
+
+def _snapshot_agent_evidence(revision: str, state: dict | None, task: dict | None) -> dict:
+    """Capture verified evidence bound to `revision` so restoring a champion keeps its valid receipts."""
+    engine_checks, all_playtests, visual_reviews = _collect_agent_evidence(state, task)
+    checks = {
+        action: json.loads(json.dumps(check))
+        for action, check in engine_checks.items()
+        if isinstance(check, dict) and check.get("revision") == revision
+    }
+    playtests = [
+        json.loads(json.dumps(entry))
+        for entry in all_playtests
+        if entry.get("revision") == revision
+    ]
+    reviews = [
+        json.loads(json.dumps(review))
+        for review in visual_reviews
+        if review.get("revision") == revision
+    ]
+    return {"revision": revision, "engine_checks": checks, "playtests": playtests, "visual_reviews": reviews}
+
+
+def record_agent_champion_checkpoint(
+    run: dict,
+    storage,
+    pid: str,
+    *,
+    label: str,
+    round_no: int,
+    state: dict | None = None,
+    task: dict | None = None,
+    delivery_passed: bool = False,
+) -> dict:
+    """Evaluate current single-agent state, snapshot if promoted, and update `run['champion']`."""
+    metrics = evaluate_single_agent_checkpoint(
+        run, storage, pid, state=state, task=task, delivery_passed=delivery_passed
+    )
+    champion_state = run.get("champion") or {
+        "best_id": None,
+        "best_round": None,
+        "best_revision": None,
+        "best_qa_id": None,
+        "best_playtest_id": None,
+        "best_metrics": None,
+        "best_agent_evidence": None,
+        "stale_checkpoints": 0,
+        "restores": [],
+        "negative_priors": [],
+        "checkpoints": [],
+        "stopped_reason": "",
+        "stop_vetoes": [],
+    }
+    run["champion"] = champion_state
+    champion = champion_state.get("best_metrics")
+    if champion and not _same_requirements(champion, metrics):
+        champion_state.update(
+            best_id=None, best_round=None, best_revision=None, best_qa_id=None,
+            best_playtest_id=None, best_metrics=None, best_agent_evidence=None,
+        )
+        champion_state.pop("pending_restored_verdict", None)
+        champion = None
+
+    transition = classify_agent_transition(champion, metrics)
+    if transition["promoted"] and transition.get("art_comparison"):
+        previous = (champion_state.get("best_agent_evidence") or {}).get("playtests", [])
+        _, entries, _ = _collect_agent_evidence(state, task)
+        current = [entry for entry in entries if entry.get("revision") == metrics["revision"]]
+        checksum = metrics["coverage"]["contract_hash"]
+        reports = [list(_production_reports(storage, pid, run["id"], checksum, group)) for group in (previous, current)]
+        reason = None
+        for group, expected in zip(reports, (champion, metrics)):
+            if art_profile(group) != expected["art_profile"] or _playtest_metrics(group)[0] != expected["coverage"]["playtests"]:
+                reason = "检查点的报告或原帧无法复核，不以美术打破平局。"
+                break
+        if reason := reason or region_objection(storage, pid, *reports):
+            transition.update(promoted=False, reasons=[reason], art_comparison=dict(status="unverified", reason=reason))
+    checkpoint_id = f"cp_{len(champion_state['checkpoints']):02d}_r{round_no}"
+    refresh = transition["promoted"] and metrics["revision"] == champion_state["best_revision"]
+    if transition["promoted"]:
+        if not refresh:
+            capture_checkpoint_snapshot(storage, pid, run["id"], checkpoint_id, expected_revision=metrics["revision"])
+            champion_state.update(best_id=checkpoint_id, best_round=round_no, best_revision=metrics["revision"])
+        elif storage.game_revision(pid) != metrics["revision"]:
+            raise FileConflictError("工程已改变，请重新验收后刷新检查点")
+        champion_state.update(
+            best_metrics=metrics,
+            best_agent_evidence=_snapshot_agent_evidence(metrics["revision"], state, task),
+        )
+
+    entry = {
+        "id": checkpoint_id,
+        "round": round_no,
+        "label": label,
+        "revision": metrics["revision"],
+        "metrics": metrics,
+        "promoted": transition["promoted"] and not refresh,
+        "evidence_refreshed": refresh,
+        "regressed": transition["regressed"],
+        "critical_regression": transition["critical_regression"],
+        "reasons": transition["reasons"],
+        "champion_after": champion_state["best_id"],
+        "art_comparison": transition.get("art_comparison"),
+        "at": now(),
+    }
+    champion_state["checkpoints"].append(entry)
+    entry["stale_checkpoints"] = 0
+    return entry

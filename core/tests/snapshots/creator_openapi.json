@@ -137,6 +137,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/DslChangeIn"
+                },
+                {
+                  "$ref": "#/components/schemas/TuningChange"
                 }
               ]
             },
@@ -168,6 +171,27 @@
           "changes"
         ],
         "title": "ApplyIn",
+        "type": "object"
+      },
+      "ApplyShield": {
+        "properties": {
+          "asset_id": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "asset_id"
+        ],
+        "title": "ApplyShield",
         "type": "object"
       },
       "ApproveIn": {
@@ -404,6 +428,42 @@
           "ref"
         ],
         "title": "AttachmentIn",
+        "type": "object"
+      },
+      "AudioCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "core_step_index": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "主路线中有玩法断言的核心输入，从 0 开始",
+            "title": "Core Step Index"
+          },
+          "mute_selector": {
+            "default": "[data-rj-mute], :root:not(:has([data-rj-mute])) #mute",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Mute Selector",
+            "type": "string"
+          },
+          "rearm_steps": {
+            "description": "静音动作后，用正常输入回到可再次执行同一动作的局面，如滑回西岸",
+            "items": {
+              "$ref": "#/components/schemas/PlayStep"
+            },
+            "maxItems": 40,
+            "title": "Rearm Steps",
+            "type": "array"
+          }
+        },
+        "title": "AudioCheck",
         "type": "object"
       },
       "AvatarMeta": {
@@ -838,6 +898,9 @@
               },
               {
                 "$ref": "#/components/schemas/DslBindingQuery"
+              },
+              {
+                "$ref": "#/components/schemas/TuningBindingQuery"
               }
             ],
             "title": "Binding"
@@ -868,6 +931,9 @@
               },
               {
                 "$ref": "#/components/schemas/DslBinding"
+              },
+              {
+                "$ref": "#/components/schemas/TuningBinding"
               }
             ],
             "title": "Binding"
@@ -889,6 +955,169 @@
           "value"
         ],
         "title": "BindingResult",
+        "type": "object"
+      },
+      "BlockoutScene": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "default": "",
+            "maxLength": 60,
+            "title": "Name",
+            "type": "string"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/BlockoutSlot"
+            },
+            "maxItems": 120,
+            "title": "Slots",
+            "type": "array"
+          },
+          "version": {
+            "const": 1,
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "title": "BlockoutScene",
+        "type": "object"
+      },
+      "BlockoutSlot": {
+        "additionalProperties": false,
+        "description": "白膜场景里的一个灰盒：带语义标签的世界包围盒（米，Y 轴向上）。",
+        "properties": {
+          "anchor": {
+            "default": "floor",
+            "enum": [
+              "floor",
+              "wall",
+              "ceiling",
+              "free"
+            ],
+            "title": "Anchor",
+            "type": "string"
+          },
+          "bbox": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              }
+            ],
+            "title": "Bbox",
+            "type": "array"
+          },
+          "check_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9_]{0,39}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Id"
+          },
+          "fittedAssetId": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{1,120}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fittedassetid"
+          },
+          "id": {
+            "pattern": "^[A-Za-z0-9_-]{1,48}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "replacedWith": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9-]{1,48}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacedwith"
+          },
+          "role": {
+            "default": "scenery",
+            "enum": [
+              "scenery",
+              "player",
+              "goal",
+              "hazard",
+              "interactive"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "rotationY": {
+            "default": 0,
+            "maximum": 7.0,
+            "minimum": -7.0,
+            "title": "Rotationy",
+            "type": "number"
+          },
+          "tag": {
+            "default": "",
+            "maxLength": 40,
+            "title": "Tag",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "bbox"
+        ],
+        "title": "BlockoutSlot",
         "type": "object"
       },
       "BuildIn": {
@@ -1221,6 +1450,36 @@
         "title": "CanvasEntityMap",
         "type": "object"
       },
+      "CanvasPlaytestIn": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "default": "replay",
+            "enum": [
+              "replay",
+              "rules"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "game_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Game Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "game_revision"
+        ],
+        "title": "CanvasPlaytestIn",
+        "type": "object"
+      },
       "CanvasPreset": {
         "additionalProperties": false,
         "description": "插件提供的画布节点模板；只声明能力与默认数据，不执行插件代码。",
@@ -1489,9 +1748,13 @@
                 "$ref": "#/components/schemas/DslBinding"
               },
               {
+                "$ref": "#/components/schemas/TuningBinding"
+              },
+              {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Binding"
           },
           "error": {
             "anyOf": [
@@ -2041,6 +2304,50 @@
         "title": "ComposeEffectIn",
         "type": "object"
       },
+      "ComputerUseCatalog": {
+        "properties": {
+          "blender_enabled": {
+            "title": "Blender Enabled",
+            "type": "boolean"
+          },
+          "servers": {
+            "items": {
+              "$ref": "#/components/schemas/ComputerUseServer"
+            },
+            "title": "Servers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "servers",
+          "blender_enabled"
+        ],
+        "title": "ComputerUseCatalog",
+        "type": "object"
+      },
+      "ComputerUseServer": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description"
+        ],
+        "title": "ComputerUseServer",
+        "type": "object"
+      },
       "ConsoleIn": {
         "properties": {
           "level": {
@@ -2505,7 +2812,7 @@
                 "items": {
                   "type": "string"
                 },
-                "maxItems": 12,
+                "maxItems": 17,
                 "type": "array"
               },
               {
@@ -2594,7 +2901,7 @@
                 "items": {
                   "type": "string"
                 },
-                "maxItems": 186,
+                "maxItems": 218,
                 "type": "array"
               },
               {
@@ -2681,10 +2988,54 @@
             "title": "Description",
             "type": "string"
           },
+          "expect": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlayAssertion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "仅 playtest 可选；固定各设备 play_game 的 expect，criterion_id 取本项 id"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "asset_refs_valid 的资源路径字段，如 slots.*.path，* 展开非空数组或对象；资源相对工程根目录",
+            "title": "Field"
+          },
           "id": {
             "pattern": "^[a-z][a-z0-9_]{0,39}$",
             "title": "Id",
             "type": "string"
+          },
+          "keys": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 24,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "json_keys 必需的顶层键",
+            "title": "Keys"
           },
           "method": {
             "enum": [
@@ -2694,10 +3045,27 @@
               "playtest",
               "visual_review",
               "source_review",
-              "human_review"
+              "human_review",
+              "json_valid",
+              "json_keys",
+              "asset_refs_valid"
             ],
             "title": "Method",
             "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "maxLength": 240,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "三种 JSON 文件检查的工程相对路径，用 / 分隔",
+            "title": "Path"
           },
           "procedure": {
             "description": "具体检查步骤和可观察的预期结果",
@@ -2834,6 +3202,46 @@
           "prompt"
         ],
         "title": "DesignPackageIn",
+        "type": "object"
+      },
+      "DeviceReview": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Device",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "preview_id": {
+            "pattern": "^preview-[a-f0-9]{32}$",
+            "title": "Preview Id",
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Revision",
+            "type": "string"
+          },
+          "steps": {
+            "maxLength": 1200,
+            "minLength": 2,
+            "title": "Steps",
+            "type": "string"
+          }
+        },
+        "required": [
+          "preview_id",
+          "revision",
+          "device",
+          "steps",
+          "passed"
+        ],
+        "title": "DeviceReview",
         "type": "object"
       },
       "DistillInput": {
@@ -4140,7 +4548,7 @@
           },
           "path": {
             "default": "phase",
-            "description": "state 的点分隔字段，如 phase、player.x；text 忽略此字段",
+            "description": "state 的点分隔字段，或 event 的已确认事件名；text 忽略此字段",
             "maxLength": 120,
             "title": "Path",
             "type": "string"
@@ -4149,7 +4557,8 @@
             "default": "state",
             "enum": [
               "state",
-              "text"
+              "text",
+              "event"
             ],
             "title": "Source",
             "type": "string"
@@ -5146,6 +5555,18 @@
             "title": "Bbox",
             "type": "array"
           },
+          "check_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9_]{0,39}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Id"
+          },
           "id": {
             "pattern": "^[A-Za-z0-9_-]{1,48}$",
             "title": "Id",
@@ -5514,6 +5935,81 @@
         "title": "GameContract",
         "type": "object"
       },
+      "GameHealthReport": {
+        "properties": {
+          "checked_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked Revision"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/HealthCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "current_revision": {
+            "title": "Current Revision",
+            "type": "string"
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goal"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "state": {
+            "enum": [
+              "unverified",
+              "checking",
+              "passed",
+              "failed",
+              "incomplete",
+              "stale"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "current_revision",
+          "checked_revision",
+          "run_id",
+          "state",
+          "reason",
+          "goal",
+          "checks"
+        ],
+        "title": "GameHealthReport",
+        "type": "object"
+      },
       "GenerateIn": {
         "additionalProperties": false,
         "properties": {
@@ -5630,6 +6126,51 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HealthCheck": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "failed",
+              "unverified",
+              "stale",
+              "not_applicable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status",
+          "source",
+          "detail",
+          "next_step"
+        ],
+        "title": "HealthCheck",
         "type": "object"
       },
       "HealthStatus": {
@@ -5934,6 +6475,22 @@
         "title": "KnowledgeRestore",
         "type": "object"
       },
+      "LivePermissionDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "option": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Option",
+            "type": "string"
+          }
+        },
+        "required": [
+          "option"
+        ],
+        "title": "LivePermissionDecision",
+        "type": "object"
+      },
       "LocalModelIn": {
         "additionalProperties": false,
         "properties": {
@@ -6160,6 +6717,28 @@
               }
             ],
             "title": "Restore Revision"
+          },
+          "rule_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuleChangeIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rule_key": {
+            "anyOf": [
+              {
+                "maxLength": 48,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Key"
           },
           "state": {
             "anyOf": [
@@ -6780,7 +7359,11 @@
               "effect",
               "blockout",
               "component",
-              "page"
+              "page",
+              "audio",
+              "playtest",
+              "input",
+              "animation"
             ],
             "title": "Type",
             "type": "string"
@@ -7335,6 +7918,16 @@
             "title": "Effect Id",
             "type": "string"
           },
+          "feedback": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShieldFeedback"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "format": {
             "const": "pixelfx-spritesheet",
             "default": "pixelfx-spritesheet",
@@ -7497,6 +8090,16 @@
             ],
             "title": "Model Policy"
           },
+          "previous": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BlockoutScene"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "prompt": {
             "maxLength": 2000,
             "minLength": 1,
@@ -7510,9 +8113,91 @@
         "title": "PlanIn",
         "type": "object"
       },
+      "PlayAssertion": {
+        "additionalProperties": false,
+        "properties": {
+          "area": {
+            "enum": [
+              "start",
+              "controls",
+              "progress",
+              "ending",
+              "restart",
+              "layout",
+              "feedback"
+            ],
+            "title": "Area",
+            "type": "string"
+          },
+          "operator": {
+            "default": "equals",
+            "enum": [
+              "equals",
+              "not_equals",
+              "greater_than",
+              "less_than",
+              "contains",
+              "changed",
+              "unchanged"
+            ],
+            "title": "Operator",
+            "type": "string"
+          },
+          "path": {
+            "default": "phase",
+            "description": "state 的点分隔字段，或 event 的已确认事件名；text 忽略此字段",
+            "maxLength": 120,
+            "title": "Path",
+            "type": "string"
+          },
+          "source": {
+            "default": "state",
+            "enum": [
+              "state",
+              "text",
+              "event"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "area"
+        ],
+        "title": "PlayAssertion",
+        "type": "object"
+      },
       "PlayScenario": {
         "additionalProperties": false,
         "properties": {
+          "audio_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AudioCheck"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "在独立页面复测音乐与事件音的统一静音和恢复"
+          },
           "device": {
             "default": "desktop",
             "enum": [
@@ -7706,6 +8391,16 @@
                 "type": "null"
               }
             ]
+          },
+          "framing": {
+            "description": "仅 capture=true：检查此刻需要入镜的目标 ID。读取 __ruojingFraming(id) 投影点，仅供对照截图，不判遮挡或玩法成败",
+            "items": {
+              "pattern": "^[\\w.:-]{1,64}$",
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Framing",
+            "type": "array"
           },
           "hold": {
             "description": "key/click/wait 期间同时按住的键，键名同 key；先按下约 0.1 秒再执行本步，结束后松开。用于边移动边闪避、按住格挡时移动、Shift 冲刺",
@@ -8414,6 +9109,11 @@
               }
             ],
             "title": "Known Revision"
+          },
+          "parameters_only": {
+            "default": false,
+            "title": "Parameters Only",
+            "type": "boolean"
           }
         },
         "title": "ProductionIn",
@@ -9262,6 +9962,34 @@
         "title": "RecordedBaselineIn",
         "type": "object"
       },
+      "RecordedDeviceReview": {
+        "properties": {
+          "device": {
+            "title": "Device",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "steps": {
+            "title": "Steps",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "steps",
+          "passed",
+          "recorded_at"
+        ],
+        "title": "RecordedDeviceReview",
+        "type": "object"
+      },
       "RecordedEvent": {
         "additionalProperties": false,
         "properties": {
@@ -9540,7 +10268,11 @@
               "effect",
               "blockout",
               "component",
-              "page"
+              "page",
+              "audio",
+              "playtest",
+              "input",
+              "animation"
             ],
             "title": "Type",
             "type": "string"
@@ -9760,6 +10492,27 @@
         "title": "RepairIn",
         "type": "object"
       },
+      "RepairSlot": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "report_id": {
+            "pattern": "^slot_[a-f0-9]{12}$",
+            "title": "Report Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "report_id",
+          "expected_revision"
+        ],
+        "title": "RepairSlot",
+        "type": "object"
+      },
       "ResolveInput": {
         "additionalProperties": false,
         "properties": {
@@ -9931,6 +10684,56 @@
           "y"
         ],
         "title": "RoutePoint",
+        "type": "object"
+      },
+      "RuleChangeIn": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "replace",
+              "withdraw",
+              "ignore"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "proposal_id": {
+            "pattern": "^chg_[a-f0-9]{24}$",
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "replacement": {
+            "anyOf": [
+              {
+                "maxLength": 1200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacement"
+          },
+          "source_quote": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Quote"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "action"
+        ],
+        "title": "RuleChangeIn",
         "type": "object"
       },
       "RuleRoute": {
@@ -10197,7 +11000,7 @@
                 "items": {
                   "type": "string"
                 },
-                "maxItems": 12,
+                "maxItems": 17,
                 "minItems": 1,
                 "type": "array"
               },
@@ -10395,7 +11198,7 @@
                 "items": {
                   "type": "string"
                 },
-                "maxItems": 186,
+                "maxItems": 218,
                 "type": "array"
               },
               {
@@ -10527,6 +11330,32 @@
           "run_budget"
         ],
         "title": "RuntimeContract",
+        "type": "object"
+      },
+      "RuntimeExportIn": {
+        "additionalProperties": false,
+        "properties": {
+          "existing_only": {
+            "default": false,
+            "title": "Existing Only",
+            "type": "boolean"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "game_id": {
+            "pattern": "^[A-Za-z0-9_-]{1,48}$",
+            "title": "Game Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "game_id",
+          "expected_revision"
+        ],
+        "title": "RuntimeExportIn",
         "type": "object"
       },
       "SaleStatus": {
@@ -10739,6 +11568,63 @@
         "title": "Selection",
         "type": "object"
       },
+      "ShieldFeedback": {
+        "additionalProperties": false,
+        "properties": {
+          "attachment": {
+            "enum": [
+              "Chest",
+              "ShieldHand"
+            ],
+            "title": "Attachment",
+            "type": "string"
+          },
+          "camera_shake": {
+            "maximum": 0.25,
+            "minimum": 0.0,
+            "title": "Camera Shake",
+            "type": "number"
+          },
+          "event": {
+            "enum": [
+              "shield_hit",
+              "wave_blocked"
+            ],
+            "title": "Event",
+            "type": "string"
+          },
+          "sound": {
+            "enum": [
+              "crystal",
+              "metal",
+              "silent"
+            ],
+            "title": "Sound",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
+          },
+          "volume_db": {
+            "maximum": 0.0,
+            "minimum": -40.0,
+            "title": "Volume Db",
+            "type": "number"
+          }
+        },
+        "required": [
+          "event",
+          "attachment",
+          "sound",
+          "volume_db",
+          "camera_shake"
+        ],
+        "title": "ShieldFeedback",
+        "type": "object"
+      },
       "SkillCapability": {
         "additionalProperties": false,
         "description": "Skill 声明融合的外部 API 能力；支持内置能力与 mcp:服务(/工具)，不保存厂商密钥或私密地址。",
@@ -10873,7 +11759,7 @@
             "items": {
               "type": "string"
             },
-            "maxItems": 5,
+            "maxItems": 9,
             "title": "Engines",
             "type": "array"
           },
@@ -11480,6 +12366,16 @@
             "title": "Attachment Refs",
             "type": "array"
           },
+          "memory_scope": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "run",
+              "project"
+            ],
+            "title": "Memory Scope",
+            "type": "string"
+          },
           "request_id": {
             "maxLength": 80,
             "minLength": 1,
@@ -11526,6 +12422,22 @@
       "SteeringUpdateIn": {
         "additionalProperties": false,
         "properties": {
+          "memory_scope": {
+            "anyOf": [
+              {
+                "enum": [
+                  "auto",
+                  "run",
+                  "project"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Scope"
+          },
           "text": {
             "maxLength": 4000,
             "minLength": 1,
@@ -11639,13 +12551,25 @@
             ],
             "title": "Expected Canvas Revision"
           },
+          "expected_game_revision": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Game Revision"
+          },
           "expert_roles": {
             "anyOf": [
               {
                 "items": {
                   "type": "string"
                 },
-                "maxItems": 12,
+                "maxItems": 17,
                 "minItems": 1,
                 "type": "array"
               },
@@ -11857,7 +12781,7 @@
                 "items": {
                   "type": "string"
                 },
-                "maxItems": 186,
+                "maxItems": 218,
                 "type": "array"
               },
               {
@@ -12035,6 +12959,14 @@
             },
             "maxItems": 100,
             "title": "Skill Ids",
+            "type": "array"
+          },
+          "skill_presets": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Skill Presets",
             "type": "array"
           }
         },
@@ -12414,6 +13346,146 @@
           "evidence_id"
         ],
         "title": "TrailerIn",
+        "type": "object"
+      },
+      "TrySlot": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id"
+          },
+          "capture": {
+            "default": false,
+            "title": "Capture",
+            "type": "boolean"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "record": {
+            "default": false,
+            "title": "Record",
+            "type": "boolean"
+          },
+          "slot": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slot"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "TrySlot",
+        "type": "object"
+      },
+      "TuningBinding": {
+        "additionalProperties": false,
+        "properties": {
+          "expected": {
+            "title": "Expected",
+            "type": "number"
+          },
+          "file": {
+            "const": "tuning.json",
+            "title": "File",
+            "type": "string"
+          },
+          "parameter": {
+            "pattern": "^[a-z][a-z0-9_]{0,39}$",
+            "title": "Parameter",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "parameter",
+          "expected"
+        ],
+        "title": "TuningBinding",
+        "type": "object"
+      },
+      "TuningBindingQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "const": "tuning.json",
+            "title": "File",
+            "type": "string"
+          },
+          "parameter": {
+            "pattern": "^[a-z][a-z0-9_]{0,39}$",
+            "title": "Parameter",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "parameter"
+        ],
+        "title": "TuningBindingQuery",
+        "type": "object"
+      },
+      "TuningChange": {
+        "additionalProperties": false,
+        "properties": {
+          "expected": {
+            "title": "Expected",
+            "type": "number"
+          },
+          "file": {
+            "const": "tuning.json",
+            "title": "File",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[A-Za-z0-9_.-]{1,100}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "number",
+            "title": "Kind",
+            "type": "string"
+          },
+          "parameter": {
+            "pattern": "^[a-z][a-z0-9_]{0,39}$",
+            "title": "Parameter",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "file",
+          "parameter",
+          "expected",
+          "id",
+          "kind",
+          "value"
+        ],
+        "title": "TuningChange",
         "type": "object"
       },
       "TuningRevision": {
@@ -13225,6 +14297,11 @@
             "title": "Max Output Tokens",
             "type": "integer"
           },
+          "media_enabled": {
+            "default": false,
+            "title": "Media Enabled",
+            "type": "boolean"
+          },
           "model": {
             "maxLength": 200,
             "minLength": 1,
@@ -13354,6 +14431,40 @@
         "title": "WebCoverage",
         "type": "object"
       },
+      "WechatPreview": {
+        "properties": {
+          "preview_id": {
+            "title": "Preview Id",
+            "type": "string"
+          },
+          "qr_url": {
+            "title": "Qr Url",
+            "type": "string"
+          },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordedDeviceReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "preview_id",
+          "revision",
+          "qr_url",
+          "review"
+        ],
+        "title": "WechatPreview",
+        "type": "object"
+      },
       "WorkspaceSkillInput": {
         "additionalProperties": false,
         "properties": {
@@ -13389,7 +14500,7 @@
             "items": {
               "type": "string"
             },
-            "maxItems": 5,
+            "maxItems": 9,
             "title": "Engines",
             "type": "array"
           },
@@ -13836,6 +14947,69 @@
                 "schema": {
                   "$ref": "#/components/schemas/ResourceGrant"
                 }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/assets": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "image",
+                    "model",
+                    "video",
+                    "audio",
+                    "file"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -15698,6 +16872,143 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/extensions/catalog": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/extensions/catalog/{slug}/install": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "skill",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Skill"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Expected Version"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/extensions/catalog/{slug}/mcp/{key}": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/extensions/computer-use": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputerUseCatalog"
+                }
               }
             }
           }
@@ -17740,6 +19051,22 @@
               "title": "Pid",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "team_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Team Id"
+            }
           }
         ],
         "requestBody": {
@@ -18512,6 +19839,100 @@
         }
       }
     },
+    "/api/projects/{pid}/canvas/playtests/{node_id}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,48}$",
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,48}$",
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CanvasPlaytestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{pid}/canvas/production": {
       "post": {
         "parameters": [
@@ -18584,6 +20005,49 @@
               }
             }
           }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/canvas/runtime/export": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuntimeExportIn"
+              }
+            }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -21204,6 +22668,41 @@
         }
       }
     },
+    "/api/projects/{pid}/game-health": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameHealthReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{pid}/game-tuning": {
       "get": {
         "parameters": [
@@ -21296,6 +22795,197 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/TuningRevision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/godot-feedback": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyShield"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/godot-slots": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrySlot"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/godot-slots/repair": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepairSlot"
               }
             }
           },
@@ -23690,6 +25380,94 @@
         }
       }
     },
+    "/api/projects/{pid}/wechat-preview": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/WechatPreview"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Wechat Preview Api Projects  Pid  Wechat Preview Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/wechat-preview/review": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceReview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WechatPreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{pid}/workspace": {
       "get": {
         "parameters": [
@@ -24826,6 +26604,58 @@
         }
       }
     },
+    "/api/runs/{rid}/permissions/{identity}": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "title": "Rid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "identity",
+            "required": true,
+            "schema": {
+              "title": "Identity",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LivePermissionDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/runs/{rid}/plan": {
       "post": {
         "parameters": [
@@ -25884,6 +27714,22 @@
               ],
               "title": "Project Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "team_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Team Id"
+            }
           }
         ],
         "responses": {
@@ -25948,6 +27794,39 @@
         },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/skills/presets": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "engine",
+            "required": true,
+            "schema": {
+              "title": "Engine",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
             "content": {
               "application/json": {
                 "schema": {}

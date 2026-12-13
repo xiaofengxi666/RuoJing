@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "parameters": [
+    {"id":"main_base","name":"主河初始容量","value":2,"min":1,"max":5,"step":1},
+    {"id":"upgrade_gain","name":"升级增量","value":2,"min":1,"max":5,"step":1},
+    {"id":"branch_gain","name":"支塔容量","value":2,"min":1,"max":5,"step":1},
+    {"id":"integrity","name":"初始桥身","value":7,"min":1,"max":12,"step":1}
+  ]
+}

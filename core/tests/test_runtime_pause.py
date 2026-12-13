@@ -359,6 +359,82 @@ def test_provider_pause_survives_restart_and_resumes_without_rewriting(services,
     asyncio.run(main())
 
 
+def test_guarded_stream_resume_checks_the_locked_journal_and_ledger(services, monkeypatch):
+    from ruojing.runtime.rollout import SessionJournal
+
+    def disconnect(messages, tools):
+        raise LLMError("truncated tool generation", code="incomplete_stream")
+
+    async def main():
+        svc = services(disconnect)
+        pid = svc.storage.create_project("stream checkpoint", "web", "2d")["id"]
+        team = Team(svc)
+        run = team.start(pid, "检查当前游戏", mode="agent", max_run_tokens=400000, game_wiki_enabled=False)
+        rid = run["id"]
+        await team.active[rid]
+        assert run["pause_reason"] == "model_connection" and run["token_budget"]["unknown_requests"] == 1
+        failed = run["session_model_calls"]["task:task"][-1]
+        assert failed["unreported_output_reserve"] == svc.model.requests[0]["max_tokens"]
+        identity = failed["request_id"]
+        for options in (dict(stream_request_id="stale"), dict(stream_request_id=identity, max_run_tokens=500000),
+                        dict(stream_request_id=identity, resolutions=[dict(decision="retry")])):
+            with pytest.raises(RecoveryRequired):
+                team.resume(rid, **options)
+        with monkeypatch.context() as changed:
+            changed.setattr(SessionJournal, "pending", lambda *_: [dict(resumable=True, tool="external")])
+            with pytest.raises(RecoveryRequired):
+                team.resume(rid, stream_request_id=identity)
+        with monkeypatch.context() as changed:
+            get = svc.settings.get
+            changed.setattr(svc.settings, "get", lambda key, *args: True if key == "llm.managed_cloud" else get(key, *args))
+            with pytest.raises(RecoveryRequired):
+                team.resume(rid, stream_request_id=identity)
+        with monkeypatch.context() as changed:
+            latest = SessionJournal.latest
+
+            def tool_checkpoint(journal, kind):
+                stored = latest(journal, kind)
+                return {**stored, "execution": {**stored["execution"], "phase": "tools"}} if kind == "checkpoint" else stored
+
+            changed.setattr(SessionJournal, "latest", tool_checkpoint)
+            with pytest.raises(RecoveryRequired):
+                team.resume(rid, stream_request_id=identity)
+        assert not team.active and len(svc.model.requests) == 1
+        resumed = team.resume(rid, stream_request_id=identity)
+        await team.active[rid]
+        assert resumed["resume_count"] == 1 and resumed["token_budget"]["unknown_requests"] == 2
+        assert resumed["token_budget"]["used"] > run["token_budget"]["used"]
+        second = resumed["session_model_calls"]["task:task"][-1]["request_id"]
+        assert second != identity
+        with pytest.raises(RecoveryRequired):
+            team.resume(rid, stream_request_id=second)
+        assert not team.active and len(svc.model.requests) == 2
+
+    asyncio.run(main())
+
+
+def test_stream_failure_cannot_replenish_the_task_output_limit(services):
+    def disconnect(messages, tools):
+        raise LLMError("missing finish", code="incomplete_stream")
+
+    async def main():
+        svc = services(disconnect)
+        svc.settings.update({"agent": {"max_task_output_tokens": 1024}})
+        pid = svc.storage.create_project("task output limit", "web", "2d")["id"]
+        team = Team(svc)
+        run = team.start(pid, "检查工程", mode="agent", max_run_tokens=400000, game_wiki_enabled=False)
+        rid = run["id"]
+        await team.active[rid]
+        failed = run["session_model_calls"]["task:task"][-1]
+        assert failed["completion_tokens"] is None and failed["unreported_output_reserve"] == 1024
+        resumed = team.resume(rid, stream_request_id=failed["request_id"])
+        await team.active[rid]
+        assert resumed["tasks"][0]["termination_reason"] == "task_token_budget"
+        assert len(svc.model.requests) == 1 and resumed["token_budget"]["used"] == run["token_budget"]["used"]
+
+    asyncio.run(main())
+
+
 @pytest.mark.parametrize("defer_safe", [True, False])
 @pytest.mark.parametrize("error,reason", [(LLMError("insufficient balance", code="quota_exceeded", status=403), "quota_exceeded"),
                                           (LLMError("connection lost", transport_error="ReadError"), "model_connection")])

@@ -173,7 +173,7 @@ export function SkillCapabilityPicker({
     <div className="capability-mcp-section">
       <div className="capability-mcp-head">
         <strong><Plug size={13}/>自定义 MCP / 外部 API</strong>
-        <small>{mcpServers.length ? '可绑定整套 MCP 服务，或点「工具」精确绑定单个工具（运行时仍遵循项目共享 MCP 与信任审批）' : '在「扩展中心 → MCP」接入自定义 HTTP/Stdio API 后将出现在这里，也可直接手填标识'}</small>
+        <small>{mcpServers.length ? '可绑定整套 MCP 服务，或点「工具」精确绑定单个工具（运行时仍遵循项目共享 MCP 与信任审批）' : '在「我的扩展 → MCP 服务」接入自定义 HTTP/Stdio API 后将出现在这里，也可直接手填标识'}</small>
       </div>
       {(mcpServers.length > 0 || customEntries.length > 0) && <div className="capability-binding-grid">
         {mcpServers.map(spec => renderEntryCard(spec, selectedById.get(spec.id)))}
@@ -251,7 +251,7 @@ export function TeamCapabilityPicker({
     <div className="capability-mcp-section">
       <div className="capability-mcp-head">
         <strong><Plug size={13}/>自定义 MCP / 外部 API</strong>
-        <small>{mcpServers.length ? '勾选团队融合的 MCP 服务或点击「工具」精确绑定单个工具' : '在「扩展中心 → MCP」添加外部 API 后可勾选，或直接手填 mcp:服务ID'}</small>
+        <small>{mcpServers.length ? '勾选团队融合的 MCP 服务或点击「工具」精确绑定单个工具' : '在「我的扩展 → MCP 服务」添加外部 API 后可勾选，或直接手填 mcp:服务ID'}</small>
       </div>
       {mcpServers.length > 0 && <div className="capability-binding-grid compact">
         {mcpServers.map(spec => {

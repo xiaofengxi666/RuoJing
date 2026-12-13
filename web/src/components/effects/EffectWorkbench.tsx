@@ -5,6 +5,7 @@ import { errMsg } from '../../api'
 import { effectDataFromAsset, effectRecipeKey, effectResultIsCurrent } from '../../canvas-effects'
 import { CUSTOM_EFFECT_ID, readEffectComposition, type EffectComposition } from '../../effect-composition'
 import { composedEffect, resolveCanvasEffect } from '../../composed-effects'
+import { godotEffectScene } from '../../godot-effect'
 import {
   ALL_EFFECTS, DEFAULT_EFFECT_OPTIONS, EFFECT_FAMILIES, FX_PALETTES, blobBase64, canRender3D, canvasBlob,
   describeSheet, downloadBlob, matchesEffectSearch, renderSheet, sheetJson, type EffectFamily, type EffectOptions,
@@ -156,6 +157,12 @@ export default function EffectWorkbench({ node, close }: { node: Extract<CanvasN
           {node.data.asset_id && !current && <p className="efw-hint">参数已修改或资产未载入，保存后更新节点的精灵图。</p>}
           <select aria-label="恢复项目特效资产" value="" disabled={working || !saved.length} onChange={e => { if (e.target.value) restore(e.target.value) }}><option value="">恢复已保存特效 · {saved.length} 份</option>{saved.map(asset => <option key={asset.id} value={asset.id}>{asset.name} · {new Date(asset.created_at).toLocaleString('zh-CN')}</option>)}</select>
           <div className="efw-downloads"><button disabled={working || !effect || unsupported || previewingDraft || empty} onClick={() => void perform('frame')}><Download size={13} />当前帧 PNG</button><button disabled={working || !effect || unsupported || previewingDraft || empty} onClick={() => void perform('sheet')}>精灵图 PNG</button><button disabled={working || !effect || unsupported || previewingDraft || empty} onClick={() => { if (effect && meta) downloadBlob(new Blob([sheetJson(meta, `${effect.name}.png`)], { type: 'application/json' }), `${effect.name}.json`) }}>动画 JSON</button>{node.data.composition && <button disabled={working || previewingDraft} onClick={() => downloadBlob(new Blob([JSON.stringify(node.data.composition, null, 2)], { type: 'application/json' }), `${node.data.composition!.name}.effect.json`)}>可编辑工程 JSON</button>}</div>
+          {composition?.dimension === '2d' && <button aria-label="导出 Godot 2D 场景" disabled={working || previewingDraft || empty} onClick={() => {
+            try {
+              const scene = godotEffectScene(composition, options, FX_PALETTES[options.palette].colors)
+              downloadBlob(new Blob([scene], { type: 'text/plain;charset=utf-8' }), `${composition.name}.tscn`)
+            } catch (e) { setError(errMsg(e)) }
+          }}><Download size={13} />Godot 2D 场景</button>}
           <p className="efw-hint">精灵图与动画 JSON 配套使用。保存后可连接规则或游戏节点，再「同步到游戏」加入播放逻辑。3D 特效导出为烘焙精灵图。</p>
         </section>
       </aside>

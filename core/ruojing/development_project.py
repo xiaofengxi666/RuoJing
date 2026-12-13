@@ -5,7 +5,8 @@ import json
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from .capabilities import CAPABILITY_IDS, CAPABILITY_SPEC_MAP, ENGINE_IDS, engineer_for, is_mcp_capability
+from .capabilities import (BROWSER_ENGINES, CAPABILITY_IDS, CAPABILITY_SPEC_MAP, ENGINE_IDS, ENGINEER_ROLES,
+                           engineer_for, is_mcp_capability)
 from .events import now
 from .skill_distill import _excerpt, run_record
 
@@ -28,10 +29,10 @@ def project_snapshot(services, project_id):
     if engine not in ENGINE_IDS:
         raise ValueError("此项目的引擎暂不支持转为开发资源。")
     engineer = engineer_for(engine)
-    required = ["producer", engineer, "qa", *(["playtester"] if engine == "web" else [])]
+    required = ["producer", engineer, "qa", *(["playtester"] if engine in BROWSER_ENGINES else [])]
     allowed = {role.id for role in services.roles.values() if not role.engines or engine in role.engines}
-    allowed -= {"web_engineer", "godot_engineer", "engine_engineer"} - {engineer}
-    if engine != "web":
+    allowed -= ENGINEER_ROLES - {engineer}
+    if engine not in BROWSER_ENGINES:
         allowed.discard("playtester")
     duties, runs, criteria, capabilities = {}, [], [], []
     task_count = 0
@@ -69,7 +70,7 @@ def project_snapshot(services, project_id):
     for asset in storage.list_assets(project_id):
         source = asset.get("source") or ""
         kind = asset.get("kind") or ""
-        if kind == "image" and source in {"dashscope", "openai", "kling", "comfyui"}:
+        if kind == "image" and source in {"dashscope", "openai", "kling", "comfyui", "qwen_maas"}:
             note_cap("image")
         elif kind == "model" and source in {"tripo", "meshy", "hunyuan3d_local"}:
             note_cap("model3d")
@@ -168,7 +169,7 @@ def project_artifact(snapshot, kind, name="", focus=""):
     validation = dict(name=f"{project_name} · 复用检查", description="在新项目中核对适用范围、交接产物和实际验收结果。",
                       instructions=f"1. 核对新项目与来源项目的目标、引擎及输入差异。\n2. 将来源验收标准改写为本项目的检查项：\n{checks}\n"
                       "3. 实际执行检查，记录步骤、产物与结果，未执行项保持未验证。\n4. 汇总差异、失败原因与下一步建议。",
-                      roles=["qa", *(["playtester"] if snapshot["engine"] == "web" else [])],
+                      roles=["qa", *(["playtester"] if snapshot["engine"] in BROWSER_ENGINES else [])],
                       engines=[snapshot["engine"]], enabled=True, activation="on_demand")
     canvas = copy.deepcopy(snapshot["canvas"])
     for preset in canvas:

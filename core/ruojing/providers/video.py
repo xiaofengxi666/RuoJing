@@ -1,4 +1,4 @@
-"""Video generation via the OpenAI-compatible and Kling APIs."""
+"""Video generation through OpenAI-compatible services, Kling and Huawei MaaS."""
 import asyncio
 import mimetypes
 import re
@@ -7,10 +7,10 @@ from pathlib import Path
 import httpx
 
 from ..operations import OperationError, http_error_code
-from . import kling
+from . import kling, maas
 from .task_receipts import Generation, guard, pause_before_poll
 
-NAMES = {"openai": "OpenAI 兼容 Videos API", "kling": "可灵 AI"}
+NAMES = {"openai": "OpenAI 兼容 Videos API", "kling": "可灵 AI", "vidu": "华为云 · Vidu Q3", "pixverse": "华为云 · PixVerse V6"}
 
 
 class VideoError(OperationError):
@@ -21,19 +21,27 @@ def configured(config):
     return all(config.get(key) for key in ("base_url", "api_key", "model"))
 
 
-def generation_receipt(config, prompt, *, size, seconds, image=None, provider="openai"):
-    return Generation(f"video.{provider}", config.get("base_url", "").rstrip("/"), config,
-                      {"size": size, "seconds": seconds}, prompt=prompt, image=image)
+def generation_receipt(config, prompt, *, size, seconds, image=None, provider="openai", reference_url=None):
+    # Video node durations are integer choices, while persisted GenerationInput
+    # validates seconds as a float. Keep the durable fingerprint stable on resume.
+    seconds = int(seconds)
+    recipe = {"size": size, "seconds": seconds}
+    settings = maas.receipt_config(config) if provider in {"vidu", "pixverse"} else config
+    return Generation(f"video.{provider}", config.get("base_url", "").rstrip("/"), settings,
+                      recipe, prompt=prompt, image=image, reference_url=reference_url)
 
 
 async def generate(config: dict, prompt: str, *, size: str, seconds: int, image: Path | None = None,
-                   provider: str = "openai") -> tuple[bytes, str, str]:
+                   provider: str = "openai", reference_url: str | None = None) -> tuple[bytes, str, str]:
     if provider not in NAMES:
         raise VideoError(f"未知的视频服务商：{provider}")
     if not configured(config):
         raise VideoError("请先在设置 → 视频生成填写服务地址、API Key 和模型名称")
-    generation = generation_receipt(config, prompt, size=size, seconds=seconds, image=image, provider=provider)
+    generation = generation_receipt(config, prompt, size=size, seconds=seconds, image=image, provider=provider,
+                                    reference_url=reference_url)
     with guard(generation.records):
+        if provider in {"vidu", "pixverse"}:
+            return await _maas_video(config, provider, generation, prompt, size, seconds, image, reference_url)
         if provider == "kling":
             settings = {"duration": seconds, "resolution": "720p"}
             width, height = map(int, size.split("x"))
@@ -51,6 +59,42 @@ async def generate(config: dict, prompt: str, *, size: str, seconds: int, image:
                 task_id, urls = await kling.run_task(client, config, generation, operation, body, "video", VideoError)
                 return await _download(client, urls[0], task_id)
         return await _generate(config, prompt, size=size, seconds=seconds, image=image, generation=generation)
+
+
+async def _maas_video(config, provider, generation, prompt, size, seconds, image, reference_url):
+    if (reference_url and (provider != "pixverse" or image)) or (image and provider == "pixverse"):
+        raise VideoError("PixVerse 首帧使用公网 HTTPS 图片链接，Vidu 首帧可选用项目图片", error_code="INVALID_INPUT")
+    if provider == "vidu":
+        model = f"vidu/viduq3-{config['model']}_" + ("img2video" if image else "text2video")
+    else:
+        model = "pixverse/pixverse-v6-" + ("it2v" if reference_url else "t2v")
+    async with httpx.AsyncClient(timeout=150, trust_env=False) as client:
+        task = generation.final_task
+        if not task:
+            body = {"model": model, "prompt": prompt, "size": size, "seconds": seconds}
+            if image:
+                body["image"] = maas.reference_image(image, size=tuple(map(int, size.split("x"))))
+            elif reference_url:
+                body["image"] = reference_url
+            request, result = await maas.submit(client, config, "video", body, generation, VideoError)
+            task = result.get("task_id")
+            if not isinstance(task, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,160}", task):
+                raise VideoError("缺少华为云视频任务号，请核对已提交任务")
+            generation.accepted(request, task)
+        headers = {"Authorization": f"Bearer {config['api_key']}"}
+        for _ in range(240):
+            pause_before_poll()
+            response = await client.get(f"{config['base_url']}/video/generations/{task}", headers=headers)
+            response.raise_for_status()
+            result = response.json()
+            if result["status"] == "succeeded":
+                return await _download(client, result["url"], task)
+            if result["status"] in {"failed", "canceled", "cancelled", "expired"}:
+                raise VideoError(f"华为云视频任务 {task} 未完成（{result['status']}）", error_code="REMOTE_TASK_FAILED")
+            if result["status"] not in {"pending", "queued", "submitted", "running", "processing"}:
+                raise VideoError(f"华为云任务 {task} 状态未知，请接回原任务", error_code="REMOTE_TASK_UNKNOWN")
+            await asyncio.sleep(3)
+    raise VideoError(f"华为云任务 {task} 仍在处理，可稍后接回", error_code="TIMEOUT", uncertain=True)
 
 
 async def _download(client, url, task_id, headers=None):

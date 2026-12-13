@@ -2,15 +2,19 @@ import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react'
 import CanvasRuleEditor from './CanvasRuleEditor'
 import { recipeText } from '../../canvas-design'
 import type { ReactNode } from 'react'
-import { Box, Boxes, ChevronDown, ChevronRight, Flag, Gamepad2, Image, LayoutTemplate, Link2, LoaderCircle, Map as MapIcon, Plus, Puzzle, ScrollText, Settings2, SlidersHorizontal, Sparkles, StickyNote, Trash2, Type, Users, Video, X } from 'lucide-react'
+import { Box, Boxes, ChevronDown, ChevronRight, Clapperboard, ClipboardCheck, Flag, Gamepad2, Image, Keyboard, LayoutTemplate, Link2, LoaderCircle, Map as MapIcon, Music, Plus, Puzzle, ScrollText, Settings2, SlidersHorizontal, Sparkles, StickyNote, Trash2, Type, Users, Video, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { bindingText, NODE_SPECS, nodePorts, hasPorts, hasItems, isGenerationNode, newItem } from '../../canvas'
+import type { CanvasEditSource } from '../../canvas'
+import { applyInferredSemantics, inferItemSemantics } from '../../canvas-blueprint'
 import GenerationNodeContent from './CanvasGenerationNodes'
 import { generationBusy, GENERATION_STATUS } from '../../canvas-generation'
 import { useMediaNode } from './useCanvasMedia'
 import { errMsg } from '../../api'
 import type { CanvasEdge, CanvasItem, CanvasNode, CanvasNodeData, CanvasNodeType, CanvasTilemap } from '../../types'
 import { drawTilemap, TILE_PX } from './tilemap-render'
+import { InputNode } from './CanvasInputNode'
+const AnimationNode = lazy(() => import('./CanvasAnimationNode'))
 
 const EffectNodeContent = lazy(() => import('./CanvasEffectNode'))
 const ComponentNodeContent = lazy(() => import('./ComponentNode').then(m => ({ default: m.ComponentNodeContent })))
@@ -19,11 +23,12 @@ const PageNodeContent = lazy(() => import('./ComponentNode').then(m => ({ defaul
 export const NODE_ICONS: Record<CanvasNodeType, LucideIcon> = {
   game: Gamepad2, params: SlidersHorizontal, entity: Users, level: MapIcon, rule: ScrollText, note: StickyNote,
   image: Image, text: Type, video: Video, model3d: Box, effect: Sparkles, blockout: Boxes, component: Puzzle, page: LayoutTemplate,
+  audio: Music, playtest: ClipboardCheck, input: Keyboard, animation: Clapperboard,
 }
 export const NODE_GROUPS: { label: string; types: CanvasNodeType[] }[] = [
-  { label: '创作', types: ['image', 'text', 'video', 'model3d', 'effect', 'blockout'] },
+  { label: '创作', types: ['image', 'text', 'video', 'model3d', 'audio', 'animation', 'effect', 'blockout'] },
   { label: '数值', types: ['params', 'entity', 'level'] },
-  { label: '玩法', types: ['rule', 'game'] },
+  { label: '玩法', types: ['input', 'rule', 'game', 'playtest'] },
   { label: '界面', types: ['component', 'page'] },
   { label: '其他', types: ['note'] },
 ]
@@ -49,15 +54,22 @@ export function NumberInput({ value, onChange, step = 1, min, max, label }: { va
 
 const optional = (text: string) => text.trim() === '' || !Number.isFinite(Number(text)) ? null : Number(text)
 
-function ItemRow({ item, before, set, remove }: { item: CanvasItem; before?: CanvasItem; set: (patch: Partial<CanvasItem>) => void; remove: () => void }) {
+function ItemRow({ item, before, source, set, remove }: { item: CanvasItem; before?: CanvasItem; source?: CanvasEditSource; set: (patch: Partial<CanvasItem>) => void; remove: () => void }) {
   const [open, setOpen] = useState(false)
   const dirty = !before || before.value !== item.value
   const ranged = item.kind === 'number' && item.min != null && item.max != null && item.max > item.min
+  const visibleSource = dirty ? source ?? 'user' : undefined
+  const semantic = !item.binding ? inferItemSemantics(item.label) : null
   return (
-    <div className={'cv-item' + (dirty ? ' dirty' : '')} data-item={item.id}>
+    <div className={'cv-item' + (dirty ? ' dirty' : '') + (visibleSource ? ` ${visibleSource}` : '')} data-item={item.id} data-edit-source={visibleSource}>
       <div className="cv-item-row">
         <i className="cv-item-mark" title={!before ? '新数值，尚未进入游戏' : dirty ? `已修改（原值 ${String(before.value)}），待同步` : '与游戏一致'} />
-        <input className="cv-item-label" aria-label="数值名称" value={item.label} maxLength={60} onChange={e => set({ label: e.target.value })} />
+        <input className="cv-item-label" aria-label="数值名称" value={item.label} maxLength={60} onChange={e => {
+          const { item: next } = applyInferredSemantics(item, e.target.value)
+          set(next)
+        }} />
+        {semantic && <small className="cv-semantic-badge" title={`已根据字段名自动识别为「${semantic.badge}」`}>{semantic.badge}</small>}
+        {visibleSource && <small className={'cv-edit-badge ' + visibleSource}>{visibleSource === 'ai' ? 'AI' : '你'}</small>}
         {item.kind === 'number' ? (
           <NumberInput label={item.label} value={item.value as number} step={item.step ?? 1} min={item.min} max={item.max} onChange={value => set({ value })} />
         ) : item.kind === 'boolean' ? (
@@ -81,6 +93,10 @@ function ItemRow({ item, before, set, remove }: { item: CanvasItem; before?: Can
             set({ kind, value: kind === 'number' ? Number(item.value) || 0 : kind === 'boolean' ? !!item.value : String(item.value) })
           }}><option value="number">数字</option><option value="boolean">开关</option><option value="text">文字</option></select></label>
           <label>单位<input value={item.unit ?? ''} maxLength={12} onChange={e => set({ unit: e.target.value })} /></label>
+          <label>属性用途<select aria-label="属性用途" value={item.runtime == null ? 'auto' : String(item.runtime)} onChange={e => set({
+            runtime: e.target.value === 'auto' ? undefined : e.target.value === 'true', persist: e.target.value === 'true' && item.persist || undefined,
+          })}><option value="auto">自动（沿用规则）</option><option value="false">静态配置</option><option value="true">局内状态</option></select></label>
+          {item.runtime && <label>写入存档<input type="checkbox" checked={!!item.persist} onChange={e => set({ persist: e.target.checked || undefined })} /></label>}
           {item.kind === 'number' && <>
             <label>最小<input inputMode="decimal" defaultValue={item.min ?? ''} onBlur={e => set({ min: optional(e.target.value) })} /></label>
             <label>最大<input inputMode="decimal" defaultValue={item.max ?? ''} onBlur={e => set({ max: optional(e.target.value) })} /></label>
@@ -96,11 +112,11 @@ function ItemRow({ item, before, set, remove }: { item: CanvasItem; before?: Can
   )
 }
 
-export function Items({ items, before, set }: { items: CanvasItem[]; before?: CanvasItem[]; set: (items: CanvasItem[]) => void }) {
+export function Items({ items, before, sources = {}, defaultSource, set }: { items: CanvasItem[]; before?: CanvasItem[]; sources?: Record<string, CanvasEditSource>; defaultSource?: CanvasEditSource; set: (items: CanvasItem[]) => void }) {
   const old = new Map((before ?? []).map(i => [i.id, i]))
   return (
     <div className="cv-items">
-      {items.map(item => <ItemRow key={item.id} item={item} before={old.get(item.id)}
+      {items.map(item => <ItemRow key={item.id} item={item} before={old.get(item.id)} source={sources[`item:${item.id}`] ?? defaultSource}
         set={patch => set(items.map(i => i.id === item.id ? { ...i, ...patch } : i))} remove={() => set(items.filter(i => i.id !== item.id))} />)}
       {!items.length && <p className="cv-hint">还没有数值。点击下方添加，或用「从游戏读取」自动整理。</p>}
       {items.length < 60 && <button type="button" className="cv-add-item" onClick={() => set([...items, newItem()])}><Plus size={13} />添加数值</button>}
@@ -108,8 +124,10 @@ export function Items({ items, before, set }: { items: CanvasItem[]; before?: Ca
   )
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return <label className="cv-field"><span>{label}</span>{children}</label>
+function Field({ label, children, source }: { label: string; children: ReactNode; source?: CanvasEditSource }) {
+  return <label className={'cv-field' + (source ? ' cv-field-dirty' : '')} data-edit-source={source}>
+    <span>{label}{source && <small className={'cv-edit-badge ' + source}>{source === 'ai' ? 'AI' : '你'}</small>}</span>{children}
+  </label>
 }
 
 export type CanvasNodeActions = {
@@ -121,6 +139,7 @@ export type CanvasNodeActions = {
   openMap: (id: string) => void
   retry: (id: string) => void
   makeGame: (id: string, download?: boolean) => Promise<void>
+  openPlaytest: (gameId: string) => void
 }
 type Props = {
   node: CanvasNode
@@ -138,6 +157,7 @@ type Props = {
   edgeKind: CanvasEdge['kind']
   detail: 'overview' | 'summary' | 'full'
   proposed: boolean
+  editSources?: Record<string, CanvasEditSource>
   /** 画布工作流中该节点的运行状态；普通运行不传。 */
   runState?: string
   productionBusy?: boolean
@@ -146,30 +166,37 @@ type Props = {
 }
 
 /** 节点可编辑字段：画布卡片与试玩工程台的检查器共用。 */
-export function NodeFields({ node, nodes, set }: { node: CanvasNode; nodes?: CanvasNode[]; set: (data: Partial<CanvasNodeData[CanvasNodeType]>, key?: string) => void }) {
+export function NodeFields({ node, nodes, set, editSources = {} }: { node: CanvasNode; nodes?: CanvasNode[]; set: (data: Partial<CanvasNodeData[CanvasNodeType]>, key?: string) => void; editSources?: Record<string, CanvasEditSource> }) {
+  const source = (field: string) => editSources[`field:${field}`] ?? (!node.synced ? editSources['@node'] ?? 'user' : undefined)
   switch (node.type) {
-    case 'image': case 'text': case 'video': case 'model3d': return <GenerationNodeContent node={node} />
+    case 'image': case 'text': case 'video': case 'model3d': case 'audio': return <GenerationNodeContent node={node} />
+    case 'playtest': return <PlaytestButton node={node} />
+    case 'input': return <InputNode data={node.data} set={actions => set({ actions }, 'actions')} />
+    case 'animation': return <Suspense fallback={<p className="cv-hint">正在加载动画…</p>}><AnimationNode node={node} set={set} /></Suspense>
     case 'effect': return <Suspense fallback={<p className="cv-hint">正在加载特效…</p>}><EffectNodeContent node={node} /></Suspense>
     case 'game': return <>
-      <Field label="核心玩法"><textarea aria-label="游戏玩法" rows={3} maxLength={2000} value={node.data.summary} placeholder="例如：左右移动飞船，躲避越来越密的流星" onChange={e => set({ summary: e.target.value }, 'summary')} /></Field>
-      <Field label="胜负条件"><textarea aria-label="胜负条件" rows={2} maxLength={1000} value={node.data.goal} placeholder="例如：被流星击中即失败，坚持越久分数越高" onChange={e => set({ goal: e.target.value }, 'goal')} /></Field>
+      <Field label="存档时机"><select value={node.data.save_on ?? ''} onChange={e => set({ save_on: (e.target.value || undefined) as CanvasNodeData['game']['save_on'] }, 'save_on')}>
+        <option value="">沿用游戏（默认手动）</option><option value="manual">游戏主动保存</option><option value="change">存档属性变化时</option><option value="checkpoint">到达检查点时</option>
+      </select></Field>
+      <Field label="核心玩法" source={source('summary')}><textarea aria-label="游戏玩法" rows={3} maxLength={2000} value={node.data.summary} placeholder="例如：左右移动飞船，躲避越来越密的流星" onChange={e => set({ summary: e.target.value }, 'summary')} /></Field>
+      <Field label="胜负条件" source={source('goal')}><textarea aria-label="胜负条件" rows={2} maxLength={1000} value={node.data.goal} placeholder="例如：被流星击中即失败，坚持越久分数越高" onChange={e => set({ goal: e.target.value }, 'goal')} /></Field>
     </>
     case 'rule': return <>
-      <CanvasRuleEditor data={node.data} nodes={nodes} set={patch => set(patch, 'structure')} />
+      <Field label="规则结构" source={source('structure')}><CanvasRuleEditor data={node.data} nodes={nodes} set={patch => set(patch, 'structure')} /></Field>
       {!node.data.structure && <>
-      <Field label="当"><textarea aria-label="触发条件" rows={2} maxLength={600} value={node.data.when} placeholder="触发条件，例如：玩家连续躲过 10 颗流星" onChange={e => set({ when: e.target.value }, 'when')} /></Field>
-      <Field label="则"><textarea aria-label="规则结果" rows={3} maxLength={1200} value={node.data.then} placeholder="结果，例如：进入 5 秒双倍得分" onChange={e => set({ then: e.target.value }, 'then')} /></Field>
+      <Field label="当" source={source('when')}><textarea aria-label="触发条件" rows={2} maxLength={600} value={node.data.when} placeholder="触发条件，例如：玩家连续躲过 10 颗流星" onChange={e => set({ when: e.target.value }, 'when')} /></Field>
+      <Field label="则" source={source('then')}><textarea aria-label="规则结果" rows={3} maxLength={1200} value={node.data.then} placeholder="结果，例如：进入 5 秒双倍得分" onChange={e => set({ then: e.target.value }, 'then')} /></Field>
       </>}
-      <label className="cv-check"><input type="checkbox" checked={node.data.enabled} onChange={e => set({ enabled: e.target.checked })} />启用这条规则</label>
+      <label className={'cv-check' + (source('enabled') ? ' cv-field-dirty' : '')} data-edit-source={source('enabled')}><input type="checkbox" checked={node.data.enabled} onChange={e => set({ enabled: e.target.checked })} />启用这条规则{source('enabled') && <small className={'cv-edit-badge ' + source('enabled')}>{source('enabled') === 'ai' ? 'AI' : '你'}</small>}</label>
     </>
     case 'blockout': return <BlockoutNodeContent node={node} set={set} />
     case 'component': return <Suspense fallback={<p className="cv-hint">正在加载组件…</p>}><ComponentNodeContent node={node} set={set} /></Suspense>
     case 'page': return <Suspense fallback={<p className="cv-hint">正在加载页面…</p>}><PageNodeContent node={node} /></Suspense>
     case 'note': return <textarea className="cv-note-text" rows={4} maxLength={3000} value={node.data.text} placeholder="写点什么…" onChange={e => set({ text: e.target.value }, 'text')} />
-    case 'params': return <Items items={node.data.items} before={node.synced?.items} set={items => set({ items }, 'items')} />
+    case 'params': return <Items items={node.data.items} before={node.synced?.items} sources={editSources} defaultSource={!node.synced ? editSources['@node'] ?? 'user' : undefined} set={items => set({ items }, 'items')} />
     default: return <>
-      <Field label="说明"><textarea rows={2} maxLength={1500} value={node.data.description} onChange={e => set({ description: e.target.value }, 'description')} /></Field>
-      <Items items={node.data.items} before={node.synced?.items} set={items => set({ items }, 'items')} />
+      <Field label="说明" source={source('description')}><textarea rows={2} maxLength={1500} value={node.data.description} onChange={e => set({ description: e.target.value }, 'description')} /></Field>
+      <Items items={node.data.items} before={node.synced?.items} sources={editSources} defaultSource={!node.synced ? editSources['@node'] ?? 'user' : undefined} set={items => set({ items }, 'items')} />
     </>
   }
 }
@@ -198,7 +225,17 @@ function MapThumbnail({ map }: { map: CanvasTilemap }) {
   return <canvas className="cv-map-thumbnail" ref={ref} width={map.cols * TILE_PX} height={map.rows * TILE_PX} aria-label="地图缩略图" role="img" />
 }
 
+function PlaytestButton({ node }: { node: Extract<CanvasNode, { type: 'playtest' }> }) {
+  const media = useMediaNode(node.id)
+  return <button type="button" className="cv-open-workbench" onClick={() => media?.openWorkbench(node.id)}>
+    <ClipboardCheck size={15} />场景与验收报告
+  </button>
+}
+
 function NodeSummary({ node }: { node: CanvasNode }) {
+  if (node.type === 'input') return <p className="cv-summary-text">{node.data.actions.map(a => a.label).join('、') || '尚未添加输入动作'}</p>
+  if (node.type === 'animation') return <p className="cv-summary-text">{node.data.states.map(s => s.name).join('、') || '尚未添加动画状态'} · {node.data.transitions.length} 个转换</p>
+  if (node.type === 'playtest') return <PlaytestButton node={node} />
   if (isGenerationNode(node)) return <p className="cv-summary-text">{node.data.prompt || node.data.output_text || '添加提示词，开始创作'}</p>
   if (node.type === 'effect') return <p className="cv-summary-text">{node.data.description || node.data.effect_id}</p>
   if (node.type === 'level' && !node.data.items.length && (node.data.tilemap || node.data.location)) return <>
@@ -230,7 +267,7 @@ function NodeSummary({ node }: { node: CanvasNode }) {
   return <p className="cv-summary-text">{node.data.text || '记录设计想法'}</p>
 }
 
-export const NodeCard = memo(function NodeCard({ node, related, nodes, suggestion, execution, verification, selected, dirty, inputLinked, outputLinked, connection, connectionReason, edgeKind, detail, proposed, runState, productionBusy, actions, measure }: Props) {
+export const NodeCard = memo(function NodeCard({ node, related, nodes, suggestion, execution, verification, selected, dirty, inputLinked, outputLinked, connection, connectionReason, edgeKind, detail, proposed, editSources, runState, productionBusy, actions, measure }: Props) {
   const generation = isGenerationNode(node)
   const media = useMediaNode(generation || node.type === 'blockout' || node.type === 'page' ? node.id : null)
   const job = generation ? media?.job : undefined
@@ -252,15 +289,15 @@ export const NodeCard = memo(function NodeCard({ node, related, nodes, suggestio
     finally { setStarting(false) }
   }
   const status = generation ? { cls: generationBusy(job) || media?.workflowId ? 'run-running' : stale ? 'dirty' : node.data.asset_id || node.data.output_text ? 'run-completed' : 'new', text: generationBusy(job) ? GENERATION_STATUS[job!.status] : media?.workflowId ? '等待工作流' : stale ? '结果待更新' : node.data.asset_id || node.data.output_text ? '已有结果' : '待创作' }
-    : node.type === 'note' ? null : !node.synced ? { cls: 'new', text: '待同步·新增' } : dirty ? { cls: 'dirty', text: `${dirty} 处待同步` } : null
+    : node.type === 'note' || node.type === 'playtest' ? null : !node.synced ? { cls: 'new', text: '待同步·新增' } : dirty ? { cls: 'dirty', text: `${dirty} 处待同步` } : null
   const run = runState ? { cls: `run-${runState}`, text: RUN_LABELS[runState] ?? runState } : null
   const badge = runState === 'completed' && status ? status
     : run && status ? { cls: run.cls, text: `${run.text} · ${status.text}` }
-      : run ?? status ?? (node.type !== 'note' ? { cls: 'run-completed', text: '已生效' } : null)
+      : run ?? status ?? (node.type !== 'note' && node.type !== 'playtest' ? { cls: 'run-completed', text: '已生效' } : null)
   const body = node.type === 'effect' && !node.collapsed ? <Suspense fallback={<p className="cv-hint">正在加载特效…</p>}><EffectNodeContent node={node} overview={detail === 'overview'} active={selected} /></Suspense>
     : generation && !node.collapsed ? <GenerationNodeContent node={node} overview={detail === 'overview'} /> : node.collapsed || detail === 'overview'
     ? <p className="cv-collapsed">{hasItems(node) ? `${node.data.items.length} 个数值` : node.collapsed ? '已折叠' : spec.label}</p>
-    : detail === 'full' || node.type === 'game' ? <NodeFields node={node} nodes={nodes} set={set} /> : <NodeSummary node={node} />
+    : detail === 'full' || node.type === 'game' ? <NodeFields node={node} nodes={nodes} set={set} editSources={editSources} /> : <NodeSummary node={node} />
   return (
     <div ref={measure} className={`cv-node cv-${node.type} cv-detail-${detail}${generation ? ' cv-generation-node' : ''}${related ? ' path-related' : ''}${selected ? ' selected' : ''}${proposed ? ' proposed' : ''}${runState === 'running' || generationBusy(job) ? ' executing' : ''}${connection === 'valid' ? ' connection-valid' : connection === 'invalid' ? ' connection-invalid' : ''}`} data-node={node.id}
       title={connection !== 'idle' ? connectionReason || '松开以连接此节点' : undefined}
@@ -286,8 +323,8 @@ export const NodeCard = memo(function NodeCard({ node, related, nodes, suggestio
         <div className="cv-ports">
           {!ports.input && !ports.output && <span className="cv-port-in">仅用于玩法关系</span>}
           {ports.input && <span className={'cv-port-in' + (connection === 'valid' ? ' can-drop' : '')} data-port-in={node.id}>
-            <i className={'cv-dot' + (inputLinked ? ' filled' : '')} />{generation ? '参考输入' : edgeKind === 'dependency' ? '前置任务' : node.type === 'game' ? '素材与规则' : '基于'}</span>}
-          {ports.output && <span className="cv-port-out" data-port-out={node.id}>{generation ? '结果输出' : edgeKind === 'dependency' ? '后续任务' : node.type === 'rule' ? '影响' : '用于'}
+            <i className={'cv-dot' + (inputLinked ? ' filled' : '')} />{generation ? '参考输入' : node.type === 'playtest' ? '待验收游戏' : edgeKind === 'dependency' ? '前置任务' : node.type === 'game' ? '素材与规则' : '基于'}</span>}
+          {ports.output && <span className="cv-port-out" data-port-out={node.id}>{node.type === 'game' ? '试玩验收' : generation ? '结果输出' : edgeKind === 'dependency' ? '后续任务' : node.type === 'rule' ? '影响' : '用于'}
             <i className={'cv-dot' + (outputLinked ? ' filled' : '')} /></span>}
         </div>
       )}
@@ -309,6 +346,7 @@ export const NodeCard = memo(function NodeCard({ node, related, nodes, suggestio
           disabled={starting || productionBusy || node.data.summary.trim().length < 2} onPointerDown={e => e.stopPropagation()} onClick={() => void makeGame()}>
           {starting ? <LoaderCircle size={14} className="spin" /> : <Gamepad2 size={14} />}{starting ? '正在提交…' : productionBusy ? '制作任务进行中' : '开始制作'}</button>
         <button type="button" className="btn cv-design-download" disabled={starting || productionBusy || node.data.summary.trim().length < 2} onPointerDown={e=>e.stopPropagation()} onClick={()=>void makeGame(true)}>导出设计包</button>
+        <button type="button" className="btn cv-game-playtest" onPointerDown={e => e.stopPropagation()} onClick={() => actions.openPlaytest(node.id)}><ClipboardCheck size={14} />试玩验收</button>
         {gameError && <p className="cv-generation-error" role="alert">{gameError}</p>}
       </div>}
     </div>

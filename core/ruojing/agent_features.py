@@ -13,10 +13,25 @@ class AgentFeature:
 
 
 AGENT_FEATURES = {
+    "web_playtest_polish": AgentFeature(True, "实验", "单 Agent 复用 Web 试玩定位反馈、触控与 HUD 问题，跨版本对照同路线玩法轨迹；不增加浏览器页或评审调用"),
+    "web_delivery_polish": AgentFeature(True, "实验", "通过验收后若有视觉弱项且原预算足够，隔离精修一次 CSS，复跑原路线和双端评审；仅在目标提升且无退化时采用"),
+    "web_decision_probe": AgentFeature(True, "实验", "单 Agent 对完整 Web 游戏试换关键操作、比较同回合通关收益，也可对照作者通关、随机乱序与挂机；不改变正式验收"),
+    "web_decision_recheck": AgentFeature(True, "实验", "玩法修改后按原输入复验首个反例一次；关闭仍保留首次反馈和最终双端验收"),
+    "web_level_transfer": AgentFeature(True, "实验", "多关 Web 游戏逐关照搬首关操作，区分首尾复用与连续通关，对照末关作者解和无输入；仅在 web_decision_probe 开启时生效"),
+    "web_key_source_locations": AgentFeature(True, "实验", "Web 按键断言失败时返回绑定位置和调用方；用 WASD 模块题对照修复读取和整轮用量"),
+    "quality_report_preview": AgentFeature(True, "实验", "成品检查归档时保留各状态数量、工程版本及待处理项。可比较归档回读次数和下一轮修复结果"),
+    "tool_output_synopsis": AgentFeature(True, "实验", "长工具输出归档时提取失败断言、日志位置和文件结构，对照回读页数、输入 Token 和交付率"),
+    "task_continuity": AgentFeature(False, "实验", "当前专家可检索压缩前的任务历史并维护短便签，对照历史回读、输入 Token 与交付率"),
+    "inspect_run_status": AgentFeature(False, "实验", "按需查询当前会话步数、上下文、Token 预算和未完成计划项，对照状态查询次数、步数与交付率"),
+    "memory_hybrid": AgentFeature(False, "实验", "在项目记忆召回中综合来源、最近确认和实际引用频次，优先保护相关用户修正"),
+    "memory_shadow": AgentFeature(False, "实验", "旁路比较项目记忆两种排序的入选差异，不改变当前采用的排序和模型输入"),
     "execution_plan": AgentFeature(False, "实验", "单智能体为跨模块需求维护步骤，比较独立试玩断言、耗时和返工"),
+    "agent_goal_loop": AgentFeature(False, "实验", "原生单智能体完整 Web 游戏通过硬门禁后独立核对目标，比较目标评审、修复次数、Token 与交付率"),
     "on_demand_tools": AgentFeature(False, "实验", "可在相同任务、模型和预算下比较工具发现轮数、总输入与交付", dsl_comparison=True),
+    "deferred_mcp_tools": AgentFeature(False, "实验", "按名称或用途加载 MCP 参数，对照首请求输入、目录输出、工具选择与交付；需在任务中配置 MCP"),
     "auto_direct_web": AgentFeature(False, "实验", "已有三轮真实配对，预算暂停和缺少规范使结论不完整"),
     "producer_handoff_review": AgentFeature(False, "实验", "对照跨岗位交接的问题发现时间、返工任务数和额外 Token"),
+    "auto_permission_reviewer": AgentFeature(False, "实验", "Hard-wait拒绝；Clearable要求近期真实用户指令", web_comparison=False),
     "max_session_resumes": AgentFeature(0, "实验", "真实配对中两组均未触发续跑"),
     "session_resume_escalate_model": AgentFeature(False, "实验", "原会话续跑或容量失败升级时保留上下文原地切换更强模型，比较通过率、返工轮次与总 Token"),
     "directed_team_notes": AgentFeature(False, "实验", "团队笔记支持定向通知目标专家或任务，在步骤边界自动投递约定并唤醒等待中的专家"),
@@ -26,7 +41,7 @@ AGENT_FEATURES = {
     "web_wrap_up_limits": AgentFeature(True, "实验", "11-20 固定版本开启组 6/6 交付，6 次均未触发收尾提醒，节省量未知"),
     "reuse_regression_playtests": AgentFeature(True, "实验", "复用同一运行中清单、工程版本、场景和产物一致的自动回归试玩，可配对比较浏览器执行次数"),
     "status_line": AgentFeature(False, "实验", "每步工具结果末尾附一行步数、上下文、用量、预算与耗时，只陈述事实。可配对比较预算暂停、请求数与交付，真实配对待完成"),
-    "native_image_input": AgentFeature(False, "实验", "主模型在能力表中声明支持图片时，view_image、blender_rt_see 把原图直接附给主专家，不经视觉模型代看。"
+    "native_image_input": AgentFeature(False, "实验", "主模型在能力表中声明支持图片时，主专家可直接看 view_image、Blender 视口和 Web 试玩关键帧拼图，结构化评审独立。"
                                        "每次请求最多附最新 4 张；可配对比较视觉问题发现、返工轮次与输入 Token，真实配对待完成"),
     "window_scaled_limits": AgentFeature(False, "实验","按模型窗口放宽上下文字符预算和单条工具结果上限。可配对比较上下文裁剪次数、缓存命中、回读翻页与总用量，真实配对待完成"),
     "llm_compaction": AgentFeature(True, "稳定", "已有压缩与恢复回归，独立配对待完成", web_comparison=False),

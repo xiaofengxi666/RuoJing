@@ -17,7 +17,7 @@ from .paths import filesystem_path
 from .storage import IGNORED_DIRS, _atomic_write, safe_join
 
 SKIP_DIRS = IGNORED_DIRS | {"dist", "export", "vendor", "runtime", "_repair_evidence", "demo_outputs"}
-CODE_SUFFIXES = (".js", ".mjs", ".ts", ".tsx", ".gd", ".rj")
+CODE_SUFFIXES = (".js", ".mjs", ".ts", ".tsx", ".gd", ".cs", ".rj")
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif")
 AUDIO_SUFFIXES = (".mp3", ".wav", ".ogg", ".m4a")
 MODEL_SUFFIXES = (".glb", ".gltf", ".obj")
@@ -50,6 +50,17 @@ _JS_METHOD = re.compile(
     re.M,
 )
 _RJ_DECL = re.compile(r"^[ \t]*(?:fn|func|function|rule|scene|entity)[ \t]+([A-Za-z_]\w*)\b", re.M)
+_CS_TYPE = re.compile(
+    r"^[ \t]*(?:(?:public|private|protected|internal|static|abstract|sealed|partial|readonly)[ \t]+)*"
+    r"(?:class|struct|interface|enum|record)[ \t]+([A-Za-z_]\w*)\b",
+    re.M,
+)
+_CS_METHOD = re.compile(
+    r"^[ \t]*(?:(?:public|private|protected|internal|static|virtual|override|abstract|async|sealed|new|extern)[ \t]+)+"
+    r"(?:[A-Za-z_][\w\<\>\[\],?\. ]*[ \t]+)([A-Za-z_]\w*)[ \t]*\([^;{}]*\)[ \t]*(?:where\b[^{]*)?(?:\{|=>)",
+    re.M,
+)
+_CS_KEYWORDS = frozenset({"if", "else", "for", "foreach", "while", "switch", "catch", "using", "lock", "return", "new"})
 _ENUM = re.compile(r"^[ \t]*(?:export[ \t]+)?(?:const[ \t]+)?enum[ \t]+([A-Za-z_]\w*)[ \t]*\{([^}]*)\}", re.M)
 
 _WEB_PRIMITIVE = re.compile(
@@ -72,6 +83,7 @@ _GODOT_AUTHORED = re.compile(
     r"|(?:pre)?load\s*\(\s*[\"']res://"
 )
 _PROJECT_MAP_BLOCK = re.compile(r"project_map\s*:\s*(\{[\s\S]{2,4000}?\})")
+_EMOJI_ART = re.compile(r"[\U0001F300-\U0001FAFF]|[\u2600-\u27BF]\uFE0F")
 
 
 def _is_linked(path: Path) -> bool:
@@ -130,28 +142,40 @@ def _leading_comment(lines: list[str], line_no: int) -> str:
     return ""
 
 
+def source_declarations(path: Path):
+    text = _read_bounded_text(path)
+    suffix = path.suffix.lower()
+    if suffix == ".gd":
+        patterns = (_GD_FUNC,)
+    elif suffix == ".rj":
+        patterns = (_RJ_DECL,)
+    elif suffix == ".cs":
+        patterns = (_CS_TYPE, _CS_METHOD)
+    elif suffix in CODE_SUFFIXES:
+        patterns = (_JS_FUNC, _JS_ARROW, _JS_METHOD)
+    else:
+        patterns = ()
+    hits = sorted(
+        (match.start(), match[1])
+        for pattern in patterns
+        for match in pattern.finditer(text)
+        if not (
+            (pattern is _JS_METHOD and match[1] in _JS_KEYWORDS)
+            or (pattern is _CS_METHOD and match[1] in _CS_KEYWORDS)
+        )
+    )
+    return text, hits
+
+
 def scan_project_map(root: Path) -> dict:
     """Scan game source files for symbol names and fresh 1-based line ranges."""
     base = filesystem_path(root)
     files: dict[str, dict] = {}
     for path in _walk_files(base, CODE_SUFFIXES):
-        text = _read_bounded_text(path)
-        if not text:
-            continue
-        suffix = path.suffix.lower()
-        hits: list[tuple[int, str]] = []
-        if suffix == ".gd":
-            hits = [(m.start(), m.group(1)) for m in _GD_FUNC.finditer(text)]
-        elif suffix == ".rj":
-            hits = [(m.start(), m.group(1)) for m in _RJ_DECL.finditer(text)]
-        else:
-            hits = [(m.start(), m.group(1)) for m in _JS_FUNC.finditer(text)]
-            hits += [(m.start(), m.group(1)) for m in _JS_ARROW.finditer(text)]
-            hits += [(m.start(), m.group(1)) for m in _JS_METHOD.finditer(text) if m.group(1) not in _JS_KEYWORDS]
+        text, hits = source_declarations(path)
         if not hits:
             continue
         # Deduplicate hits on the same line, preserving source order.
-        hits.sort(key=lambda item: item[0])
         lines = text.splitlines()
         total_lines = max(1, len(lines))
         seen_lines: set[int] = set()
@@ -306,6 +330,8 @@ def scan_static_view(root: Path, engine: str = "web") -> dict:
     primitive_draws = 0
     authored_draws = 0
     enums: dict[str, int] = {}
+    emoji_count = 0
+    emoji_locations: list[str] = []
 
     prim_re = _GODOT_PRIMITIVE if is_godot else _WEB_PRIMITIVE
     auth_re = _GODOT_AUTHORED if is_godot else _WEB_AUTHORED
@@ -317,7 +343,18 @@ def scan_static_view(root: Path, engine: str = "web") -> dict:
         if not text:
             continue
         src_texts.append(text)
-        if path.suffix.lower() in CODE_SUFFIXES or (is_godot and path.suffix.lower() == ".tscn"):
+        suffix = path.suffix.lower()
+        if suffix in CODE_SUFFIXES or (is_godot and suffix == ".tscn") or (not is_godot and suffix in (".html", ".htm")):
+            rel = path.relative_to(base).as_posix()
+            for line_no, line in enumerate(text.splitlines(), 1):
+                stripped = line.lstrip()
+                if stripped.startswith(("//", "#", "/*", "*", "<!--")):
+                    continue
+                if _EMOJI_ART.search(line):
+                    emoji_count += 1
+                    if len(emoji_locations) < 12:
+                        emoji_locations.append(f"{rel}:{line_no}")
+        if suffix in CODE_SUFFIXES or (is_godot and suffix == ".tscn"):
             source_files += 1
             total_lines += text.count("\n") + 1
             primitive_draws += len(prim_re.findall(text))
@@ -360,6 +397,7 @@ def scan_static_view(root: Path, engine: str = "web") -> dict:
         "drawing": {"primitive_calls": primitive_draws, "authored_calls": authored_draws,
                     "authored_ratio": authored_ratio},
         "enums": enums,
+        "emoji": {"count": emoji_count, "locations": emoji_locations},
     }
 
 
@@ -386,4 +424,325 @@ def render_static_view(facts: dict) -> str:
     if enums:
         summary = ", ".join(f"{name}({count})" for name, count in list(enums.items())[:6])
         parts.append(f"显式枚举：{summary}")
+    emoji = facts.get("emoji") or {}
+    if emoji.get("count", 0) > 0:
+        locs = ", ".join((emoji.get("locations") or [])[:6])
+        more = f" 等 {emoji['count']} 处" if emoji["count"] > 6 else ""
+        parts.append(f"源码表情符号：{emoji['count']} 处（{locs}{more}，请结合画面核对是否充当美术占位）")
     return "；".join(parts)
+
+
+_IDENT_RE = re.compile(r"^[A-Za-z_$][\w$]*$")
+_TOKEN_RE = re.compile(r"[A-Za-z_$][\w$]*")
+_INDEX_CACHE: dict[str, "SymbolGraphIndex"] = {}
+_MAX_CACHED_INDEXES = 16
+
+
+def _parse_file_symbols(path: Path) -> tuple[str, dict | None]:
+    text, hits = source_declarations(path)
+    if not hits:
+        return text, None
+    lines = text.splitlines()
+    total_lines = max(1, len(lines))
+    seen_lines: set[int] = set()
+    ordered: list[tuple[int, str]] = []
+    for pos, name in hits:
+        line_no = text.count("\n", 0, pos) + 1
+        if line_no not in seen_lines:
+            seen_lines.add(line_no)
+            ordered.append((line_no, name))
+    symbols = []
+    for idx, (start_line, name) in enumerate(ordered):
+        end_line = ordered[idx + 1][0] - 1 if idx + 1 < len(ordered) else total_lines
+        entry = {"name": name, "line": start_line, "end": max(start_line, end_line)}
+        if comment := _leading_comment(lines, start_line):
+            entry["doc"] = comment
+        symbols.append(entry)
+    return text, {"lines": total_lines, "symbols": symbols}
+
+
+class SymbolGraphIndex:
+    """Incremental per-project symbol definition and reference index.
+
+    Tracks (mtime_ns, size) per source file and supports explicit FileEvent
+    invalidation/update so repeated goto_definition / goto_references queries
+    only re-parse modified files.
+    """
+
+    def __init__(self, root: Path):
+        self.root = filesystem_path(root)
+        self._stamps: dict[str, tuple[int, int]] = {}
+        self._files: dict[str, dict] = {}
+        self._lines: dict[str, list[str]] = {}
+        self._tokens: dict[str, dict[str, list[int]]] = {}
+        self.parse_count: int = 0
+
+    def _stat_key(self, path: Path) -> tuple[int, int] | None:
+        try:
+            st = path.stat()
+            return (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return None
+
+    def _index_file(self, rel: str, path: Path, stamp: tuple[int, int]) -> None:
+        text, info = _parse_file_symbols(path)
+        self.parse_count += 1
+        self._stamps[rel] = stamp
+        if info is not None:
+            self._files[rel] = info
+        else:
+            self._files.pop(rel, None)
+        if not text:
+            self._lines.pop(rel, None)
+            self._tokens.pop(rel, None)
+            return
+        raw_lines = text.splitlines()
+        self._lines[rel] = [line.strip()[:MAX_NOTE_LEN] for line in raw_lines]
+        token_map: dict[str, list[int]] = {}
+        for line_no, line in enumerate(raw_lines, 1):
+            seen_in_line: set[str] = set()
+            for match in _TOKEN_RE.finditer(line):
+                tok = match.group(0)
+                if tok not in seen_in_line:
+                    seen_in_line.add(tok)
+                    token_map.setdefault(tok, []).append(line_no)
+        self._tokens[rel] = token_map
+
+    def _drop_file(self, rel: str) -> None:
+        self._stamps.pop(rel, None)
+        self._files.pop(rel, None)
+        self._lines.pop(rel, None)
+        self._tokens.pop(rel, None)
+
+    def apply_file_event(self, rel_path: str, kind: str = "modified") -> None:
+        rel = rel_path.replace("\\", "/").lstrip("./")
+        if kind == "deleted":
+            self._drop_file(rel)
+            return
+        candidate = self.root / rel
+        if candidate.suffix.lower() not in CODE_SUFFIXES or not candidate.is_file() or _is_linked(candidate):
+            self._drop_file(rel)
+            return
+        stamp = self._stat_key(candidate)
+        if stamp is None:
+            self._drop_file(rel)
+            return
+        self._index_file(rel, candidate, stamp)
+
+    def refresh(self) -> None:
+        live: set[str] = set()
+        for path in _walk_files(self.root, CODE_SUFFIXES):
+            rel = path.relative_to(self.root).as_posix()
+            live.add(rel)
+            stamp = self._stat_key(path)
+            if stamp is None:
+                self._drop_file(rel)
+                continue
+            if self._stamps.get(rel) != stamp:
+                self._index_file(rel, path, stamp)
+        for stale in list(self._stamps):
+            if stale not in live:
+                self._drop_file(stale)
+
+    def project_map(self) -> dict:
+        self.refresh()
+        files = {rel: self._files[rel] for rel in sorted(self._files)}
+        return {
+            "files": files,
+            "symbol_count": sum(len(info["symbols"]) for info in files.values()),
+        }
+
+    def goto_definition(self, symbol: str, *, limit: int = 20) -> list[dict]:
+        return find_symbol_definitions(self.root, symbol, project_map=self.project_map(), limit=limit)
+
+    def goto_references(self, symbol: str, *, include_definitions: bool = False, limit: int = 50) -> list[dict]:
+        target = (symbol or "").strip()
+        if not target or not _IDENT_RE.match(target):
+            return []
+        self.refresh()
+        def_lines = {
+            (rel, sym["line"])
+            for rel, info in self._files.items()
+            for sym in info.get("symbols") or ()
+            if sym.get("name") == target
+        }
+        refs: list[dict] = []
+        cap = max(1, limit)
+        for rel in sorted(self._tokens):
+            hit_lines = self._tokens[rel].get(target)
+            if not hit_lines:
+                continue
+            lines = self._lines.get(rel) or ()
+            for line_no in hit_lines:
+                is_def = (rel, line_no) in def_lines
+                if is_def and not include_definitions:
+                    continue
+                text = lines[line_no - 1] if 1 <= line_no <= len(lines) else ""
+                refs.append({
+                    "path": rel,
+                    "line": line_no,
+                    "is_definition": is_def,
+                    "text": text,
+                })
+                if len(refs) >= cap:
+                    return refs
+        return refs
+
+
+def get_symbol_index(root: Path) -> SymbolGraphIndex:
+    key = str(filesystem_path(root))
+    index = _INDEX_CACHE.get(key)
+    if index is None:
+        if len(_INDEX_CACHE) >= _MAX_CACHED_INDEXES:
+            _INDEX_CACHE.pop(next(iter(_INDEX_CACHE)))
+        index = SymbolGraphIndex(root)
+        _INDEX_CACHE[key] = index
+    return index
+
+
+def notify_file_event(root: Path, rel_path: str, kind: str = "modified") -> None:
+    key = str(filesystem_path(root))
+    index = _INDEX_CACHE.get(key)
+    if index is not None:
+        index.apply_file_event(rel_path, kind=kind)
+
+
+def find_symbol_definitions(
+    root: Path,
+    symbol: str,
+    *,
+    project_map: dict | None = None,
+    limit: int = 20,
+) -> list[dict]:
+    """Locate definitions of `symbol` across scanned project source files."""
+    target = (symbol or "").strip()
+    if not target:
+        return []
+    scanned = project_map if project_map is not None else scan_project_map(root)
+    exact: list[dict] = []
+    folded: list[dict] = []
+    target_low = target.casefold()
+    for rel, info in (scanned.get("files") or {}).items():
+        for sym in info.get("symbols") or ():
+            name = sym.get("name") or ""
+            entry = {
+                "path": rel,
+                "name": name,
+                "line": sym["line"],
+                "end": sym["end"],
+            }
+            if sym.get("doc"):
+                entry["doc"] = sym["doc"]
+            if name == target:
+                exact.append(entry)
+            elif name.casefold() == target_low:
+                folded.append(entry)
+    hits = exact or folded
+    return hits[: max(1, limit)]
+
+
+def find_symbol_references(
+    root: Path,
+    symbol: str,
+    *,
+    include_definitions: bool = False,
+    project_map: dict | None = None,
+    limit: int = 50,
+) -> list[dict]:
+    """Find bounded cross-file references to `symbol` across project source files."""
+    target = (symbol or "").strip()
+    if not target or not _IDENT_RE.match(target):
+        return []
+    base = filesystem_path(root)
+    scanned = project_map if project_map is not None else scan_project_map(root)
+    def_lines = {
+        (rel, sym["line"])
+        for rel, info in (scanned.get("files") or {}).items()
+        for sym in info.get("symbols") or ()
+        if sym.get("name") == target
+    }
+    pattern = re.compile(rf"(?<![\w$]){re.escape(target)}(?![\w$])")
+    refs: list[dict] = []
+    cap = max(1, limit)
+    for path in _walk_files(base, CODE_SUFFIXES):
+        text = _read_bounded_text(path)
+        if not text or target not in text:
+            continue
+        rel = path.relative_to(base).as_posix()
+        for line_no, line in enumerate(text.splitlines(), 1):
+            if not pattern.search(line):
+                continue
+            is_def = (rel, line_no) in def_lines
+            if is_def and not include_definitions:
+                continue
+            refs.append({
+                "path": rel,
+                "line": line_no,
+                "is_definition": is_def,
+                "text": line.strip()[:MAX_NOTE_LEN],
+            })
+            if len(refs) >= cap:
+                return refs
+    return refs
+
+
+def navigate_symbol(
+    root: Path,
+    symbol: str,
+    *,
+    project_map: dict | None = None,
+    def_limit: int = 20,
+    ref_limit: int = 50,
+) -> dict:
+    """Return both definitions and cross-file references for `symbol`."""
+    scanned = project_map if project_map is not None else scan_project_map(root)
+    defs = find_symbol_definitions(root, symbol, project_map=scanned, limit=def_limit)
+    refs = find_symbol_references(root, symbol, include_definitions=False, project_map=scanned, limit=ref_limit)
+    return {
+        "symbol": (symbol or "").strip(),
+        "definitions": defs,
+        "references": refs,
+        "definition_count": len(defs),
+        "reference_count": len(refs),
+    }
+
+
+def render_symbol_navigation(
+    root: Path,
+    query_text: str,
+    *,
+    project_map: dict | None = None,
+    max_symbols: int = 5,
+    ref_limit: int = 6,
+) -> str:
+    """Render compact definition & cross-file reference hints for symbols mentioned in `query_text`."""
+    if not query_text:
+        return ""
+    scanned = project_map if project_map is not None else scan_project_map(root)
+    known_symbols = []
+    seen: set[str] = set()
+    for info in (scanned.get("files") or {}).values():
+        for sym in info.get("symbols") or ():
+            name = sym.get("name") or ""
+            if len(name) >= 3 and name not in seen and _IDENT_RE.match(name):
+                seen.add(name)
+                known_symbols.append(name)
+    matched: list[str] = []
+    for name in known_symbols:
+        if re.search(rf"(?<![\w$]){re.escape(name)}(?![\w$])", query_text):
+            matched.append(name)
+            if len(matched) >= max_symbols:
+                break
+    if not matched:
+        return ""
+    lines = ["# 关键符号引用导航（自动扫描）"]
+    for name in matched:
+        nav = navigate_symbol(root, name, project_map=scanned, def_limit=3, ref_limit=ref_limit)
+        defs_txt = ", ".join(f"{d['path']}:{d['line']}" for d in nav["definitions"])
+        refs_txt = ", ".join(f"{r['path']}:{r['line']}" for r in nav["references"])
+        entry = f"- `{name}` 定义：{defs_txt or '未找到'}"
+        if refs_txt:
+            entry += f"；引用：{refs_txt}"
+        lines.append(entry)
+    return "\n".join(lines)
+

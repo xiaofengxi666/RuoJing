@@ -30,7 +30,7 @@
     },
     {
       "id": "strict_corners",
-      "name": "墙角卡死判负",
+      "name": "死局判负",
       "unit": "档",
       "value": 1,
       "min": 0,

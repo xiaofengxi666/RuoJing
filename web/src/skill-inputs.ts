@@ -1,4 +1,49 @@
-import type { Skill, SkillInputValues } from './types.ts'
+import type { Engine, ProductionRoute, Role, RunMode, Skill, SkillInputValues, TeamProfile } from './types.ts'
+import { engineerFor, roleFitsTeam } from './team-roster.ts'
+
+export function skillRoster(roles: Role[], engine: string, options: {
+  mode: RunMode; role: string; route: ProductionRoute; selected?: string[]; team?: Pick<TeamProfile, 'members'>
+}) {
+  if (options.mode === 'agent') return undefined
+  if (options.mode === 'expert') {
+    const expert = roles.find(item => item.id === options.role)
+    const fitted = expert?.engines?.length && !expert.engines.includes(engine) ? engineerFor(engine) : options.role
+    return roles.filter(item => item.id === fitted)
+  }
+  const members = options.team?.members.map(member => member.role) ?? options.selected
+  return roles.filter(item => roleFitsTeam(item, engine) && (item.id !== 'modeler' || options.route !== 'html')
+    && (item.id === 'producer' || !members || members.includes(item.id)))
+}
+
+export function skillFitsRoster(skill: Pick<Skill, 'roles'>, roster: Role[] | undefined) {
+  return !roster || !skill.roles.length || roster.some(item => skill.roles.includes(item.id))
+}
+
+export function recipientLabel(skill: Pick<Skill, 'roles'>, roster: Role[] | undefined) {
+  if (!roster || !skill.roles.length) return ''
+  const matches = roster.filter(item => skill.roles.includes(item.id))
+  if (!matches.length) return ''
+  return '适用：' + matches.slice(0, 3).map(item => item.name).join('、') + (matches.length > 3 ? `等 ${matches.length} 个岗位` : '')
+}
+
+export function skillSupportsScope(skill: Skill, role?: Role, engine?: string) {
+  if (role && skill.roles.length && !skill.roles.includes(role.id)) return false
+  const roleEngines = role?.engines ?? []
+  if (engine) return (!skill.engines.length || skill.engines.includes(engine))
+    && (!roleEngines.length || roleEngines.includes(engine))
+  return !skill.engines.length || !roleEngines.length || skill.engines.some(id => roleEngines.includes(id))
+}
+
+export function engineForSkill(skill: Skill, preferred: string, engines: Engine[], role?: Role) {
+  if (preferred && skillSupportsScope(skill, role, preferred)) return preferred
+  const candidates = skill.engines.length ? skill.engines : role?.engines ?? []
+  const compatible = candidates.filter(id => skillSupportsScope(skill, role, id))
+  return compatible.find(id => engines.some(engine => engine.id === id && engine.available)) ?? compatible[0] ?? preferred
+}
+
+export function expertForSkill(skill: Skill, experts: Role[], engine: string) {
+  return skill.roles.find(id => experts.some(expert => expert.id === id && skillSupportsScope(skill, expert, engine)))
+}
 
 export function selectSkill(skill: Skill): SkillInputValues {
   return { skill_id: skill.id, version: skill.version, values: {} }

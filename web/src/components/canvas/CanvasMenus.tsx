@@ -166,8 +166,6 @@ export function ZoomMenu({ zoom, onZoom, onStep, onFit, onClose }:
   )
 }
 
-const MINI = { w: 200, h: 132 }
-
 /** 小地图：显示全部节点与当前视野；点击跳转，拖动平移。 */
 export function Minimap({ nodes, rectOf, selection, viewport, stage, onViewport }: {
   nodes: CanvasNode[]; rectOf: (n: CanvasNode) => Rect; selection: Set<string>; viewport: CanvasViewport
@@ -175,7 +173,9 @@ export function Minimap({ nodes, rectOf, selection, viewport, stage, onViewport 
 }) {
   const view = { x: -viewport.x / viewport.zoom, y: -viewport.y / viewport.zoom, w: stage.w / viewport.zoom, h: stage.h / viewport.zoom }
   const rects = nodes.map(n => [n, rectOf(n)] as const)
-  const f = minimapFrame(unionRects(rects.map(r => r[1])), view, MINI)
+  const width = Math.min(200, Math.round(stage.w / 5))
+  const size = { w: width, h: Math.round(width * .66) }
+  const f = minimapFrame(unionRects(rects.map(r => r[1])), view, size)
   const mini = (r: Rect) => ({ x: r.x * f.scale + f.ox, y: r.y * f.scale + f.oy, width: Math.max(2, r.w * f.scale), height: Math.max(2, r.h * f.scale) })
   const v = mini(view)
   function down(e: ReactPointerEvent<SVGSVGElement>) {
@@ -204,9 +204,9 @@ export function Minimap({ nodes, rectOf, selection, viewport, stage, onViewport 
   }
   return (
     <div className="cv-minimap cv-ui" title="小地图：点击跳转，拖动平移">
-      <svg width={MINI.w} height={MINI.h} role="img" aria-label="画布小地图" onPointerDown={down}>
+      <svg width={size.w} height={size.h} role="img" aria-label="画布小地图" onPointerDown={down}>
         {rects.map(([n, r]) => <rect key={n.id} className={'cv-mini-node' + (selection.has(n.id) ? ' selected' : '')} data-type={n.type} rx={2} {...mini(r)} />)}
-        <path className="cv-mini-mask" fillRule="evenodd" d={`M0 0H${MINI.w}V${MINI.h}H0Z M${v.x} ${v.y}h${v.width}v${v.height}h${-v.width}Z`} />
+        <path className="cv-mini-mask" fillRule="evenodd" d={`M0 0H${size.w}V${size.h}H0Z M${v.x} ${v.y}h${v.width}v${v.height}h${-v.width}Z`} />
         <rect className="cv-mini-view" rx={3} {...v} />
       </svg>
     </div>

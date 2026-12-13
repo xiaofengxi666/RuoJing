@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>双溪守堤</title>
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; min-height:100svh; display:grid; place-items:center; background:#0a2734; color:#fef6dd; font:16px/1.5 system-ui,sans-serif }
+  main { width:min(480px,94vw); padding:18px; border:1px solid #36616b; border-radius:24px; background:#103746 }
+  header, section, footer, #controls { display:flex; justify-content:space-between; align-items:center; gap:8px }
+  h1 { font:700 26px serif; margin:0 }
+  small { color:#9fcdc7; letter-spacing:2px }
+  figure { position:relative; margin:18px 0 10px }
+  svg { display:block; border-radius:14px; width:100% }
+  .bank { position:absolute; bottom:7%; width:25%; height:0; border:2px solid #ffe4a0; background:repeating-linear-gradient(#c98149 0 4px,#8c4830 4px 6px); transition:height var(--rise) }
+  #left { left:10% } #right { right:10% }
+  footer { font-weight:700; justify-content:space-around }
+  section { margin:18px 0 6px }
+  section div { flex:1; border:1px solid #456776; text-align:center; padding:8px 0; border-radius:12px; color:#92b5bd }
+  .now { border-color:#ffcd7a; background:#295260; color:#ffdc9a }
+  strong { font-size:21px; display:block }
+  p { min-height:48px; margin:12px 0 }
+  button { font:inherit; font-weight:700; border:0; border-radius:13px; padding:14px 0; background:#ffcf83; color:#163643; width:100%; cursor:pointer }
+  button:focus-visible { outline:3px solid white; outline-offset:3px }
+  #east { background:#81dfd2 } #controls[hidden] { display:none }
+  .danger { color:#ff9a83 }
+</style>
+<main>
+  <header><h1>双溪守堤</h1><b id="stats" data-rj-hud></b></header>
+  <figure>
+    <svg viewBox="0 0 420 154" role="img" aria-label="落日下的两条溪流，堤坝随加固升高">
+      <defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#338799"/><stop offset="1" stop-color="#ffb370"/></linearGradient></defs>
+      <path fill="url(#sky)" d="M0 0H420V100H0Z"/><circle fill="#ffe1a0" cx="300" cy="47" r="26"/>
+      <path fill="#427583" d="M0 63L72 21L178 75L234 41L318 79L420 30V94H0Z"/>
+      <path fill="#1b5260" d="M0 45L123 90L181 57L278 95L420 58V154H0Z"/>
+      <path fill="#398d96" d="M0 88H420V154H0Z"/>
+      <path fill="#87c5b0" d="M78 88H138L176 154H4ZM285 88H330L416 154H238Z"/>
+      <path stroke="#e1edce" stroke-width="2" d="M55 117h38m15-15h21m148 7h46m-14 18h41M92 97h10m210 0h16"/>
+    </svg>
+    <div class="bank" id="left"></div><div class="bank" id="right"></div>
+  </figure>
+  <footer><span id="westLevel"></span><span id="eastLevel"></span></footer>
+  <section id="forecast"></section>
+  <small>来水预报 · 西溪 / 东溪</small>
+  <p id="message" aria-live="polite"></p>
+  <button id="start">开始守堤</button>
+  <div id="controls" hidden><button id="west">西堤 +2</button><button id="east">东堤 +2</button></div>
+  <button id="restart" hidden>重试本局</button>
+</main>
+<script type="module" src="src/main.js"></script>
+</html>

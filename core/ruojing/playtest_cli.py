@@ -10,6 +10,7 @@ from .engines.web import WebEngine
 from .playtest_assets import compare_performance, export_scenario, read_json, replay_scenario, source_manifest, source_revision
 from .playtest_diagnostics import profile_inventory
 from .rule_batch import run_rule_batch
+from .rule_difficulty import run_difficulty
 from .web_rules import RuleSuite, simulate_rules
 
 
@@ -33,6 +34,8 @@ def main(argv=None):
     sim.add_argument("--suite", type=Path, help="默认读取工程中的 playtests/rules.json")
     batch = commands.add_parser("batch", help="批量运行无浏览器规则对局，汇总脚本策略结果")
     solve = commands.add_parser("solve", help="搜索满足通关率目标的数值配置，输出建议差异")
+    difficulty = commands.add_parser("difficulty", help="三档玩家和固定走法对照；用独立种子验证调参或关卡进化建议，不写入工程")
+    difficulty.add_argument("--game", type=Path, required=True)
     for command in (batch, solve):
         command.add_argument("--game", type=Path, required=True)
         command.add_argument("--plan", type=Path, help="默认读取工程中的 playtests/balance.json")
@@ -73,6 +76,8 @@ def main(argv=None):
             result["revision"] = revision
         elif args.command in {"batch", "solve"}:
             result = asyncio.run(run_rule_batch(args.game, args.plan, solve=args.command == "solve"))
+        elif args.command == "difficulty":
+            result = asyncio.run(run_difficulty(args.game))
         elif args.command == "compare":
             result = compare_performance(read_json(args.before), read_json(args.after))
         elif args.command == "audit-reruns":

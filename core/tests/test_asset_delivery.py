@@ -95,6 +95,18 @@ def test_unknown_facing_and_unavailable_measurement_do_not_pass(services, monkey
     assert result["models"][0]["checks"]["measurement"]["status"] == "not_run"
 
 
+@pytest.mark.parametrize("role", ["character", "vehicle", "weapon"])
+def test_directional_role_requires_axis_and_matching_review(services, monkeypatch, role):
+    with pytest.raises(ValueError, match="forward_axis"):
+        delivery.ModelRequirement(target="assets/model.glb", role=role)
+    svc, pid, asset, path = setup(services, monkeypatch, role=role, forward_axis="-Z", require_runtime=False)
+    for digest, axis, expected in (("0" * 64, "-Z", "unknown"), (content_revision(path.read_bytes()), "+Z", "failed"),
+                                   (content_revision(path.read_bytes()), "-Z", "passed")):
+        svc.storage.update_asset_meta(pid, asset["id"], {"orientation_review": {"sha256": digest, "forward_axis": axis}})
+        result = asyncio.run(delivery.inspect_models(svc, pid))
+        assert result["models"][0]["checks"]["forward"]["status"] == expected
+
+
 @pytest.mark.parametrize("changes", [{"attached": False}, {"rendered": False}, {"sha256": "old-file"}])
 def test_loaded_unused_or_different_bytes_do_not_pass(services, monkeypatch, changes):
     svc, pid, _, _ = setup(services, monkeypatch)

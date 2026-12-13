@@ -37,10 +37,11 @@ const ENGINE_ICON: Record<string, LucideIcon> = {
 }
 
 export const engineShort = (id: string) => ENGINE_SHORT[id] ?? id
+const defaultEngineOptions = Object.entries(ENGINE_SHORT).map(([id, name]) => ({ id, name }))
+export const engineOptions = (engines: Engine[]) => engines.length ? engines : defaultEngineOptions
 export const engineIcon = (id: string): LucideIcon => ENGINE_ICON[id] ?? Gamepad2
 export const engineName = (engines: Engine[], id: string) => engines.find((e) => e.id === id)?.name ?? engineShort(id)
-/** 单专家模式下负责改代码的工程师角色。 */
-export const engineerFor = (engine: string) => engine === 'web' ? 'web_engineer' : engine === 'godot' ? 'godot_engineer' : engine === 'dsl' ? 'dsl_engineer' : 'engine_engineer'
+export { engineerFor } from './team-roster.ts'
 
 /** One-line project subtitle: "HTML5 · 2D". */
 export const projectKind = (p: Project) => `${engineShort(p.engine)} · ${p.dimension.toUpperCase()}`

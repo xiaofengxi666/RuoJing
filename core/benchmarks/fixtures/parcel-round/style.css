@@ -1,0 +1,9 @@
+:root { color-scheme: light; font: 18px system-ui, sans-serif; background: #ecf3ed; color: #163526; }
+body { margin: 0; }
+main { max-width: 32rem; margin: auto; padding: 1.2rem; }
+h1 { margin: 0 0 .7rem; }
+dl { display: grid; grid-template-columns: 1fr 1fr; padding: 1rem; background: #fff; }
+dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+button { min-height: 48px; font: inherit; border: 1px solid #456f59; border-radius: 6px; touch-action: manipulation; }
+button:enabled { background: #245c43; color: white; }

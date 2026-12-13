@@ -96,7 +96,7 @@ def test_error_stop_survives_journal_resume(services):
     assert len(result.tool_errors) == 4 and count == 5
 
 
-@pytest.mark.parametrize("reason", ["stalled_tool_errors", "repeated_tool_errors"])
+@pytest.mark.parametrize("reason", ["stalled_tool_errors", "repeated_tool_errors", "loop_capped"])
 def test_stalled_task_does_not_start_another_paid_replan(services, monkeypatch, reason):
     svc, agent = make_agent(services, lambda *_: pytest.fail("unexpected model request"))
     team = Team(svc)

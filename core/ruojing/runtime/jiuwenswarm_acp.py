@@ -36,6 +36,22 @@ class JiuwenSwarmAcpTransport(CodexAppServerTransport):
             raise JiuwenSwarmAcpError("JiuwenSwarm ACP 未返回有效的会话标识")
         return session_id.strip()
 
+    async def load_session(self, session_id: str, cwd: str):
+        response = await self.request("session/load", {
+            "sessionId": session_id,
+            "cwd": cwd,
+            "mcpServers": [],
+        }, timeout=60)
+        loaded = response.get("sessionId", response.get("session_id")) if isinstance(response, dict) else None
+        return loaded.strip() if isinstance(loaded, str) and loaded.strip() else session_id
+
+    async def set_config_option(self, session_id: str, config_id: str, value: str):
+        return await self.request("session/set_config_option", {
+            "sessionId": session_id,
+            "configId": config_id,
+            "value": value,
+        }, timeout=15)
+
     async def prompt(self, session_id: str, text: str, *, timeout: float):
         return await self.request("session/prompt", {
             "sessionId": session_id,
@@ -80,9 +96,25 @@ class JiuwenSwarmAcpAgent:
         self.transport.register_notification_handler(self._notification)
         try:
             await self.transport.start()
-            await self.transport.initialize()
-            self.session_id = await self.transport.new_session(project_dir)
-            self.ctx.emit("log", {"level": "info", "message": "已连接 JiuwenSwarm ACP 并创建新会话。"})
+            init_result = await self.transport.initialize()
+            agent_caps = init_result.get("agentCapabilities") if isinstance(init_result, dict) else {}
+            agent_caps = agent_caps if isinstance(agent_caps, dict) else {}
+            resumed = False
+            prior_session_id = (self.reopen or {}).get("session_id") or (self.reopen or {}).get("previous_session_id")
+            if isinstance(prior_session_id, str) and prior_session_id.strip() and agent_caps.get("loadSession"):
+                try:
+                    self.session_id = await self.transport.load_session(prior_session_id.strip(), project_dir)
+                    resumed = True
+                except CodexAppServerRpcError as error:
+                    if error.code != -32601:
+                        raise
+            if not resumed:
+                self.session_id = await self.transport.new_session(project_dir)
+            self.result.diagnostics["session_id"] = self.session_id
+            self.result.diagnostics["session_resumed"] = resumed
+            await self._sync_config_options()
+            self.ctx.emit("log", {"level": "info", "message":
+                "已恢复 JiuwenSwarm ACP 既有会话。" if resumed else "已连接 JiuwenSwarm ACP 并创建新会话。"})
             response = await self.transport.prompt(
                 self.session_id,
                 self._prompt_text(prompt),
@@ -165,9 +197,48 @@ class JiuwenSwarmAcpAgent:
         except (CodexAppServerError, OSError, TimeoutError, asyncio.TimeoutError):
             pass
 
+    async def _sync_config_options(self):
+        if not self.transport or not self.session_id:
+            return
+        settings = self.ctx.state.get("runtime_settings") or {}
+        options: dict[str, str] = {}
+        if isinstance(self.ctx.state.get("acp_config_options"), dict):
+            for k, v in self.ctx.state["acp_config_options"].items():
+                if isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip():
+                    options[k.strip()] = v.strip()
+        if isinstance(settings.get("acp_model"), str) and settings["acp_model"].strip():
+            options.setdefault("model", settings["acp_model"].strip())
+        if isinstance(settings.get("acp_reasoning_effort"), str) and settings["acp_reasoning_effort"].strip():
+            options.setdefault("reasoning_effort", settings["acp_reasoning_effort"].strip())
+        applied = {}
+        for config_id, value in options.items():
+            try:
+                await self.transport.set_config_option(self.session_id, config_id, value)
+                applied[config_id] = value
+            except CodexAppServerRpcError as error:
+                if error.code == -32601:
+                    break
+                self.ctx.emit("log", {"level": "warning", "message": f"ACP 配置项 {config_id} 同步失败：{error}"})
+        if applied:
+            self.result.diagnostics["config_options"] = applied
+
     async def _server_request(self, method, params):
         if method == "session/request_permission":
             options = params.get("options") if isinstance(params, dict) else []
+            handler = self.ctx.state.get("acp_permission_handler")
+            if callable(handler):
+                decision = handler(params)
+                if asyncio.iscoroutine(decision):
+                    decision = await decision
+                if isinstance(decision, str):
+                    matched = next((opt for opt in options if isinstance(opt, dict)
+                                    and (opt.get("optionId") == decision or opt.get("kind") == decision)
+                                    and isinstance(opt.get("optionId"), str)), None)
+                    if matched:
+                        self.ctx.emit("acp.permission", {"option_id": matched["optionId"], "kind": matched.get("kind")})
+                        return {"outcome": {"outcome": "selected", "optionId": matched["optionId"]}}
+                elif isinstance(decision, dict) and "outcome" in decision:
+                    return decision
             reject = next((option for option in options if isinstance(option, dict)
                            and option.get("kind") == "reject_once"
                            and isinstance(option.get("optionId"), str)), None)

@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>首局观察台</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; padding: 16px; max-width: 760px; color: #192f3e; font: 14px/1.5 system-ui, sans-serif; background: #f6f9fa; }
+  header, .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  header { justify-content: space-between; }
+  #time { font-size: 30px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  #phase, small { color: #456073; }
+  progress { display: block; width: 100%; height: 8px; accent-color: #087768; margin: 6px 0 12px; }
+  label, textarea, input { display: block; width: 100%; }
+  input, textarea, button { font: inherit; color: inherit; border-radius: 8px; padding: 9px 12px; border: 1px solid #bdcdd3; background: white; }
+  button { min-height: 42px; cursor: pointer; }
+  button:enabled:hover { border-color: #087768; box-shadow: inset 0 0 0 1px #087768; }
+  button:disabled { opacity: .52; cursor: default; }
+  #start, #stop { background: #086258; color: white; border-color: #086258; }
+  #markers { display: grid; gap: 7px; grid-template-columns: repeat(auto-fit, minmax(126px, 1fr)); margin: 14px 0 10px; }
+  #markers button { text-align: left; }
+  #markers .marked { background: #d8f0e9; color: #065147; opacity: 1; border-color: #9fcfc0; }
+  #notes, #record { margin: 4px 0 10px; resize: vertical; }
+  #record { min-height: 138px; font-variant-numeric: tabular-nums; }
+  small { display: block; margin: 6px 0; }
+  [hidden] { display: none; }
+</style>
+<header><div><strong id="time">0.0</strong> / 60 秒　<span id="phase" role="status">等待进入</span></div>
+  <div class="row"><button id="start">开始计时</button><button id="stop" hidden>提前结束</button><button id="reset" hidden>新一轮</button></div>
+</header>
+<progress id="progress" max="60" value="0" aria-label="观察进度"></progress>
+<label>匿名场次 · 版本 · 设备<input id="context" maxlength="120" placeholder="例：A03 · v2 · 手机触屏 · 冷启动"></label>
+<small>由观察者手动计时，不会打开游戏。请另开游戏，进入时开始打点。不要填写个人信息。</small>
+<div id="markers"></div>
+<div class="row"><button id="undo" disabled>撤销上次打点</button><span id="latest" role="status"></span></div>
+<label>观察备注<textarea id="notes" rows="2" maxlength="1500" placeholder="错点位置、提示内容、事后原话或提前结束原因。与推测分开记录。"></textarea></label>
+<label>本轮记录<textarea id="record" readonly rows="6"></textarea></label>
+<strong id="limit" role="status" hidden>超过试玩反馈的 2000 字上限，请精简后再粘贴。</strong>
+<div class="row"><button id="select">选中记录</button><small>手动复制到试玩反馈。仅本次打开有效，关闭后清空。</small></div>
+<div class="row" id="confirm" hidden>清空记录，开始新一轮？<button id="clear">清空</button><button id="cancel">保留</button></div>
+<script>
+  const byId = identity => document.getElementById(identity)
+  const milestones = ['首帧可见', '可操作', '首次尝试', '首次生效', '自主选择', '看到结果']
+  const events = []
+  let started = null, ended = null, timer = null
+  const running = () => started !== null && ended === null
+  const elapsed = () => started === null ? 0 : Math.min(60, (performance.now() - started) / 1000)
+  const seconds = value => value.toFixed(1) + ' 秒'
+  const first = name => events.find(event => event.name === name)
+  function render() {
+    byId('start').hidden = started !== null
+    byId('stop').hidden = !running()
+    byId('reset').hidden = ended === null
+    byId('phase').textContent = started === null ? '等待进入' : running() ? '观察中' : ended === 60 ? '观察结束' : '提前结束'
+    byId('undo').disabled = !events.length
+    byId('latest').textContent = events.length ? '最近：' + events.at(-1).name + ' · ' + seconds(events.at(-1).at) : ''
+    for (const button of byId('markers').children) {
+      const name = button.dataset.name
+      const hit = milestones.includes(name) && first(name)
+      button.disabled = !running() || !!hit
+      button.classList.toggle('marked', !!hit)
+      button.textContent = hit ? name + ' ' + seconds(hit.at) : name
+    }
+    const lines = ['首局观察 · ' + (byId('context').value.trim() || '未标记场次'), '手动打点，不是引擎耗时。']
+    if (started !== null) lines.push('0.0 秒　打开入口')
+    let helped = false
+    for (const event of events) {
+      if (event.name === '给予提示') helped = true
+      lines.push(seconds(event.at) + '　' + event.name + (helped && event.name !== '给予提示' ? '（有提示）' : ''))
+    }
+    const ready = first('可操作'), effective = first('首次生效')
+    if (ready && effective) lines.push(effective.at >= ready.at ? '可操作至生效：' + seconds(effective.at - ready.at) : '打点顺序待核对：生效早于可操作。')
+    if (ended !== null) {
+      lines.push(seconds(ended) + '　' + (ended === 60 ? '观察结束' : '提前结束'))
+      const absent = milestones.filter(name => !first(name))
+      if (absent.length) lines.push('窗口内未见：' + absent.join('、'))
+    }
+    if (byId('notes').value.trim()) lines.push('备注：' + byId('notes').value.trim())
+    byId('record').value = lines.join('\n')
+    byId('limit').hidden = byId('record').value.length <= 2000
+  }
+  function tick() {
+    const now = ended ?? elapsed()
+    byId('time').textContent = now.toFixed(1)
+    byId('progress').value = now
+    if (running() && now >= 60) finish(60)
+  }
+  function finish(at) {
+    clearInterval(timer)
+    ended = at
+    tick(); render()
+  }
+  for (const name of [...milestones, '误触', '给予提示']) {
+    const button = document.createElement('button')
+    button.dataset.name = name
+    button.onclick = () => {
+      const at = elapsed()
+      if (!running()) return
+      if (at >= 60) return finish(60)
+      events.push({ name, at })
+      render()
+    }
+    byId('markers').append(button)
+  }
+  byId('start').onclick = () => {
+    started = performance.now()
+    timer = setInterval(tick, 100)
+    render()
+  }
+  byId('stop').onclick = () => finish(elapsed())
+  byId('undo').onclick = () => { events.pop(); render() }
+  byId('notes').oninput = byId('context').oninput = render
+  byId('select').onclick = () => { byId('record').focus(); byId('record').select() }
+  byId('reset').onclick = () => { byId('confirm').hidden = false; byId('cancel').focus() }
+  byId('cancel').onclick = () => { byId('confirm').hidden = true; byId('reset').focus() }
+  byId('clear').onclick = () => {
+    started = ended = null
+    events.length = 0
+    byId('notes').value = byId('context').value = ''
+    byId('confirm').hidden = true
+    tick(); render(); byId('start').focus()
+  }
+  render()
+</script>
+</html>

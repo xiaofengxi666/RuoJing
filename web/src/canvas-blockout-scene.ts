@@ -9,12 +9,15 @@
 
 export type Vec3 = [number, number, number]
 export type BlockoutAnchor = 'floor' | 'wall' | 'ceiling' | 'free'
+export const roleColors = { scenery: 0x8a93a6, player: 0x3788d1, goal: 0x62af60, hazard: 0xde655e, interactive: 0xe0a44e }
 
 /** 一个灰盒槽位。bbox 为世界坐标 [lo, hi]，单位米，Y 轴向上。 */
 export type BlockoutSlot = {
   id: string
   label: string
   tag: string
+  role?: keyof typeof roleColors
+  check_id?: string | null
   bbox: [Vec3, Vec3]
   anchor: BlockoutAnchor
   rotationY: number
@@ -40,7 +43,8 @@ export type CatalogAsset = {
 }
 
 /** Blender BOUNDS 脚本返回的单个物体。name 里的语义标签约定为 "tag.实例名"。 */
-export type BlenderObject = { name: string; world_bounding_box: [Vec3, Vec3]; size?: Vec3 }
+export type BlenderObject = { name: string; world_bounding_box: [Vec3, Vec3]; size?: Vec3; ruojing_slot_id?: string;
+  ruojing_label?: string; ruojing_tag?: string; ruojing_role?: keyof typeof roleColors; ruojing_check_id?: string }
 
 const EPS = 1e-6
 
@@ -58,17 +62,23 @@ export function slotFloor(slot: BlockoutSlot): number {
 }
 
 /** 从 Blender 物体列表构造白膜场景。物体名约定 "tag.实例" 或 "tag"，tag 用于检索。 */
-export function sceneFromBlender(name: string, objects: BlenderObject[]): BlockoutScene {
-  const slots = objects.map((obj, index): BlockoutSlot => {
+export function sceneFromBlender(name: string, objects: BlenderObject[], previous?: BlockoutScene): BlockoutScene {
+  const used = new Set<string>()
+  const slots = objects.map((obj): BlockoutSlot => {
     const dot = obj.name.indexOf('.')
-    const tag = (dot > 0 ? obj.name.slice(0, dot) : obj.name).trim().toLowerCase()
+    const tag = obj.ruojing_tag ?? (dot > 0 ? obj.name.slice(0, dot) : obj.name).trim().toLowerCase()
+    const label = obj.ruojing_label ?? obj.name
+    const matches = previous?.slots.filter(s => obj.ruojing_slot_id ? s.id === obj.ruojing_slot_id : s.label === label && s.tag === tag)
+    const old = matches?.length === 1 ? matches[0] : undefined
+    const id = obj.ruojing_slot_id ?? old?.id ?? `slot_${crypto.randomUUID().replaceAll('-', '')}`
+    const checkId = obj.ruojing_check_id ?? old?.check_id
+    if (used.has(id)) throw Error('Blender 槽位 ID 重复')
+    used.add(id)
     return {
-      id: `slot-${index}`,
-      label: obj.name,
-      tag,
-      bbox: obj.world_bounding_box,
-      anchor: 'floor',
-      rotationY: 0,
+      ...old, id, label, tag, role: obj.ruojing_role ?? old?.role ?? 'scenery',
+      bbox: obj.world_bounding_box, check_id: checkId,
+      fittedAssetId: checkId === old?.check_id && JSON.stringify(obj.world_bounding_box) === JSON.stringify(old?.bbox) ? old?.fittedAssetId : undefined,
+      anchor: old?.anchor ?? 'floor', rotationY: old?.rotationY ?? 0,
     }
   })
   return { version: 1, name, slots }

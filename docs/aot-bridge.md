@@ -83,5 +83,3 @@ Remove-Item Env:RUOJING_AOT_INTEGRATION
 这些测试不调用模型服务，实际执行 Cargo、Windows EXE、Node WASM 和浏览器，并检查源码破坏后旧 QA 失效、修复后重新运行。显式启用后，缺少工具链或运行失败都会报错，不会降级为跳过。
 
 前端构建后运行 `node core/scripts/verify_capabilities_ui.mjs`，覆盖设置页、Windows 导出选择、下载后的 EXE 正常窗口及解压后的 Web 包。脚本会短暂打开示例游戏窗口；EXE 子进程仅保留系统 PATH，并在新目录中运行。证据保存在 `.validation/`。可单独运行 `python core/scripts/verify_aot_windows.py <game.exe> <证据目录>` 检查 Windows 普通启动、绘制、输入、计分、暂停、重开、缩放和关闭。
-
-本轮实际执行结果、截图与安装包信息见 [原生试玩验收记录](evidence/aot-native-validation.md)。

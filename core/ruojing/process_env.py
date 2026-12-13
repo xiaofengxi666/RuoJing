@@ -1,5 +1,9 @@
 import os
 import re
+from contextvars import ContextVar
+
+
+managed_proxy_env = ContextVar("ruojing_managed_proxy_env", default=None)
 
 
 SENSITIVE_ENV = re.compile(r"KEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL|PRIVATE", re.IGNORECASE)
@@ -18,4 +22,6 @@ def child_environment(overrides: dict | None = None) -> dict[str, str]:
             env.pop(key, None)
         else:
             env[key] = value
+    if proxy := managed_proxy_env.get():
+        env.update(proxy)
     return env

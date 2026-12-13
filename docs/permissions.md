@@ -13,7 +13,7 @@
 
 `host_read_file` 和 `host_write_file` 拒绝读写若境设置、扩展配置、它们的临时文件及常见密钥文件。门禁按解析后的路径检查，对设置和扩展配置也核对文件身份。普通工程中的同名 `settings.json` 仍可编辑。
 
-`host_run_command` 在识别到删除、Git 强制操作或启动 URL 时，即使已启用完全访问，也会暂停并展示具体命令。批准仅对本次调用、参数和工作目录生效。含已知凭据或脱敏占位符的命令参数会被拒绝。Windows 默认用低完整性令牌在 Job Object 中启动获准的 Shell，以限制写入普通项目及其他更高完整性目录。读取权限和联网遵循系统已有策略。[Windows 子进程沙箱](runtime-hardening.md#windows-子进程沙箱)
+`host_run_command` 通过 `runtime/shell_rules.py` 按 `&&`、`||`、`;`、`|`、换行及内联脚本（`bash -c`、`cmd /c`、`powershell -Command` 等）拆段，剥离前置环境变量与 `timeout`/`nice`/`env` 等包装器后再做规则匹配。`deny`/`ask` 任意段命中即生效，`allow` 规则要求所有段同时命中且拒绝 `$(...)`/反引号/子 shell 等不透明结构；命令参数指向若境设置或敏感凭据文件时直接拒绝。识别到删除、Git 强制操作或启动 URL 时，即使已启用完全访问，也会暂停并展示具体命令。批准仅对本次调用、参数和工作目录生效。含已知凭据或脱敏占位符的命令参数会被拒绝。设置 `RUOJING_EGRESS_PROXY_DOMAINS` 后，Core 启动仅监听 `127.0.0.1` 的本地出站域控代理，为每次受管工具调用签发短期代理凭据并在调用结束后吊销，同时在 DNS 解析后拒绝内网/回环/保留 IP；未配置出站代理时联网沿用系统策略。Windows 默认用低完整性令牌在 Job Object 中启动获准的 Shell，以限制写入普通项目及其他更高完整性目录。[Windows 子进程沙箱](runtime-hardening.md#windows-子进程沙箱)
 
 引擎、试玩浏览器、Blender 和 MCP 子进程默认过滤名称含 `KEY`、`TOKEN`、`SECRET` 等敏感标记的父进程变量。MCP 连接需要凭据时，可以在该连接的环境配置中显式传入。工具结果、长输出归档、发往模型的消息以及新增会话日志会遮盖若境设置、知识源和 MCP 配置中已知的凭据。已有日志仍按私有数据管理。
 
@@ -67,7 +67,7 @@
 
 新增的 `permission.decided` 事件不复制代码、文件正文或连接凭据。原有工具调用／恢复记录仍保留参数以便核对，整个存储目录应按本机私有数据管理。未通过 Agent 执行的内部工具调用记录在项目 `runtime/permissions/`，不混入可恢复会话目录。权限审计无法持久化时停止执行。
 
-批准后，后台 Blender 和原生引擎保留当前用户的文件与网络访问权限。Windows Job Object 限制受管进程树的内存和进程数量，stdio MCP 和主机 Shell 另有低完整性写入限制。预览使用独立来源与浏览器隔离。网络域白名单和 LLM reviewer 仍属后续工作。[Windows 子进程沙箱](runtime-hardening.md#windows-子进程沙箱)
+批准后，后台 Blender 和原生引擎保留当前用户的文件与网络访问权限。Windows Job Object 限制受管进程树的内存和进程数量，stdio MCP 和主机 Shell 另有低完整性写入限制。预览使用独立来源与浏览器隔离。本地出站代理可通过 `RUOJING_EGRESS_PROXY_DOMAINS` 配置域名白名单，并覆盖受管主机命令、MCP 和引擎子进程。默认关闭的 `agent.auto_permission_reviewer` 实验开关会在自动权限模式复核工程文件删除，并在完全访问模式复核主机命令、主机文件写入和批量删除。`hard_wait` 风险直接拒绝，提示、历史批准和完全访问授权均不能豁免；`clearable` 仅在 Harness 提供的近期真实用户指令明确要求时才可放行，并继续服从权限门禁。分类器超时、预算不足或响应无效时转为要求确认，复核用量计入运行 Token 预算。[Windows 子进程沙箱](runtime-hardening.md#windows-子进程沙箱)
 
 ## 离线回归
 

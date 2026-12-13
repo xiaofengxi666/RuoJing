@@ -50,6 +50,7 @@ mount({
   production,
   create() { elapsed = 0; return {lane: tuning.starting_lane, round: 0, caught: 0, falling: false}; },
   keys: {ArrowLeft: 'left', ArrowDown: 'center', ArrowRight: 'right', Space: 'release'},
+  hit: (next, before) => next.caught > before.caught,
   step(s, id) {
     if (id === 'release' && !s.falling) {
       elapsed = 0;

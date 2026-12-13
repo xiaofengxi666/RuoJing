@@ -9,7 +9,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ruojing.agent_features import AGENT_FEATURES, parse_agent_overrides
-from ruojing.benchmark import execute, suite, validate_task_inputs
+from ruojing.benchmark import execute, save, suite, validate_task_inputs
+from ruojing.benchmark_data import GRID_MEMORY_CASES, GRID_RUNTIME_FEATURES, model_credentials
 from ruojing import benchmark_snapshot
 from ruojing.cassette import CassetteError, cassette_path, read_cassette_model
 from ruojing.config import DEFAULTS, Settings
@@ -26,12 +27,55 @@ def agent_overrides(items):
     return parse_agent_overrides(items, SETTING_KEYS)
 
 
+async def run_runtime_matrix(args, config):
+    output = Path(args.output).resolve()
+    benchmark_snapshot.prepare_output(output)
+    experiments = ("aa", *GRID_RUNTIME_FEATURES)
+    planned = len(set(args.case)) * args.repeat * 2 * len(experiments)
+    report = dict(mode="live", experiment="matrix", status="running", complete=False, planned_trials=planned,
+                  experiments={}, **benchmark_snapshot.provenance(output))
+    save(output / "report.json", report)
+    reference = None
+    try:
+        for name in experiments:
+            stage = argparse.Namespace(**vars(args))
+            stage.output = output / name
+            stage.aa = name == "aa"
+            stage.aa_reference = reference
+            stage.aa_report = None if stage.aa else output / "aa/report.json"
+            stage.compare_agent_settings = {} if stage.aa else {name: True}
+            print(f"{name}：{stage.output}", flush=True)
+            result = await execute(stage, config)
+            comparison = result["harness_comparison" if stage.aa else "settings_comparison"]
+            summary = {key: comparison[key] for key in ("complete", "usage_complete", "by_arm", "candidate_minus_baseline",
+                                                       "assertion_effect", "delivery_effect")}
+            summary.update(report=f"{name}/report.json", all_delivered=all(row["success"] for row in result["records"]))
+            report["experiments"][name] = summary
+            if not (comparison["complete"] and comparison["usage_complete"] and comparison["assertion_effect"]["complete"]):
+                report.update(status="incomplete", stopped_after=name)
+                return report
+            if stage.aa:
+                reference = aa_reference(stage.output / "report.json")
+            save(output / "report.json", report)
+        report.update(status="completed", complete=True)
+        return report
+    except BaseException as error:
+        report.update(status="interrupted", error_type=type(error).__name__)
+        raise
+    finally:
+        save(output / "report.json", report)
+
+
 def main(argv=None):
     catalog = "\n".join(f"  {key} ({feature.stage}, 默认 {str(feature.default).lower()})  {feature.evidence}"
                         for key, feature in AGENT_FEATURES.items())
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
                                      epilog="Agent 策略登记表\n" + catalog)
     parser.add_argument("--mode", choices=["self-check", "live"], default="self-check")
+    parser.add_argument("--env-file", type=Path, help="仅 live：从独立文件读取 RJ_TEST_URL、RJ_TEST_MODEL、RJ_TEST_KEY；裸域名补 /v1")
+    parser.add_argument("--direct", action="store_true", help="仅 live：模型请求不使用环境代理")
+    parser.add_argument("--memory-fixture", choices=["grid-v1"],
+                        help="给两组写入相同的 10 条项目记忆；仅用于两道网格修复题的运行开关对照和 AA 校准")
     parser.add_argument("--knowledge", choices=["off", "on", "compare"], default="off",
                         help="知识库模式：off 不注入知识；on 注入知识库；compare 对每题分别运行 off 与 on 对照")
     parser.add_argument("--output", required=True, help="全新输出目录，不覆盖已有数据")
@@ -60,6 +104,8 @@ def main(argv=None):
                         help="配合 --compare-web-skill 评测未发布的候选正文，版本记为当前内置版本加一")
     parser.add_argument("--aa", action="store_true",
                         help="两组使用同一份配置，测量重复执行的断言通过率波动（AA 测试）")
+    parser.add_argument("--runtime-matrix", action="store_true",
+                        help="live：冻结一次，先 AA 再分别对照自省、混合排序、影子评测。每题每轮 8 次运行，须指定 --max-run-tokens")
     parser.add_argument("--aa-report", type=Path, metavar="REPORT.json",
                         help="已完成 AA 运行的 report.json，提供 Harness 或运行开关 A/B 的判定阈值。基线条件须一致")
     parser.add_argument("--input-price", type=float, help="每百万输入 token 单价")
@@ -83,10 +129,24 @@ def main(argv=None):
     cassette.add_argument("--record-cassette", metavar="PATH", help="把模型响应录制到 JSONL cassette；不能覆盖已有文件")
     cassette.add_argument("--replay-cassette", metavar="PATH", help="从 JSONL cassette 回放，不调用真实模型")
     args = parser.parse_args(argv)
+    if (args.env_file is not None or args.direct) and (args.mode != "live" or args.replay_cassette):
+        parser.error("--env-file 和 --direct 仅可用于真实模型运行，不能用于自检或回放")
+    if args.env_file is not None:
+        args.env_file = args.env_file.resolve()
+        if any(args.env_file.is_relative_to(root) for root in benchmark_snapshot.input_roots(benchmark_snapshot.ROOT)):
+            parser.error("配置文件须放在冻结源码范围之外")
     args.generation_options = ({"image": args.ai_image is not False, "model3d": args.ai_3d is not False}
                               if args.ai_image is not None or args.ai_3d is not None else None)
     try:
         args.compare_agent_settings = agent_overrides(args.compare_agent_setting)
+        if args.runtime_matrix:
+            if args.mode != "live" or args.aa or args.aa_report or args.max_run_tokens <= 0:
+                raise ValueError("--runtime-matrix 需要 --mode live 和正数 --max-run-tokens，自动管理 --aa 和 --aa-report")
+            if any(name not in SETTING_KEYS or DEFAULTS["agent"][name] is not False for name in GRID_RUNTIME_FEATURES):
+                raise ValueError("运行矩阵要求自省、混合记忆和影子评测均可对照且默认关闭")
+            args.aa = True
+            args.case = args.case or sorted(GRID_MEMORY_CASES)
+            args.memory_fixture = "grid-v1"
         check_options(args)
         validate_task_inputs(suite(), args)
         args.aa_reference = aa_reference(args.aa_report) if args.aa_report else None
@@ -142,11 +202,20 @@ def main(argv=None):
             # request hashes consistent with the recording run.
             config = {"base_url": "", "model": recorded_model or "cassette", "api_key": "",
                       "max_tokens": args.max_output_tokens, "temperature": .2}
+        elif args.env_file is not None:
+            try:
+                config = dict(model_credentials(args.env_file, default_v1=True), max_tokens=args.max_output_tokens, temperature=.2)
+            except (OSError, UnicodeError):
+                parser.error("无法读取 UTF-8 模型配置文件")
+            except ValueError:
+                parser.error("请检查配置文件中的 RJ_TEST_URL、RJ_TEST_MODEL、RJ_TEST_KEY，地址须有效，字段不得为空或重复")
         else:
             if not all(os.environ.get(key) for key in ("RJ_TEST_URL", "RJ_TEST_MODEL", "RJ_TEST_KEY")):
-                parser.error("live 模式需要 RJ_TEST_URL、RJ_TEST_MODEL、RJ_TEST_KEY；不会读取用户已保存的密钥")
+                parser.error("live 模式需要 RJ_TEST_URL、RJ_TEST_MODEL、RJ_TEST_KEY 或显式指定 --env-file")
             config = {"base_url": os.environ["RJ_TEST_URL"], "model": os.environ["RJ_TEST_MODEL"],
                       "api_key": os.environ["RJ_TEST_KEY"], "max_tokens": args.max_output_tokens, "temperature": .2}
+        if args.direct:
+            config["use_environment_proxy"] = False
     try:
         if (args.mode == "live" and not args.cassette_path and
                 (args.knowledge == "compare" or args.cloud_wiki == "compare" or args.compare_harness or args.compare_web_skill
@@ -154,6 +223,10 @@ def main(argv=None):
             child = benchmark_snapshot.launch(__file__, args.output, argv)  # --aa runs paired arms like a comparison
             if child is not None:
                 return child
+        if args.runtime_matrix:
+            matrix = asyncio.run(run_runtime_matrix(args, config))
+            print(str(Path(args.output).resolve() / "report.json"))
+            return 0 if matrix["complete"] and all(row["all_delivered"] for row in matrix["experiments"].values()) else 1
         report = asyncio.run(execute(args, config))
     except (OSError, ValueError) as error:
         parser.error(str(error))

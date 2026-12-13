@@ -103,21 +103,21 @@ export default function ExampleShelf({ busy, onCreated }: ExampleShelfProps) {
     <section className="example-shelf" aria-label="示例游戏">
       <header className="example-shelf-heading">
         <h2>先玩一局</h2>
-        <p>免费试玩，无需配置模型</p>
       </header>
       <div className="example-grid">
         {examples.map((example) => (
           <article key={example.id} className="example-card" style={{ '--example-accent': example.accent } as React.CSSProperties}>
-            <button type="button" className="example-cover example-play" onClick={() => setPreviewed(example)} aria-label={`立即试玩「${example.name}」`}>
+            <div className="example-cover">
               <span className="example-fallback" aria-hidden="true">{example.icon}</span>
               <TemplateCover path={example.cover_url} fallback={example.template ? undefined : `/example-covers/${encodeURIComponent(example.id)}.png`}/>
-              <span className="example-play-label"><Play size={13} fill="currentColor" />立即试玩</span>
-            </button>
+            </div>
             <div className="example-body">
               <h3>{example.name}</h3>
-              <p>{example.summary}</p>
+              <p title={example.summary}>{example.tags.join(' · ')}</p>
               <div className="example-actions">
-                <span className="example-meta">{example.tags.join(' · ')}</span>
+                <button type="button" className="example-play" onClick={() => setPreviewed(example)} aria-label={`立即试玩「${example.name}」`}>
+                  <Play size={13} fill="currentColor" />立即试玩
+                </button>
                 <button
                   type="button"
                   className="example-action"

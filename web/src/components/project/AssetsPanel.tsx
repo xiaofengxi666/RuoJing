@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import { Blocks, Box, ExternalLink, File, ImageIcon, LoaderCircle, Music, RefreshCw, Sparkles, Video } from 'lucide-react'
 import { ResourceVideo } from '../canvas/CanvasGenerationNodes'
 import { api, downloadResource, errMsg, fmtTime } from '../../api'
-import { ResourceImage, ResourceLink, useResourceUrl } from '../shared/Resource'
+import { ResourceAudio, ResourceImage, ResourceLink } from '../shared/Resource'
 import { useEvents, type Subscribe } from '../../events'
 import { useMeta } from '../../meta'
 import type { Asset, AssetKind, Project, SpeechProvider } from '../../types'
@@ -190,7 +190,7 @@ export default function AssetsPanel({ project, subscribe, onOpenComponents }: Pr
             </ResourceLink>
           }
         >
-          {viewing.kind === 'audio' ? <AudioPlayer asset={viewing}/> : viewing.kind === 'video' ? <div style={{ height: 420, position: 'relative' }}><ResourceVideo asset={viewing} /></div> : viewing.kind === 'model' ? (
+          {viewing.kind === 'audio' ? <ResourceAudio src={viewing.url} name={viewing.name}/> : viewing.kind === 'video' ? <div style={{ height: 420, position: 'relative' }}><ResourceVideo asset={viewing} /></div> : viewing.kind === 'model' ? (
             <Suspense fallback={<div className="model-viewer" />}>
               <ModelViewer url={viewing.url} />
             </Suspense>
@@ -238,12 +238,6 @@ function GameAudioForm({ projectId, onCreated }: { projectId: string; onCreated:
       {busy ? <LoaderCircle size={15} className="spin"/> : <Music size={15}/>} {busy ? '正在生成…' : '生成并入库'}
     </button>
   </div>
-}
-
-function AudioPlayer({ asset }: { asset: Asset }) {
-  const { url, error, retry } = useResourceUrl(asset.url)
-  if (error) return <p role="alert">{error} <button onClick={retry}>重试</button></p>
-  return url ? <audio src={url} controls aria-label={asset.name}/> : <p>正在读取音频…</p>
 }
 
 function SpeechGenForm({ projectId, onCreated }: { projectId: string; onCreated: (asset: Asset) => void }) {

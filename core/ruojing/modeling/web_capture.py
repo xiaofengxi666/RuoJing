@@ -32,9 +32,38 @@ def _prepare(folder, model, job):
         raise ValueError("离线渲染器没有对应解码器，请先解压或使用 Blender：" + ", ".join(sorted(unsupported)))
     if not vendor_three(folder):
         raise ValueError("未找到工作台自带的 three.js 运行库")
-    shutil.copyfile(Path(__file__).with_name("vendor") / "model-capture.mjs", folder / "capture.mjs")
+    vendor = Path(__file__).with_name("vendor")
+    shutil.copyfile(vendor / "model-capture.mjs", folder / "capture.mjs")
+    shutil.copyfile(vendor / "motion-metrics.mjs", folder / "motion-metrics.mjs")
     (folder / "index.html").write_text(PAGE, "utf-8")
     (folder / "job.json").write_text(json.dumps(job), "utf-8")
+
+
+def motion_review_hints(sheet):
+    manifest = sheet.get("render_manifest") or {}
+    checks = manifest.get("motion_checks") if isinstance(manifest, dict) else None
+    if not isinstance(checks, list):
+        return ""
+    labels = {"stretch": "拉伸", "compression": "压缩", "torso": "手臂进入躯干估算区", "floor": "低于静止底面"}
+    rows = {item["row"]: item["frames"] for item in sheet["animations"]}
+    hints = []
+    for check in checks[:9]:
+        if not isinstance(check, dict) or check.get("available") is not True:
+            continue
+        row, peaks = check.get("row"), check.get("peaks")
+        if type(row) is not int or row not in rows or not isinstance(peaks, list):
+            continue
+        for peak in peaks[:3]:
+            if not isinstance(peak, dict) or not isinstance(peak.get("signals"), list):
+                continue
+            column = peak.get("column")
+            kinds = [signal.get("kind") for signal in peak["signals"][:4] if isinstance(signal, dict)]
+            names = [label for key, label in labels.items() if key in kinds]
+            if type(column) is int and 0 <= column < rows[row] and names:
+                hints.append(f"第 {row + 1} 行第 {column + 1} 格（{'、'.join(names)}）")
+    if not hints:
+        return ""
+    return "动作体检优先复看：" + "；".join(hints) + "。这些是相对静止网格的采样提示，不代表穿模或错绑。请结合画面核实，勿仅凭指标判退。"
 
 
 async def _frame(cdp, index, size):
@@ -67,7 +96,7 @@ async def render(browser, operation, *, path, out_dir=None, out_png=None, names=
                  view="side", frame_height=128, fps=12, style="smooth"):
     if operation == "views":
         names = list(VIEWS if names is None else names)
-        if not names or not set(names) <= set(VIEWS) or not 16 <= px <= 1024:
+        if not names or not set(names) <= {*VIEWS, "back", "left"} or not 16 <= px <= 1024:
             raise ValueError("检查视角或分辨率无效")
         job = dict(operation=operation, names=names, px=px)
     elif operation == "sprites":

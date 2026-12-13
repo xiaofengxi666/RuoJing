@@ -16,8 +16,10 @@ from ruojing.workspaces import WorkspaceUpdate
 
 
 @pytest.fixture
-def app_session(services, monkeypatch):
+def app_session(services, monkeypatch, request):
     svc = services(lambda messages, tools: reply("done"))
+    deferred = getattr(request, "param", False)
+    svc.settings.update({"agent": {"deferred_mcp_tools": deferred}})
     pid = svc.storage.create_project("MCP Apps", "web", "2d")["id"]
     svc.workspaces.update(pid, WorkspaceUpdate(expected_version=1, shared_mcps=True))
     server = svc.library.save("mcps", MCPInput(name="Viewport", description="Test service", transport="http",
@@ -56,8 +58,8 @@ def app_session(services, monkeypatch):
         assert run["status"] == "interrupted"
         ctx = team._ctx(run, task["id"], "artist")
         ctx.state["mcp_allowlist"] = apps.canvas_allowlist(task["tools"])
-        found = await builtin.mcp_list_tools(ctx, builtin.MCPListArgs(server_id=sid))
-        assert [tool["name"] for tool in found["tools"]] == ["view", "model_only"]
+        found = await builtin.mcp_list_tools(ctx, builtin.MCPListArgs(server_id=sid, query="view" if deferred else ""))
+        assert [tool["name"] for tool in found["tools"]] == (["view"] if deferred else ["view", "model_only"])
         result = await builtin.mcp_call_tool(ctx, builtin.MCPCallArgs(server_id=sid, name="view"))
         assert "_meta" not in result
         return run, ctx
@@ -86,6 +88,7 @@ def test_discovery_restores_model_visibility_and_binds_html(app_session):
     assert invalid.value.status_code == 422
 
 
+@pytest.mark.parametrize("app_session", [False, True], indirect=True)
 def test_confirmed_app_call_executes_once_and_rejections_are_audited(app_session):
     s = app_session
 

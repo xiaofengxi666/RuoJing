@@ -78,6 +78,9 @@ def fixture_glb():
 
 
 class FixtureModel:
+    def __init__(self, service):
+        self.service = service
+
     async def chat(self, *args, **kwargs):
         messages = args[0] if args else kwargs.get("messages", [])
         prompt = messages[-1]["content"] if messages else ""
@@ -90,7 +93,25 @@ class FixtureModel:
             return ChatResult(content=json.dumps(reply, ensure_ascii=False), tool_calls=[], usage={})
         if "选中的节点（JSON）：" in prompt:
             selected, _ = json.JSONDecoder().raw_decode(prompt.split("选中的节点（JSON）：", 1)[1].lstrip())
-            patch = {"character": {"identity": "领航员"}} if selected[0]["type"] == "entity" else {"when": "持有两把钥匙"}
+            node = selected[0]
+            project = next((item for item in self.service.storage.list_projects()
+                            if f"游戏：{item['name']}（" in prompt), None)
+            fixture = workflow_fixtures.get(project["id"], {}) if project else {}
+            behavior = fixture.get("assist_behaviors", {}).get(node["name"], {})
+            await asyncio.sleep(behavior.get("delay_ms", 0) / 1000)
+            if behavior.get("failures", 0):
+                behavior["failures"] -= 1
+                raise TimeoutError("隔离验收：本节点按测试场景暂时失败，可单独重试。")
+            if node["type"] == "params":
+                items = node["data"].get("items", [])
+                patch = {"items": [
+                    {**item, "value": 1} if item.get("key") == "glide_range" and "每次最多滑一格" in prompt else item
+                    for item in items
+                ]}
+            elif node["type"] == "entity":
+                patch = {"character": {"identity": "领航员"}}
+            else:
+                patch = {"when": "持有两把钥匙"}
             reply = {"changes": [{"id": selected[0]["id"], "data": patch}]}
             return ChatResult(content=json.dumps(reply, ensure_ascii=False), tool_calls=[], usage={})
         calls["text"] += 1
@@ -102,7 +123,11 @@ class FixtureModel:
 async def lifespan(application):
     async with production_lifespan(application):
         svc = application.state.services
-        svc.model = FixtureModel()
+        svc.model = FixtureModel(svc)
+        if getattr(application.state, "hold_runs", False):
+            async def hold(_):
+                await asyncio.Event().wait()
+            application.state.team._execute = hold
         svc.settings.update({"llm": {"api_key": "isolated-ui-fixture"},
             "image": {"default": "openai", "openai": {"api_key": "isolated-ui-fixture"}},
             "model3d": {"default": "tripo", "tripo": {"api_key": "isolated-ui-fixture"}}})
@@ -160,7 +185,15 @@ async def fixture_workflow_behavior(request: Request):
     body = await request.json()
     request.app.state.services.storage.get_project(body["pid"])
     workflow_fixtures[body["pid"]] = {"delay_ms": min(3000, max(0, int(body.get("delay_ms", 300)))),
-                                      "image_failures": min(2, max(0, int(body.get("image_failures", 0))))}
+                                      "image_failures": min(2, max(0, int(body.get("image_failures", 0)))),
+                                      "assist_behaviors": {
+                                          str(name)[:40]: {
+                                              "delay_ms": min(5000, max(0, int(behavior.get("delay_ms", 0)))),
+                                              "failures": min(2, max(0, int(behavior.get("failures", 0)))),
+                                          }
+                                          for name, behavior in body.get("assist_behaviors", {}).items()
+                                          if isinstance(name, str) and isinstance(behavior, dict)
+                                      }}
     return {"isolated_fixture": True}
 
 
@@ -239,7 +272,9 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", required=True, type=int)
+    parser.add_argument("--hold-runs", action="store_true", help="Hold game creation before expert execution")
     args = parser.parse_args()
+    app.state.hold_runs = args.hold_runs
     # The isolated server's routes must precede the creator's static mount.
     app.router.routes[:0] = fixture_routes.routes
     app.router.lifespan_context = lifespan

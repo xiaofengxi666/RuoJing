@@ -1,19 +1,9 @@
-.extensions-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px 18px;
-  border-bottom: 1px solid var(--border);
-  padding-bottom: 14px;
-  margin-bottom: 24px;
-}
-.extensions-bar .extensions-tabs { margin: 0; }
-.extensions-bar .extensions-tabs button { min-height: 32px; }
+.extensions-list-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 16px; margin-bottom: 13px; }
+.extensions-list-heading h2#extensions-installed { margin: 0; }
 .extensions-actions, .extensions-card-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .plugin-panels { margin-top: 12px; }
 .plugin-panel-frame { width: 100%; height: min(60vh, 640px); border: 0; background: white; }
-.extensions-bar .btn.small, .extensions-content .btn.small { min-height: 33px; }
+.extensions-content .btn.small { min-height: 33px; }
 .extensions-content.capability-content { gap: 26px; }
 .extensions-content .pref-error, .extensions-content .pref-success { margin: 0; }
 .extensions-content .pref-success { padding: 10px 13px; border-radius: 9px; background: var(--ok-soft); overflow-wrap: anywhere; }
@@ -26,10 +16,12 @@
 .extensions-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 325px), 1fr)); gap: 14px; }
 .extensions-card, .extensions-record, .extensions-preset {
   min-width: 0;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--store-line, var(--border-strong));
   border-radius: 14px;
   background: var(--bg-panel);
+  transition: border-color .15s;
 }
+.extensions-card:hover, .extensions-record:hover { border-color: var(--border-hover, var(--text-dim)); }
 .extensions-card, .extensions-card.pixel-extension {
   display: flex;
   flex-direction: column;
@@ -83,10 +75,12 @@
 .extensions-empty { display: flex; gap: 14px; align-items: center; padding: 22px 20px; border: 1px dashed var(--border-strong); border-radius: 12px; background: var(--surface); }
 .extensions-empty > svg { flex: none; color: var(--text-dim); }
 .extensions-empty p { margin-top: 4px; font-size: 12px; color: var(--text-dim); }
-.extensions-content button:focus-visible, .extensions-bar button:focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 2px; }
+@container (min-width: 860px) {
+  .extensions-record-main { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+  .extensions-record-controls { grid-column: 3; }
+}
 
 @media (max-width: 650px) {
-  .extensions-bar { align-items: flex-start; margin-bottom: 18px; }
   .extensions-card, .extensions-card.pixel-extension, .extensions-record, .extensions-preset { padding: 15px; }
   .extensions-record-controls { grid-column: 1 / -1; gap: 8px 12px; margin-top: 2px; border-top: 1px solid var(--border); padding-top: 10px; }
   .extensions-empty { padding: 16px; }

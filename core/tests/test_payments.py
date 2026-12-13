@@ -119,6 +119,10 @@ def test_query_verifies_original_json_and_rejects_ambiguous_or_tampered_payload(
             provider.decode_response(bad, 'alipay.trade.query')
     missing = signed_response(keys, dict(code='40004', sub_code='ACQ.TRADE_NOT_EXIST'))
     assert provider.decode_response(missing, 'alipay.trade.query') == {'trade_status': 'NOT_CREATED'}
+    refund_reply = missing.replace('alipay_trade_query_response', 'alipay_trade_refund_response')
+    with pytest.raises(PaymentError) as error:
+        provider.decode_response(refund_reply, 'alipay.trade.refund')
+    assert error.value.code == 'ACQ.TRADE_NOT_EXIST'
 
 
 def test_query_transport_checks_signed_response_and_fails_closed_on_network_error(keys, monkeypatch):

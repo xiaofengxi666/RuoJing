@@ -1,23 +1,25 @@
 import { useConfirm } from '../shared/ConfirmDialog'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Download, ExternalLink, Globe, RefreshCw, Search } from 'lucide-react'
+import { Blocks, Download, ExternalLink, Puzzle, RefreshCw, Search, Settings2, Users } from 'lucide-react'
 import { api, errMsg } from '../../api'
 import { useMeta } from '../../meta'
+import { engineOptions } from '../../ui'
 import type { EngineId, Skill } from '../../types'
-import { MARKET_EXPERTS, MARKET_PLUGINS, MARKET_TYPES, installedMarketAsset, marketStatus, marketTypeLabel, marketVersion, marketVersions } from '../../skill-market'
+import { MARKET_EXPERTS, MARKET_PLUGINS, MARKET_SKILLS, installedMarketAsset, marketStatus, marketTypeLabel, marketVersion, marketVersions } from '../../skill-market'
 import type { MarketAccount, MarketAsset, MarketConfig, MarketEquipment, MarketInstalled, MarketKind, MarketPage, MarketPreview, MarketUpdate } from '../../skill-market'
 import { marketApi, saveMarketBlob } from '../../skill-market-api'
-import { engineerFor } from '../../ui'
+import { roleFitsTeam } from '../../team-roster'
+import type { CapabilityView } from '../../workspace-routes'
+import { MarketNavigation } from '../ecosystem/ExtensionNavigation'
 import Modal from '../shared/Modal'
 import { Failure, Field, Loading, Secret, useUnsaved } from './controls'
 import './skill-market.css'
 
 const markets = {
-  skill: { label: '技能', types: MARKET_TYPES, initial: 'skill', description: '发现、安装和更新技能，发布自己的制作方法。' },
-  expert: { label: '专家', types: MARKET_EXPERTS, initial: 'agent-template', description: '浏览九问专家和专家团，将角色指令与随包 Skill 加入我的专家团。' },
-  plugin: { label: '插件', types: MARKET_PLUGINS, initial: 'agent-plugin', description: '浏览九问插件，预览并安装可在若境使用的 Skill。' },
+  skill: { label: '技能', tab: 'skills', types: MARKET_SKILLS, initial: 'skill', description: '预览技能、安装社区制作方法或检查更新。' },
+  expert: { label: '专家', tab: 'experts', types: MARKET_EXPERTS, initial: 'agent-template', description: '预览专家与专家团，为成员选择若境角色后导入团队。' },
+  plugin: { label: '插件', tab: 'plugins', types: MARKET_PLUGINS, initial: 'agent-plugin', description: '浏览社区插件和连接器，预览并安装兼容的插件包。' },
 } as const
-const engineRoles = ['web_engineer', 'godot_engineer', 'dsl_engineer', 'engine_engineer']
 
 function initialRoles(members: MarketEquipment['members'], available: string[]) {
   const used = new Set<string>()
@@ -31,11 +33,12 @@ function initialRoles(members: MarketEquipment['members'], available: string[]) 
   })
 }
 
-type Props = { scope?: MarketKind; onChanged?: () => void }
+type Props = { scope: MarketKind; onNavigate: (view: CapabilityView) => void }
 
-export default function SkillMarket({ scope = 'skill', onChanged }: Props) {
+export default function SkillMarket({ scope, onNavigate }: Props) {
   const confirm = useConfirm()
   const market = markets[scope]
+  const Icon = scope === 'expert' ? Users : scope === 'skill' ? Blocks : Puzzle
   const { engines, roles, settings } = useMeta()
   const defaultEngine = settings?.creation.engine ?? 'web'
   const [config, setConfig] = useState<MarketConfig | null>(null)
@@ -154,13 +157,10 @@ export default function SkillMarket({ scope = 'skill', onChanged }: Props) {
   const installedItems = scope === 'skill' ? local : equipment ?? []
   const installed = selected && saved ? installedMarketAsset(installedItems, saved.base_url, selected.asset_id) : undefined
   const displayed = detail || selected
-  const canPreview = scope === 'expert' || (scope === 'plugin' && selected?.plugin_type !== 'system-plugin')
+  const canPreview = scope === 'expert' || (scope === 'plugin' && selected?.plugin_type === 'agent-plugin')
     || (scope === 'skill' && selected?.plugin_type === 'skill')
   const expertMembers = preview?.kind === 'expert' ? preview.equipment?.members ?? [] : []
-  const choices = roles.filter(role =>
-    (!role.engines?.length || role.engines.includes(expertEngine))
-    && (!engineRoles.includes(role.id) || role.id === engineerFor(expertEngine))
-    && (role.id !== 'playtester' || expertEngine === 'web' || expertEngine === 'dsl'))
+  const choices = roles.filter(role => roleFitsTeam(role, expertEngine))
   const mapping = memberRoles.length ? memberRoles : initialRoles(expertMembers, choices.map(role => role.id))
   const mappingReady = mapping.every(id => choices.some(role => role.id === id)) && new Set(mapping).size === mapping.length
   const chooseRole = (index: number, role: string) => {
@@ -186,19 +186,18 @@ export default function SkillMarket({ scope = 'skill', onChanged }: Props) {
     } else {
       setEquipment(current => [item, ...(current ?? []).filter(entry => entry !== installed)])
     }
-    onChanged?.()
     setUpdates([])
     setSelected(null)
     setNotice(scope === 'expert' ? '已添加到“我的专家团”，可在创作时选择使用。'
-      : scope === 'plugin' ? '插件已保存。请到“插件”页启用后使用。'
-        : '技能已保存，暂未启用。请到“我的 Skill”查看并启用，更新前的版本已保留。')
+      : scope === 'plugin' ? '插件已保存，可到“我的扩展 → 已安装插件”中启用。'
+        : '技能已保存，可到“技能库”中查看并启用。')
   }
 
-  return <section className="skill-market" aria-label={'在线' + market.label + '市场'}>
-    <div className="pref-callout"><Globe size={21}/><div><strong>Agentic Hub 在线市场</strong><p>{market.description}</p></div>
-      <button className="btn small" disabled={busy} onClick={() => setSettingsOpen(value => !value)} aria-expanded={settingsOpen}>市场连接</button>
-    </div>
-    {saved && <p className="pref-hint market-address"><span>{saved.base_url}</span><a href={saved.base_url} target="_blank" rel="noreferrer">打开市场网站<ExternalLink size={12}/></a></p>}
+  return <section className="store-layout skill-market" aria-labelledby="capability-title">
+    <MarketNavigation tab={market.tab} description={market.description} onNavigate={onNavigate} disabled={busy || !!loginId}>
+      <button className="store-button" disabled={!config || busy} onClick={() => setSettingsOpen(value => !value)} aria-expanded={settingsOpen}><Settings2 size={15}/>市场连接</button>
+    </MarketNavigation>
+    <div className="market-content">
     {settingsOpen && config && <div className="market-connection">
       <fieldset disabled={busy || !!loginId} className="pref-fieldset">
         <Field label="市场根地址" hint="可连接官方市场或部署了相同接口的私有市场。"><input value={config.base_url} onChange={e => setConfig({ ...config, base_url: e.target.value, api_key: '' })}/></Field>
@@ -215,7 +214,7 @@ export default function SkillMarket({ scope = 'skill', onChanged }: Props) {
     {equipmentError && <Failure error={equipmentError} retry={() => void loadEquipment()}/>}
     {notice && <p className="pref-notice" role="status">{notice}</p>}
     {scope === 'skill' && <div className="library-filters" role="group" aria-label="市场内容">
-      {([['browse', '发现技能'], ['installed', '已安装'], ['mine', '我的发布']] as const).map(([id, label]) => <button key={id} className={mode === id ? 'active' : ''} aria-pressed={mode === id} disabled={busy} onClick={() => { setMode(id); setPage(1); setError('') }}>{label}</button>)}
+      {([['browse', '发现技能'], ['installed', '版本更新'], ['mine', '我的发布']] as const).map(([id, label]) => <button key={id} className={mode === id ? 'active' : ''} aria-pressed={mode === id} disabled={busy} onClick={() => { setMode(id); setPage(1); setError('') }}>{label}</button>)}
     </div>}
     {mode !== 'installed' ? <>
       <form className="market-toolbar" onSubmit={e => { e.preventDefault(); setKeyword(query.trim()); setPage(1); setRefresh(n => n + 1) }}>
@@ -226,21 +225,24 @@ export default function SkillMarket({ scope = 'skill', onChanged }: Props) {
       {mode === 'mine' && !saved?.api_key && <p className="pref-hint">查看自己的发布和审核状态，请先在“市场连接”中登录。</p>}
       {loading ? <Loading/> : result && <>
         <p className="pref-hint">共 {result.total} 项</p>
-        <div className="skill-grid">{result.items.map(asset => {
+        <div className="store-grid">{result.items.map(asset => {
           const current = saved && installedMarketAsset(installedItems, saved.base_url, asset.asset_id)
-          return <article className="skill-card market-card" key={asset.asset_id}>
-            <div className="market-card-meta"><span className="pref-tag">{marketTypeLabel(asset.plugin_type)}</span>{current && <span className="pref-tag">{current.marketplace?.version === marketVersion(asset) ? '已安装此版本' : '与已安装版本不同'}</span>}</div>
-            <h3>{asset.display_name || asset.name || asset.asset_id}</h3><p>{asset.short_desc || '暂无简介'}</p>
-            <small>{asset.publisher_name || '未知发布者'} · {marketVersion(asset) || '暂无可用版本'}</small>
-            {mode === 'mine' && <small>{marketStatus(asset)}</small>}
-            <div className="skill-card-bottom"><span>{asset.install_count ?? 0} 次下载</span><button disabled={busy || !marketVersion(asset)} onClick={() => openAsset(asset)}>查看详情</button></div>
+          return <article className="store-row market-card" key={asset.asset_id}>
+            <span className="market-symbol" aria-hidden="true"><Icon size={21}/></span>
+            <div className="market-asset-copy"><h3>{asset.display_name || asset.name || asset.asset_id}</h3>
+              {asset.short_desc && <p>{asset.short_desc}</p>}
+              <small>{marketTypeLabel(asset.plugin_type)} · {asset.publisher_name || '未知发布者'} · {marketVersion(asset) || '暂无可用版本'} · {asset.install_count ?? 0} 次下载</small>
+              {current && <small>{current.marketplace?.version === marketVersion(asset) ? '已安装此版本' : '与已安装版本不同'}</small>}
+              {mode === 'mine' && <small>{marketStatus(asset)}</small>}
+              <button className="store-button row-action" disabled={busy || !marketVersion(asset)} onClick={() => openAsset(asset)}>查看详情</button>
+            </div>
           </article>
         })}</div>
         {!result.items.length && <div className="pref-empty">没有匹配的市场资产</div>}
-        <div className="market-pagination"><button className="btn small" disabled={page <= 1 || busy} onClick={() => setPage(p => p - 1)}>上一页</button><span>第 {page} 页</span><button className="btn small" disabled={page * result.page_size >= result.total || busy} onClick={() => setPage(p => p + 1)}>下一页</button></div>
+        {(page > 1 || result.total > result.page_size) && <div className="market-pagination"><button className="btn small" disabled={page <= 1 || busy} onClick={() => setPage(p => p - 1)}>上一页</button><span>第 {page} 页</span><button className="btn small" disabled={page * result.page_size >= result.total || busy} onClick={() => setPage(p => p + 1)}>下一页</button></div>}
       </>}
     </> : <>
-      <div className="pref-actions"><p className="pref-hint">此市场已安装 {local.length} 个技能。修改、启停与卸载可在“本地技能”中完成。</p><button className="btn" disabled={busy || !local.length} onClick={() => void act(async () => { setUpdates(await marketApi.updates()); setNotice('已完成版本检查；可逐项预览并确认更新') })}><RefreshCw size={14}/>检查更新</button></div>
+      <div className="pref-actions"><p className="pref-hint">从此市场安装了 {local.length} 个技能，可在“技能库”中编辑和启停。</p><button className="btn" disabled={busy || !local.length} onClick={() => void act(async () => { setUpdates(await marketApi.updates()); setNotice('已完成版本检查，可逐项预览并确认更新') })}><RefreshCw size={14}/>检查更新</button></div>
       <div className="skill-grid">{local.map(skill => {
         const update = updates.find(item => item.skill_id === skill.id)
         const source = skill.marketplace!
@@ -252,6 +254,8 @@ export default function SkillMarket({ scope = 'skill', onChanged }: Props) {
       })}</div>
       {!local.length && <div className="pref-empty">尚未从此市场安装技能</div>}
     </>}
+    {saved && <p className="pref-hint market-address">市场来源<a href={saved.base_url} target="_blank" rel="noreferrer">{saved.base_url}<ExternalLink size={12}/></a></p>}
+    </div>
     {selected && <Modal wide title={selected.display_name || selected.name || '市场资产'} onClose={() => { if (!busy) setSelected(null) }}
       footer={<><button className="btn" disabled={busy} onClick={() => setSelected(null)}>关闭</button><span className="grow"/>
         <button className="btn" disabled={busy || !version} onClick={() => void modalAction(async () => { saveMarketBlob(await marketApi.download(selected.asset_id, version), (selected.name || 'skillhub-package') + '-' + version + '.zip') })}><Download size={14}/>下载完整包</button>
@@ -275,7 +279,7 @@ export default function SkillMarket({ scope = 'skill', onChanged }: Props) {
         {preview.equipment && <>
           <strong>{preview.equipment.name}</strong><p>{preview.equipment.description}</p>
           {expertMembers.length > 0 && <>
-            <Field label="游戏引擎"><select value={expertEngine} disabled={busy} onChange={e => { setExpertEngine(e.target.value as EngineId); setMemberRoles([]) }}>{engines.map(engine => <option key={engine.id} value={engine.id}>{engine.name}</option>)}</select></Field>
+            <Field label="游戏引擎"><select value={expertEngine} disabled={busy} onChange={e => { setExpertEngine(e.target.value as EngineId); setMemberRoles([]) }}>{engineOptions(engines).map(engine => <option key={engine.id} value={engine.id}>{engine.name}</option>)}</select></Field>
             <p className="pref-hint">为每位专家选择若境角色。工作室会补齐所选引擎的固定成员。</p>
             {expertMembers.map((member, index) => <div className="market-member" key={index}>
               <Field label={member.name}><select disabled={busy} value={mapping[index]} onChange={e => chooseRole(index, e.target.value)}>

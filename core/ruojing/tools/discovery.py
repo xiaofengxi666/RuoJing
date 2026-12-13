@@ -1,4 +1,6 @@
 """Expose optional tool schemas from an agent's current, authorized catalog."""
+import re
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..runtime.tools import ToolFailure, registry
@@ -6,12 +8,54 @@ from ..runtime.tools import ToolFailure, registry
 
 # Everything else (including validation, reporting and ordinary editing) stays resident.
 OPTIONAL = frozenset({
+    "save_production_contract",
     "engine_export", "engine_open", "bundle_web_game", "install_model_delivery_runtime",
     "prepare_sprite", "generate_image", "generate_speech", "generate_3d_model", "build_parametric_model",
     "render_sprites", "rig_and_animate", "blender_rt_start", "blender_rt_see", "blender_rt_do",
     "blender_rt_plan", "blender_rt_export", "inspect_character_avatar", "export_character_avatar",
     "export_character_motion", "mcp_list_tools", "mcp_call_tool", "lookup_api", "import_asset",
 })
+_QUERY_SPLIT = re.compile(r"[\s_\-/,:;，、；]+")
+
+
+def search_tool_catalog(catalog: dict[str, str], query: str, *, limit: int = 8) -> list[str]:
+    """Rank authorized optional tools by exact name, substring, and multi-token relevance."""
+    raw = (query or "").strip().casefold()
+    if not raw:
+        return list(catalog)
+    if (exact := query.strip()) in catalog:
+        return [exact]
+    if raw in catalog:
+        return [raw]
+    for name in catalog:
+        if name.casefold() == raw:
+            return [name]
+    tokens = [tok for tok in _QUERY_SPLIT.split(raw) if tok]
+    scored: list[tuple[int, str]] = []
+    for name, description in catalog.items():
+        name_low = name.casefold()
+        desc_low = (description or "").casefold()
+        haystack = f"{name_low} {desc_low}"
+        score = 0
+        if raw in name_low:
+            score += 100
+        elif raw in desc_low:
+            score += 50
+        if tokens:
+            if all(tok in haystack for tok in tokens):
+                for tok in tokens:
+                    if tok in name_low:
+                        score += 20
+                        if name_low.startswith(tok):
+                            score += 5
+                    elif tok in desc_low:
+                        score += 8
+            elif score == 0:
+                continue
+        if score > 0:
+            scored.append((score, name))
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    return [name for _, name in scored[: max(1, limit)]]
 
 
 class DiscoverTools(BaseModel):
@@ -24,9 +68,7 @@ async def discover_tools(ctx, args):
     catalog = ctx.state.get("discoverable_tools", {})
     if not args.query:
         return "可按需载入：" + "、".join(catalog)
-    query = args.query.casefold()
-    matches = ([query] if query in catalog else
-               [name for name, description in catalog.items() if query in (name + " " + description).casefold()])
+    matches = search_tool_catalog(catalog, args.query, limit=len(catalog) or 1)
     if not matches:
         raise ToolFailure("当前工具目录中找不到匹配项。可选：" + "、".join(catalog), error_code="INVALID_ARGUMENTS")
     if len(matches) > 4:

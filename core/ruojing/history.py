@@ -128,14 +128,14 @@ class ProjectHistory:
             return version
 
     def _evidence(self, run, revision):
-        from .acceptance import acceptance_error, contract_hash, engine_actions
+        from .acceptance import acceptance_error, contract_hash, missing_engine_checks
         from .project_baselines import baseline_problems
         tasks = [t for t in run.get("tasks", []) if not t.get("superseded")]
         qa = next((t.get("qa") for t in tasks if t["id"] == run.get("final_qa_id")), None)
         experience = next((t.get("experience") for t in tasks if t["id"] == run.get("final_playtest_id")), None)
         accepted = run.get("status") == "completed" and bool(qa and qa.get("passed"))
-        accepted = accepted and all(qa.get("checks", {}).get(action, {}).get("ok") and
-                                   qa["checks"][action].get("revision") == revision for action in engine_actions(run.get("acceptance")))
+        accepted = accepted and not missing_engine_checks(self.storage, run["project_id"], run.get("acceptance"),
+                                                          qa.get("checks", {}), revision)
         accepted = accepted and not acceptance_error(run.get("acceptance"), qa, revision)
         accepted = accepted and not baseline_problems(run, revision)
         needs_play = run.get("playtest_version") if run.get("acceptance_version") else self.storage.get_project(run["project_id"])["engine"] == "web"

@@ -142,6 +142,9 @@ def test_real_browser_renders_merged_clips_and_embedded_material_without_blender
     assert idle["frames"] == walk["frames"] == 4 and death["frames"] == 5
     assert walk["advance_px"] == pytest.approx(sheet["pixels_per_meter"], abs=.1)
     assert len(sheet["render_manifest"]["frames"]) == 13 and death["loop"] is False
+    checks = sheet["render_manifest"]["motion_checks"]
+    assert [(check["row"], check["samples"], check["edges"]) for check in checks] == [(0, 4, 3), (1, 4, 3), (2, 5, 3)]
+    assert all(signal["kind"] == "floor" for check in checks for peak in check["peaks"] for signal in peak["signals"])
     assert 0 < sheet["anchor"][0] < sheet["frame_width"] and 0 < sheet["anchor"][1] <= 64
     png = svc.storage.asset_path(pid, sprites)
     assert json.loads(png.with_suffix(".json").read_bytes()) == sheet
@@ -151,6 +154,29 @@ def test_real_browser_renders_merged_clips_and_embedded_material_without_blender
         assert set(image.getchannel("A").tobytes()) == {0, 255}
         assert image.crop((0, 0, width, 64)).tobytes() != image.crop((3*width, 0, 4*width, 64)).tobytes()
         assert image.crop((4*width, 0, 5*width, 64)).getbbox() is None
+
+
+def test_browser_motion_check_keeps_exaggerated_end_pose_reviewable(rigging, monkeypatch):
+    svc, pid, add_model = rigging
+    if not svc.engines["web"].browser():
+        pytest.skip("local Chromium not installed")
+    monkeypatch.setattr(svc.blender, "executable", lambda: None)
+    doc, raw = gltf.read_glb(clip_file("death"))
+    animation = doc["animations"][0]
+    animation["channels"][1]["target"]["path"] = "scale"
+    output = doc["accessors"][animation["samplers"][1]["output"]]
+    binary = bytearray(raw)
+    struct.pack_into("<6f", binary, doc["bufferViews"][output["bufferView"]]["byteOffset"], 1, 1, 1, 2, 2, 2)
+    source = gltf.write_glb(doc, bytes(binary))
+    model = add_model(data=source)
+    sprites = asyncio.run(svc.render_sprites(pid, model["id"], view="front", frame_height=64, fps=4))
+    sheet = sprites["meta"]["sheet"]
+    check, = sheet["render_manifest"]["motion_checks"]
+    peak = next(item for item in check["peaks"] if {"kind": "stretch", "bone": "hips"} in item["signals"])
+    assert (peak["column"], peak["time_seconds"], peak["stretched"], peak["p99"]) == (4, 1, 3, 2)
+    assert "第 1 行第 5 格" in web_capture.motion_review_hints(sheet)
+    assert not any(issue["hard"] for issue in sprites["meta"]["issues"])
+    assert svc.storage.asset_path(pid, model).read_bytes() == source
 
 
 def test_render_rejects_external_dependencies_before_starting_browser(tmp_path):

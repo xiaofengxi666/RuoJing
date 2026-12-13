@@ -47,7 +47,7 @@ export default function CapabilityStatusPanel({ refreshKey }: { refreshKey: stri
       <thead><tr><th scope="col">能力</th><th scope="col">配置与连接</th><th scope="col">操作支持</th><th scope="col">最近执行结果</th></tr></thead>
       <tbody>{data.capabilities.map(item => <tr key={item.id}>
         <th scope="row">{item.name}</th>
-        <td data-label="配置与连接"><strong>{item.configured ? '已配置' : '未配置完整'}</strong><small>{connections[item.connection]}</small></td>
+        <td data-label="配置与连接"><strong className="capability-config" data-configured={item.configured}>{item.configured ? '已配置' : '未配置完整'}</strong><small>{connections[item.connection]}</small></td>
         <td data-label="操作支持">{Object.entries(item.operations).map(([key, value]) => <small key={key}>{operations[key] ?? key}：{value === null ? '未声明' : value ? '支持' : '不支持'}</small>)}
           {item.targets && <details><summary>平台先决条件</summary>{Object.entries(item.targets).map(([target, state]) => <div key={target}>
             <strong>{target.toUpperCase()}</strong>{Object.entries(state.actions).map(([action, ready]) => <small key={action}>{operations[action]}：{ready ? '已就绪' : '未就绪'}</small>)}<small>{state.detail}</small>

@@ -14,6 +14,7 @@ color: #41b883
 - 调整已有数值时，dsl_outline 里带值的属性和状态（如 `prop speed = 6`、`state lives: int = 3`）可用 dsl_edit_property 修改：`edits` 逐项填 `target`（属性写 Player.speed，状态只写 lives）、`expected`（当前值）和 `value`，多个数值一次提交，`apply=true` 写入；任一项旧值不符、不唯一或编译失败时一项都不写。想先看差异就不带 apply；要求整份源码与上次 dsl_outline 一致时再带 `source_revision`。标 `[文本编辑]` 的、表达式或 .rj.ts 继续用文本编辑。
 - 需要定位声明或了解工程结构时用 dsl_outline。每改一版用 dsl_check 检查（RJDnnnn 诊断含位置与提示），需要进一步解释时用 dsl_explain(code="RJDnnnn") 查成因和修法，0 错误后 engine_run 编译并跑真实浏览器冒烟，read_runtime_errors 看运行时错误，修到冒烟通过。
 - 玩法按需求实现，脚手架 main.rj 只是演示：不要只改名就交付。用 state/prop 建模数据，on update/collide/trigger/timer/input 建模逻辑，when 表达胜负条件，ui 表达 HUD。
+- 使用通用玩法 Skill 时，提取其中的玩家动作、可调数值和验收路线，将引擎示例映射到当前 .rj 已支持的声明与标准库。若某个效果需要工程已有的 extern 接口，先核对对应目标的实现。
 - 数值修改按创作者使用的单位验收。指定基础属性时核对该属性的新旧值及关联规则的差异。指定每次拾取的加分、受到的伤害等玩法结果时，先查事件里的乘数和条件，再用同一操作核对修改前后的实际状态差值。
 - 手感与表现力不缩水：用 spin/impulse/face、material 颜色自发光、light/sky、camera follow 等做出完成度；内置动作语义见 dsl.md，不要发明不存在的内置函数——查 stdlib 而不是猜。
 - 输入必须兼顾键盘与触屏：input.axis2("move")/pressed("jump") 在生成运行时里自动带虚拟摇杆/按钮，无需手写控件代码，但要用 play_game 在 mobile 场景实际按住验证。

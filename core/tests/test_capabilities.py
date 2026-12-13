@@ -27,6 +27,71 @@ def team_body(**patch):
                 **patch)
 
 
+def test_team_presets_are_engine_checked_before_persistence(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch) as http:
+        assert http.get('/api/skills/presets?engine=unknown').status_code == 422
+        options = http.get('/api/skills/presets?engine=web').json()
+        ids = {option['id'] for option in options}
+        assert 'web-threejs' in ids and 'godot-3d' not in ids
+        for invalid in ('godot-3d', 'unknown'):
+            assert http.post('/api/teams', json=team_body(skill_presets=[invalid])).status_code == 422
+        created = http.post('/api/teams', json=team_body(skill_presets=['web-threejs', 'web-threejs']))
+        assert created.status_code == 201 and created.json()['skill_presets'] == ['web-threejs']
+        assert Library(tmp_path).entries('teams')[0]['skill_presets'] == ['web-threejs']
+        team_id = created.json()['id']
+        svc = http.app.state.services
+        web = svc.storage.create_project('组合查询', 'web', '3d')['id']
+        godot = svc.storage.create_project('其他引擎', 'godot', '3d')['id']
+        for params in [{'team_id': team_id}, {'team_id': team_id, 'project_id': web}]:
+            catalog = http.get('/api/skills', params=params).json()
+            scene = next(item for item in catalog if item['id'] == 'gamedev-threejs-scene-setup')
+            assert scene['enabled'] and scene['team_presets'] == ['web-threejs']
+        assert http.get('/api/skills', params={'project_id': godot, 'team_id': team_id}).status_code == 422
+        assert http.get('/api/skills', params={'team_id': 'missing'}).status_code == 422
+        assert not any(item.get('team_presets') for item in http.get('/api/skills', params={'project_id': web}).json())
+
+
+@pytest.mark.parametrize('selection', [None, [], ['gamedev-puzzle']])
+def test_team_presets_are_scoped_frozen_and_distinct_from_pinned_skills(services, selection):
+    from ruojing.skillpacks import SKILL_PRESETS
+    from ruojing.workspaces import WorkspaceUpdate
+
+    svc = services(lambda *_: pytest.fail('只检查提交时的快照'))
+    pid = svc.storage.create_project('组合接手', 'web', '2d')['id']
+    svc.workspaces.update(pid, WorkspaceUpdate(expected_version=1, skill_presets=['interface']))
+    profile = svc.library.save('teams', TeamInput(**team_body(skill_presets=['puzzle', 'web-threejs'])))
+
+    async def capture():
+        team = Team(svc)
+        run = team.start(pid, '检查谜题线索', team_id=profile['id'], skill_ids=selection)
+        try:
+            snapshot = run['context']
+            catalog = {item['id']: item for item in snapshot.get('skill_catalog', [])}
+            assert len(catalog) == len(snapshot.get('skill_catalog', []))
+            if selection == []:
+                assert not snapshot['skills'] and not catalog
+                return
+            expected = set(SKILL_PRESETS['puzzle'] + SKILL_PRESETS['web-threejs']) - set(selection or ())
+            assert expected <= catalog.keys()
+            if selection:
+                assert [item['id'] for item in snapshot['skills']] == selection
+                assert not set(selection).intersection(catalog)
+            else:
+                shared = catalog['craft-hud-input-flow']
+                assert shared['project_presets'] == ['interface'] and shared['team_presets'] == ['puzzle']
+            ctx = team._ctx(run, 'build', 'web_engineer')
+            ok, result = await registry.call(ctx, 'use_skill', {'skill_id': 'gamedev-threejs-scene-setup'}, ['use_skill'])
+            assert ok and catalog['gamedev-threejs-scene-setup']['instructions'] in result.text
+            svc.library.delete('teams', profile['id'], profile['version'])
+            assert snapshot['team']['skill_presets'] == ['puzzle', 'web-threejs']
+            assert not any(item.get('team_presets') for item in svc.context_snapshot(svc.storage.get_project(pid), '谜题')['skill_catalog'])
+            assert not any(item.get('pack') and item['enabled'] for item in svc.library.skills())
+        finally:
+            await team.cancel(run['id'])
+
+    asyncio.run(capture())
+
+
 def test_team_crud_validation_conflict_and_restart(tmp_path, monkeypatch):
     with client(tmp_path, monkeypatch) as http:
         body = team_body()
@@ -183,6 +248,10 @@ def test_plugin_panel_project_type_and_tool_lifecycle(tmp_path, monkeypatch):
         enabled = http.put("/api/extensions/mcp/" + sid, json={**definition["mcp_servers"][0], "enabled": True, "expected_version": 1})
         enabled.raise_for_status()
         assert sid in [m["id"] for m in svc.library.enabled_mcps()]
+        catalog = http.get("/api/extensions/computer-use").json()
+        assert catalog["blender_enabled"] is False
+        assert next(item for item in catalog["servers"] if item["id"] == sid) == {
+            "id": sid, "name": "示例工具", "description": "测试服务"}
         details = dict(name="街机测试", engine="web", dimension="2d", plugin_type=kind["id"])
         project = http.post("/api/projects", json=details).json()
         game = svc.storage.game_dir(project["id"])
@@ -191,6 +260,7 @@ def test_plugin_panel_project_type_and_tool_lifecycle(tmp_path, monkeypatch):
         version = http.patch(plugin, json={"enabled": False, "expected_version": item["version"]}).json()["version"]
         assert http.get("/api/extensions/project-types").json() == []
         assert sid not in [m["id"] for m in svc.library.enabled_mcps()]
+        assert sid not in [item["id"] for item in http.get("/api/extensions/computer-use").json()["servers"]]
         assert http.post("/api/extensions/mcp/" + sid + "/test").status_code == 409
         assert http.post("/api/projects", json=details).status_code == 422
         version = http.patch(plugin, json={"enabled": True, "expected_version": version}).json()["version"]

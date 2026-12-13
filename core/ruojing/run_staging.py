@@ -16,10 +16,17 @@ from pathlib import Path
 
 from .history import manifest_revision
 from .paths import filesystem_path
-from .storage import FileConflictError, IGNORED_DIRS, VCS_DIRS, _atomic_write, _write_json, content_revision
+from .storage import FileConflictError, IGNORED_DIRS, VCS_DIRS, _atomic_write, _rename_with_retry, _write_json, content_revision
 
 DEFAULT_NAMESPACE = "run-staging"
 DEFAULT_LABEL = "工程"
+# 大型只读二进制素材在同卷暂存时优先硬链接，避免重复拷贝；若境写入统一走原子替换（os.replace），
+# 不会原地改写正式目录。跨卷或文件系统不支持硬链接时自动退回 shutil.copy2。
+HARDLINK_MIN_BYTES = 64 * 1024
+HARDLINK_SUFFIXES = frozenset({
+    ".png", ".jpg", ".jpeg", ".webp", ".gif", ".glb", ".gltf", ".fbx", ".obj",
+    ".wav", ".mp3", ".ogg", ".m4a", ".mp4", ".webm", ".ttf", ".otf", ".woff", ".woff2", ".wasm", ".pck",
+})
 
 
 def _namespace_root(store, pid: str, namespace: str) -> Path:
@@ -62,6 +69,28 @@ def _digest(path: Path) -> dict[str, str]:
         return {"hash": hashlib.file_digest(stream, "sha256").hexdigest()}
 
 
+def _can_hardlink(source: Path) -> bool:
+    if source.suffix.lower() not in HARDLINK_SUFFIXES:
+        return False
+    try:
+        return source.stat().st_size >= HARDLINK_MIN_BYTES
+    except OSError:
+        return False
+
+
+def _stage_file(source: Path, destination: Path) -> bool:
+    """Hardlink large immutable binary assets when on the same volume, else copy."""
+    destination.parent.mkdir(exist_ok=True, parents=True)
+    if _can_hardlink(source):
+        try:
+            os.link(source, destination)
+            return True
+        except OSError:
+            pass
+    shutil.copy2(source, destination)
+    return False
+
+
 def _manifest(root: Path, *, copy_to: Path | None = None, reject_links: bool = False,
               label: str = DEFAULT_LABEL) -> dict[str, dict[str, str]]:
     directory = _check_path(root, label)
@@ -86,8 +115,7 @@ def _manifest(root: Path, *, copy_to: Path | None = None, reject_links: bool = F
             relative = source.relative_to(directory)
             if copy_to is not None:
                 destination = filesystem_path(copy_to / relative)
-                destination.parent.mkdir(exist_ok=True, parents=True)
-                shutil.copy2(source, destination)
+                _stage_file(source, destination)
                 source = destination
             files[relative.as_posix()] = _digest(source)
     return files
@@ -120,7 +148,7 @@ def begin(store, pid: str, candidate_id: str, *, namespace: str = DEFAULT_NAMESP
                     continue
                 if _check_path(output, label).is_dir():
                     _write_json(stage / f"baseline-{platform}.json", _manifest(output, label=label))
-            stage.rename(directory)
+            _rename_with_retry(stage, directory)
         return path
 
 

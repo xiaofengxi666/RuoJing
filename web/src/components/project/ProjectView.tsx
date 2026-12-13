@@ -4,6 +4,7 @@ import {
   Boxes,
   Archive,
   Code2,
+  Ellipsis,
   ExternalLink,
   FolderOpen,
   FolderLock,
@@ -18,6 +19,7 @@ import {
   Upload,
   Trash2,
   Users,
+  Workflow,
 } from 'lucide-react'
 import { api, errMsg, saveDownload } from '../../api'
 import { emptyDoc } from '../../canvas'
@@ -63,6 +65,7 @@ const TABS: { id: Tab; label: string; icon: typeof Users }[] = [
 
 type Props = {
   project: Project
+  compactActions: boolean
   /** 本项目的事件连接，由 App 持有 */
   events: { subscribe: Subscribe; connected: boolean }
   tab: Tab
@@ -76,7 +79,7 @@ type Props = {
   onTab: (tab: Tab) => void
   source?: SourceLocation
   onOpenSource: (source: SourceLocation) => void
-  onOpenCanvasNode: (id: string) => void
+  onOpenCanvas: (nodeId?: string) => void
   onOpenComponents: () => void
   onPublishToCommunity: (projectId: string, scope: 'full' | 'trial') => void
   onForked: (p: Project) => void
@@ -86,8 +89,8 @@ type Props = {
   onConfigure: (tab: DoctorSettings | CapabilitySettings) => void
 }
 
-export default function ProjectView({ project, events, tab, chatFocused, onChatFocusChange, initialRunId, onChatSelected, onOpenRun, initialDraft, onInitialDraftConsumed, onTab,
-  source, onOpenSource, onOpenCanvasNode, onOpenComponents, onPublishToCommunity, onProjectUpdated, onForked, onError, onDeleted, onConfigure }: Props) {
+export default function ProjectView({ project, compactActions, events, tab, chatFocused, onChatFocusChange, initialRunId, onChatSelected, onOpenRun, initialDraft, onInitialDraftConsumed, onTab,
+  source, onOpenSource, onOpenCanvas, onOpenComponents, onPublishToCommunity, onProjectUpdated, onForked, onError, onDeleted, onConfigure }: Props) {
   const confirm = useConfirm()
   const { engines } = useMeta()
   const notify = useToast()
@@ -122,6 +125,7 @@ export default function ProjectView({ project, events, tab, chatFocused, onChatF
   const clearDraft = useCallback(() => { setDraft(''); setIterationDraft(null); onInitialDraftConsumed?.() }, [onInitialDraftConsumed])
   const nextIteration = useCallback((value: IterationDraft) => { setDraft(''); setIterationDraft(value); onTab('team') }, [onTab])
   const askFix = useCallback((text: string) => {
+    setIterationDraft(null)
     setDraft(text)
     onTab('team')
   }, [onTab])
@@ -250,7 +254,7 @@ export default function ProjectView({ project, events, tab, chatFocused, onChatF
           <span className="project-avatar" aria-hidden="true"><EngineIcon size={22} strokeWidth={1.6} /></span>
           <div className="project-heading-text">
             <div className="title-line">
-              <h1>{project.name}</h1>
+              <h1 title={project.name}>{project.name}</h1>
               <span className="version-tag">{project.dimension.toUpperCase()}</span>
               <span className={'status-chip ' + status.tone}>
                 <i />
@@ -270,13 +274,11 @@ export default function ProjectView({ project, events, tab, chatFocused, onChatF
           </div>
         </div>
         <div className="header-actions">
-          {hasWebDelivery(project) && <button className="primary" onClick={() => setPublishing(true)}><Upload size={15}/>发布作品</button>}
-          {!hasWebDelivery(project) && <button type="button" className="primary" disabled={active} onClick={() => setPublishingToPlatform(true)}>
-            <Store size={15}/>发布到平台
-          </button>}
-          {/* 次要操作收进按钮组，主操作（试玩）单独突出 */}
-          <div className="action-group" role="group" aria-label="项目操作">
-            {/* 项目头变窄时按钮只留图标，文字保留给读屏与悬停提示 */}
+          {compactActions && <button type="button" className="secondary project-more" popoverTarget="project-management" aria-label="更多项目操作" title="更多项目操作"><Ellipsis size={18} /></button>}
+          <div className="action-group" id="project-management" popover={compactActions ? 'auto' : undefined} role="group" aria-label="项目操作"
+            onClick={event => {
+              if (event.currentTarget.matches(':popover-open') && (event.target as Element).closest('button')) event.currentTarget.hidePopover()
+            }}>
             <button onClick={() => setEditing(true)} title="编辑资料"><PenLine size={15}/><span className="action-label">编辑资料</span></button>
             <button onClick={() => setSavingTemplate(true)} title="保存为模板"><Layers size={15}/><span className="action-label">保存为模板</span></button>
             {project.directory && <button onClick={openDirectory} title={`${folderAction}：${project.directory}`}><FolderOpen size={15}/><span className="action-label">{folderAction}</span></button>}
@@ -288,13 +290,18 @@ export default function ProjectView({ project, events, tab, chatFocused, onChatF
             </button>
             <span className="action-divider" aria-hidden="true" />
             <button className="icon-only danger-hover" aria-label={project.workspace_path ? '移除项目' : '删除项目'} title={project.workspace_path ? '移除项目（保留源码）' : '删除项目'} onClick={remove}>
-              <Trash2 size={16} />
+              <Trash2 size={16} />{compactActions && (project.workspace_path ? '移除项目' : '删除项目')}
             </button>
           </div>
+          <button type="button" className="secondary project-canvas" title="打开创作画布" onClick={() => onOpenCanvas()}><Workflow size={15} />画布</button>
+          {hasWebDelivery(project) ? <button className="secondary" onClick={() => setPublishing(true)}><Upload size={15}/>发布作品</button>
+            : <button type="button" className={project.preview_url ? 'secondary' : 'primary'} disabled={active} onClick={() => setPublishingToPlatform(true)}>
+              <Store size={15}/>发布到平台
+            </button>}
           {project.preview_url && (
-            <ResourceLink className="primary" href={project.preview_url} target="_blank" rel="noreferrer" onClick={() => notify('已在新窗口打开试玩')}>
+            <ResourceLink className="primary project-play" href={project.preview_url} target="_blank" rel="noreferrer" onClick={() => notify('已在新窗口打开试玩')}>
               <Play size={15} />
-              新窗口试玩
+              <span><span className="project-play-prefix">新窗口</span>试玩</span>
               <ExternalLink size={13} />
             </ResourceLink>
           )}
@@ -361,10 +368,11 @@ export default function ProjectView({ project, events, tab, chatFocused, onChatF
         {tab === 'assets' && <AssetsPanel project={project} subscribe={subscribe} onOpenComponents={onOpenComponents} />}
         {tab === 'workspace' && <WorkspacePanel project={project} subscribe={subscribe} onBuilt={refreshProject} onPlay={() => onTab('play')} source={source} />}
         {tab === 'play' && <PlayPanel project={project} active={active} versionSignal={`${latest?.id}:${latest?.status}:${versionTick}`} onRefresh={refreshProject} onOpenTab={onTab}
-          onAskFix={askFix} onIterationDraft={nextIteration} onOpenCanvasNode={onOpenCanvasNode} onOpenSource={onOpenSource} />}
+          onAskFix={askFix} onIterationDraft={nextIteration} onOpenCanvasNode={onOpenCanvas} onOpenSource={onOpenSource} />}
         {tab === 'commerce' && <CommercePanel key={project.id} project={project} active={active} />}
         {tab === 'history' && <HistoryPanel key={project.id} project={project} subscribe={subscribe} onRestored={refreshProject} onForked={onForked} />}
-        {tab === 'context' && <WorkspaceSettingsPanel key={project.id} project={project} subscribe={subscribe} onHistory={() => onTab('history')} onRuns={() => onTab('team')} onConfigure={onConfigure}/>}
+        {tab === 'context' && <WorkspaceSettingsPanel key={project.id} project={project} subscribe={subscribe} onHistory={() => onTab('history')} onRuns={() => onTab('team')}
+          onOpenRun={onOpenRun} onAskFix={askFix} onConfigure={onConfigure} onPlay={project.preview_url ? () => onTab('play') : undefined}/>}
       </div>
     </div>
   )

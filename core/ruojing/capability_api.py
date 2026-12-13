@@ -3,11 +3,13 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from .bundled import PINOC_AUTH_SECONDS, is_pinoc
+from . import codex_market
 from .capabilities import MCPInput, TeamInput
 from .library import PluginInput
 from .library_api import library, mutate
 from .mcp_client import MCPError, exchange
 from .modeling.blender_rt import BlenderRT, BlenderRTError, backend_url
+from .runtime.egress_scope import managed_egress
 from .runtime.capability_preflight import CapabilityCheck, CreationCapabilityInput
 
 router = APIRouter(prefix="/api")
@@ -47,6 +49,24 @@ async def delete_team(request: Request, item_id: str, version: int = Query(ge=1)
 
 def masked(item):
     return {**item, **{key: {name: "***" for name in item[key]} for key in ("headers", "env")}}
+
+
+class ComputerUseServer(BaseModel):
+    id: str
+    name: str
+    description: str
+
+
+class ComputerUseCatalog(BaseModel):
+    servers: list[ComputerUseServer]
+    blender_enabled: bool
+
+
+@router.get("/extensions/computer-use")
+async def computer_use_catalog(request: Request) -> ComputerUseCatalog:
+    extensions = library(request)
+    return ComputerUseCatalog(servers=[ComputerUseServer.model_validate(item) for item in extensions.enabled_mcps()],
+                              blender_enabled=extensions.blender_rt()["enabled"])
 
 
 @router.get("/extensions/mcp")
@@ -91,9 +111,10 @@ async def test_mcp(request: Request, item_id: str):
                                          for p in library(request).entries("plugins")):
         raise HTTPException(409, "所属插件已停用")
     try:
-        if is_pinoc(item):
-            return await exchange(item, "tools/list", timeout=PINOC_AUTH_SECONDS + 30)
-        return await exchange(item, "tools/list")
+        async with managed_egress(request.app.state.services, "mcp_test"):
+            if is_pinoc(item):
+                return await exchange(item, "tools/list", timeout=PINOC_AUTH_SECONDS + 30)
+            return await exchange(item, "tools/list")
     except MCPError as error:
         raise HTTPException(400, str(error)) from None
 
@@ -101,6 +122,22 @@ async def test_mcp(request: Request, item_id: str):
 @router.get("/extensions/plugins")
 async def plugins(request: Request):
     return library(request).entries("plugins")
+
+
+@router.get("/extensions/catalog")
+def extension_catalog():
+    return list(codex_market.catalog().values())
+
+
+@router.post("/extensions/catalog/{slug}/install", status_code=201)
+def install_catalog_entry(request: Request, slug: str, skill: str | None = Query(None, max_length=200),
+                          expected_version: int | None = Query(None, ge=1)):
+    return mutate(lambda: codex_market.install(library(request), slug, skill, expected_version=expected_version))
+
+
+@router.post("/extensions/catalog/{slug}/mcp/{key}", status_code=201)
+def install_catalog_connection(request: Request, slug: str, key: str):
+    return mutate(lambda: masked(codex_market.install_connection(library(request), slug, key)))
 
 
 @router.get("/extensions/project-types")

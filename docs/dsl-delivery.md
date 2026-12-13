@@ -21,11 +21,11 @@ DSL 的四个导出目标、Agent 工具参数、界面选项和验证状态共�
 
 调整 `.rj` 中已有实体或预制体属性、全局状态初值的数值字面量时，用 `dsl_edit_property` 的 `edits` 列出目标（属性写 `Player.speed`，状态只写名字如 `lives`）、预期旧值和新值，可一次提交多项，属性和状态可以混合。`dsl_outline` 会标出这些数值的当前值（`prop speed = 6`、`state lives: int = 3`），不必为取旧值读全文；标 `[文本编辑]` 的是表达式或非数值。各项基于同一份源码核对旧值和唯一性，合并后编译整份候选工程，全部通过且 `apply=true` 才原子写入，否则一项都不写；不带 `apply` 只返回差异。`source_revision` 可选：不传时以工具读到的源码版本为准，写入前复核，期间源码被改即拒绝；传了还要求整份源码与 `dsl_outline` 时一致——旧值相符只说明目标属性没变。此工具不编辑 `.rj.ts`、表达式或生成物，其他修改仍用常规文件工具；它也不保证模型点对了目标。
 
-在 `gpt-6.2-astra` 的固定工具试验中，双方均成功且用量完整的 17 对，语义编辑平均少用 27.6% Token。写入后验收即停的 18 对，每次成功少用 38.2%。用例覆盖小文件、230 行工程和一次修改多个属性。[固定工具对照记录](evidence/dsl-property-edit-pilot-20261119.md)
+在 `gpt-6.2-astra` 的固定工具试验中，双方均成功且用量完整的 17 对，语义编辑平均少用 27.6% Token。写入后验收即停的 18 对，每次成功少用 38.2%。用例覆盖小文件、230 行工程和一次修改多个属性。
 
-同一模型使用完整生产角色时，跳跃、初始生命、手感调整三题的首次写入都选了语义工具。这三题双方均交付，提供语义工具时平均 148,015 Token，移除后平均 145,873 Token。默认模型 `qwen-plus` 和实际账单需另行验证。[生产角色逐题结果](evidence/agent-live-20261120.md#dsl-生产角色)
+同一模型使用完整生产角色时，跳跃、初始生命、手感调整三题的首次写入都选了语义工具。这三题双方均交付，提供语义工具时平均 148,015 Token，移除后平均 145,873 Token。默认模型 `qwen-plus` 和实际账单需另行验证。
 
-复测：在 `core/` 运行 `python -m pytest tests/test_dsl_web_delivery.py -p no:cacheprovider --basetemp=<新的短临时目录>`。真实浏览器用例需要 Node、DSL 编译器及 Edge/Chrome；它不使用付费模型，会在关闭 Core 后用桌面键盘和手机尺寸的触屏模拟再次游玩解压出的作品。操作和验证边界见[网页交付验收记录](evidence/dsl-web-publication-20261119.md)。
+复测：在 `core/` 运行 `python -m pytest tests/test_dsl_web_delivery.py -p no:cacheprovider --basetemp=<新的短临时目录>`。真实浏览器用例需要 Node、DSL 编译器及 Edge/Chrome；它不使用付费模型，会在关闭 Core 后用桌面键盘和手机尺寸的触屏模拟再次游玩解压出的作品。
 
 数值编辑生产基准中，`ruby-worth` 检查指定基础属性和其余源码的差异。`ruby-pickup-score` 用相同的跳跃拾取、重开和拾取金币操作重放修改前后的生成游戏，记录每次拾取时的分数差值。原始基线为红宝石 4 分、金币 1 分，玩法目标为红宝石 8 分、金币 1 分。逐帧记录保存在对应试次的 `pickup-before.json` 和 `pickup-after.json`。
 
@@ -82,9 +82,6 @@ ZIP 只带本次编译生成的 `.dss`，不分发插件、手写着色器或历
 真实 Edge 中的目标选择、警告、资产状态、ZIP 下载、390px 布局和缺失资产失败路径。
 `RUOJING_DSL_DELIVERY_FIXTURE` 指向上一步输出下的 `game/`，`RUOJING_DSL_DELIVERY_UI_OUTPUT` 可指定
 界面证据目录；默认分别使用 `.validation/dsl-delivery-p0-portable/game` 和 `.validation/dsl-delivery-p0-ui`。
-
-共享能力和诊断贯通的结果见 [首轮验证记录](evidence/dsl-delivery-20261117.md)；材质与骨骼动画的实际结果、
-GPU 截图和验证边界见 [UE 材质与动画验证记录](evidence/dsl-unreal-materials-20261117.md)。
 
 `scripts/verify_dsl_unreal_assets.py --output <新的输出目录> --editor <UnrealEditor-Cmd.exe>` 额外使用带
 `idle`、`walk` 的骨骼 glTF，检查实际动画时间与骨骼姿态、贴图参数和 GPU 视口截图。

@@ -124,7 +124,8 @@ function createMediaController(initial: Options, confirm: (message: string) => P
     try {
       const before = options.getDoc().nodes.find(n => n.id === id)
       if (!before || !isGenerationNode(before)) return
-      const pattern = reference || before.type === 'image' ? /\.(png|jpe?g|webp|gif)$/i : before.type === 'model3d' ? /\.(glb|vrm)$/i : /\.(mp4|webm)$/i
+      const pattern = reference || before.type === 'image' ? /\.(png|jpe?g|webp|gif)$/i : before.type === 'model3d' ? /\.(glb|vrm)$/i
+        : before.type === 'audio' ? /\.(mp3|wav|ogg)$/i : /\.(mp4|webm)$/i
       if (!pattern.test(file.name)) throw Error(reference ? '请选择图片作为参考' : '文件类型与当前节点不匹配')
       const asset = await upload(file)
       const node = options.getDoc().nodes.find(n => n.id === id)

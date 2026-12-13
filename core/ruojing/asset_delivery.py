@@ -26,6 +26,7 @@ Name = Annotated[str, Field(min_length=1, max_length=120)]
 class ModelRequirement(BaseModel):
     model_config = ConfigDict(extra="forbid")
     target: str = Field(min_length=1, max_length=240)
+    role: Literal["character", "vehicle", "weapon", "prop", "scenery"] | None = None
     unit: Literal["meter"] = "meter"
     up_axis: Literal["+Y"] = "+Y"
     dimensions_m: tuple[Extent, Extent, Extent] | None = None
@@ -46,6 +47,8 @@ class ModelRequirement(BaseModel):
                 or any(part in {"", ".", ".."} for part in self.target.split("/"))
                 or not self.target.lower().endswith(".glb")):
             raise ValueError("target 须为规范化的工程相对 .glb 路径")
+        if self.role in {"character", "vehicle", "weapon"} and not self.forward_axis:
+            raise ValueError(f"{self.role} 模型需要声明 forward_axis")
         if self.forward_marker and not self.forward_axis:
             raise ValueError("forward_marker 需要同时声明 forward_axis")
         if self.dimensions_m is not None and not any(self.dimensions_m):
@@ -223,6 +226,15 @@ async def inspect_models(services, pid):
                     facts = await services.blender.call("delivery_inspect", path=str(path))
                 row["facts"] = facts
                 checks.update(measured_checks(spec, facts))
+                if spec.forward_axis and not spec.forward_marker and receipt:
+                    asset = storage.get_asset(pid, receipt["asset_id"])
+                    meta = asset["meta"]
+                    review = meta.get("orientation_review") or {}
+                    if asset["source"] == "builtin" and meta.get("orientation_views"):
+                        review = meta
+                    if review.get("sha256") == row["asset_sha256"] and review.get("forward_axis") in {"+X", "-X", "+Z", "-Z"}:
+                        checks["forward"] = _check(review["forward_axis"] == spec.forward_axis,
+                            "按当前 GLB 指纹核对已评审的正面轴", expected=spec.forward_axis, actual=review["forward_axis"])
         except (OSError, ValueError, OperationError) as error:
             checks["measurement"] = dict(status="failed", detail=str(error))
     await services.scene_observer.refresh_imports(pid, required=False)
@@ -246,6 +258,14 @@ def record_runtime(storage, pid, revision, result):
             continue
         path = safe_join(storage.game_dir(pid), spec.target)
         expected = content_revision(path.read_bytes()) if path.is_file() else None
+        if result.get("engine") == "godot":
+            observed = [row for row in samples if isinstance(row, dict) and row.get("target") == spec.target]
+            check = _check(bool(expected and observed) and all(
+                row.get("ok") is True and row.get("sha256") == expected for row in observed),
+                "Godot 槽位实例、源文件指纹与可见网格检查，按步骤采样所要求的骨骼动作",
+                steps=observed)
+            rows.append(dict(target=spec.target, checks={"runtime_use": check}, asset_sha256=expected))
+            continue
         candidates = [(index, row) for index, sample in enumerate(samples) if isinstance(sample, dict)
                       and sample.get("schema") == 1 and isinstance(sample.get("models"), list)
                       for row in sample["models"] if isinstance(row, dict) and row.get("target") == spec.target]
@@ -284,7 +304,8 @@ def snapshot(storage, pid):
                     checks["playtest"] = dict(status="failed", detail="提供运行观测的试玩未成功完成")
             else:
                 checks[kind] = dict(status="not_run", detail="缺少当前工程版本的检查；请" +
-                                    ("调用 check_model_delivery" if kind == "static" else "调用 play_game"))
+                                    ("调用 check_model_delivery" if kind == "static" else
+                                     "运行 Godot 工程校验" if storage.get_project(pid)["engine"] == "godot" else "调用 play_game"))
         rows.append(dict(target=spec.target, requirements=spec.model_dump(), status=status(checks), checks=checks))
     return dict(configured=True, revision=revision, status=status({row["target"]: row for row in rows}), models=rows,
                 reports={kind: report.get("report_url") for kind, report in (("static", static), ("runtime", runtime))

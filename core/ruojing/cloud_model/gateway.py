@@ -23,7 +23,7 @@ from starlette.concurrency import run_in_threadpool
 from ..http_sse import sse_payloads
 from ..llm import cached_tokens
 from . import ModelOffer, RunCharges, Wallet, read_login, read_object, valid_reference
-from .catalog import MAAS_MODELS, offers_from_env
+from .catalog import MAAS_MODELS, canonical_model_id, offers_from_env
 from .ledger import SESSION_SECONDS, AdmissionError, Ledger, database_path
 
 MAAS_CHAT = "https://api.modelarts-maas.com/v2/chat/completions"
@@ -98,6 +98,9 @@ def _chat_body(body: dict, offer: ModelOffer) -> tuple[dict, int]:
                     parts.append({"type": "image_url", "image_url": {"url": url}})
                 else:
                     raise HTTPException(422, "云模型消息内容类型无效")
+            if offer.model == "glm-5.4" and len(parts) > len(metered_parts):
+                # MaaS GLM-5.4 expects image blocks before the accompanying text.
+                parts.sort(key=lambda part: part["type"] == "text")
             # Some providers accept multimodal arrays only in user turns.
             content = parts if message["role"] == "user" else "\n".join(part["text"] for part in parts)
             metered_content = metered_parts
@@ -215,7 +218,7 @@ async def _generate(http, ledger, offer, key, account, reference, body, stream):
 
 
 def create_gateway(path: Path, offer: ModelOffer, key: str, *, additional_offers=(),
-                   transport=None, configure_recharges=None) -> FastAPI:
+                   transport=None, configure_recharges=None, media_accounts=()) -> FastAPI:
     if not key or not key.isascii() or any(char.isspace() or ord(char) < 33 or ord(char) == 127 for char in key):
         raise ValueError("请配置有效的 RUOJING_MAAS_API_KEY")
     catalog = [offer, *additional_offers]
@@ -223,6 +226,7 @@ def create_gateway(path: Path, offer: ModelOffer, key: str, *, additional_offers
     if len(by_model) != len(catalog) or any(item.run_limit_points != offer.run_limit_points for item in catalog):
         raise ValueError("云模型编号须唯一，所有模型共用单任务积分上限")
     ledger = Ledger(path)
+    enabled_media = ledger.media_account_ids(media_accounts)
     recharges = configure_recharges(path) if configure_recharges else None
     jobs: set[asyncio.Task] = set()
     attempts: deque[tuple[float, str]] = deque()
@@ -232,8 +236,14 @@ def create_gateway(path: Path, offer: ModelOffer, key: str, *, additional_offers
         async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=10), follow_redirects=False,
                                      trust_env=False, transport=transport) as http:
             app.state.http = http
-            yield
-            await asyncio.gather(*jobs, return_exceptions=True)
+            reconcile = asyncio.create_task(recharges.reconcile_pending()) if recharges is not None else None
+            try:
+                yield
+            finally:
+                if reconcile is not None:
+                    reconcile.cancel()
+                    await asyncio.gather(reconcile, return_exceptions=True)
+                await asyncio.gather(*jobs, return_exceptions=True)
 
     app = FastAPI(title="若境云模型", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -246,6 +256,7 @@ def create_gateway(path: Path, offer: ModelOffer, key: str, *, additional_offers
     def read_wallet(account):
         wallet = ledger.wallet(account, offer)
         wallet.offers = catalog
+        wallet.media_enabled = account in enabled_media
         if recharges is not None:
             wallet.payment_mode = recharges.provider.config.mode
             wallet.packages = list(recharges.packages.values())
@@ -302,7 +313,7 @@ def create_gateway(path: Path, offer: ModelOffer, key: str, *, additional_offers
         if not valid_reference(reference) or not valid_reference(run):
             raise HTTPException(422, "云模型请求编号无效")
         payload = await read_object(request, MAX_REQUEST_BYTES)
-        model = payload.get("model")
+        model = canonical_model_id(payload.get("model"))
         if not isinstance(model, str) or model not in by_model:
             raise HTTPException(422, "该云模型未开放，请刷新模型列表后重新选择")
         selected = by_model[model]
@@ -318,6 +329,9 @@ def create_gateway(path: Path, offer: ModelOffer, key: str, *, additional_offers
         return StreamingResponse(stream.respond(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
+    if enabled_media:
+        from .media import add_routes as add_media_routes
+        add_media_routes(app, ledger, key, authenticate, enabled_media)
     if recharges is not None:
         from .recharge import add_routes
 
@@ -330,4 +344,5 @@ def from_env() -> FastAPI:
 
     offer, *additional_offers = offers_from_env()
     return create_gateway(database_path(), offer, os.environ.get("RUOJING_MAAS_API_KEY", ""),
-                          additional_offers=additional_offers, configure_recharges=configure_recharges)
+                          additional_offers=additional_offers, configure_recharges=configure_recharges,
+                          media_accounts=os.environ.get("RUOJING_MAAS_MEDIA_ACCOUNTS", "").split(","))

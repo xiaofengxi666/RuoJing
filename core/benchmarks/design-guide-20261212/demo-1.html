@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>夜游手帖 · 双篇试玩</title>
+<style>
+*{box-sizing:border-box} [hidden]{display:none!important}
+:root{--night:#0a2230;--mist:#285b62;--water:#347981;--foil:#b2ede0;--gold:#ffdf92;--ink:#152e36;--text:#fff5db;--muted:#b8d4d1}
+:root.plum{--night:#211931;--mist:#54375b;--water:#8b567a;--foil:#efc1ed;--muted:#ddc7df;--ink:#39213d}
+:root.indigo{--night:#101d3e;--mist:#2e4374;--water:#5869a9;--foil:#b5d7ff;--muted:#c6d8f1;--ink:#101d3e}
+body{margin:0;background:var(--night);color:var(--text);font:16px/1.55 system-ui,'Microsoft Yahei',sans-serif;text-align:center;min-height:100svh;display:grid;place-items:center;background-image:radial-gradient(ellipse at 50% 32%,var(--mist),transparent 67%)}
+body::before{content:'';position:fixed;inset:0;pointer-events:none;opacity:.35;background-image:radial-gradient(var(--foil) .8px,transparent 1px),radial-gradient(var(--gold) .8px,transparent 1px);background-size:91px 83px,137px 159px;background-position:10px 10px,20px 31px}
+main{position:relative;width:min(100%,510px);padding:24px 24px max(24px,env(safe-area-inset-bottom));margin:auto}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{color:var(--foil);font-size:13px;letter-spacing:2px;margin-bottom:10px}
+#land{display:block;width:100%;overflow:visible;color:var(--foil);height:auto;max-height:19svh}
+h1,h2,.verse{font-family:'Songti SC',SimSun,serif;font-weight:600}
+h1{font-size:clamp(31px,9vw,46px);letter-spacing:.17em;text-indent:.17em;line-height:1.3;margin:8px 0 12px}
+h2{font-size:25px;letter-spacing:.1em;margin:0}
+p{margin:10px 0}.quiet,small{color:var(--muted);font-size:14px}
+.verse{color:var(--gold);font-size:17px;margin:10px 0;letter-spacing:.055em;min-height:1.55em}
+.rule{font-size:15px;margin:7px 0 10px;text-wrap:balance}
+button,a{font:inherit;color:inherit;border:1px solid #ffffff45;background:#10172b45;border-radius:14px;min-height:46px;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:transform .12s,background-color .18s}
+button:active:not(:disabled),a:active{transform:scale(.955)}button:focus-visible,a:focus-visible{outline:3px solid white;outline-offset:3px}
+button:disabled{opacity:.48;cursor:default}button[aria-pressed=true],.gold{background:var(--gold);color:var(--ink);border-color:transparent;font-weight:650}
+.gold{display:block;width:100%;max-width:368px;margin:16px auto 0;padding:13px 12px;text-decoration:none;font-size:17px;letter-spacing:.08em;box-shadow:0 6px 28px #f9c6711a}
+.privacy{max-width:368px;margin:12px auto 0;padding:10px 0 0;border-top:1px solid #ffffff26;line-height:1.65;font-size:13px;color:var(--muted)}
+#goal{font-size:clamp(18px,5vw,21px);color:var(--gold);letter-spacing:.04em}
+#reach{color:var(--foil);font-weight:650}
+#lesson{display:flex;align-items:center;justify-content:space-evenly;gap:14px;width:min(100%,368px);margin:15px auto 0;padding:12px;border-radius:22px;border:1px solid #ffffff2e;background:#09112547}
+#practice{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;flex:0 0 clamp(140px,40vw,164px)}
+#practice .tile{min-height:44px;font-size:13px;font-weight:650}
+#practice .target{color:var(--text);border:1.5px dashed var(--gold);background:#ffdf9218;box-shadow:0 0 16px #ffdf9226}
+#practice .flash:not(.target){outline:2px solid var(--foil);outline-offset:-3px}
+#practice .tile:focus-visible{outline:3px solid white;outline-offset:1px}
+.coach{flex:1;text-align:left;font-size:15px;line-height:1.55}
+.coach strong{color:var(--foil);font-size:14px;letter-spacing:.05em}
+#advice{margin:6px 0;text-wrap:pretty}
+#practiceReset{font-size:14px;min-height:44px;padding:0 14px;color:var(--foil)}
+#help{color:var(--foil);border-color:var(--foil)}
+dialog{width:min(calc(100% - 24px),432px);padding:22px 16px;margin:auto;max-height:94svh;background:linear-gradient(155deg,var(--mist),var(--night) 74%);border:1px solid #ffffff40;border-radius:26px;color:var(--text);box-shadow:0 12px 64px #0006}
+dialog::backdrop{background:#040917c9}
+#board{display:grid;grid-template-columns:repeat(3,1fr);width:min(100%,43svh,372px);min-width:min(258px,100%);padding:8px;gap:6px;margin:0 auto;border-radius:28px;border:1px solid #efcb834d;background:#090e234a;box-shadow:0 14px 32px #0002,inset 0 1px 14px #0003}
+.tile{position:relative;aspect-ratio:1;padding:0;display:grid;place-items:center;border-radius:22%;border:1px solid #cce9ff36;background:linear-gradient(145deg,#ffffff09,#030c172b);color:var(--muted);box-shadow:inset 0 -4px #0002}
+.tile[aria-pressed=true]{color:var(--gold);background:radial-gradient(ellipse at 50% 43%,#f8b74636,#dba36313 78%);border-color:#ffdd8b8c;box-shadow:inset 0 0 14px #ffde8317,0 0 12px #ffce7f0c}
+.tile svg{display:block;width:100%;height:100%;position:absolute;inset:0;overflow:visible}.tile:not([aria-pressed=true]) .gem{opacity:.36}.tile[aria-pressed=true] .gem{filter:drop-shadow(0 0 5px #ffdf7780)}
+.flash .gem{animation:chime .32s ease-out;transform-origin:50px 50px}@keyframes chime{35%{transform:scale(1.22)}75%{transform:scale(.95)}}
+#status{font-size:14px;color:var(--foil);font-variant-numeric:tabular-nums;margin:9px 0 3px}
+#tip{font-size:14px;margin:0;text-wrap:balance}
+#tools{max-width:368px;margin:auto;gap:7px}#tools button{flex:1;font-size:15px}#next{margin-top:0}
+fieldset{padding:0;margin:0 0 16px;border:0;text-align:left}legend{margin:0 0 7px;font-size:15px}fieldset button{flex:1}#questions{margin:18px auto 0;max-width:380px}
+textarea{display:block;width:100%;height:98px;background:#0002;border:1px solid #fff3;padding:10px;color:var(--muted);border-radius:10px;resize:vertical}details{margin:18px auto;max-width:368px}summary{cursor:pointer}
+body.active #land{max-height:clamp(74px,14svh,128px);margin:0 auto 6px}body.review #land{display:none}body.review header{margin-bottom:24px}
+@media(max-width:480px),(max-height:720px){main{padding:16px 17px}header{margin:0 0 5px}.verse{font-size:15px}.rule{font-size:14px}h2{font-size:22px}}
+@media(max-width:365px){#lesson{gap:10px;padding:8px}.coach,#tools button{font-size:14px}dialog{padding:16px 9px}#practice .tile{font-size:12px}}
+@media(max-height:760px){#land{max-height:13svh}body.active #land{max-height:9svh}.verse{margin:5px 0}}
+@media(max-height:680px){#land,body.active #land{display:none}#board{width:min(100%,48svh)}h1{margin:4px 0 6px}#lesson{margin-top:9px}.gold{margin-top:11px}.privacy{margin-top:8px;padding-top:7px}}
+@media(prefers-reduced-motion:reduce){*,.flash .gem{animation:none;transition:none}}
+</style>
+</head>
+<body>
+<main>
+  <header><span id="folio">夜 游 手 帖</span><span id="chapter">双篇 · 试玩</span></header>
+  <svg id="land" viewBox="0 0 464 212" aria-hidden="true">
+    <defs>
+      <radialGradient id="aura"><stop stop-color="#fff6bb" stop-opacity=".44"/><stop offset="1" stop-color="#ffe6a0" stop-opacity="0"/></radialGradient>
+      <linearGradient id="sea" x2="0.2" y2="1"><stop stop-color="currentColor"/><stop offset="1" stop-color="var(--water)"/></linearGradient>
+      <linearGradient id="dusk" x2="0" y2="1"><stop stop-color="var(--water)"/><stop offset="1" stop-color="var(--night)"/></linearGradient>
+      <path id="spark" fill="#ffdf92" d="M0-7Q1 0 6 0Q0 1 0 8Q-1 0-6 0Q0-1 0-7"/>
+      <g id="star"><path d="M0-29 Q4-6 25-15Q7-1 25 15Q4 6 0 29Q-4 6-25 15Q-7 1-25-15Q-4-6 0-29" fill="currentColor"/><path d="M0-16 4-3 13 0 4 3 0 16-4 3-13 0-4-3Z" fill="var(--ink)"/><circle r="3.5" fill="currentColor"/></g>
+      <g id="lotus" fill="currentColor" stroke="var(--ink)" stroke-width="2"><path d="M0 18Q-27 17-29-6Q-8-8 0 12Q8-8 29-6Q27 17 0 18"/><path d="M0 14Q-24-1 0-29Q24-1 0 14"/><path d="M-21 21Q0 27 21 21" fill="none" stroke="currentColor" stroke-width="3"/></g>
+      <g id="shell"><path fill="currentColor" d="M-12 19Q-32-2-26-11Q-24-17-18-16Q-17-24-9-22Q0-31 9-22Q17-24 18-16Q24-17 26-11Q32-2 12 19L15 24Q0 21-15 24Z"/><path d="M-22-9-7 15M-13-17-4 14M0-22V14M13-17 4 14M22-9 7 15M-13 19Q0 15 13 19" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round"/></g>
+      <g id="bud"><path d="M0-20Q24 4 0 21Q-24 4 0-20" fill="none" stroke="currentColor" stroke-width="4"/></g>
+    </defs>
+    <ellipse cx="232" cy="96" rx="214" ry="84" stroke="currentColor" opacity=".26" stroke-dasharray="2 5" fill="none"/>
+    <circle cx="301" cy="74" r="94" fill="url(#aura)"/><circle cx="301" cy="74" r="49" fill="#ffebba"/>
+    <path d="M26 143Q89 101 125 129L172 144Q202 158 243 129Q284 105 307 119Q369 80 440 141L421 163H47Z" fill="var(--water)"/>
+    <path d="M0 164Q60 106 124 144T248 154Q297 117 354 137T464 157Q392 199 232 203Q72 198 0 164Z" fill="url(#dusk)"/>
+    <g stroke="currentColor" stroke-linecap="round" opacity=".58" fill="none"><path d="M75 166h41m60 15h123m-84 9h48m26-23h89m-59-11h32M49 76h86m-61-7h41m231 19h57m-30 5h41"/><path d="M42 171Q102 160 152 170T272 174T407 171"/></g>
+    <g id="whale" stroke-linejoin="round">
+      <path d="M202 93Q190 53 217 39Q222 66 247 76" fill="var(--water)" stroke="currentColor"/>
+      <path d="M99 96Q126 51 202 67C263 80 297 122 335 65Q333 39 300 34Q337 20 346 49Q359 27 388 34Q356 45 350 72Q332 141 233 145Q119 151 99 96" fill="url(#sea)" stroke="currentColor" stroke-width="2"/>
+      <path d="M100 97Q153 142 249 126Q300 122 325 109Q288 148 213 146Q119 144 100 97" fill="#f2e4c0"/>
+      <path d="M112 110Q147 141 201 138M128 116Q169 135 216 132" stroke="var(--water)" fill="none"/>
+      <path d="M211 107Q231 132 279 149Q260 161 229 149Q203 139 193 119" fill="var(--water)" stroke="currentColor" stroke-width="2"/>
+      <path d="M131 89q5 7 12 0" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linecap="round"/>
+      <g fill="var(--text)"><circle cx="193" cy="85" r="3"/><circle cx="201" cy="90" r="1.8"/><circle cx="207" cy="84" r="2.6"/></g>
+      <path d="M165 57Q160 27 142 28M171 54Q175 34 190 34" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="160" cy="22" r="4" fill="currentColor"/>
+    </g>
+    <g id="moth" transform="translate(224 99) rotate(-9)">
+      <g id="wing" stroke="#ffe6b6" stroke-width="1.5"><path d="M0-4Q-47-70-116-55Q-102-4-49 6Q-102 29-60 49Q-36 54-12 18Z" fill="url(#sea)"/>
+        <path d="M-5 3Q-54-4-105-49Q-39-40-5 3M-13 8Q-64 19-70 39Q-34 32-13 8" fill="var(--mist)"/>
+        <circle cx="-64" cy="-26" r="11" fill="var(--night)"/><use href="#spark" x="-64" y="-26"/>
+        <path d="M-45 41Q-88 80-122 41T-176 26" fill="none"/></g>
+      <use href="#wing" transform="scale(-1 1)"/>
+      <path d="M0-11Q-10-35-26-32M0-11Q10-35 26-32" stroke="#fff0bc" stroke-width="2" fill="none"/>
+      <ellipse rx="8" ry="27" fill="#ffdf92"/><circle cy="-15" r="10" fill="#fff3cd"/>
+    </g>
+    <use href="#spark" x="73" y="49"/><use href="#spark" x="378" y="111"/><use href="#spark" x="98" y="148"/><use href="#spark" x="253" y="38"/>
+  </svg>
+  <section id="intro">
+    <h1 id="title"></h1>
+    <div id="guide">
+      <h2 id="goal"></h2>
+      <p class="rule" id="explain">点一格，它和<span id="reach"></span>的邻格一起变。<br>暗的亮起，亮的熄灭。再点同一格就能还原。</p>
+      <div id="lesson">
+        <div id="practice" role="group" aria-label="练习棋盘，不计步" aria-describedby="explain"></div>
+        <div class="coach">
+          <strong id="lessonTitle">练习 · 不计步</strong>
+          <p id="advice" aria-live="polite"></p>
+          <button id="practiceReset" hidden>重新练习</button>
+        </div>
+      </div>
+    </div>
+    <button class="gold" id="start">开始 A 篇</button>
+    <p class="quiet">A、B 两篇各 3 关 · 约 3 分钟 · 可提前结束</p>
+    <p class="privacy">全程离线，不收集姓名或设备信息。若愿意分享，请在最后自行发送答卷。文件只含随机编号、两篇的点格与重置记录、四项选择。随时关页即可退出。</p>
+  </section>
+  <section id="play" hidden>
+    <h2 id="level" tabindex="-1" aria-describedby="rule tip"></h2>
+    <p class="rule" id="rule"></p>
+    <div id="board" data-rj-scene role="group" aria-label="正式棋盘" aria-describedby="rule"></div>
+    <div id="status" aria-live="polite"></div>
+    <p id="tip" aria-live="polite"></p>
+    <p class="verse" id="line"></p>
+    <div class="row" id="tools"><button id="help" aria-haspopup="dialog">怎么玩</button><button id="reset">重置本关</button><button id="skip">结束此篇</button></div>
+    <button class="gold" id="next" hidden></button>
+  </section>
+  <dialog id="rules" aria-labelledby="goal">
+    <button class="gold" id="resume">继续本关</button>
+  </dialog>
+  <section id="rating" hidden>
+    <h2>两篇玩下来……</h2><p class="quiet">A 是先玩的一篇，B 是后玩的一篇。</p>
+    <div id="questions"></div>
+    <button class="gold" id="seal" disabled>生成匿名答卷</button>
+  </section>
+  <section id="done" hidden>
+    <h2>谢谢你来点灯</h2>
+    <p>答卷仍在这台设备上，没有自动上传。</p>
+    <a class="gold" id="download">保存答卷</a>
+    <p class="quiet" id="how">请将下载的 JSON 文件交给邀请你的人。</p>
+    <details><summary>查看答卷 / 手动复制</summary><textarea id="raw" readonly aria-label="答卷内容"></textarea></details>
+    <button id="edit">修改选择</button>
+  </section>
+</main>
+<script>
+'use strict';
+const page = {"study": "da8f2b059000e6fa35e0bf42d97fd282bbfe99a0b3bf56c2300a004911420ede", "ticket": "", "title": "瓦上鲸歌", "sky": "jade", "emblem": "shell", "rule": "cross", "chapters": [{"name": "潮落", "line": "潮退后，鲸声搁浅在瓦上。"}, {"name": "引渡", "line": "我点亮屋脊，鲸声游向海。"}, {"name": "回音", "line": "海那头传来母亲的摇篮曲。"}], "links": [[1, 2, 4], [1, 2, 3, 5], [2, 3, 6], [1, 4, 5, 7], [2, 4, 5, 6, 8], [3, 5, 6, 9], [4, 7, 8], [5, 7, 8, 9], [6, 8, 9]], "boards": [[488, 466, 322], [47, 151, 133]], "styles": [1, 0]};
+const get = id => document.getElementById(id);
+const full = 511;
+const traces = [[], []];
+const answers = {};
+const prompts = {clarity:'哪一篇更容易预判会翻转哪些格？',feel:'哪一篇操作后的变化更容易看清？',art:'哪一篇的画面与故事更协调？',again:'如果再来一关，你更想玩哪篇？'};
+let slot = 0, level = 0, bits = 0, phase = 'intro';
+const label = () => slot === 0 ? 'A' : 'B';
+const moves = () => traces[slot][level];
+const mask = cell => 1 << (cell - 1);
+const linked = cell => page.links[cell - 1];
+const initial = () => page.boards[slot][level];
+const flip = (state, cell) => linked(cell).reduce((result, other) => result ^ mask(other), state);
+const positions = ['左上格','上中格','右上格','左中格','中间格','右中格','左下格','下中格','右下格'];
+const direction = page.rule === 'cross' ? '上下左右' : '斜角';
+const tips = ['只需一步。哪一格能点亮所有暗格？','同一格变两次就会还原。试试让两步重叠。','亮格也可以点，有时要先熄灭再点亮。'];
+document.documentElement.className = page.sky;
+get('title').textContent = page.title;
+get(page.emblem === 'shell' ? 'moth' : 'whale').style.display = 'none';
+get('goal').textContent = `让 9 ${{shell:'枚贝壳',star:'颗星星',lotus:'朵莲花'}[page.emblem]}同时亮起`;
+get('reach').textContent = direction;
+get('rule').textContent = `点亮全部 9 格 · 点一格，${direction}的邻格也跟着变`;
+function show(id) {
+  for (const section of document.querySelectorAll('section')) section.hidden = section.id !== id;
+  document.body.className = id === 'play' ? 'active' : id === 'intro' ? '' : 'review';
+  window.scrollTo(0, 0);
+}
+function ticks(cell) {
+  return linked(cell).filter(other => other !== cell).map(other => {
+    const across = (other - 1) % 3 - (cell - 1) % 3;
+    const down = Math.floor((other - 1) / 3) - Math.floor((cell - 1) / 3);
+    const length = across && down ? 39 : 44;
+    return `<path d="M${50+across*(length-10)} ${50+down*(length-10)}L${50+across*length} ${50+down*length}" stroke="var(--foil)" stroke-linecap="round" stroke-width="4"/>`;
+  }).join('');
+}
+function makeGrid(container, prefix, play) {
+  return positions.map((name, index) => {
+    const tile = document.createElement('button');
+    tile.id = `${prefix}${index + 1}`;
+    tile.className = 'tile';
+    tile.onclick = () => play(index + 1);
+    get(container).append(tile);
+    return tile;
+  });
+}
+function drawGrid(grid, state, changed, variation = 0, locked = false) {
+  for (const [index, tile] of grid.entries()) {
+    const cell = index + 1, lit = Boolean(state & mask(cell));
+    const gem = variation === 2 && !lit ? 'bud' : page.emblem;
+    tile.setAttribute('aria-pressed', String(lit));
+    tile.setAttribute('aria-label', `${positions[index]}，${lit ? '亮' : '暗'}`);
+    tile.setAttribute('aria-disabled', String(locked));
+    tile.classList.toggle('flash', changed.includes(cell));
+    tile.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true"><use class="gem" href="#${gem}" x="50" y="50"/>${variation === 1 ? ticks(cell) : ''}</svg>`;
+  }
+}
+function feedback(state, changed) {
+  const on = changed.filter(cell => state & mask(cell)).length;
+  return [on && `亮了 ${on} 格`, on < changed.length && `灭了 ${changed.length - on} 格`].filter(Boolean).join('，') + '。';
+}
+const practiceStart = flip(full, 5);
+let sample = practiceStart;
+const practice = makeGrid('practice', 'try', rehearse);
+function rehearse(cell) {
+  sample = cell ? flip(sample, cell) : practiceStart;
+  const changed = cell ? linked(cell) : [];
+  drawGrid(practice, sample, changed);
+  const ready = sample === practiceStart;
+  practice[4].classList.toggle('target', ready);
+  if (ready) practice[4].textContent = '中间格';
+  get('lessonTitle').textContent = sample === full ? '全亮了，过关！' : '练习 · 不计步';
+  get('practiceReset').hidden = ready;
+  let advice = '点击中间格，看看哪几格会一起亮。';
+  if (cell && ready) advice = '还原了！再试试边角，或者开始闯关。';
+  else if (sample === full) advice = `描边的 ${changed.length} 格亮了。再点${positions[cell - 1]}试试。`;
+  else if (cell) advice = feedback(sample, changed) + (cell === 5 ? '再点一次就能还原。' : '边角只带动棋盘内的邻格。');
+  get('advice').textContent = advice;
+}
+const tiles = makeGrid('board', 'cell', act);
+function paint(changed = []) {
+  const solved = bits === full;
+  const variation = page.styles[slot];
+  phase = solved ? 'cleared' : 'playing';
+  get('folio').textContent = page.title;
+  get('chapter').textContent = `${label()} 篇 · ${level + 1} / 3`;
+  get('level').textContent = page.chapters[level].name;
+  drawGrid(tiles, bits, changed, variation, solved || moves().length >= 80);
+  const lit = tiles.filter(tile => tile.getAttribute('aria-pressed') === 'true').length;
+  get('line').textContent = (variation === 3) === solved ? page.chapters[level].line : solved ? '九灯齐明' : ' ';
+  get('status').textContent = `${solved ? '解开了！' : ''}已亮 ${lit} / 9　·　${moves().filter(Boolean).length} 步`;
+  get('tip').hidden = solved || moves().length >= 80;
+  const hint = slot && !level ? '棋盘转了半圈，规则不变。这关也只需一步。' : tips[level];
+  get('tip').textContent = bits === initial() ? hint : feedback(bits, changed) + '再点同一格可还原。';
+  get('next').hidden = !solved;
+  get('next').textContent = level < 2 ? '下一关' : slot === 0 ? '开始 B 篇' : '去评价';
+  get('tools').hidden = solved;
+  if (solved) get('next').focus({preventScroll:true});
+  get('skip').disabled = level === 0 && !moves().length;
+  get('reset').disabled = !moves().length || moves().at(-1) === 0 || moves().length >= 80;
+  if (moves().length >= 80 && !solved) get('status').textContent = '到达本关记录上限，请结束此篇。';
+}
+function enter() {
+  traces[slot].push([]);
+  bits = initial();
+  show('play');
+  paint();
+  get('level').focus({preventScroll:true});
+}
+function act(cell) {
+  if (phase !== 'playing' || get('rules').open || moves().length >= 80) return;
+  moves().push(cell);
+  bits = cell ? flip(bits, cell) : initial();
+  paint(cell ? linked(cell) : []);
+}
+function finish() {
+  if (!slot) {slot = 1; level = 0; enter(); return;}
+  phase = 'rating';
+  get('chapter').textContent = '匿名选择';
+  show('rating');
+}
+rehearse();
+get('practiceReset').onclick = () => {rehearse(); practice[4].focus();};
+get('help').onclick = () => {
+  rehearse();
+  get('rules').prepend(get('guide'));
+  get('rules').showModal();
+  practice[4].focus();
+};
+get('resume').onclick = () => get('rules').close();
+get('start').onclick = enter;
+get('next').onclick = () => {if (level < 2) {level++; enter();} else finish();};
+get('reset').onclick = () => act(0);
+get('skip').onclick = finish;
+for (const [key, text] of Object.entries(prompts)) {
+  const group = document.createElement('fieldset');
+  group.innerHTML = `<legend>${text}</legend><div class="row"></div>`;
+  for (const vote of ['A','tie','B']) {
+    const button = document.createElement('button');
+    button.id = `${key}-${vote}`;
+    button.setAttribute('aria-pressed', 'false');
+    button.textContent = vote === 'tie' ? '差不多' : `${vote} 篇`;
+    button.onclick = () => {
+      answers[key] = vote;
+      for (const item of group.querySelectorAll('button')) item.setAttribute('aria-pressed', String(item === button));
+      get('seal').disabled = Object.keys(answers).length !== 4;
+    };
+    group.lastElementChild.append(button);
+  }
+  get('questions').append(group);
+}
+get('seal').onclick = () => {
+  const raw = JSON.stringify({study:page.study,ticket:page.ticket,traces,answers});
+  get('raw').value = raw;
+  get('download').download = `reply-${page.ticket.slice(0,12)}.json`;
+  get('download').href = URL.createObjectURL(new Blob([raw],{type:'application/json'}));
+  if (!page.ticket) {get('download').hidden = true; get('how').textContent = '这是公开体验版，答卷不会计入研究。';}
+  phase = 'done';
+  show('done');
+};
+get('edit').onclick = () => {URL.revokeObjectURL(get('download').href); finish();};
+window.__ruojingInspect = () => ({phase,slot,level,bits,practice:phase === 'intro' || get('rules').open ? sample : null,answered:Object.keys(answers).length,reply:phase === 'done' ? get('raw').value : ''});
+if (!page.ticket) get('intro').querySelector('.privacy').textContent = '公开体验版 · 全程离线，不收集答卷。正式评价请使用单独收到的邀请。';
+</script>
+</body>
+</html>

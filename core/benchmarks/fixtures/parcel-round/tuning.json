@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "parameters": [
+    {"id":"capacity","name":"每车箱数","value":3,"min":2,"max":6,"step":1},
+    {"id":"price","name":"每箱得分","value":20,"min":5,"max":50,"step":5},
+    {"id":"music_hz","name":"港口背景音","unit":"Hz","value":180,"min":100,"max":300,"step":10},
+    {"id":"pickup_hz","name":"装箱提示音","unit":"Hz","value":640,"min":300,"max":900,"step":10}
+  ]
+}

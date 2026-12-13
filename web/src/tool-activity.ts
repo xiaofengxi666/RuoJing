@@ -9,6 +9,9 @@ const TOOL_ACTIONS = new Map<string, [title: string, targetField?: string]>([
   ['list_files', ['查看工程文件']],
   ['read_file', ['读取文件', 'path']],
   ['read_tool_output', ['回读历史输出']],
+  ['history_search', ['检索任务历史', 'query']],
+  ['history_read', ['回读历史原文']],
+  ['task_note', ['工作便签', 'key']],
   ['search_files', ['搜索工程', 'query']],
   ['write_file', ['写入文件', 'path']],
   ['edit_file', ['修改文件', 'path']],
@@ -119,7 +122,7 @@ function readOutputPage(output: string, result: Fields | undefined) {
 
   // Older and live events can cut off the JSON at the output preview limit.
   // Recover the page header and only complete JSON string characters before that cut.
-  const header = output.match(/^\s*\{\s*"reference"\s*:\s*"[^"\\]+"\s*,\s*"offset"\s*:\s*(\d+)\s*,\s*"total_chars"\s*:\s*(\d+)\s*,\s*"content"\s*:\s*"/u)
+  const header = output.match(/^\s*\{\s*"(?:reference|source_id)"\s*:\s*"[^"\\]+"\s*,\s*(?:"role"\s*:\s*"\w+"\s*,\s*)?"offset"\s*:\s*(\d+)\s*,\s*"total_chars"\s*:\s*(\d+)\s*,\s*"content"\s*:\s*"/u)
   if (!header) return undefined
   const rest = output.slice(header[0].length)
   const encoded = rest.match(/^(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*/u)?.[0] ?? ''
@@ -137,7 +140,7 @@ export function presentToolActivity(item: ToolItem) {
   const args = asFields(item.arguments)
   const output = typeof item.output === 'string' ? item.output : ''
   const result = asFields(output)
-  const page = item.ok && item.tool === 'read_tool_output' ? readOutputPage(output, result) : undefined
+  const page = item.ok && (item.tool === 'read_tool_output' || item.tool === 'history_read') ? readOutputPage(output, result) : undefined
   const action = TOOL_ACTIONS.get(item.tool)
   const [title, targetField] = action ?? ['调用工具']
   let target = action ? (targetField ? stringField(args, targetField) : undefined) : item.tool
@@ -166,11 +169,18 @@ export function presentToolActivity(item: ToolItem) {
     }
   } else if (item.tool === 'read' && item.ok) {
     text = output
-  } else if (item.tool === 'read_tool_output') {
+  } else if (item.tool === 'history_search' && Array.isArray(result?.results)) {
+    fields.push({ label: '返回记录', value: `${result.results.length} 条${result.partial ? '（部分历史不可用）' : ''}` })
+  } else if (item.tool === 'task_note' && item.ok) {
+    if (result?.status === 'saved') text = '已保存到当前任务'
+    if (result?.status === 'deleted') text = '已从当前任务删除'
+    if (Array.isArray(result?.notes)) text = `查看了 ${result.notes.length} 条工作便签`
+  } else if (item.tool === 'read_tool_output' || item.tool === 'history_read') {
     const offset = page?.offset ?? count(args?.offset)
     if (offset !== undefined) target = position(offset, '字符')
     if (page) {
       fields.push({ label: '历史输出长度', value: `${number.format(page.total)} 字符` })
+      if (result?.truncated) fields.push({ label: '来源', value: '仅保留原文前段' })
       text = page.text
     }
   } else if (item.tool === 'search_files') {

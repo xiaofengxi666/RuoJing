@@ -10,18 +10,17 @@ import type { DevelopmentArtifact, DevelopmentCatalog, DevelopmentDraft, Develop
 import type { EngineId, SkillFields, TeamFields } from '../../types'
 import { CapabilityPreflight, useCapabilityPreflight } from '../shared/CapabilityPreflight'
 import type { SettingsTab } from '../settings/SettingsPage'
-import type { CapabilityKind } from './CapabilityPage'
 import DevelopmentEditor from './DevelopmentEditor'
 import DevelopmentLibrary, { developmentIcons as icons } from './DevelopmentLibrary'
 import DevelopmentProjectDialog from './DevelopmentProjectDialog'
-import StudioPageHeading from '../shared/StudioPageHeading'
 import SkillHubExport from '../settings/SkillHubExport'
 import { Failure, Field, Loading, useUnsaved } from '../settings/controls'
 import '../settings/settings.css'
 import '../settings/settings-center.css'
+import './extension-catalog.css'
 import './development.css'
 
-const libraryKinds: Record<DevelopmentKind, CapabilityKind> = { skill: 'skills', expert: 'experts', plugin: 'extensions' }
+const libraryLabels = { skill: '技能库', expert: '我的专家团', plugin: '已安装插件' }
 const examples: Record<DevelopmentKind, string[]> = {
   skill: ['创建一个融合 AI 生图与去底的原画角色精灵 Skill，未配置时降级到内置素材', '创建一个检查手机触控与布局的 Skill'],
   expert: ['创建一个融合 AI 生图、AI 3D 与 AI 音效的游戏资产制作专家组', '创建一个专注像素平台跳跃游戏的专家组'],
@@ -35,7 +34,7 @@ const cachedText = (type: 'prompt' | 'trial', id: string, fallback = '') => {
   try { return sessionStorage.getItem(`ruojing.development.${type}:${id}`) ?? fallback } catch { return fallback }
 }
 type Panel = 'edit' | 'trial' | 'history' | 'install'
-type Props = { initialKind?: DevelopmentKind; onOpenProject: (pid: string, runId?: string) => void; onLibrary: (kind: CapabilityKind) => void; onSettings: (tab?: SettingsTab | 'extensions') => void; onProjectsChanged: () => void }
+type Props = { initialKind?: DevelopmentKind; onOpenProject: (pid: string, runId?: string) => void; onLibrary: (kind: DevelopmentKind) => void; onSettings: (tab?: SettingsTab | 'extensions') => void; onProjectsChanged: () => void }
 
 export default function DevelopmentPage({ initialKind, onOpenProject, onLibrary, onSettings, onProjectsChanged }: Props) {
   const confirm = useConfirm()
@@ -303,8 +302,8 @@ export default function DevelopmentPage({ initialKind, onOpenProject, onLibrary,
     }
   }
   const importActions = <>
-    <button className={`btn${draft ? ' small' : ''}`} disabled={!!busy} onClick={() => upload.current?.click()}>{busy === 'import' ? <LoaderCircle className="spin" size={15}/> : <Upload size={15}/>}导入资源</button>
-    <button className={`btn ${draft ? 'small' : 'primary'}`} disabled={!!busy || !catalog} onClick={async () => { if (await leaveEdits()) setConversionOpen(true) }}><FolderInput size={15}/>从项目提炼</button>
+    <button className={draft ? 'btn small' : 'store-button'} disabled={!!busy} onClick={() => upload.current?.click()}>{busy === 'import' ? <LoaderCircle className="spin" size={15}/> : <Upload size={15}/>}导入资源</button>
+    <button className={draft ? 'btn small' : 'store-button solid'} disabled={!!busy || !catalog} onClick={async () => { if (await leaveEdits()) setConversionOpen(true) }}><FolderInput size={15}/>从项目提炼</button>
   </>
 
   return <section className={`preferences-page development-page${draft ? ' is-editing' : ''}`} aria-labelledby="development-title">
@@ -312,7 +311,13 @@ export default function DevelopmentPage({ initialKind, onOpenProject, onLibrary,
     {draft ? <header className="development-header">
       <button className="btn small development-back" disabled={!!busy} onClick={async () => { if (await leaveEdits()) { setDraft(null); draftRef.current = null; setArtifact(null); setError(''); void load() } }}><ArrowLeft size={15}/>开发项目</button>
       <div className="development-import-actions">{importActions}</div>
-    </header> : <StudioPageHeading className="development-header" id="development-title" icon={Code2} title="生态开发" description="创建、试运行和分享自己的技能、专家预设与插件包。">{importActions}</StudioPageHeading>}
+    </header> : <header className="store-heading development-header">
+      <div>
+        <h1 id="development-title">生态开发</h1>
+        <p>创建、试运行和分享自己的技能、专家预设与插件包。</p>
+      </div>
+      <div className="development-import-actions">{importActions}</div>
+    </header>}
     <input ref={upload} type="file" accept=".json,application/json" hidden aria-label="导入开发资源" onChange={event => void importFile(event.target.files?.[0])}/>
     {error && <div className="development-feedback"><div className="development-error"><Failure error={error} retry={!draft ? () => void load() : undefined}/><button aria-label="关闭错误提示" onClick={() => setError('')}><X size={15}/></button></div></div>}
     {!loaded && <Loading/>}
@@ -372,10 +377,10 @@ export default function DevelopmentPage({ initialKind, onOpenProject, onLibrary,
               {!draft.calls.length ? <p className="pref-hint">尚未调用模型，手动编辑模板也可以完成开发。</p> : <div className="development-list">{[...draft.calls].reverse().map(call => <article className="development-record" key={call.id}><div><span className={`development-pill ${statusTone(call.status)}`}>{developmentStatus(call.status)}</span><small>{stamp(call.started_at)} · {call.model}</small></div><p>{call.prompt}</p><small>{call.prompt_tokens === null || call.completion_tokens === null ? '服务商未报告完整 Token 用量' : `${call.prompt_tokens} 输入 / ${call.completion_tokens} 输出 Token`}{call.elapsed_ms !== null ? ` · ${(call.elapsed_ms / 1000).toFixed(1)} 秒` : ''}</small>{call.error && <p className="development-call-error">{call.error}</p>}</article>)}</div>}
             </div>}
             {panel === 'install' && <div className="development-fields"><div><h3>安装到你的能力库</h3><p className="pref-hint">安装会创建独立副本，可以在对应能力中心使用和编辑。修改草稿后，可另装一个新副本。</p></div>
-              <div className="development-share-actions">{installed ? <span className="development-installed"><Check size={14}/>此稿已安装</span> : <button className="btn primary" disabled={blocked || dirty} onClick={() => void action('install', () => developmentApi.install(draft), '已安装到本机能力库。')}><Plus size={15}/>安装当前草稿</button>}<button className="btn" onClick={() => onLibrary(libraryKinds[draft.kind])}><ArrowUpRight size={15}/>打开{draft.kind === 'skill' ? '技能中心' : draft.kind === 'expert' ? '专家中心' : '扩展中心'}</button><button className="btn" disabled={blocked || dirty} onClick={download}><Download size={15}/>导出资源</button></div>
+              <div className="development-share-actions">{installed ? <span className="development-installed"><Check size={14}/>此稿已安装</span> : <button className="btn primary" disabled={blocked || dirty} onClick={() => void action('install', () => developmentApi.install(draft), `已安装到「${libraryLabels[draft.kind]}」。`)}><Plus size={15}/>安装当前草稿</button>}<button className="btn" onClick={() => onLibrary(draft.kind)}><ArrowUpRight size={15}/>打开{libraryLabels[draft.kind]}</button><button className="btn" disabled={blocked || dirty} onClick={download}><Download size={15}/>导出资源</button></div>
               {draft.installations.length > 0 && <div className="development-list">{draft.installations.map(item => <article className="development-record" key={item.id}><div><strong>{item.name} · v{item.revision}</strong><span className={`development-pill ${item.available && !item.modified ? 'ok' : 'idle'}`}>{item.available ? item.modified ? '安装后有本地修改' : '副本可用' : '副本已移除'}</span></div><small>{stamp(item.at)} · {item.id}</small></article>)}</div>}
               {draft.kind === 'skill' && <SkillHubExport key={draft.id} skill={draft.artifact as SkillFields} disabled={blocked || dirty}/>}
-              {draft.kind !== 'skill' && <p className="pref-hint">专家预设和插件包可导出 JSON，其他若境用户可在「生态开发」中导入。技能插件包也可直接从「扩展中心」安装。</p>}
+              {draft.kind !== 'skill' && <p className="pref-hint">专家预设和插件包可导出 JSON，其他若境用户可在「生态开发」中导入。技能插件包也可从「我的扩展 → 已安装插件」添加。</p>}
               <div className="development-maintenance"><span><strong>草稿维护</strong><small>删除只移除这份开发草稿，已安装的副本和试运行项目会保留。</small></span><button className="btn small" disabled={blocked} onClick={async () => { if (await leaveEdits()) void action('refresh', () => developmentApi.get(draft.id), '已载入最新草稿。') }}><RefreshCw size={14}/>重新载入</button><button className="btn small danger" disabled={blocked} onClick={() => void remove()}><Trash2 size={14}/>删除开发草稿</button></div>
             </div>}
           </div>

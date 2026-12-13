@@ -6,7 +6,7 @@ Alipay public key. No payment is made and no key is printed or written.
 
     cd core
     python scripts/verify_vibepay_sandbox.py [--config ../.alipay-sandbox.json]
-        [--public-url http://127.0.0.1:8080] [--evidence ../docs/evidence/vibepay-sandbox.json]
+        [--public-url http://127.0.0.1:8080] [--evidence ../.validation/vibepay-sandbox.json]
 """
 import argparse
 import asyncio

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtemp } from 'node:fs/promises'
+import { mkdtemp, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { createServer } from 'node:net'
 import path from 'node:path'
@@ -18,7 +18,7 @@ const token = 'fixture-plugin-player-ui-token-0123456789'
 const executable = process.argv[2] || process.env.RUOJING_BROWSER || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
 const server = spawn(process.env.RUOJING_PYTHON || 'python', ['-B', 'scripts/serve_iteration_acceptance.py', '--port', String(port), '--output', path.join(output, 'data')],
   { cwd: path.join(root, 'core'), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, RUOJING_AUTH_TOKEN: token, RUOJING_WEB_DIST: path.join(root, 'web/dist'), PYTHONUTF8: '1' } })
+    env: { ...process.env, RUOJING_AUTH_TOKEN: token, RUOJING_WEB_DIST: process.env.RUOJING_WEB_DIST || path.join(root, 'web/dist'), PYTHONUTF8: '1' } })
 let log = ''
 server.stdout.on('data', chunk => { log += chunk })
 server.stderr.on('data', chunk => { log += chunk })
@@ -37,7 +37,7 @@ async function api(url, method = 'GET', body) {
 
 // The game runs these calls in its actual opaque frame. It can report results but cannot read creator credentials.
 const game = `<!doctype html><meta charset="utf-8"><title>双人计分</title><h1>双人计分</h1>
-<script src="/community/play/sdk/player.js"></script><script>
+<script src="./player.js"></script><script>
 addEventListener('message', async event => {
   if (event.source !== parent || event.data?.type !== 'fixture.turn') return;
   const { method, args } = event.data;
@@ -52,7 +52,8 @@ addEventListener('message', async event => {
 </script>`
 const manifest = { name: '双人计分插件', description: '扩展验收', version: '1',
   panels: [{ key: 'score', name: '计分面板', html: '<h1>计分面板</h1><script>parent.postMessage({jsonrpc:"2.0",method:"fixture.panel",origin:self.origin},"*")</script>' }],
-  project_types: [{ key: 'duo', name: '双人计分', engine: 'web', dimension: '2d', files: { 'index.html': game } }],
+  project_types: [{ key: 'duo', name: '双人计分', engine: 'web', dimension: '2d',
+    files: { 'index.html': game, 'player.js': await readFile(path.join(root, 'core/ruojing/player_web/player.js'), 'utf8') } }],
   mcp_servers: [{ name: '计分工具', description: '本次验收用连接', transport: 'http', url: 'http://localhost:1/mcp' }],
 }
 async function turn(page, method, ...args) {
@@ -91,11 +92,14 @@ try {
       if(!localStorage.getItem('ruojing.view'))localStorage.setItem('ruojing.view','extensions');
     }` })
   await studio.send('Page.navigate', { url: base })
-  await studio.waitFor("!!document.querySelector('.extensions-bar input[type=file]')")
-  await studio.evaluate(`(() => {const input=document.querySelector('.extensions-bar input[type=file]');const data=new DataTransfer();
+  await studio.waitFor("!!document.querySelector('.ecosystem-nav [aria-current]')")
+  await studio.evaluate("[...document.querySelectorAll('.ecosystem-nav button')].find(button => button.textContent === '我的扩展').click()")
+  await studio.waitFor("!!document.querySelector('.store-heading input[type=file]')")
+  await studio.evaluate(`(() => {const input=document.querySelector('.store-heading input[type=file]');const data=new DataTransfer();
     data.items.add(new File([${JSON.stringify(JSON.stringify(manifest))}],'plugin.json',{type:'application/json'}));
     input.files=data.files;input.dispatchEvent(new Event('change',{bubbles:true}));})()`)
   await studio.waitFor("document.querySelector('.modal-body')?.innerText.includes('计分工具')")
+  await studio.evaluate("Promise.all(document.querySelector('.modal').getAnimations().map(animation => animation.finished))")
   await studio.click('.modal-footer .primary')
   await studio.waitFor("!!document.querySelector('.plugin-panels button')")
   await studio.evaluate("window.addEventListener('message', e=>{if(e.source===document.querySelector('.plugin-panel-frame')?.contentWindow && e.origin==='null' && e.data?.method==='fixture.panel')window.panelOrigin=e.data.origin})")
@@ -106,6 +110,7 @@ try {
   await studio.waitFor("!!document.querySelector('.projects-header')")
   await studio.evaluate("[...document.querySelectorAll('.projects-header button')].find(b=>b.textContent.trim()==='新建项目').click()")
   await studio.waitFor("!![...document.querySelectorAll('.modal select option')].find(o=>o.textContent.includes('双人计分'))")
+  await studio.evaluate("Promise.all(document.querySelector('.modal').getAnimations().map(animation => animation.finished))")
   await studio.evaluate(`(() => {
     const option=[...document.querySelectorAll('.modal select option')].find(o=>o.textContent.includes('双人计分'));
     option.parentElement.value=option.value;option.parentElement.dispatchEvent(new Event('change',{bubbles:true}));

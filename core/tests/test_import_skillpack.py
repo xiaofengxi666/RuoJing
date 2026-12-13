@@ -121,3 +121,22 @@ def test_publish_error_restores_licenses_and_skill_tree(catalog, monkeypatch):
     assert failed and files(pack) == before
     assert import_skillpack.main(source) == 0
     assert import_skillpack.main(source, check=True) == 0
+
+
+def test_imports_root_router_and_preserves_declared_local_adaptations(catalog):
+    source, pack = catalog
+    manifest = json.loads((pack / 'pack.json').read_bytes())
+    manifest['skills'][0]['adapted_files'] = ['SKILL.md', 'references/timing.md']
+    manifest['skills'].append({'path': 'skills/workflows/router', 'source': 'router/SKILL.md'})
+    write(pack, 'pack.json', json.dumps(manifest).encode())
+    write(pack, f'{FEEL}/SKILL.md', b'local adaptation')
+    write(pack, REFERENCE, b'local timing')
+    router = b'---\nname: router\n---\nsee `references/table.md`\n'
+    write(source, 'router/SKILL.md', router)
+    write(source, 'router/references/table.md', b'skills')
+    assert import_skillpack.main(source) == 0
+    assert (pack / 'skills/workflows/router/SKILL.md').read_bytes() == router
+    assert (pack / 'skills/workflows/router/references/table.md').read_bytes() == b'skills'
+    assert (pack / f'{FEEL}/SKILL.md').read_bytes() == b'local adaptation'
+    assert (pack / REFERENCE).read_bytes() == b'local timing'
+    assert import_skillpack.main(source, check=True) == 0

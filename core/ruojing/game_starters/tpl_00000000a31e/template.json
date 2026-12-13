@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "id": "tpl_00000000a31e",
+  "created_at": "2026-12-09T00:00:00+08:00",
+  "name": "潮汐信标",
+  "description": "Godot 4 三维探索。穿过海上码头，拾取三枚透镜，在北门点亮信标。",
+  "instructions": "巡岛员、透镜与信标门可在画布「模型换装与复验」中换装。巡岛员模型需要蒙皮与 Walking_A 动作。",
+  "tags": [
+    "Godot",
+    "3D",
+    "探索",
+    "模型换装"
+  ],
+  "customizations": [],
+  "engine": "godot",
+  "dimension": "3d",
+  "source": {
+    "kind": "builtin",
+    "project_id": "ruojing-builtins",
+    "project_name": "若境内置游戏模板",
+    "version_id": "tpl_00000000a31e",
+    "run_id": null,
+    "revision": "40347182823bf34f1f55598b42e59bdd89190f1ea6c1ec3e050c2c5732731abe",
+    "accepted": false
+  },
+  "files": {
+    ".gitignore": {
+      "hash": "fe5ee4bec7a1480d10c20f0cd512a1a1af65dd5f77a1df36cdd972406a8a537e",
+      "size": 16
+    },
+    "assets/gate.glb": {
+      "hash": "d5bb426cb383992356c0bffe8783e156cbe9bf746cec285fb337deed43d235e4",
+      "size": 8408
+    },
+    "assets/lens.glb": {
+      "hash": "6d1109862d9862eaf4800deed9720e886f692132f217b5cdf8895c19e603ac26",
+      "size": 4960
+    },
+    "assets/scout.glb": {
+      "hash": "860635cfd80d59a9a54d49e230dc6a7dc16d86b6e4d41b0dfb3d0b8a6a5a3e92",
+      "size": 27148
+    },
+    "beacon.gd": {
+      "hash": "195c17917f0c9dd5c68288c50bc8751035917a4f5f6d9a542aafb210f2a229bf",
+      "size": 5707
+    },
+    "feedback/receiver.gd": {
+      "hash": "41eecb40c1709d368c80980746b61d2e3a0ae3c6c84b26925383a2396518e508",
+      "size": 478
+    },
+    "feedback/shield.json": {
+      "hash": "931bcf4d32295dee5a80b990860278418bd791872ec8a1af46a30f0626254d6f",
+      "size": 614
+    },
+    "feedback/shield.png": {
+      "hash": "150072f287fd7f37271063637f352713c05bcb13c9f6feaee60be86a0312a29a",
+      "size": 625453
+    },
+    "feedback/shield_player.gd": {
+      "hash": "6348088de999eb9c84cfdd270801b305af0891729f9acd88f5951e24e6a4e7cf",
+      "size": 4425
+    },
+    "main.tscn": {
+      "hash": "654a01ec2b0702ecf8a47ea39b29e75b92326ea518a6c88dab94609b3c5cc505",
+      "size": 1153
+    },
+    "project.godot": {
+      "hash": "e916e651e3c48e364adb856b98ac8190fc20174f12b1ac4a0ef88f562783a703",
+      "size": 441
+    },
+    "README.md": {
+      "hash": "71cb1b6475cedda8fc8a97fadaae3b7d383e1ad2ed854e3494f16fa72fdd8556",
+      "size": 1074
+    },
+    "ruojing-playtest.json": {
+      "hash": "925d581bd39764e46875be94d62a511a966a8d94ecaedcfc7ee537c014aed32e",
+      "size": 2630
+    },
+    "mechanic_contract.json": {
+      "hash": "8ded15ca8a9feb7a71587733f15241d875cd8542851005c5f63535117e0dc1f7",
+      "size": 560
+    }
+  },
+  "skills": [],
+  "entry": "project.godot",
+  "controls": "方向键或 WASD 移动，E 点亮信标，H 在南码头举盾挡浪，M 切换减少动态效果，R 重新开始。",
+  "translations": {
+    "en": {
+      "name": "Tide Beacon",
+      "description": "Explore a tidal pier, gather three lenses and light the north gate beacon.",
+      "controls": "Move with WASD or arrow keys, E to light the beacon, H to block surf on the south pier, M to reduce motion and R to restart."
+    }
+  },
+  "playtests": {
+    "native": {
+      "hash": "14b5bb4f1c8160dc01d0d6af98ad808460e456d95a92a452f5179a2c16b9558b",
+      "size": 55
+    }
+  },
+  "cover": {
+    "hash": "55b00269d06e32abf7ca84e134a47bb12f662b5db94dccaf9be5c56fd0eb87b2",
+    "size": 37774
+  }
+}

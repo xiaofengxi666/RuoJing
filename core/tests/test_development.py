@@ -199,6 +199,29 @@ def test_cancel_before_first_model_step_and_restart_recovery(services):
     assert restarted.get(doc["id"])["calls"][-1]["status"] == "interrupted"
 
 
+def test_expert_trial_with_only_team_presets_keeps_methods_on_demand(services):
+    svc = services(lambda *_: reply("离线合成回复"))
+    dev = svc.development
+    draft = dev.create(DraftCreate(kind="expert"))
+    doc = dev.save(draft["id"], DraftSave(expected_version=draft["version"],
+                   artifact={**draft["artifact"], "skill_presets": ["web-threejs"]}))
+
+    async def scenario():
+        team = Team(svc)
+        try:
+            request = DraftTrial(expected_version=doc["version"], prompt="检查三维场景灯光", engine="web", request_id="team-presets")
+            result = dev.trial(doc["id"], request, team)
+            run = team.get(result["trials"][0]["run_id"])
+            snapshot = run["context"]
+            assert any(item["id"] == "gamedev-threejs-materials-lighting" for item in snapshot["skill_catalog"])
+            assert not any(item.get("team_presets") for item in snapshot["skills"])
+            assert not svc.library.entries("teams")
+        finally:
+            await team.shutdown()
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("kind", ["skill", "expert", "plugin"])
 def test_trial_freezes_resources_in_separate_project_without_installation(services, kind):
     svc = services(lambda *_: reply("离线合成回复"))

@@ -1,0 +1,10 @@
+{
+  "setting": {
+    "urlCheck": true,
+    "es6": true,
+    "postcss": false,
+    "minified": false
+  },
+  "appid": "touristappid",
+  "projectname": "kuaishou-tap-demo"
+}

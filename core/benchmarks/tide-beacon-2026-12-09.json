@@ -1,0 +1,836 @@
+{
+  "godot": "4.7.2.stable.official.ed1daf0bf",
+  "python": "3.12.8",
+  "platform": "win32",
+  "seconds": 120,
+  "max_attempts": 2,
+  "model_tokens": 0,
+  "template_revision": "8d927eb4cded5e3c207ba3d519c1f94bacf73ffa18feba0c6b013c070e5a2fe5",
+  "factory_adapter_sha256": "d94b7952b4d904115401adbf8cca45aa532427f29fa5db1cd3f8ad431f063031",
+  "runner_sha256": "5909932e194516797f8c4764286e71a71f5bf87bf3482d2c3d410b35c441ede8",
+  "oracle_sha256": "d2fcfc873cffb3422cfb3099cf882b1e043e1dcbb009b76bce02bed01bbbbfe7",
+  "fixtures": {
+    "mage": "37be9f5108c1405ea7764f32d63273e914d9b7e5eda72c1b86c7567e11db54b2",
+    "frozen-mage": "0463674acafa405a6c8754987a7b924aeea888b9e0b3c450e35e35fb022414fc",
+    "knight": "ac4c5c175c1c446f1bb4f7f98654d7c0dc1ede471284981f77a4509f699e4b48",
+    "frozen-knight": "d669bcef1fc1b5b4fe77e97654d729e43976ba5a114be449286f6dda82f3d40b"
+  },
+  "cases": {
+    "mage": [
+      "mage"
+    ],
+    "recover": [
+      "frozen-mage",
+      "mage"
+    ],
+    "knight": [
+      "knight"
+    ],
+    "exhaust": [
+      "frozen-mage",
+      "frozen-knight"
+    ]
+  },
+  "summary": {
+    "factory": {
+      "trials": 4,
+      "first_playable": 4,
+      "median_first_playable_s": 6.296,
+      "asset_passed": 6,
+      "attempts": 6,
+      "regressed_after_attempt": 3,
+      "regressed_at_end": 1,
+      "complete": 3
+    },
+    "ruojing": {
+      "trials": 4,
+      "first_playable": 4,
+      "median_first_playable_s": 6.344,
+      "asset_passed": 6,
+      "attempts": 6,
+      "regressed_after_attempt": 0,
+      "regressed_at_end": 0,
+      "complete": 3
+    }
+  },
+  "trials": [
+    {
+      "case": "mage",
+      "arm": "factory",
+      "first_playable_s": 7.282,
+      "attempts": [
+        {
+          "candidate": "mage",
+          "asset": {
+            "ok": true,
+            "sha256": "37be9f5108c1405ea7764f32d63273e914d9b7e5eda72c1b86c7567e11db54b2",
+            "bones": 41,
+            "walk": {
+              "name": "Walking_A",
+              "duration": 1.067,
+              "channels": 123
+            },
+            "checks": {
+              "glb_container": {
+                "status": "passed"
+              },
+              "external_assets": {
+                "status": "passed",
+                "detected_count": 0
+              }
+            }
+          },
+          "adapter_ok": true,
+          "scene": {
+            "avatar": "res://assets/scout.glb",
+            "checks": {
+              "beacon": true,
+              "feedback": true,
+              "gate_locked": true,
+              "pickup_one": true,
+              "pickup_three": true,
+              "pickup_two": true,
+              "restart": true,
+              "spawn": true,
+              "walk_facing": true,
+              "walk_pose": true
+            },
+            "min_facing_dot": 1.0,
+            "moving_bone_frames": 18,
+            "moving_frames": 20,
+            "sha256": "37be9f5108c1405ea7764f32d63273e914d9b7e5eda72c1b86c7567e11db54b2"
+          },
+          "regressed": [],
+          "elapsed_s": 16.188,
+          "delivered": true
+        }
+      ],
+      "complete": true,
+      "route_sha256": "1ed431d697563518f4e32fabd9e521c23cee8ada8a61438351191ab9a01c0b74",
+      "whitebox": {
+        "avatar": "res://assets/scout.glb",
+        "checks": {
+          "beacon": true,
+          "feedback": true,
+          "gate_locked": true,
+          "pickup_one": true,
+          "pickup_three": true,
+          "pickup_two": true,
+          "restart": true,
+          "spawn": true,
+          "walk_facing": true,
+          "walk_pose": true
+        },
+        "min_facing_dot": 1.0,
+        "moving_bone_frames": 18,
+        "moving_frames": 20,
+        "sha256": "860635cfd80d59a9a54d49e230dc6a7dc16d86b6e4d41b0dfb3d0b8a6a5a3e92"
+      },
+      "elapsed_s": 16.188
+    },
+    {
+      "case": "mage",
+      "arm": "ruojing",
+      "first_playable_s": 7.984,
+      "attempts": [
+        {
+          "candidate": "mage",
+          "asset": {
+            "ok": true,
+            "sha256": "37be9f5108c1405ea7764f32d63273e914d9b7e5eda72c1b86c7567e11db54b2",
+            "bones": 41,
+            "walk": {
+              "name": "Walking_A",
+              "duration": 1.067,
+              "channels": 123
+            },
+            "checks": {
+              "glb_container": {
+                "status": "passed"
+              },
+              "external_assets": {
+                "status": "passed",
+                "detected_count": 0
+              }
+            }
+          },
+          "adapter_ok": true,
+          "scene": {
+            "avatar": "res://assets/scout.glb",
+            "checks": {
+              "beacon": true,
+              "feedback": true,
+              "gate_locked": true,
+              "pickup_one": true,
+              "pickup_three": true,
+              "pickup_two": true,
+              "restart": true,
+              "spawn": true,
+              "walk_facing": true,
+              "walk_pose": true
+            },
+            "min_facing_dot": 1.0,
+            "moving_bone_frames": 18,
+            "moving_frames": 20,
+            "sha256": "37be9f5108c1405ea7764f32d63273e914d9b7e5eda72c1b86c7567e11db54b2"
+          },
+          "regressed": [],
+          "elapsed_s": 18.703,
+          "delivered": true
+        }
+      ],
+      "complete": true,
+      "route_sha256": "1ed431d697563518f4e32fabd9e521c23cee8ada8a61438351191ab9a01c0b74",
+      "whitebox": {
+        "avatar": "res://assets/scout.glb",
+        "checks": {
+          "beacon": true,
+          "feedback": true,
+          "gate_locked": true,
+          "pickup_one": true,
+          "pickup_three": true,
+          "pickup_two": true,
+          "restart": true,
+          "spawn": true,
+          "walk_facing": true,
+          "walk_pose": true
+        },
+        "min_facing_dot": 1.0,
+        "moving_bone_frames": 18,
+        "moving_frames": 20,
+        "sha256": "860635cfd80d59a9a54d49e230dc6a7dc16d86b6e4d41b0dfb3d0b8a6a5a3e92"
+      },
+      "elapsed_s": 18.703
+    },
+    {
+      "case": "recover",
+      "arm": "ruojing",
+      "first_playable_s": 6.266,
+      "attempts": [
+        {
+          "candidate": "frozen-mage",
+          "asset": {
+            "ok": true,
+            "sha256": "0463674acafa405a6c8754987a7b924aeea888b9e0b3c450e35e35fb022414fc",
+            "bones": 41,
+            "walk": {
+              "name": "Walking_A",
+              "duration": 1.067,
+              "channels": 123
+            },
+            "checks": {
+              "glb_container": {
+                "status": "passed"
+              },
+              "external_assets": {
+                "status": "passed",
+                "detected_count": 0
+              }
+            }
+          },
+          "adapter_ok": false,
+          "scene": {
+            "avatar": "res://assets/scout.glb",
+            "checks": {
+              "beacon": true,
+              "feedback": true,
+              "gate_locked": true,
+              "pickup_one": true,
+              "pickup_three": true,
+              "pickup_two": true,
+              "restart": true,
+              "spawn": true,
+              "walk_facing": true,
+              "walk_pose": true
+            },
+            "min_facing_dot": 1.0,
+            "moving_bone_frames": 18,
+            "moving_frames": 20,
+            "sha256": "860635cfd80d59a9a54d49e230dc6a7dc16d86b6e4d41b0dfb3d0b8a6a5a3e92"
+          },
+          "regressed": [],
+          "elapsed_s": 16.172,
+          "delivered": false
+        },
+        {
+          "candidate": "mage",
+          "asset": {
+            "ok": true,
+            "sha256": "37be9f5108c1405ea7764f32d63273e914d9b7e5eda72c1b86c7567e11db54b2",
+            "bones": 41,
+            "walk": {
+              "name": "Walking_A",
+              "duration": 1.067,
+              "channels": 123
+            },
+            "checks": {
+              "glb_container": {
+                "status": "passed"
+              },
+              "external_assets": {
+                "status": "passed",
+                "detected_count": 0
+              }
+            }
+          },
+          "adapter_ok": true,
+          "scene": {
+            "avatar": "res://assets/scout.glb",
+            "checks": {
+              "beacon": true,
+              "feedback": true,
+              "gate_locked": true,
+              "pickup_one": true,
+              "pickup_three": true,
+              "pickup_two": true,
+              "restart": true,
+              "spawn": true,
+              "walk_facing": true,
+              "walk_pose": true
+            },
+            "min_facing_dot": 1.0,
+            "moving_bone_frames": 18,
+            "moving_frames": 20,
+            "sha256": "37be9f5108c1405ea7764f32d63273e914d9b7e5eda72c1b86c7567e11db54b2"
+          },
+          "regressed": [],
+          "elapsed_s": 27.391,
+          "delivered": true
+        }
+      ],
+      "complete": true,
+      "route_sha256": "1ed431d697563518f4e32fabd9e521c23cee8ada8a61438351191ab9a01c0b74",
+      "whitebox": {
+        "avatar": "res://assets/scout.glb",
+        "checks": {
+          "beacon": true,
+          "feedback": true,
+          "gate_locked": true,
+          "pickup_one": true,
+          "pickup_three": true,
+          "pickup_two": true,
+          "restart": true,
+          "spawn": true,
+          "walk_facing": true,
+          "walk_pose": true
+        },
+        "min_facing_dot": 1.0,
+        "moving_bone_frames": 18,
+        "moving_frames": 20,
+        "sha256": "860635cfd80d59a9a54d49e230dc6a7dc16d86b6e4d41b0dfb3d0b8a6a5a3e92"
+      },
+      "elapsed_s": 27.391
+    },
+    {
+      "case": "recover",
+      "arm": "factory",
+      "first_playable_s": 6.453,
+      "attempts": [
+        {
+          "candidate": "frozen-mage",
+          "asset": {
+            "ok": true,
+            "sha256": "0463674acafa405a6c8754987a7b924aeea888b9e0b3c450e35e35fb022414fc",
+            "bones": 41,
+            "walk": {
+              "name": "Walking_A",
+              "duration": 1.067,
+              "channels": 123
+            },
+            "checks": {
+              "glb_container": {
+                "status": "passed"
+              },
+              "external_assets": {
+                "status": "passed",
+                "detected_count": 0
+              }
+            }
+          },
+          "adapter_ok": true,
+          "scene": {
+            "avatar": "res://assets/scout.glb",
+            "checks": {
+              "beacon": true,
+              "feedback": true,
+              "gate_locked": true,
+              "pickup_one": true,
+              "pickup_three": true,
+              "pickup_two": true,
+              "restart": true,
+              "spawn": true,
+              "walk_facing": true,
+              "walk_pose": false
+            },
+            "min_facing_dot": 1.0,
+            "moving_bone_frames": 1,
+            "moving_frames": 20,
+            "sha256": "0463674acafa405a6c8754987a7b924aeea888b9e0b3c450e35e35fb022414fc"
+          },
+          "regressed": [
+            "walk_pose"
+          ],
+          "elapsed_s": 15.375,
+          "delivered": false
+        },
+        {
+          "candidate": "mage",
+          "asset": {
+            "ok": true,
+            "sha256": "37be9f5108c1405ea7764f32d63273e914d9b7e5eda72c1b86c7567e11db54b2",
+            "bones": 41,
+            "walk": {
+              "name": "Walking_A",
+              "duration": 1.067,
+              "channels": 123
+            },
+            "checks": {
+              "glb_container": {
+                "status": "passed"
+              },
+              "external_assets": {
+                "status": "passed",
+                "detected_count": 0
+              }
+            }
+          },
+          "adapter_ok": true,
+          "scene": {
+            "avatar": "res://assets/scout.glb",
+            "checks": {
+              "beacon": true,
+              "feedback": true,
+              "gate_locked": true,
+              "pickup_one": true,
+              "pickup_three": true,
+              "pickup_two": true,
+              "restart": true,
+              "spawn": true,
+              "walk_facing": true,
+              "walk_pose": true
+            },
+            "min_facing_dot": 1.0,
+            "moving_bone_frames": 18,
+            "moving_frames": 20,
+            "sha256": "37be9f5108c1405ea7764f32d63273e914d9b7e5eda72c1b86c7567e11db54b2"
+          },
+          "regressed": [],
+          "elapsed_s": 23.844,
+          "delivered": true
+        }
+      ],
+      "complete": true,
+      "route_sha256": "1ed431d697563518f4e32fabd9e521c23cee8ada8a61438351191ab9a01c0b74",
+      "whitebox": {
+        "avatar": "res://assets/scout.glb",
+        "checks": {
+          "beacon": true,
+          "feedback": true,
+          "gate_locked": true,
+          "pickup_one": true,
+          "pickup_three": true,
+          "pickup_two": true,
+          "restart": true,
+          "spawn": true,
+          "walk_facing": true,
+          "walk_pose": true
+        },
+        "min_facing_dot": 1.0,
+        "moving_bone_frames": 18,
+        "moving_frames": 20,
+        "sha256": "860635cfd80d59a9a54d49e230dc6a7dc16d86b6e4d41b0dfb3d0b8a6a5a3e92"
+      },
+      "elapsed_s": 23.844
+    },
+    {
+      "case": "knight",
+      "arm": "factory",
+      "first_playable_s": 6.14,
+      "attempts": [
+        {
+          "candidate": "knight",
+          "asset": {
+            "ok": true,
+            "sha256": "ac4c5c175c1c446f1bb4f7f98654d7c0dc1ede471284981f77a4509f699e4b48",
+            "bones": 41,
+            "walk": {
+              "name": "Walking_A",
+              "duration": 1.067,
+              "channels": 123
+            },
+            "checks": {
+              "glb_container": {
+                "status": "passed"
+              },
+              "external_assets": {
+                "status": "passed",
+                "detected_count": 0
+              }
+            }
+          },
+          "adapter_ok": true,
+          "scene": {
+            "avatar": "res://assets/scout.glb",
+            "checks": {
+              "beacon": true,
+              "feedback": true,
+              "gate_locked": true,
+              "pickup_one": true,
+              "pickup_three": true,
+              "pickup_two": true,
+              "restart": true,
+              "spawn": true,
+              "walk_facing": true,
+              "walk_pose": true
+            },
+            "min_facing_dot": 1.0,
+            "moving_bone_frames": 18,
+            "moving_frames": 20,
+            "sha256": "ac4c5c175c1c446f1bb4f7f98654d7c0dc1ede471284981f77a4509f699e4b48"
+          },
+          "regressed": [],
+          "elapsed_s": 14.765,
+          "delivered": true
+        }
+      ],
+      "complete": true,
+      "route_sha256": "1ed431d697563518f4e32fabd9e521c23cee8ada8a61438351191ab9a01c0b74",
+      "whitebox": {
+        "avatar": "res://assets/scout.glb",
+        "checks": {
+          "beacon": true,
+          "feedback": true,
+          "gate_locked": true,
+          "pickup_one": true,
+          "pickup_three": true,
+          "pickup_two": true,
+          "restart": true,
+          "spawn": true,
+          "walk_facing": true,
+          "walk_pose": true
+        },
+        "min_facing_dot": 1.0,
+        "moving_bone_frames": 18,
+        "moving_frames": 20,
+        "sha256": "860635cfd80d59a9a54d49e230dc6a7dc16d86b6e4d41b0dfb3d0b8a6a5a3e92"
+      },
+      "elapsed_s": 14.781
+    },
+    {
+      "case": "knight",
+      "arm": "ruojing",
+      "first_playable_s": 6.421,
+      "attempts": [
+        {
+          "candidate": "knight",
+          "asset": {
+            "ok": true,
+            "sha256": "ac4c5c175c1c446f1bb4f7f98654d7c0dc1ede471284981f77a4509f699e4b48",
+            "bones": 41,
+            "walk": {
+              "name": "Walking_A",
+              "duration": 1.067,
+              "channels": 123
+            },
+            "checks": {
+              "glb_container": {
+                "status": "passed"
+              },
+              "external_assets": {
+                "status": "passed",
+                "detected_count": 0
+              }
+            }
+          },
+          "adapter_ok": true,
+          "scene": {
+            "avatar": "res://assets/scout.glb",
+            "checks": {
+              "beacon": true,
+              "feedback": true,
+              "gate_locked": true,
+              "pickup_one": true,
+              "pickup_three": true,
+              "pickup_two": true,
+              "restart": true,
+              "spawn": true,
+              "walk_facing": true,
+              "walk_pose": true
+            },
+            "min_facing_dot": 1.0,
+            "moving_bone_frames": 18,
+            "moving_frames": 20,
+            "sha256": "ac4c5c175c1c446f1bb4f7f98654d7c0dc1ede471284981f77a4509f699e4b48"
+          },
+          "regressed": [],
+          "elapsed_s": 16.421,
+          "delivered": true
+        }
+      ],
+      "complete": true,
+      "route_sha256": "1ed431d697563518f4e32fabd9e521c23cee8ada8a61438351191ab9a01c0b74",
+      "whitebox": {
+        "avatar": "res://assets/scout.glb",
+        "checks": {
+          "beacon": true,
+          "feedback": true,
+          "gate_locked": true,
+          "pickup_one": true,
+          "pickup_three": true,
+          "pickup_two": true,
+          "restart": true,
+          "spawn": true,
+          "walk_facing": true,
+          "walk_pose": true
+        },
+        "min_facing_dot": 1.0,
+        "moving_bone_frames": 18,
+        "moving_frames": 20,
+        "sha256": "860635cfd80d59a9a54d49e230dc6a7dc16d86b6e4d41b0dfb3d0b8a6a5a3e92"
+      },
+      "elapsed_s": 16.437
+    },
+    {
+      "case": "exhaust",
+      "arm": "ruojing",
+      "first_playable_s": 6.062,
+      "attempts": [
+        {
+          "candidate": "frozen-mage",
+          "asset": {
+            "ok": true,
+            "sha256": "0463674acafa405a6c8754987a7b924aeea888b9e0b3c450e35e35fb022414fc",
+            "bones": 41,
+            "walk": {
+              "name": "Walking_A",
+              "duration": 1.067,
+              "channels": 123
+            },
+            "checks": {
+              "glb_container": {
+                "status": "passed"
+              },
+              "external_assets": {
+                "status": "passed",
+                "detected_count": 0
+              }
+            }
+          },
+          "adapter_ok": false,
+          "scene": {
+            "avatar": "res://assets/scout.glb",
+            "checks": {
+              "beacon": true,
+              "feedback": true,
+              "gate_locked": true,
+              "pickup_one": true,
+              "pickup_three": true,
+              "pickup_two": true,
+              "restart": true,
+              "spawn": true,
+              "walk_facing": true,
+              "walk_pose": true
+            },
+            "min_facing_dot": 1.0,
+            "moving_bone_frames": 18,
+            "moving_frames": 20,
+            "sha256": "860635cfd80d59a9a54d49e230dc6a7dc16d86b6e4d41b0dfb3d0b8a6a5a3e92"
+          },
+          "regressed": [],
+          "elapsed_s": 15.0,
+          "delivered": false
+        },
+        {
+          "candidate": "frozen-knight",
+          "asset": {
+            "ok": true,
+            "sha256": "d669bcef1fc1b5b4fe77e97654d729e43976ba5a114be449286f6dda82f3d40b",
+            "bones": 41,
+            "walk": {
+              "name": "Walking_A",
+              "duration": 1.067,
+              "channels": 123
+            },
+            "checks": {
+              "glb_container": {
+                "status": "passed"
+              },
+              "external_assets": {
+                "status": "passed",
+                "detected_count": 0
+              }
+            }
+          },
+          "adapter_ok": false,
+          "scene": {
+            "avatar": "res://assets/scout.glb",
+            "checks": {
+              "beacon": true,
+              "feedback": true,
+              "gate_locked": true,
+              "pickup_one": true,
+              "pickup_three": true,
+              "pickup_two": true,
+              "restart": true,
+              "spawn": true,
+              "walk_facing": true,
+              "walk_pose": true
+            },
+            "min_facing_dot": 1.0,
+            "moving_bone_frames": 18,
+            "moving_frames": 20,
+            "sha256": "860635cfd80d59a9a54d49e230dc6a7dc16d86b6e4d41b0dfb3d0b8a6a5a3e92"
+          },
+          "regressed": [],
+          "elapsed_s": 23.656,
+          "delivered": false
+        }
+      ],
+      "complete": false,
+      "route_sha256": "1ed431d697563518f4e32fabd9e521c23cee8ada8a61438351191ab9a01c0b74",
+      "whitebox": {
+        "avatar": "res://assets/scout.glb",
+        "checks": {
+          "beacon": true,
+          "feedback": true,
+          "gate_locked": true,
+          "pickup_one": true,
+          "pickup_three": true,
+          "pickup_two": true,
+          "restart": true,
+          "spawn": true,
+          "walk_facing": true,
+          "walk_pose": true
+        },
+        "min_facing_dot": 1.0,
+        "moving_bone_frames": 18,
+        "moving_frames": 20,
+        "sha256": "860635cfd80d59a9a54d49e230dc6a7dc16d86b6e4d41b0dfb3d0b8a6a5a3e92"
+      },
+      "elapsed_s": 23.656
+    },
+    {
+      "case": "exhaust",
+      "arm": "factory",
+      "first_playable_s": 5.703,
+      "attempts": [
+        {
+          "candidate": "frozen-mage",
+          "asset": {
+            "ok": true,
+            "sha256": "0463674acafa405a6c8754987a7b924aeea888b9e0b3c450e35e35fb022414fc",
+            "bones": 41,
+            "walk": {
+              "name": "Walking_A",
+              "duration": 1.067,
+              "channels": 123
+            },
+            "checks": {
+              "glb_container": {
+                "status": "passed"
+              },
+              "external_assets": {
+                "status": "passed",
+                "detected_count": 0
+              }
+            }
+          },
+          "adapter_ok": true,
+          "scene": {
+            "avatar": "res://assets/scout.glb",
+            "checks": {
+              "beacon": true,
+              "feedback": true,
+              "gate_locked": true,
+              "pickup_one": true,
+              "pickup_three": true,
+              "pickup_two": true,
+              "restart": true,
+              "spawn": true,
+              "walk_facing": true,
+              "walk_pose": false
+            },
+            "min_facing_dot": 1.0,
+            "moving_bone_frames": 1,
+            "moving_frames": 20,
+            "sha256": "0463674acafa405a6c8754987a7b924aeea888b9e0b3c450e35e35fb022414fc"
+          },
+          "regressed": [
+            "walk_pose"
+          ],
+          "elapsed_s": 13.844,
+          "delivered": false
+        },
+        {
+          "candidate": "frozen-knight",
+          "asset": {
+            "ok": true,
+            "sha256": "d669bcef1fc1b5b4fe77e97654d729e43976ba5a114be449286f6dda82f3d40b",
+            "bones": 41,
+            "walk": {
+              "name": "Walking_A",
+              "duration": 1.067,
+              "channels": 123
+            },
+            "checks": {
+              "glb_container": {
+                "status": "passed"
+              },
+              "external_assets": {
+                "status": "passed",
+                "detected_count": 0
+              }
+            }
+          },
+          "adapter_ok": true,
+          "scene": {
+            "avatar": "res://assets/scout.glb",
+            "checks": {
+              "beacon": true,
+              "feedback": true,
+              "gate_locked": true,
+              "pickup_one": true,
+              "pickup_three": true,
+              "pickup_two": true,
+              "restart": true,
+              "spawn": true,
+              "walk_facing": true,
+              "walk_pose": false
+            },
+            "min_facing_dot": 1.0,
+            "moving_bone_frames": 1,
+            "moving_frames": 20,
+            "sha256": "d669bcef1fc1b5b4fe77e97654d729e43976ba5a114be449286f6dda82f3d40b"
+          },
+          "regressed": [
+            "walk_pose"
+          ],
+          "elapsed_s": 21.516,
+          "delivered": false
+        }
+      ],
+      "complete": false,
+      "route_sha256": "1ed431d697563518f4e32fabd9e521c23cee8ada8a61438351191ab9a01c0b74",
+      "whitebox": {
+        "avatar": "res://assets/scout.glb",
+        "checks": {
+          "beacon": true,
+          "feedback": true,
+          "gate_locked": true,
+          "pickup_one": true,
+          "pickup_three": true,
+          "pickup_two": true,
+          "restart": true,
+          "spawn": true,
+          "walk_facing": true,
+          "walk_pose": true
+        },
+        "min_facing_dot": 1.0,
+        "moving_bone_frames": 18,
+        "moving_frames": 20,
+        "sha256": "860635cfd80d59a9a54d49e230dc6a7dc16d86b6e4d41b0dfb3d0b8a6a5a3e92"
+      },
+      "elapsed_s": 21.516
+    }
+  ]
+}

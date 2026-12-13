@@ -1,7 +1,7 @@
 """Read-only source inventory for the submission disclosure (Python stdlib only).
 
 Run from the repository root:
-    python core/scripts/submission_source_inventory.py --output docs/evidence/submission-source-inventory.json
+    python core/scripts/submission_source_inventory.py --output .validation/submission-source-inventory.json
 Counts nonblank physical lines, including comments. This is not an originality
 assessment, a verbatim-copy detector, or an installer-size measurement.
 """

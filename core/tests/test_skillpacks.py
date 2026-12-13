@@ -20,7 +20,7 @@ def test_bundled_pack_is_complete_attributed_and_adapted():
     all_skills = pack_skills()
     assert len({item['id'] for item in all_skills}) == len(all_skills)
     skills = [item for item in all_skills if item['pack']['id'] == manifest['id']]
-    assert len(skills) == len(manifest['skills']) == 52
+    assert len(skills) == len(manifest['skills']) == 75
     assert len({item['id'] for item in skills}) == len(skills)
     for item in skills:
         assert item['id'].startswith('gamedev-') and item['pack']['license'] == 'Apache-2.0'
@@ -35,14 +35,64 @@ def test_bundled_pack_is_complete_attributed_and_adapted():
         for path in item['references']:
             assert f'`{path}`' in item['instructions'] and read_reference(item, path)
     by_id = {item['id']: item for item in skills}
-    # 与若境引擎规范冲突的技能不收录；收录的附带对应引擎的适配说明。
-    for excluded in ('gamedev-router', 'gamedev-phaser-core', 'gamedev-unreal-blueprints', 'gamedev-unity-input-system', 'gamedev-pygame-core'):
-        assert excluded not in by_id
+    # 移植或交接方法提供中文执行步骤，上游原文能按路径分页读取。
+    for entry in manifest['skills']:
+        if 'steps' in entry:
+            item = by_id['gamedev-' + entry['path'].split('/')[-1]]
+            assert all(step in item['instructions'] for step in entry['steps'])
+            assert read_reference(item, 'SKILL.md').startswith('---')
+    assert {role for item in skills for role in item['roles']} == ROLE_IDS
+    assert by_id['gamedev-bevy-ecs']['engines'] == ['aot']
+    assert by_id['gamedev-unreal-blueprints']['engines'] == ['unreal']
     assert '旧输入系统' in by_id['gamedev-unity-physics']['instructions']
     assert '只写 C++ 与 ini' in by_id['gamedev-unreal-cpp-gameplay']['instructions']
     assert by_id['gamedev-godot-physics']['engines'] == ['godot']
     # 近战多角色同屏命中频繁，按角色定格的说明以若境补充形式给出，不改上游正文。
     assert '各自的定格计时器' in by_id['gamedev-game-feel']['instructions']
+
+
+def test_game_methods_reach_every_supported_expert_and_engine(services, record_testsuite_property):
+    from ruojing import codex_market
+    from ruojing.runtime.agent import Agent
+    from ruojing.runtime.tools import ToolContext, registry
+
+    svc = services(lambda *_: pytest.fail('目录与资料读取不应调用模型'))
+    svc.library.toggle_pack_skills([item['id'] for item in pack_skills()], True)
+    codex_market.install(svc.library, 'game-studio')
+    methods = svc.library.skills()
+    projects = {engine: svc.storage.create_project('方法目录', engine, svc.engines[engine].dimensions[0])
+                for engine in ENGINE_IDS}
+
+    async def check_method(item, role, engine):
+        project = projects[engine]
+        snapshot = svc.library.snapshot(project, item['id'], {}, role=role.id)
+        scope = (item['id'], role.id, engine)
+        if item['activation'] == 'always':
+            assert item['instructions'] in context_prompt(snapshot, role.id), scope
+            return
+        assert item['id'] in {skill['id'] for skill in snapshot['skill_catalog']}, scope
+        ctx = ToolContext(svc, project['id'], role=role.id, task_id='method', session_id='method', state=snapshot)
+        agent = Agent(role, svc.model, registry, ctx, system=role.prompt)
+        ok, result = await registry.call(ctx, 'use_skill', {'skill_id': item['id']}, agent.allowed_tools)
+        assert ok and item['instructions'] in result.text, scope
+        if item.get('pack') and 'SKILL.md' in item['references']:
+            ok, result = await registry.call(ctx, 'use_skill', {'skill_id': item['id'], 'reference': 'SKILL.md'}, agent.allowed_tools)
+            assert ok and read_reference(item, 'SKILL.md')[:200] in result.text, scope
+
+    async def check_all():
+        combinations = 0
+        for item in methods:
+            for identity in item['roles'] or svc.roles:
+                role = svc.roles[identity]
+                engines = (set(item['engines']) or ENGINE_IDS) & (set(role.engines) or ENGINE_IDS)
+                assert engines, (item['id'], identity)
+                for engine in sorted(engines):
+                    await check_method(item, role, engine)
+                    combinations += 1
+        return combinations
+
+    record_testsuite_property('game_methods', len(methods))
+    record_testsuite_property('verified_skill_role_engine_combinations', asyncio.run(check_all()))
 
 
 def test_web_skill_addons_are_vendored_or_marked_unavailable():
@@ -288,7 +338,7 @@ def test_craft_pack_is_original_attributed_and_readable():
         assert 1 <= len(item['name']) <= 80 and 1 <= len(item['description']) <= 300
         assert len(item['instructions']) <= 8000  # Can be copied into a custom Skill.
         body = (pack / item['upstream'] / 'SKILL.md').read_text('utf-8')
-        cited = set(re.findall(r'(?:references|assets)/[\w.-]+\.(?:md|json)', body))
+        cited = set(re.findall(r'(?:references|assets)/[\w.-]+\.(?:md|json|js)\b', body))
         assert cited, item['id']
         assert cited == set(item['references'])
         for path in item['references']:
@@ -296,6 +346,7 @@ def test_craft_pack_is_original_attributed_and_readable():
 
 
 @pytest.mark.parametrize('skill_id, role, prompt, reference', [
+    ('gamedev-platformer', 'dsl_engineer', '在横版平台关卡调短按与长按的跳高', 'references/feel-tuning.md'),
     ('craft-first-room', 'architect', '用白盒做温室首关', 'references/blockout-route.md'),
     ('craft-jump-feel', 'motion_designer', '调一次起跳的到顶时间与落点', 'references/jump-lab.md'),
     ('craft-puzzle-clues', 'designer', '让光束谜题的错解给出线索', 'references/inference-map.md'),
@@ -306,8 +357,19 @@ def test_craft_pack_is_original_attributed_and_readable():
     ('craft-hud-input-flow', 'ux_designer', '让工坊取消后回到原焦点', 'references/keyboard-recovery.md'),
     ('craft-event-mix', 'sound_designer', '给装船配乐换状态并设计同组确认音', 'references/ferry-score.md'),
     ('craft-keyframe-readability', 'artist', '交接船工精灵与按钮的锚点', 'references/harbor-sprite-family.md'),
+    ('craft-anime-stylized-art', 'artist', '确定二次元科幻箱庭的视觉基调与色板', 'references/style-directions.md'),
+    ('craft-anime-stylized-art', 'modeler', '按二次元剪影与布线标准交付主角模型', 'references/character-asset-spec.md'),
     ('craft-choice-payoff', 'narrative_designer', '写船工第一次装货的引导', 'references/dockhand-copy.md'),
+    ('craft-fun-diagnosis', 'designer', '诊断同一路线为何重复无聊', 'references/fork-card.md'),
+    ('craft-first-minute', 'ux_designer', '复盘首局黄金 60 秒的误触', 'references/minute-log.md'),
+    ('craft-style-audit', 'artist', '排查夜景浮标白边的风格偏差', 'references/style-pairs.md'),
+    ('craft-visual-staging', 'motion_designer', '编排落桥演出及跳过后的镜头', 'references/beat-sheet.md'),
+    ('craft-adaptive-balance', 'systems_designer', '演算三次失败后的动态难度冷却', 'assets/assist-step.js'),
+    ('craft-finish-pass', 'architect', '排查重开后的旧回调残留', 'references/seam-check.md'),
     ('craft-low-poly-prop', 'modeler', '核查静态系缆桩的交付规格', 'references/mooring-check.md'),
+    ('craft-douyin-mini-game', 'web_engineer', '把 H5 首局迁到抖音并接入激励视频与侧边栏复访', 'references/platform-apis.md'),
+    ('craft-wechat-mini-game', 'web_engineer', '把首局接入微信激励视频、好友排行与隐私指引', 'references/platform-apis.md'),
+    ('craft-kuaishou-mini-game', 'web_engineer', '把 H5 首局迁到快手并接入激励视频与录屏分享', 'references/platform-apis.md'),
 ])
 def test_production_specialists_receive_enabled_method_only_after_loading(services, skill_id, role, prompt, reference):
     from conftest import call, tool_results
@@ -463,3 +525,193 @@ def test_studio_batch_activation_is_independent_and_role_filtered(tmp_path, monk
     fresh = library.snapshot(project, '制作最小可玩切片', {})
     assert not any(item['id'].startswith('studio-') for item in fresh['skill_catalog'])
     assert {item['id'] for item in library.skills() if item.get('pack') and item['enabled']} == {'gamedev-platformer'}
+
+
+@pytest.mark.parametrize('preset, skill_id, query', [
+    ('wechat-mini-game', 'craft-wechat-mini-game', '把 H5 首局迁到微信小游戏并接入激励视频和好友排行'),
+    ('douyin-mini-game', 'craft-douyin-mini-game', '把首局迁到抖音小游戏并接入激励视频、录屏分享和侧边栏复访'),
+    ('kuaishou-mini-game', 'craft-kuaishou-mini-game', '把首局迁到快手小游戏并接入激励视频和录屏分享'),
+])
+def test_minigame_presets_scope_skills_and_rank_in_planning(tmp_path, monkeypatch, preset, skill_id, query):
+    from ruojing.library import planning_skill_prompt
+    from ruojing.runtime.creation_policy import assignable_experts
+    from ruojing.runtime.roles import load_roles
+
+    with client(tmp_path, monkeypatch) as http:
+        svc = http.app.state.services
+        project = svc.storage.create_project('小游戏适配', 'web', '2d')
+        other = svc.storage.create_project('其他项目', 'web', '2d')
+        pid = project['id']
+        ws = http.get(f'/api/projects/{pid}/workspace').json()
+        resp = http.put(f'/api/projects/{pid}/workspace',
+                        json={**ws['policy'], 'expected_version': ws['version'], 'skill_presets': [preset]})
+        resp.raise_for_status()
+        assert resp.json()['skill_presets'] == [preset]
+
+        enabled_here = {item['id'] for item in http.get('/api/skills', params={'project_id': pid}).json() if item['enabled']}
+        enabled_other = {item['id'] for item in http.get('/api/skills', params={'project_id': other['id']}).json() if item['enabled']}
+        assert {skill_id, 'craft-short-video-mini-game-analysis', 'craft-hud-input-flow', 'craft-frame-budget'} <= enabled_here
+        assert skill_id not in enabled_other
+
+        makers = [expert.id for expert in assignable_experts(load_roles(), 'web')]
+        snapshot = svc.context_snapshot(project, query, team_roles=['producer', *makers])
+        lines = planning_skill_prompt(snapshot, makers, query).splitlines()
+        shortlist = [line[2:].split('（', 1)[0] for line in lines if line.startswith('- ')]
+        assert shortlist and shortlist[0] == skill_id
+
+
+@pytest.mark.parametrize('skill_id, global_key', [
+    ('craft-douyin-mini-game', 'tt'),
+    ('craft-kuaishou-mini-game', 'ks'),
+])
+def test_douyin_and_kuaishou_touch_starters_run_cleanly(tmp_path, skill_id, global_key):
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('Node.js not installed')
+    skill = next(item for item in pack_skills() if item['id'] == skill_id)
+    root = tmp_path / global_key
+    root.mkdir()
+    for name in ('project.config.json', 'game.json', 'game.js'):
+        (root / name).write_text(read_reference(skill, 'assets/' + name), encoding='utf-8')
+    fixture = Path(__file__).parent / 'fixtures' / 'minigame_touch.cjs'
+    subprocess.run([node, str(fixture), global_key, str(root / 'game.js')], check=True, timeout=15)
+
+
+def test_anime_game_preset_and_delivery_template(tmp_path, monkeypatch):
+    from ruojing.asset_delivery import DeliveryManifest
+    from ruojing.library import planning_skill_prompt
+    from ruojing.runtime.creation_policy import assignable_experts
+    from ruojing.runtime.roles import load_roles
+
+    anime_skill = next(item for item in pack_skills() if item['id'] == 'craft-anime-stylized-art')
+    manifest = DeliveryManifest.model_validate_json(read_reference(anime_skill, 'assets/hero-delivery.json'))
+    assert manifest.models[0].role == 'character' and manifest.models[0].forward_axis == '+Z'
+    assert {'architect', 'motion_designer', 'dsl_engineer', 'qa'} <= set(anime_skill['roles'])
+
+    with client(tmp_path, monkeypatch) as http:
+        svc = http.app.state.services
+        project = svc.storage.create_project('二游切片', 'web', '3d')
+        other = svc.storage.create_project('其他项目', 'web', '3d')
+        pid = project['id']
+        ws = http.get(f'/api/projects/{pid}/workspace').json()
+        resp = http.put(f'/api/projects/{pid}/workspace',
+                        json={**ws['policy'], 'expected_version': ws['version'], 'skill_presets': ['anime-game']})
+        resp.raise_for_status()
+        assert resp.json()['skill_presets'] == ['anime-game']
+
+        enabled_here = {item['id'] for item in http.get('/api/skills', params={'project_id': pid}).json() if item['enabled']}
+        enabled_other = {item['id'] for item in http.get('/api/skills', params={'project_id': other['id']}).json() if item['enabled']}
+        assert {'craft-anime-stylized-art', 'craft-keyframe-readability', 'craft-event-vfx', 'craft-first-room'} <= enabled_here
+        assert 'craft-anime-stylized-art' not in enabled_other
+
+        query = '确定二次元科幻箱庭的视觉基调、色板与高识别度主角角色模型交付规范'
+        makers = [expert.id for expert in assignable_experts(load_roles(), 'web')]
+        snapshot = svc.context_snapshot(project, query, team_roles=['producer', *makers])
+        lines = planning_skill_prompt(snapshot, makers, query).splitlines()
+        shortlist = [line[2:].split('（', 1)[0] for line in lines if line.startswith('- ')]
+        assert shortlist and shortlist[0] == 'craft-anime-stylized-art'
+
+
+def test_all_skill_presets_and_expert_role_adaptations_are_consistent(tmp_path, monkeypatch):
+    from ruojing.skillpacks import SKILL_PRESETS
+
+    all_skills = pack_skills()
+    by_id = {item['id']: item for item in all_skills}
+    assert len(SKILL_PRESETS) >= 14
+    for preset_id, skill_ids in SKILL_PRESETS.items():
+        assert skill_ids, f'{preset_id} should not be empty'
+        for sid in skill_ids:
+            assert sid in by_id, f'preset {preset_id} references unknown skill {sid}'
+
+    # Every built-in role has broad skill coverage across the bundled packs.
+    coverage = {role: [s['id'] for s in all_skills if not s['roles'] or role in s['roles']] for role in ROLE_IDS}
+    assert all(len(items) >= 7 for items in coverage.values()), {k: len(v) for k, v in coverage.items()}
+    assert 'sound_designer' in by_id['gamedev-game-feel']['roles']
+    assert 'sound_designer' in by_id['craft-action-combat']['roles']
+    assert 'ux_designer' in by_id['gamedev-card-game']['roles']
+    assert 'level_designer' in by_id['gamedev-platformer']['roles']
+    assert 'artist' in by_id['gamedev-visual-novel']['roles']
+
+    # Spot-check newly added genre/production presets scope cleanly to their workspace.
+    with client(tmp_path, monkeypatch) as http:
+        svc = http.app.state.services
+        project = svc.storage.create_project('品类组合验证', 'web', '2d')
+        other = svc.storage.create_project('隔离项目', 'web', '2d')
+        pid = project['id']
+        ws = http.get(f'/api/projects/{pid}/workspace').json()
+        chosen = ['action-combat', 'card-roguelike', 'rpg-narrative', 'studio-production']
+        resp = http.put(f'/api/projects/{pid}/workspace',
+                        json={**ws['policy'], 'expected_version': ws['version'], 'skill_presets': chosen})
+        resp.raise_for_status()
+        assert resp.json()['skill_presets'] == chosen
+
+        enabled_here = {item['id'] for item in http.get('/api/skills', params={'project_id': pid}).json() if item['enabled']}
+        enabled_other = {item['id'] for item in http.get('/api/skills', params={'project_id': other['id']}).json() if item['enabled']}
+        expected = {sid for preset in chosen for sid in SKILL_PRESETS[preset]}
+        assert expected <= enabled_here
+        assert not (expected & enabled_other)
+
+
+def test_workspace_groups_cover_every_compatible_game_skill_and_recipient(tmp_path, monkeypatch):
+    from ruojing.library import MAX_CATALOG_SKILLS
+    from ruojing.skillpacks import SKILL_PRESETS
+
+    methods = {item['id']: item for item in pack_skills()}
+    seen, recipients = set(), set()
+    with client(tmp_path, monkeypatch) as http:
+        svc = http.app.state.services
+        for engine in sorted(ENGINE_IDS):
+            project = svc.storage.create_project('技能与岗位对照', engine, svc.engines[engine].dimensions[0])
+            url = f"/api/projects/{project['id']}/workspace"
+            workspace = http.get(url).json()
+            assert workspace['skill_catalog_limit'] == MAX_CATALOG_SKILLS
+            options = workspace['skill_preset_options']
+            assert len(options) == len({option['id'] for option in options})
+            enabled = set()
+            for option in options:
+                seen.add(option['id'])
+                assert option['available'] and option['title'] and option['group']
+                assert tuple(item['id'] for item in option['skills']) == SKILL_PRESETS[option['id']]
+                for method in option['skills']:
+                    original = methods[method['id']]
+                    assert method['name'] == original['name'] and 'instructions' not in method
+                    expected = {role.id for role in svc.roles.values() if (not role.engines or engine in role.engines)
+                                and (not original['roles'] or role.id in original['roles'])}
+                    assert set(method['roles']) == expected and expected, (engine, method)
+                    recipients.update(expected)
+                    enabled.add(method['id'])
+            assert enabled == {key for key, skill in methods.items() if not skill['engines'] or engine in skill['engines']}
+            chosen = [option['id'] for option in options]
+            response = http.put(url, json={'expected_version': workspace['version'], 'skill_presets': chosen})
+            response.raise_for_status()
+            assert response.json()['skill_presets'] == chosen
+            assert 'skill_preset_options' not in svc.workspaces.get(project['id'])
+            local = http.get('/api/skills', params={'project_id': project['id']}).json()
+            assert {item['id'] for item in local if item.get('pack') and item['enabled']} == enabled
+        assert seen == SKILL_PRESETS.keys() and recipients == ROLE_IDS
+        assert not any(item.get('project_presets') for item in svc.library.skills())
+
+
+def test_incompatible_presets_are_rejected_and_legacy_selections_can_be_removed(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch) as http:
+        svc = http.app.state.services
+        project = svc.storage.create_project('旧版工作空间', 'godot', '2d')
+        pid = project['id']
+        url = f'/api/projects/{pid}/workspace'
+        wrong = 'wechat-mini-game'
+        workspace = svc.workspaces.get(pid)
+        response = http.put(url, json={'expected_version': workspace['version'], 'skill_presets': ['godot-core', wrong]})
+        assert response.status_code == 422 and '不适用于当前引擎' in response.text
+        assert svc.workspaces.get(pid) == workspace
+        svc.workspaces.save(pid, {**workspace, 'skill_presets': [wrong]})
+        legacy = http.get(url).json()
+        option = next(item for item in legacy['skill_preset_options'] if item['id'] == wrong)
+        assert not option['available'] and not option['skills']
+        assert not any(item.get('project_presets') for item in http.get('/api/skills', params={'project_id': pid}).json())
+        assert not any(item.get('pack') for item in svc.context_snapshot(project, '检查 HUD')['skill_catalog'])
+        http.put(url, json={'expected_version': legacy['version'], 'skill_presets': ['godot-core']}).raise_for_status()
+        assert wrong not in {item['id'] for item in http.get(url).json()['skill_preset_options']}

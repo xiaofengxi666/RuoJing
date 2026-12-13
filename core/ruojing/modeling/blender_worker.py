@@ -347,10 +347,11 @@ def views(path, out_dir, px=512, names=None):
     scene.collection.objects.link(cam)
     scene.camera = cam
     out, manifest = {}, {}
-    requested = None if names is None else set(names)
+    requested = set(names) if names is not None else {"front", "side", "top", "perspective"}
     for name, direction, ortho in (("front", (0, -1, 0), True), ("side", (1, 0, 0), True),
+                                   ("back", (0, 1, 0), True), ("left", (-1, 0, 0), True),
                                    ("top", (0, 0, 1), True), ("perspective", (0.85, -1.15, 0.75), False)):
-        if requested is not None and name not in requested:
+        if name not in requested:
             continue
         cam.data.type = "ORTHO" if ortho else "PERSP"
         cam.data.ortho_scale = size * 1.35
@@ -737,7 +738,11 @@ def avatar_source(path, out_glb, motion_names=None):
 
 def main(args):
     op = args["operation"]
-    if op == "motion_bake":
+    if op == "quadruped_walk":
+        import runpy
+        worker = runpy.run_path(str(Path(__file__).with_name("quadruped_worker.py")))
+        emit(worker["run"](args, globals()))
+    elif op == "motion_bake":
         import runpy
         worker = runpy.run_path(str(Path(__file__).with_name("motion_worker.py")))
         emit(worker["run"](args, globals()))

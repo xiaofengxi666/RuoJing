@@ -44,7 +44,7 @@ web/
 └── dist/              # 构建产物（不提交，后端伺服此目录）
 desktop/               # Tauri 壳（src-tauri/、splash/、scripts/）
 dsl/                   # @ruojing/dsl 游戏 DSL 编译器（src/ TS 源码、tests/ node --test、dist/rjc.mjs esbuild 产物）
-docs/                  # 架构与验证文档（api.md、dsl.md、expert-runtime.md、evidence/）
+docs/                  # 架构与验证文档（api.md、dsl.md、expert-runtime.md）
 storage/               # 运行时数据（RUOJING_HOME，已 gitignore）
 .claude/               # 本文件
 ```
@@ -109,6 +109,6 @@ npm test           # cargo test：来源策略（policy.rs）
 ## 验证与文档约定
 
 - 后端测试用 `conftest.py` 的 `FakeModel` 脚本化 LLM，不依赖真实端点；依赖外部工具（Blender、Chromium）的用例会 skip。
-- 浏览器端到端脚本是手动的（`core/scripts/verify_*.mjs`），证据存 `docs/evidence/`。
+- 浏览器端到端脚本是手动的（`core/scripts/verify_*.mjs`），截图与运行结果保留在本机 `.validation/`。
 - 重要机制变更请同步 `docs/`（api.md、expert-runtime.md、creator-security.md 等）。
 - 改编或收录开源代码/内容时，在文件头保留出处并同步根目录 `NOTICE` 与 README「许可/致谢」；只借鉴设计时写明「未复制代码」。打包依赖的许可证由 `desktop/scripts/third-party-notices.mjs` 在 `npm run dist` 时自动收集。

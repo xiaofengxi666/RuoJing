@@ -1,0 +1,143 @@
+.app-shell:has(.request-composer) ~ .toast, body:has(.cv-conversation-drawer .request-composer) .toast {
+  top: 14px;
+  bottom: auto;
+  pointer-events: none;
+}
+.request-composer.revise-composer {
+  container: request / inline-size;
+  padding: 12px;
+  gap: 8px;
+  border-radius: 16px;
+  box-shadow: 0 4px 20px #3422420a;
+}
+.request-composer.revise-composer:focus-within {
+  border-color: var(--brand-deep);
+  box-shadow: 0 0 0 3px var(--brand-soft), 0 6px 24px #3422420a;
+}
+.request-composer.revise-composer > textarea { padding: 2px 4px; min-height: 54px; }
+.request-context { display: flex; flex-wrap: wrap; gap: 6px; }
+.request-context:empty { display: none; }
+.request-brief-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  max-width: min(100%, 360px);
+  padding: 4px 10px;
+  border: 1px solid var(--brand-line);
+  border-radius: 9px;
+  background: var(--brand-wash);
+  color: var(--brand-ink);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.request-brief-chip > span, .request-selects > .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.request-brief-chip > span { color: var(--text-2); }
+.request-brief-chip:hover:not(:disabled) { background: var(--brand-soft); }
+
+.request-composer .request-tools {
+  flex-wrap: nowrap;
+  gap: 4px;
+  border-top: 1px solid var(--border);
+  padding-top: 9px;
+}
+.request-selects, .request-option, .request-send { display: flex; align-items: center; gap: 5px; }
+.request-selects { min-width: 0; gap: 2px; }
+.request-selects::after { content: ''; height: 18px; border-right: 1px solid var(--border-strong); margin-inline: 4px; }
+.request-selects > .muted { padding-inline: 6px; font-size: 12px; }
+.request-selects > .creation-select-trigger, .request-tools .request-option {
+  gap: 5px;
+  padding: 6px 7px;
+  min-height: 34px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.request-selects > .creation-select-trigger:not(:last-child) { flex-shrink: 0; }
+.request-selects > .creation-select-trigger:last-child { max-width: 158px; }
+.request-selects > .creation-select-trigger:nth-last-child(2), .request-selects > .creation-select-trigger[aria-expanded='true'] {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+.request-selects[data-permission='full'] > button:first-child { color: var(--warn); background: var(--warn-soft); }
+.request-selects > .creation-select-trigger > svg { color: inherit; flex: none; }
+.request-tools .request-option { flex: none; justify-content: center; }
+.request-tools .request-option:hover:not(:disabled), .request-selects > .creation-select-trigger:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: transparent;
+  color: var(--text);
+}
+.request-send { flex: none; margin-left: auto; gap: 6px; }
+.request-tools button:focus-visible { outline-offset: 1px; }
+.request-send .send-button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  padding-inline: 13px;
+  border-radius: 10px;
+  background: var(--brand-strong);
+  color: var(--on-ink);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.request-send .send-button:hover:not(:disabled) { background: var(--brand-ink); color: var(--on-ink); }
+.request-send .send-button:disabled { background: var(--brand-soft); color: var(--brand-ink); }
+
+@container request (515px < width <= 660px) or (width <= 310px) {
+  .request-selects > .creation-select-trigger, .request-tools .request-option { padding-inline: 4px; gap: 3px; }
+  .request-send .send-button { padding-inline: 10px; }
+}
+@container request (515px < width <= 600px) or (width <= 258px) {
+  .request-tools .request-option { width: 34px; }
+  .request-option > span { display: none; }
+}
+@container request (max-width: 515px) {
+  .request-composer .request-tools { flex-wrap: wrap; row-gap: 6px; }
+  .request-selects { flex: 1 0 calc(100% - 50px); gap: 4px; }
+  .request-selects::after { display: none; }
+  .request-selects > .creation-select-trigger { flex-grow: 1; background: var(--surface); }
+}
+@container request (515px < width <= 560px) or (width <= 385px) {
+  .request-selects > .creation-select-trigger { gap: 3px; padding-inline: 4px; }
+  .request-selects > .creation-select-trigger > svg:first-child { display: none; }
+}
+@container request (max-width: 315px) {
+  .request-selects > .creation-select-trigger { font-size: 11px; justify-content: center; }
+  .request-selects .creation-select-chevron { display: none; }
+}
+@container request (max-width: 240px) {
+  .request-selects { flex-basis: 100%; order: -1; }
+  .request-composer .request-tools { column-gap: 2px; }
+  .request-send .send-button { width: 36px; padding: 0; }
+  .request-send .send-button > span { display: none; }
+}
+@media (pointer: coarse) {
+  .request-tools :is(.plus-trigger, .request-option, .creation-select-trigger, .send-button) { min-height: 42px; }
+  .request-tools .plus-trigger { min-width: 36px; }
+}
+
+.modal.request-settings, .modal.request-brief { width: 660px; }
+:is(.request-settings, .request-brief) .modal-title { align-items: center; }
+:is(.request-settings, .request-brief) .modal-title svg { color: var(--brand-strong); }
+.request-settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+@media (min-width: 601px) {
+  .request-settings-grid:has(> :last-child:nth-child(3)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.request-settings-grid > div { display: grid; gap: 6px; min-width: 0; color: var(--text-2); font-size: 12px; }
+.request-settings-grid .creation-select-trigger { width: 100%; max-width: none; min-height: 38px; font-size: 13px; }
+.request-settings .creation-capabilities { margin-top: 18px; }
+.request-brief .iteration-fields { padding-top: 0; }
+.request-brief .iteration-fields small, .request-brief [role='status'] { font-size: 12px; line-height: 1.65; }
+.request-brief [role='status'] { margin: 6px 0 0; color: var(--brand-ink); }
+.request-brief .modal-footer .danger-hover { margin-right: auto; color: var(--danger); }
+@media (max-width: 600px) {
+  .request-composer.revise-composer { padding: 10px 8px 8px; }
+  .request-settings .request-settings-grid, .request-brief .iteration-grid { grid-template-columns: minmax(0, 1fr); }
+  .request-brief .modal-footer { padding: 12px; gap: 6px; }
+}

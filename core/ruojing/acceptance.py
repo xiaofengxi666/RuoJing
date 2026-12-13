@@ -1,12 +1,13 @@
 """Task-specific acceptance, frozen before implementation and checked against runtime facts."""
 import hashlib
 import json
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .acceptance_checks import FILE_METHODS, check_path, declarative_results, validate_assertion
 from .capabilities import BROWSER_ENGINES
-from .playtesting import Area, CORE_AREAS, is_controlled_visual
+from .playtesting import Area, CORE_AREAS, PlayAssertion, is_controlled_visual
 from .visual import VisualTarget, active_visual_issues, validate_visual_sources
 
 
@@ -14,10 +15,39 @@ class Criterion(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     id: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
     description: str = Field(min_length=2, max_length=600)
-    method: Literal["engine_validate", "engine_run", "simulate", "playtest", "visual_review", "source_review", "human_review"]
+    method: Literal["engine_validate", "engine_run", "simulate", "playtest", "visual_review", "source_review", "human_review",
+                    "json_valid", "json_keys", "asset_refs_valid"]
     procedure: str = Field(min_length=2, max_length=1000, description="具体检查步骤和可观察的预期结果")
     required: bool = True
     regression: bool = Field(False, description="是否为本次修改必须保留的已有行为")
+    path: str | None = Field(None, min_length=1, max_length=240, description="三种 JSON 文件检查的工程相对路径，用 / 分隔")
+    keys: list[Annotated[str, Field(min_length=1, max_length=80)]] | None = Field(
+        None, min_length=1, max_length=24, description="json_keys 必需的顶层键")
+    field: str | None = Field(None, min_length=1, max_length=160,
+        description="asset_refs_valid 的资源路径字段，如 slots.*.path，* 展开非空数组或对象；资源相对工程根目录")
+    expect: PlayAssertion | None = Field(None, description="仅 playtest 可选；固定各设备 play_game 的 expect，criterion_id 取本项 id")
+
+    @model_validator(mode="after")
+    def matching_parameters(self):
+        if (self.path is not None) != (self.method in FILE_METHODS):
+            raise ValueError("仅 json_valid、json_keys、asset_refs_valid 必须提供 path")
+        if self.path:
+            check_path(self.path)
+        if (self.keys is not None) != (self.method == "json_keys"):
+            raise ValueError("仅 json_keys 必须提供 keys")
+        if self.keys and len(set(self.keys)) != len(self.keys):
+            raise ValueError("json_keys 的键不能重复")
+        if (self.field is not None) != (self.method == "asset_refs_valid"):
+            raise ValueError("仅 asset_refs_valid 必须提供 field")
+        if self.field:
+            parts = self.field.split(".")
+            if len(parts) > 12 or any(not part.strip() or "*" in part and part != "*" for part in parts):
+                raise ValueError("field 最多 12 层，使用非空点分字段或独立的 *")
+        if self.expect:
+            if self.method != "playtest":
+                raise ValueError("只有 playtest 能固定 expect 断言")
+            validate_assertion(self.expect)
+        return self
 
 
 class WebCoverage(BaseModel):
@@ -60,6 +90,7 @@ class CriterionReview(BaseModel):
 
 def normalize_contract(contract: dict, engine: str) -> dict:
     value = AcceptanceContract.model_validate(contract).model_dump()
+    value["criteria"] = [{key: item for key, item in criterion.items() if item is not None} for criterion in value["criteria"]]
     if engine != "web" and any(c["method"] == "simulate" for c in value["criteria"]):
         raise ValueError("无浏览器规则仿真仅支持 Web 游戏")
     needs_play = value["scope"] in {"game", "increment"} or any(c["method"] in {"playtest", "visual_review"} for c in value["criteria"])
@@ -86,6 +117,20 @@ def engine_actions(contract: dict | None) -> list[str]:
                    if c["required"] and c["method"] in {"engine_validate", "engine_run"}})
 
 
+def missing_engine_checks(store, pid, contract, checks, revision):
+    missing = []
+    for action in engine_actions(contract):
+        check = checks.get(action, {})
+        if not check.get("ok") or check.get("revision") != revision:
+            missing.append(action)
+        elif action == "run" and check.get("details", {}).get("compile_type") == "game":
+            from .wechat_review import current_preview
+            preview = current_preview(store, pid, include_candidate=False)
+            if not preview or preview != check["details"].get("wechat_preview") or not (preview["review"] or {}).get("passed"):
+                missing.append(action)
+    return missing
+
+
 def fallback_contract(prompt: str, engine: str) -> dict:
     # A missing plan is not permission to silently invent weaker acceptance.
     return normalize_contract(dict(goal=prompt[:2000], criteria=[dict(id="requirements", description="需求验收清单尚未建立",
@@ -95,9 +140,14 @@ def fallback_contract(prompt: str, engine: str) -> dict:
 def contract_prompt(contract: dict | None) -> str:
     if not contract:
         return ""
+    guidance = ""
+    if any(item.get("expect") for item in contract["criteria"]):
+        guidance += "固定了 expect 的 playtest 项须在各要求设备的 play_game 步骤原样使用该 expect，另加 criterion_id=本项 id。"
+    if any(item["method"] in FILE_METHODS for item in contract["criteria"]):
+        guidance += "JSON 和资源引用项由 report_qa 直接检查当前工程文件，不能用 criterion_reviews 替代。"
     return ("# 本次固定验收清单\n此清单在实现前保存。修复和重规划必须保持标准；只有用户补充要求时可由制作人修订并留下历史。"
             "按每项 procedure 检查，不得把缺少能力或主观判断写成已实测。source_review 只证明源码审查；"
-            "human_review 由人工判断，自动化报告只能标为 unverified。\n" + json.dumps(contract, ensure_ascii=False))
+            "human_review 由人工判断，自动化报告只能标为 unverified。" + guidance + "\n" + json.dumps(contract, ensure_ascii=False))
 
 
 def evaluate_criteria(ctx, reviews: list[CriterionReview]) -> list[dict]:
@@ -114,31 +164,48 @@ def evaluate_criteria(ctx, reviews: list[CriterionReview]) -> list[dict]:
     storage = ctx.services.storage
     revision = storage.game_revision(ctx.project_id)
     entries = ctx.state.get("acceptance_playtests", [])
-    invalid_reports = set()
+    invalid_reports, verified_reports = set(), []
+    checksum = contract_hash(contract)
+    needs_assertions = any(item.get("expect") for item in contract["criteria"])
     for entry in entries:
         if entry.get("report_sha") and entry.get("revision") == revision:
-            from .tools.playtest import verify_capture
+            from .tools.playtest import verify_playtest_files
             try:
-                if entry.get("run_id") != (ctx.run_id or None) or entry.get("contract_hash") != contract_hash(contract):
+                if entry.get("run_id") != (ctx.run_id or None) or entry.get("contract_hash") != checksum:
                     raise ValueError("试玩来自不同运行或验收清单")
-                verify_capture(ctx, entry)
-            except (OSError, ValueError, KeyError):
-                invalid_reports.add(entry["report_url"])
+                report = verify_playtest_files(storage, ctx.project_id, entry)
+                if needs_assertions:
+                    verified_reports.append(report)
+            except (OSError, ValueError, KeyError, TypeError):
+                invalid_reports.add(entry.get("report_url"))
+    automatic = declarative_results(storage, ctx.project_id, contract, revision, verified_reports)
     rows = []
     for criterion in contract["criteria"]:
         identity, method = criterion["id"], criterion["method"]
+        if identity in automatic:
+            rows.append(automatic[identity])
+            continue
         status, detail, evidence = "unverified", "尚无符合本项方法的当前版本证据", []
         if method in {"engine_validate", "engine_run"}:
             action = method.removeprefix("engine_")
             check = ctx.state.get("engine_checks", {}).get(action, {})
             if check.get("revision") == revision:
                 status = "passed" if check.get("ok") else "failed"
+                if check.get("error_code") == "DEVICE_REVIEW_REQUIRED":
+                    status = "unverified"
                 detail = check.get("log", "")[:1200] or method
                 evidence = [method]
+                preview = check.get("details", {}).get("wechat_preview")
+                if preview:
+                    from .wechat_review import current_preview
+                    if preview == current_preview(storage, ctx.project_id, include_candidate=False):
+                        evidence.append(preview["qr_url"])
+                    else:
+                        status, detail, evidence = "unverified", "微信预览或真机记录已更新，请重新执行 engine_run。", []
         elif method == "simulate":
             key = "simulate/" + identity
             check = ctx.state.get("engine_checks", {}).get(key, {})
-            if check.get("revision") == revision and check.get("contract_hash") == contract_hash(contract):
+            if check.get("revision") == revision and check.get("contract_hash") == checksum:
                 status = "passed" if check["ok"] else "failed"
                 detail = "固定种子规则仿真：" + "、".join(r["name"] for r in check["routes"])
                 evidence = [key]
@@ -190,6 +257,8 @@ def evaluate_criteria(ctx, reviews: list[CriterionReview]) -> list[dict]:
         if invalid_reports.intersection(evidence):
             status, detail = "unverified", "试玩报告、截图或验收清单已经变化，请重新验证"
         rows.append({**criterion, "status": status, "detail": detail, "evidence": evidence, "revision": revision})
+    if automatic and storage.game_revision(ctx.project_id) != revision:
+        raise ToolFailure("验收期间工程版本发生变化，请重新验证")
     return rows
 
 

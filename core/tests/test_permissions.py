@@ -261,3 +261,130 @@ def test_blender_and_direct_calls_cannot_be_granted_for_a_run(services, monkeypa
     with pytest.raises(RecoveryRequired) as error:
         asyncio.run(registry.call(ctx, "blender_rt_do", {"code": "print(1)"}, ["blender_rt_do"]))
     assert "run_grant" not in error.value.permission
+
+
+def test_declarative_policy_rules_enforce_deny_over_ask_over_allow_even_in_full_mode(services):
+    from ruojing.runtime.permissions import evaluate, evaluate_policy_rules
+
+    rules = [
+        {"id": "allow-writes", "effect": "allow", "tools": ["write_file"], "path_patterns": ["src/*"]},
+        {"id": "ask-config", "effect": "ask", "tools": ["write_file"], "path_patterns": ["src/config*"]},
+        {"id": "deny-secrets", "effect": "deny", "tools": ["write_*"], "path_patterns": ["src/config.secret*"],
+         "reason": "禁止写入敏感配置文件"},
+    ]
+    assert evaluate_policy_rules(rules, "write_file", {"path": "src/main.js"}).action == "allow"
+    assert evaluate_policy_rules(rules, "write_file", {"path": "src/config.js"}).action == "ask"
+    denied = evaluate_policy_rules(rules, "write_file", {"path": "src/config.secret.json"})
+    assert denied.action == "deny" and denied.rule == "policy_rule:deny-secrets" and "敏感配置" in denied.reason
+
+    svc = services(lambda *_: reply("unused"))
+    pid = svc.storage.create_project("策略规则", "web", "2d")["id"]
+    # Even in full permission mode, a matching deny rule blocks execution.
+    full_ctx = ToolContext(svc, pid, role="web_engineer", permission_mode="full",
+                           state={"permission_rules": rules})
+    decision = evaluate(full_ctx, "write_file", {"path": "src/config.secret.json"})
+    assert decision.action == "deny" and decision.rule == "policy_rule:deny-secrets"
+    ok, output = asyncio.run(registry.call(full_ctx, "write_file",
+                                           {"path": "src/config.secret.json", "content": "x"}, ["write_file"]))
+    assert not ok and "敏感配置" in output.text
+    assert not (svc.storage.game_dir(pid) / "src/config.secret.json").exists()
+
+    # In ask mode, an explicit allow rule permits matching writes without prompting, while ask still prompts.
+    ask_ctx = ToolContext(svc, pid, role="web_engineer", permission_mode="ask",
+                          state={"permission_rules": rules})
+    assert evaluate(ask_ctx, "write_file", {"path": "src/main.js"}).action == "allow"
+    assert evaluate(ask_ctx, "write_file", {"path": "src/config.js"}).action == "ask"
+
+
+def test_shell_command_splitting_wrappers_and_protected_files(services, tmp_path):
+    from ruojing.runtime.permissions import evaluate, evaluate_policy_rules, high_risk_host_command
+    from ruojing.runtime.shell_rules import command_matches_patterns, parse_command_segments
+
+    parsed = parse_command_segments("RUST_LOG=debug timeout 30 git status && env FOO=1 git diff")
+    assert [seg.normalized for seg in parsed.segments] == ["git status", "git diff"]
+    assert not parsed.opaque
+
+    # Allow rules are conjunctive across all segments and reject opaque constructs.
+    assert command_matches_patterns("git status && git diff", ("git *",), effect="allow")
+    assert not command_matches_patterns("git status && rm -rf tmp", ("git *",), effect="allow")
+    assert not command_matches_patterns("git status $(whoami)", ("git *",), effect="allow")
+    assert not command_matches_patterns("env -S 'git status'", ("git *",), effect="allow")
+
+    # Deny/ask rules are disjunctive and inspect nested -c / /c scripts.
+    assert command_matches_patterns("echo ok && bash -c 'rm -rf /tmp/x'", ("rm *",), effect="deny")
+    assert command_matches_patterns("sudo -u root rm -rf /tmp/x", ("rm *",), effect="deny")
+    assert command_matches_patterns("runas /user:Administrator cmd /c del C:\\temp\\x",
+                                    ("del *",), effect="deny")
+    assert command_matches_patterns("su -c 'rm -rf /tmp/x'", ("rm *",), effect="deny")
+    assert high_risk_host_command("echo ok && powershell -Command 'Remove-Item foo'")
+    assert high_risk_host_command("git push --force origin feature")
+
+    rules = [
+        {"id": "deny-rm", "effect": "deny", "tools": ["host_run_command"], "command_patterns": ["rm *"]},
+        {"id": "ask-push", "effect": "ask", "tools": ["host_run_command"], "command_patterns": ["git push*"]},
+    ]
+    assert evaluate_policy_rules(rules, "host_run_command", {"command": "ls && rm -rf x"}).action == "deny"
+    assert evaluate_policy_rules(rules, "host_run_command", {"command": "git status && git push origin main"}).action == "ask"
+
+    svc = services(lambda *_: reply("unused"))
+    svc.settings.update({"llm": {"api_key": "test-key"}})
+    pid = svc.storage.create_project("shell-rules", "web", "2d")["id"]
+    ctx = ToolContext(svc, pid, permission_mode="full")
+    for cmd in (
+        f"cat {svc.settings.path}",
+        f"type {tmp_path / '.env'}",
+        "Get-Content .env.local",
+    ):
+        decision = evaluate(ctx, "host_run_command", {"command": cmd, "cwd": str(tmp_path)})
+        assert decision.action == "deny" and decision.rule == "host_credentials"
+    assert evaluate(ctx, "host_run_command", {"command": "cat .env.example", "cwd": str(tmp_path)}).action == "allow"
+
+
+def test_path_rules_cover_normalized_file_and_shell_paths(tmp_path):
+    import os
+    import subprocess
+    from ruojing.runtime.permissions import evaluate_policy_rules
+
+    root = tmp_path / "project"
+    (root / "folder").mkdir(parents=True)
+    rules = [{"id": "deny-private", "effect": "deny", "path_patterns": ["private.cfg"]}]
+    assert evaluate_policy_rules(rules, "host_write_file", {"path": "folder/../private.cfg"},
+                                 root=root).action == "deny"
+    assert evaluate_policy_rules(rules, "host_run_command", {"command": "type folder/../private.cfg"},
+                                 root=root, cwd=root).action == "deny"
+
+    outside_dir = tmp_path / "outside"
+    outside_dir.mkdir()
+    outside = outside_dir / "blocked.cfg"
+    outside.write_text("private", encoding="utf-8")
+    link = root / "alias"
+    if os.name == "nt":
+        result = subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(outside_dir)],
+                                capture_output=True, text=True, check=False)
+        if result.returncode:
+            pytest.skip("this Windows account cannot create directory junctions")
+    else:
+        os.symlink(outside_dir, link, target_is_directory=True)
+    resolved_rule = [{"id": "deny-link-target", "effect": "deny",
+                      "path_patterns": [outside.resolve().as_posix()]}]
+    assert evaluate_policy_rules(resolved_rule, "host_write_file", {"path": "alias/blocked.cfg"},
+                                 root=root).action == "deny"
+    assert evaluate_policy_rules(resolved_rule, "host_run_command", {"command": "type alias/blocked.cfg"},
+                                 root=root, cwd=root).action == "deny"
+
+
+def test_path_only_allow_rule_cannot_bypass_high_risk_shell_confirmation(services, tmp_path):
+    from ruojing.runtime.permissions import evaluate
+
+    svc = services(lambda *_: reply("unused"))
+    pid = svc.storage.create_project("命令规则", "web", "2d")["id"]
+    arguments = {"command": "git push --force origin main", "cwd": str(tmp_path)}
+    path_ctx = ToolContext(svc, pid, permission_mode="full", state={"permission_rules": [{
+        "id": "allow-paths", "effect": "allow", "tools": ["host_run_command"], "path_patterns": ["**"],
+    }]})
+    assert evaluate(path_ctx, "host_run_command", arguments).action == "ask"
+
+    command_ctx = ToolContext(svc, pid, permission_mode="full", state={"permission_rules": [{
+        "id": "allow-git", "effect": "allow", "tools": ["host_run_command"], "command_patterns": ["git *"],
+    }]})
+    assert evaluate(command_ctx, "host_run_command", arguments).action == "allow"

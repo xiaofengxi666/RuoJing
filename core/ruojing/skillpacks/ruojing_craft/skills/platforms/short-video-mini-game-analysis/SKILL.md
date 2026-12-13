@@ -21,6 +21,6 @@ description: 用试玩记录、玩法描述和公开规则拆解抖音、快手�
 
 ## 平台与数据
 
-平台适配按工程配置和对应平台当期官方文档核对 SDK、提审和广告要求。微信适配可按需加载 `craft-wechat-mini-game`。
+平台适配按工程配置和对应平台当期官方文档核对 SDK、提审和广告要求。可按目标平台按需加载 `craft-wechat-mini-game`、`craft-douyin-mini-game` 或 `craft-kuaishou-mini-game`。
 
 评价留存、转化、收入或榜单表现时注明数据来源、时间范围和统计口径。缺少数据时记录待验证的假设，以及需采集的事件与计算口径。

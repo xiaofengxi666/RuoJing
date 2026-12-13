@@ -61,20 +61,23 @@ export function generationSourceIndex(doc: CanvasDoc): Map<string, CanvasNode[]>
 
 export function generationSources(doc: CanvasDoc, node: CanvasGenerationNode, index = generationSourceIndex(doc)): CanvasNode[] {
   const ignoreImages = (node.type === 'model3d' && node.data.mode === 'text')
-    || ((node.type === 'video' || node.type === 'model3d') && !!node.data.reference_asset_id)
+    || ((node.type === 'image' || node.type === 'video' || node.type === 'model3d') && !!node.data.reference_asset_id)
+    || (node.type === 'video' && !!node.data.reference_url)
   return (index.get(node.id) ?? []).filter(source => source.type === 'text' || (source.type === 'image' && !ignoreImages))
 }
 
 export function generationInputs(doc: CanvasDoc, node: CanvasGenerationNode, index = generationSourceIndex(doc)): CanvasGenerationInput {
   const sources = generationSources(doc, node, index)
-  const reference = (node.type === 'video' || node.type === 'model3d') && !(node.type === 'model3d' && node.data.mode === 'text')
+  const reference = (node.type === 'image' || node.type === 'video' || node.type === 'model3d') && !(node.type === 'model3d' && node.data.mode === 'text')
     ? node.data.reference_asset_id : null
   return {
     version: 1, type: node.type,
     prompt: [...sources.flatMap(source => source.type === 'text' ? [source.data.output_text] : []), node.data.prompt.trim()].join('\n\n').trim(),
     provider: node.data.provider,
+    ...(node.type === 'video' && node.data.reference_url ? { reference_url: node.data.reference_url } : {}),
     size: node.type === 'image' || node.type === 'video' ? node.data.size : null,
-    seconds: node.type === 'video' ? node.data.seconds : null,
+    seconds: node.type === 'video' || (node.type === 'audio' && node.data.audio_kind !== 'speech') ? node.data.seconds : null,
+    ...(node.type === 'audio' ? { audio_kind: node.data.audio_kind } : {}),
     mode: node.type === 'model3d' ? node.data.mode : null,
     images: [...new Set(reference ? [reference] : sources.flatMap(source => source.type === 'image' && source.data.asset_id ? [source.data.asset_id] : []))],
   }
@@ -115,11 +118,12 @@ export function generationInputStates(doc: CanvasDoc, assets: Asset[], index = g
 }
 
 export function mediaNodeForAsset(asset: Asset, x: number, y: number): CanvasGenerationNode | null {
-  const type = asset.kind === 'image' ? 'image' : asset.kind === 'video' ? 'video' : asset.kind === 'model' && /\.glb$/i.test(asset.path) ? 'model3d' : null
+  const type = asset.kind === 'image' ? 'image' : asset.kind === 'video' ? 'video' : asset.kind === 'audio' ? 'audio' : asset.kind === 'model' && /\.(glb|vrm)$/i.test(asset.path) ? 'model3d' : null
   if (!type) return null
   const node = createNode(type, x, y, asset.name) as CanvasGenerationNode
   node.data.asset_id = asset.id
   node.data.candidates = [asset.id]
+  if (node.type === 'audio') node.data.audio_kind = asset.meta?.kind === 'music' ? 'music' : asset.meta?.voice ? 'speech' : 'sfx'
   return node
 }
 
@@ -134,7 +138,7 @@ export function creationGraph(cx: number, cy: number): Pick<CanvasDoc, 'nodes' |
 export function readMediaFile(file: File): Promise<string> {
   if (file.size > 20 * 1024 * 1024) return Promise.reject(new Error('文件不能超过 20 MB'))
   if (!file.size) return Promise.reject(new Error('文件内容为空'))
-  if (!/\.(png|jpe?g|webp|gif|mp4|webm|glb|vrm|vrma)$/i.test(file.name)) return Promise.reject(new Error('支持 PNG、JPG、WebP、GIF、MP4、WebM、GLB、VRM 和 VRMA 文件'))
+  if (!/\.(png|jpe?g|webp|gif|mp4|webm|glb|vrm|vrma|mp3|wav|ogg)$/i.test(file.name)) return Promise.reject(new Error('请选择支持的图片、视频、模型、动作或音频文件'))
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result).split(',', 2)[1] ?? '')

@@ -1,0 +1,95 @@
+.templates-toolbar .templates-search-tools { max-width: 400px; flex-basis: 340px; }
+.templates-filter-toggle { flex: none; }
+.templates-filter-toggle[aria-expanded='true'] { color: var(--brand-ink); background: var(--brand-soft); border-color: var(--brand-line); }
+.templates-quick-label { font-size: 12px; color: var(--text-dim); margin-right: 3px; }
+.templates-quick-filters .filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 5px 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-panel);
+  color: var(--text-2);
+  font-size: 12px;
+}
+.filter-pill > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.templates-quick-filters .filter-pill:hover { color: var(--text); border-color: var(--border-hover); }
+.templates-quick-filters .filter-pill:is([aria-pressed='true'], .is-selected) {
+  color: var(--brand-ink);
+  background: var(--brand-soft);
+  border-color: var(--brand-line);
+  font-weight: 500;
+}
+.templates-filters:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 152px), 1fr));
+  gap: 12px;
+  padding: 14px;
+  margin: -4px 0 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.templates-filters label { display: grid; gap: 5px; min-width: 0; color: var(--text-dim); font-size: 12px; }
+.templates-filters select { width: 100%; color: var(--text); }
+.templates-page-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 18px;
+}
+.templates-page-grid .template-card { padding: 0; overflow: hidden; }
+.templates-page-grid .template-card-cover {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: radial-gradient(var(--brand-line) 1px, transparent 1px) 0 0 / 14px 14px, var(--brand-wash);
+  color: var(--brand-deep);
+  border-radius: 0;
+  margin: 0;
+  border-bottom: 1px solid var(--border);
+}
+.templates-page-grid .template-card-cover img { position: absolute; inset: 0; }
+.template-play { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: flex-end; padding: 12px; }
+.template-play span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: #181525cc;
+  color: white;
+  border: 1px solid #ffffff54;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.4;
+}
+.template-play:is(:hover, :focus-visible) { background: #14122218; outline-offset: -3px; }
+.template-play:is(:hover, :focus-visible) span { background: var(--bg-panel); color: var(--text); }
+.templates-page-grid .template-card-top { flex-wrap: nowrap; gap: 6px; margin: 14px 16px 6px; }
+.templates-page-grid .template-card h3 { margin: 0; color: var(--text); font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.template-verified { flex: none; color: var(--brand-ink); }
+.template-engine { margin-left: auto; white-space: nowrap; font-size: 12px; }
+.templates-page-grid .template-card-top button:hover { color: var(--danger); background: var(--danger-soft); }
+.templates-page-grid .template-card > p { margin: 0 16px; -webkit-line-clamp: 2; line-height: 1.65; overflow-wrap: anywhere; }
+.templates-page-grid .template-tags { flex-wrap: nowrap; margin: auto 16px 0; padding: 12px 0 14px; }
+.templates-page-grid .template-tags span { background: var(--surface); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.templates-page-grid .template-card-actions { justify-content: space-between; flex-wrap: nowrap; gap: 8px; margin: 0 16px; padding: 11px 0 13px; border-top: 1px solid var(--border); }
+.templates-page-grid .template-card-actions small { color: var(--text-dim); font-size: 11px; text-wrap: balance; }
+.templates-page-grid .template-card-actions button { flex: none; min-height: 34px; padding: 6px 12px; }
+@container library (max-width: 790px) {
+  .templates-toolbar .templates-search-tools { flex-basis: 100%; max-width: none; }
+  .templates-quick-label { display: none; }
+  .templates-quick-filters .filter-pill:nth-of-type(n+4)[aria-pressed='false'] { display: none; }
+}
+@container library (max-width: 400px) {
+  .templates-quick-filters .filter-pill { padding-inline: 8px; }
+  .templates-page-grid .template-card-actions button { min-height: 38px; }
+}
+@container library (max-width: 280px) {
+  .templates-filter-toggle { padding-inline: 11px; }
+  .templates-filter-toggle span:first-of-type { display: none; }
+  .templates-quick-filters .filter-pill:nth-of-type(n+3)[aria-pressed='false'] { display: none; }
+}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Download, LoaderCircle, Search } from 'lucide-react'
 import type { CoverChoice, Project } from '../../types'
 import { errMsg } from '../../api'
-import { downloadGallery, hasWebDelivery, publicationInfo, publicationIssues, type GalleryGame, type PublicationInfo } from '../../publishing'
+import { downloadGallery, publicationInfo, publicationIssues, type GalleryGame, type PublicationInfo } from '../../publishing'
 import CoverPicker from './CoverPicker'
 import Modal from '../shared/Modal'
 import './publishing.css'
@@ -25,8 +25,7 @@ export default function GalleryDialog({ projects, onClose }: { projects: Project
   useEffect(() => { setConfirmed(false); setExported(false); setError('') }, [selected, title, description])
 
   const choices = Object.values(selected)
-  const webProjects = projects.filter(hasWebDelivery)
-  const visible = webProjects.filter(project => project.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+  const visible = projects.filter(project => project.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
   const ready = choices.length > 0 && choices.every(item => item.info && !item.error && !publicationIssues(item.info, item.scope).length && (item.scope === 'full' || item.info.trial))
 
   const check = (project: Project) => {
@@ -93,7 +92,7 @@ export default function GalleryDialog({ projects, onClose }: { projects: Project
             <input type="checkbox" aria-label={`收录：${project.name}`} checked={!!selected[project.id]} disabled={busy || (!selected[project.id] && choices.length >= 12)} onChange={event => event.target.checked ? check(project) : remove(project.id)}/>
             <span>{project.name}</span><small>{project.dimension.toUpperCase()}</small>
           </label>)}
-          {!visible.length && <p>{webProjects.length ? '没有匹配的作品，试试其他名称。' : '还没有 Web 或 DSL 项目。'}</p>}
+          {!visible.length && <p>{projects.length ? '没有匹配的作品，试试其他名称。' : '还没有可收录的网页作品。'}</p>}
         </div>
       </section>
       <div className="gallery-selected">

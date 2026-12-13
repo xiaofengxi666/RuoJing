@@ -93,9 +93,9 @@ def ensure_playtest(run: dict, tasks: list[dict], taken: list[dict] = ()) -> Non
                 return
     title = "页面交互与显示检查" if run.get("acceptance", {}).get("scope") == "presentation" else "玩家体验与实际试玩"
     task = new_task(unique_id([*taken, *tasks], "playtest"), "playtester", title,
-        "阅读用户需求、固定验收清单与相关源码，用 play_game 实际操作清单要求的设备和流程；"
+        "阅读用户需求、固定验收清单与相关源码，按自动回归预检复用已核实的操作和评审，用 play_game 补测其余设备和流程；"
         "没有清单的旧任务检查桌面/手机开始、控制、进展、结算与重开。每项 playtest 断言填写对应 criterion_id。"
-        "用 review_playtest 检查实际截图，最后提交 report_experience。已有体验问题时按原复现步骤回归。"
+        "用 review_playtest 检查待评的实际截图，最后提交 report_experience。已有体验问题时按原复现步骤回归。"
         "未实际操作、没有状态证据或存在必需功能问题时不得通过；主观建议与未验证项分别记录。",
         final["depends_on"])
     tasks.insert(tasks.index(final), task)

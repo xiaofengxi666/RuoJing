@@ -78,10 +78,10 @@ export function useCanvasPersistence({ pid, initial, revision, doc, viewport, re
     saver.update(readDocument())
     return saver.flush()
   }, [readDocument, saver])
-  const compileSaved = useCallback(async (ids: string[]) => {
+  const compileSaved = useCallback(async (ids: string[], teamId?: string) => {
     const saved = await flushSave()
     try {
-      return await api.compileCanvas(pid, ids, saved.revision)
+      return await api.compileCanvas(pid, ids, saved.revision, teamId)
     } catch (e) {
       if ((e as { status?: number }).status === 409) saver.blockConflict(e)
       throw e

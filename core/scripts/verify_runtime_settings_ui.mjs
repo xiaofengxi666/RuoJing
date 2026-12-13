@@ -20,7 +20,7 @@ const port = await new Promise(resolve => {
 const base = `http://127.0.0.1:${port}`
 const token = 'runtime-settings-isolated-fixture-0123456789'
 const env = { ...process.env, RUOJING_AUTH_TOKEN: token, RUOJING_CREATOR_ORIGINS: base,
-  RUOJING_WEB_DIST: path.join(root, 'web/dist'), PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' }
+  RUOJING_WEB_DIST: process.env.RUOJING_WEB_DIST || path.join(root, 'web/dist'), PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' }
 delete env.RUOJING_CREATOR_HOSTS
 const server = spawn(process.env.RUOJING_PYTHON || 'python', ['-B', 'scripts/serve_runtime_acceptance.py',
   '--output', path.join(output, 'data'), '--port', String(port)],
@@ -94,6 +94,12 @@ try {
   }
   const directLabel = '自动安排的 Web 需求直接制作'
   const discoveryLabel = '按需加载低频工具'
+  const mcpLabel = '按需加载 MCP 工具参数'
+  const qualityLabel = '压缩时保留成品检查问题'
+  const synopsisLabel = '长工具输出结构摘要'
+  const historyLabel = '任务历史检索与工作便签'
+  const goalLabel = '单智能体独立目标验收'
+  const runtimeExperiments = { inspect_run_status: '按需查询运行状态', memory_hybrid: '项目记忆混合排序', memory_shadow: '项目记忆影子评测' }
   const directedNotesLabel = '定向团队笔记投递'
   const escalateLabel = '原会话原地切换更强模型'
   const stagingLabel = '整次运行暂存副本原子发布'
@@ -128,6 +134,14 @@ try {
   await openAdvanced()
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(directLabel))}).checked`), false)
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(discoveryLabel))}).checked`), false)
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(mcpLabel))}).checked`), false)
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(qualityLabel))}).checked`), true)
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(synopsisLabel))}).checked`), true)
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(historyLabel))}).checked`), false)
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(goalLabel))}).checked`), false)
+  for (const label of Object.values(runtimeExperiments)) {
+    assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(label))}).checked`), false)
+  }
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(directedNotesLabel))}).checked`), false)
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(escalateLabel))}).checked`), false)
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(stagingLabel))}).checked`), false)
@@ -142,6 +156,12 @@ try {
 
   await click(await toggle(directLabel))
   await click(await toggle(discoveryLabel))
+  await click(await toggle(mcpLabel))
+  await click(await toggle(qualityLabel))
+  await click(await toggle(synopsisLabel))
+  await click(await toggle(historyLabel))
+  await click(await toggle(goalLabel))
+  for (const label of Object.values(runtimeExperiments)) await click(await toggle(label))
   await click(await toggle(directedNotesLabel))
   await click(await toggle(escalateLabel))
   await click(await toggle(stagingLabel))
@@ -154,6 +174,12 @@ try {
   const saved = await json('/api/settings')
   assert.equal(saved.agent.auto_direct_web, true)
   assert.equal(saved.agent.on_demand_tools, true)
+  assert.equal(saved.agent.deferred_mcp_tools, true)
+  assert.equal(saved.agent.quality_report_preview, false)
+  assert.equal(saved.agent.tool_output_synopsis, false)
+  assert.equal(saved.agent.task_continuity, true)
+  assert.equal(saved.agent.agent_goal_loop, true)
+  for (const key of Object.keys(runtimeExperiments)) assert.equal(saved.agent[key], true)
   assert.equal(saved.agent.directed_team_notes, true)
   assert.equal(saved.agent.session_resume_escalate_model, true)
   assert.equal(saved.agent.staged_run_workspace, true)
@@ -170,6 +196,13 @@ try {
   assert.equal(await value(retries), '0')
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(directLabel))}).checked`), true)
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(discoveryLabel))}).checked`), true)
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(mcpLabel))}).checked`), true)
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(synopsisLabel))}).checked`), false)
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(historyLabel))}).checked`), true)
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(goalLabel))}).checked`), true)
+  for (const label of Object.values(runtimeExperiments)) {
+    assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(label))}).checked`), true)
+  }
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(directedNotesLabel))}).checked`), true)
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(escalateLabel))}).checked`), true)
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(stagingLabel))}).checked`), true)
@@ -219,6 +252,11 @@ try {
   await save()
   const restored = await json('/api/settings')
   assert.equal(restored.agent.auto_direct_web, true)
+  assert.equal(restored.agent.tool_output_synopsis, false)
+  assert.equal(restored.agent.task_continuity, true)
+  assert.equal(restored.agent.agent_goal_loop, true)
+  for (const key of Object.keys(runtimeExperiments)) assert.equal(restored.agent[key], true)
+  assert.equal(restored.agent.deferred_mcp_tools, true)
   assert.equal(restored.agent.directed_team_notes, true)
   assert.equal(restored.agent.session_resume_escalate_model, true)
   assert.equal(restored.agent.staged_run_workspace, true)

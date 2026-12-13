@@ -1,12 +1,14 @@
 import { useConfirm } from '../shared/ConfirmDialog'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Blocks, Check, Copy, Download, ExternalLink, FileText, Plus, Search, Sparkles, Trash2, Upload, Zap } from 'lucide-react'
+import { Blocks, Check, ChevronDown, Copy, Download, ExternalLink, FileText, Package, Plus, Sparkles, Trash2, Upload } from 'lucide-react'
 import { api, errMsg } from '../../api'
-import { normalizeCapabilityId } from '../../capabilities'
 import { useMeta } from '../../meta'
+import { engineOptions } from '../../ui'
 import { inSkillCategory, skillGalleryCategories, visibleSkillPacks } from '../../skill-packs'
-import type { CapabilityCatalogItem, Skill, SkillActivation, SkillCapability, SkillFields } from '../../types'
+import { skillSupportsScope } from '../../skill-inputs'
+import type { CapabilityCatalogItem, Role, Skill, SkillActivation, SkillFields } from '../../types'
 import { CapabilityBadges, SkillCapabilityPicker } from '../ecosystem/CapabilityBindings'
+import { enableSkill } from '../ecosystem/skillActivation'
 import Modal from '../shared/Modal'
 import SkillVersions from '../ecosystem/SkillVersions'
 import SkillHubExport from './SkillHubExport'
@@ -25,81 +27,29 @@ const templates: (SkillFields & { label: string; hint: string })[] = [
 ]
 type Editor = { item?: Skill; form: SkillFields; initial: string }
 
-function importedSkill(content: string, filename: string): SkillFields {
-  const source = content.replace(/^\uFEFF/, '')
-  const head = source.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
-  if ((source.startsWith('---\n') || source.startsWith('---\r\n')) && !head) throw new Error('Skill 文件的头部没有闭合，请用单独一行 --- 结束配置。')
-  const meta = (key: string) => head?.[1].match(new RegExp(`^${key}:[ \\t]*(.*)$`, 'm'))?.[1].trim()
-  const stringValue = (key: string, fallback: string) => {
-    const raw = meta(key)
-    if (raw === undefined || raw === '') return fallback
-    if (raw.startsWith('"')) {
-      try { const result: unknown = JSON.parse(raw); if (typeof result === 'string') return result } catch { /* Report malformed metadata below. */ }
-      throw new Error(`${key} 的引号格式有误，请使用完整的字符串。`)
-    }
-    return raw.startsWith("'") && raw.endsWith("'") ? raw.slice(1, -1).replace(/''/g, "'") : raw
-  }
-  const listValue = (key: string) => {
-    const raw = meta(key)
-    if (!raw) return []
-    try {
-      const result: unknown = JSON.parse(raw)
-      if (Array.isArray(result) && result.every(item => typeof item === 'string')) return [...new Set(result)] as string[]
-    } catch { /* Never silently broaden an invalid scope to all experts. */ }
-    throw new Error(`${key} 必须是字符串数组，例如 ["qa"]。`)
-  }
-  const name = stringValue('name', filename.replace(/\.[^.]+$/, '')).trim()
-  const description = stringValue('description', '从本地文档导入的自定义技能').trim()
-  const instructions = (head ? source.slice(head[0].length) : source).trim()
-  if (!name || name.length > 80) throw new Error('技能名称需要 1–80 个字。')
-  if (!description || description.length > 300) throw new Error('简短描述需要 1–300 个字。')
-  if (!instructions || instructions.length > 8000) throw new Error('Skill 正文需要 1–8000 个字。')
-  const enabled = meta('enabled')
-  if (enabled !== undefined && enabled !== 'true' && enabled !== 'false') throw new Error('enabled 必须为 true 或 false。')
-  const activation = meta('activation') || 'on_demand'
-  if (activation !== 'always' && activation !== 'on_demand') throw new Error('activation 必须为 always 或 on_demand。')
-  const declaration = meta('parameters')
-  let parameters: SkillFields['parameters']
-  if (declaration) {
-    try {
-      const fields: unknown = JSON.parse(declaration)
-      if (!Array.isArray(fields) || !fields.every(field => field && typeof field.key === 'string' && typeof field.label === 'string'
-        && (field.options === undefined || Array.isArray(field.options) && field.options.every((option: unknown) => typeof option === 'string')))) throw new Error()
-      parameters = fields
-    } catch { throw new Error('parameters 必须是包含 key、label 及可选 options 的 JSON 数组。') }
-  }
-  const capDecl = meta('capabilities')
-  let capabilities: SkillCapability[] = []
-  if (capDecl) {
-    try {
-      const parsed: unknown = JSON.parse(capDecl)
-      if (!Array.isArray(parsed)) throw new Error()
-      capabilities = parsed.map(entry => {
-        if (!entry || typeof entry.id !== 'string') throw new Error()
-        const normalized = normalizeCapabilityId(entry.id)
-        if (!normalized) throw new Error()
-        if (entry.required !== undefined && typeof entry.required !== 'boolean') throw new Error()
-        if (entry.fallback !== undefined && typeof entry.fallback !== 'string') throw new Error()
-        return { id: normalized, required: !!entry.required, fallback: entry.fallback ?? '' }
-      })
-    } catch { throw new Error('capabilities 必须是包含有效内置能力或 mcp:服务ID 的 JSON 数组。') }
-  }
-  return { name, description, instructions, parameters, capabilities, roles: listValue('roles'), engines: listValue('engines'), enabled: enabled !== 'false', activation }
+type Props = {
+  query: string; onClearSearch: () => void
+  startCreating?: boolean; role?: string; source?: string
+  onScope: (role?: string, source?: string) => void
+  onUse?: (skill: Skill, role?: Role, engine?: string) => void
 }
 
-export default function SkillsSettings({ initialFilter = 'all', startCreating = false, gallery = false }: { initialFilter?: string; startCreating?: boolean; gallery?: boolean } = {}) {
+export default function SkillsSettings({ query, onClearSearch, startCreating, role, source, onScope, onUse }: Props) {
   const confirm = useConfirm()
-  const { roles, engines } = useMeta()
+  const { roles, engines: engineStatus } = useMeta()
+  const engines = engineOptions(engineStatus)
   const [items, setItems] = useState<Skill[] | null>(null)
   const [capCatalog, setCapCatalog] = useState<CapabilityCatalogItem[] | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState(initialFilter)
-  const [roleFilter, setRoleFilter] = useState('all')
+  const [filter, setFilter] = useState('all')
+  const roleFilter = role ?? 'all'
+  const setRoleFilter = (id: string) => onScope(id === 'all' ? undefined : id, source)
+  const selectedRole = roles.find(role => role.id === roleFilter)
   const [engineFilter, setEngineFilter] = useState('all')
-  // 技能广场按来源与分类筛选：若境内置、技能包各分类、插件。
-  const [category, setCategory] = useState('all')
+  const selectedEngine = engineFilter === 'all' ? undefined : engineFilter
+  const category = source ?? 'all'
+  const setCategory = (id: string) => onScope(role, id === 'all' ? undefined : id)
   const [editor, setEditor] = useState<Editor | null>(() => startCreating ? { form: blank(), initial: fingerprint(blank()) } : null)
   const [busy, setBusy] = useState(false)
   const [showTemplates, setShowTemplates] = useState(false)
@@ -122,7 +72,14 @@ export default function SkillsSettings({ initialFilter = 'all', startCreating = 
   const replace = (item: Skill) => setItems(list => list?.some(s => s.id === item.id) ? list.map(s => s.id === item.id ? item : s) : [item, ...(list || [])])
   const toggle = async (item: Skill, enabled: boolean) => {
     setBusy(true); setError(''); setNotice('')
-    try { replace(await api.toggleSkill(item.id, enabled)); setNotice(`${item.name}已${enabled ? '启用' : '停用'}，从新任务开始生效`) } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
+    try {
+      const saved = enabled && item.plugin_id
+        ? await enableSkill(item, confirm, async () => setItems(await api.skills()))
+        : await api.toggleSkill(item.id, enabled)
+      if (!saved) return
+      replace(saved)
+      setNotice(`${item.name}已${enabled ? '启用' : '停用'}，从新任务开始生效`)
+    } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
   }
   const save = async () => {
     if (!editor || !dirty || editor.item?.builtin) return
@@ -137,8 +94,8 @@ export default function SkillsSettings({ initialFilter = 'all', startCreating = 
   const importFile = async (input: File) => {
     setError(''); setNotice('')
     try {
-      if (!/\.(md|txt)$/i.test(input.name) || input.size > 64000) throw new Error('请选择不超过 64 KB 的 Markdown 或 TXT 文件。')
-      const form = importedSkill(await input.text(), input.name)
+      const { readSkillFile } = await import('../../skill-import')
+      const form = await readSkillFile(input)
       if (form.roles.some(id => !roles.some(role => role.id === id))) throw new Error('文件包含未知的专家角色，请检查 roles 配置。')
       if (form.engines.some(id => !engines.some(engine => engine.id === id))) throw new Error('文件包含未知的游戏引擎，请检查 engines 配置。')
       openEditor(form)
@@ -149,13 +106,20 @@ export default function SkillsSettings({ initialFilter = 'all', startCreating = 
     const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `${item.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').trim() || 'SKILL'}.md`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   const copySkill = (item: SkillFields) => openEditor({ ...fields(item), name: `${item.name.slice(0, 74)} · 副本` })
-  const visible = items?.filter(item => `${item.name} ${item.description} ${item.pack?.label ?? ''} ${item.pack?.name ?? ''} ${item.category_label ?? ''}`.toLowerCase().includes(query.trim().toLowerCase())
-    && (filter === 'all' || (filter === 'enabled' ? item.enabled : filter === 'disabled' ? !item.enabled : filter === 'builtin' ? item.builtin : !item.builtin))
-    && (!gallery || inSkillCategory(item, category))
-    && (roleFilter === 'all' || !item.roles.length || item.roles.includes(roleFilter))
-    && (engineFilter === 'all' || !item.engines.length || item.engines.includes(engineFilter)))
-  const hasFilters = !!query || (filter !== (gallery ? 'builtin' : 'all')) || category !== 'all' || roleFilter !== 'all' || engineFilter !== 'all'
+  const search = query.trim().toLowerCase()
+  const visible = items?.filter(item => [item.id, item.name, item.description, item.pack?.label, item.pack?.name, item.category_label, item.plugin_name, item.marketplace?.asset_id].join(' ').toLowerCase().includes(search)
+    && (filter !== 'enabled' || item.enabled) && (filter !== 'disabled' || !item.enabled)
+    && inSkillCategory(item, category)
+    && (roleFilter === 'all' || !!selectedRole) && skillSupportsScope(item, selectedRole, selectedEngine))
+  const hasFilters = !!search || filter !== 'all' || category !== 'all' || roleFilter !== 'all' || engineFilter !== 'all'
+  const resetFilters = () => { onClearSearch(); setFilter('all'); setEngineFilter('all'); onScope() }
   const categories = skillGalleryCategories(items ?? [])
+  const sources = categories.filter(([id]) => !id.startsWith('category:'))
+  const activeSource = category.startsWith('category:') ? 'pack:' + category.split(':')[1] : category.startsWith('plugin:') ? 'plugin' : category
+  const plugins = new Map(items?.flatMap(item => item.plugin_id ? [[item.plugin_id, item.plugin_name ?? item.plugin_id] as const] : []))
+  const categoryGroups = sources.filter(([id]) => id.startsWith('pack:') && (activeSource === 'all' || activeSource === id))
+    .map(([id, label]) => ({ id, label, options: categories.filter(([key]) => key.startsWith('category:' + id.slice(5) + ':')) }))
+    .filter(group => group.options.length)
   const packs = visibleSkillPacks(items ?? [], visible ?? [])
   // 每个来源的整组启停仅影响该包中当前筛选可见的 Skill。
   const togglePack = async (shown: Skill[], enabled: boolean) => {
@@ -169,16 +133,44 @@ export default function SkillsSettings({ initialFilter = 'all', startCreating = 
     } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
   }
   return <>
-    {!gallery && <div className="pref-callout"><Blocks size={20}/><div><strong>我的技能库</strong><p>启用的 Skill 会按专家与引擎用于新任务。你可以复制定制，或导入自己的 SKILL.md。</p></div></div>}
-    {!gallery && <div className="capability-stats" aria-label="Skill 统计">
-      <div><Blocks size={17}/><span>全部技能</span><strong>{items?.length ?? '—'}</strong></div>
-      <div><Zap size={17}/><span>已启用</span><strong>{items ? items.filter(item => item.enabled).length : '—'}</strong></div>
-      <div><FileText size={17}/><span>我的技能</span><strong>{items ? items.filter(item => !item.builtin).length : '—'}</strong></div>
-    </div>}
-    <div className="library-toolbar"><label className="pref-search"><Search size={16}/><input aria-label="搜索 Skill" placeholder="搜索技能名称或描述…" value={query} onChange={e => setQuery(e.target.value)}/></label>{!gallery && <><button className="btn" disabled={busy} onClick={() => file.current?.click()}><Upload size={15}/>导入</button><button className="btn primary" disabled={busy} onClick={() => openEditor(blank())}><Plus size={15}/>新建 Skill</button><input ref={file} type="file" accept=".md,.txt" hidden onChange={e => { const f = e.target.files?.[0]; if (f) void importFile(f); e.target.value = '' }}/></>}</div>
-    {!gallery && <section className="skill-starters"><button className="skill-starters-heading" aria-expanded={showTemplates} onClick={() => setShowTemplates(!showTemplates)}><span><Sparkles size={15}/>从模板开始</span><small>{showTemplates ? '收起模板' : '选择一个起点，再写成你的方法'}<Plus size={14} className={showTemplates ? 'is-open' : ''}/></small></button>{showTemplates && <div className="skill-template-grid">{templates.map(template => <button key={template.label} disabled={busy} onClick={() => openEditor({ ...template, roles: template.roles.filter(id => roles.some(role => role.id === id)) })}><strong>{template.label}<Plus size={15}/></strong><span>{template.hint}</span></button>)}</div>}</section>}
-    <div className="skill-filter-row">{gallery && <div className="library-filters" role="group" aria-label="按来源与分类筛选">{categories.map(([id, label]) => <button key={id} aria-pressed={category === id} className={category === id ? 'active' : ''} onClick={() => setCategory(id)}>{label}</button>)}</div>}{!gallery && <div className="library-filters">{[['all', '全部'], ['enabled', '已启用'], ['disabled', '已停用'], ['builtin', '内置'], ['custom', '自定义']].map(([id, label]) => <button key={id} aria-pressed={filter === id} className={filter === id ? 'active' : ''} onClick={() => setFilter(id)}>{label}</button>)}</div>}<div className="skill-scope-filters"><select aria-label="按专家筛选 Skill" value={roleFilter} onChange={e => setRoleFilter(e.target.value)}><option value="all">所有专家</option>{roles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}</select><select aria-label="按引擎筛选 Skill" value={engineFilter} onChange={e => setEngineFilter(e.target.value)}><option value="all">所有引擎</option>{engines.map(engine => <option key={engine.id} value={engine.id}>{engine.name}</option>)}</select></div></div>
-    {gallery && packs.length > 0 && <div className="skill-pack-grid">
+    <div className="library-toolbar skill-library-actions">
+      <span className="pref-hint" role="status">{items && (hasFilters ? `找到 ${visible?.length} 个匹配技能 · 共 ${items.length} 个` : `${items.length} 个技能 · 已启用 ${items.filter(item => item.enabled).length} 个 · 自定义 ${items.filter(item => inSkillCategory(item, 'custom')).length} 个`)}
+        {hasFilters && <button className="text-button" onClick={resetFilters}>重置筛选</button>}
+      </span>
+      <button className="store-button" aria-expanded={showTemplates} onClick={() => setShowTemplates(!showTemplates)}><Sparkles size={15}/>从模板开始</button>
+      <button className="store-button" disabled={busy} onClick={() => file.current?.click()}><Upload size={15}/>导入 SKILL.md</button>
+      <button className="store-button solid" disabled={busy} onClick={() => openEditor(blank())}><Plus size={15}/>新建 Skill</button>
+      <input ref={file} type="file" accept=".md,.txt" hidden onChange={e => { const f = e.target.files?.[0]; if (f) void importFile(f); e.target.value = '' }}/>
+    </div>
+    {showTemplates && <div className="skill-template-grid">{templates.map(template => <button key={template.label} disabled={busy}
+      onClick={() => openEditor({ ...template, roles: template.roles.filter(id => roles.some(role => role.id === id)) })}>
+      <strong>{template.label}<Plus size={15}/></strong><span>{template.hint}</span>
+    </button>)}</div>}
+    <div className="skill-filter-row">
+      <div className="store-filters" role="group" aria-label="按技能来源筛选">
+        {sources.map(([id, label]) => <button key={id} aria-pressed={activeSource === id} onClick={() => setCategory(id)}>{label}</button>)}
+      </div>
+      <div className="skill-scope-filters">
+        <select aria-label="按启用状态筛选" value={filter} onChange={event => setFilter(event.target.value)}>
+          <option value="all">全部状态</option><option value="enabled">已启用</option><option value="disabled">已停用</option>
+        </select>
+        {activeSource === 'plugin' && <select aria-label="按所属插件筛选" value={category} onChange={event => setCategory(event.target.value)}>
+          <option value="plugin">所有插件</option>
+          {[...plugins].map(([id, name]) => <option key={id} value={'plugin:' + id}>{name}</option>)}
+        </select>}
+        {categoryGroups.length > 0 && <select aria-label="按技能分类筛选" value={category.startsWith('category:') ? category : ''} onChange={e => setCategory(e.target.value || activeSource)}>
+          <option value="">所有分类</option>
+          {categoryGroups.map(({ id, label, options }) => <optgroup key={id} label={label}>
+            {options.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+          </optgroup>)}
+        </select>}
+        <select aria-label="按专家筛选 Skill" value={roleFilter} onChange={e => setRoleFilter(e.target.value)}><option value="all">所有专家</option>{roles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}</select>
+        <select aria-label="按引擎筛选 Skill" value={engineFilter} onChange={e => setEngineFilter(e.target.value)}><option value="all">所有引擎</option>{engines.map(engine => <option key={engine.id} value={engine.id}>{engine.name}</option>)}</select>
+      </div>
+    </div>
+    {packs.length > 0 && <details className="skill-pack-tools">
+      <summary><Package size={16}/>技能包与批量启停<span>{packs.length} 个技能包</span><ChevronDown size={15}/></summary>
+      <div className="skill-pack-grid">
       {packs.map(({ pack, total, shown }) => <section key={pack.id} className="skill-pack-banner" aria-label={`${pack.label}技能包`}>
         <div>
           <strong>{pack.label} · {total} 个技能{shown.length !== total ? ` · 当前显示 ${shown.length} 个` : ''}</strong>
@@ -189,15 +181,23 @@ export default function SkillsSettings({ initialFilter = 'all', startCreating = 
           <button className="btn small" disabled={busy || !shown.some(item => item.enabled)} onClick={() => void togglePack(shown, false)}>停用列表中 {shown.filter(item => item.enabled).length} 个</button>
         </div>
       </section>)}
-    </div>}
+      </div>
+    </details>}
     {error && !editor && <Failure error={error} retry={load}/>}{notice && <p className="pref-notice" role="status">{notice}</p>}
-    {!items ? !error && <Loading/> : <><p className="pref-hint">{hasFilters ? `找到 ${visible?.length ?? 0} 个匹配技能` : '内置技能可直接启用；自定义技能支持编辑与导出。'}{(roleFilter !== 'all' || engineFilter !== 'all') && ' · 包含适用于所有专家或引擎的技能'}</p><div className="skill-grid">{visible?.map(item => <article className={'skill-card' + (!item.enabled ? ' is-off' : '')} key={item.id}><div className="skill-card-top"><span className="skill-symbol"><Blocks size={21}/></span><span className="pref-tag">{item.plugin_name ? `插件 · ${item.plugin_name}` : item.pack ? `${item.pack.original ? '若境' : '精选'} · ${item.category_label}` : item.builtin ? '内置' : '自定义'}</span><Toggle label={`启用 ${item.name}`} checked={item.enabled} disabled={busy} onChange={enabled => void toggle(item, enabled)}/></div><h3>{item.name}</h3><p>{item.description}</p><div className="skill-roles">{item.roles.length ? item.roles.map(id => <span key={id}>{roles.find(r => r.id === id)?.name || id}</span>) : <span>所有专家</span>}</div>{!!item.capabilities?.length && <CapabilityBadges capabilities={item.capabilities} catalog={capCatalog}/>}<div className="skill-card-bottom"><small>{item.engines.length ? item.engines.map(id => engines.find(e => e.id === id)?.name || id).join(' · ') : '所有引擎'} · {ACTIVATION_LABEL[item.activation] ?? '按需'}</small><button disabled={busy} onClick={() => openEditor(fields(item), item)}><FileText size={14}/>{item.builtin ? '查看指令' : '查看与编辑'}</button></div></article>)}</div></>}
-    {items && !visible?.length && <div className="pref-empty"><Blocks size={28}/><strong>{hasFilters ? '没有匹配的 Skill' : '创建你的第一个 Skill'}</strong><p>{hasFilters ? '试试其他关键词，或调整专家与引擎范围。' : '从一段制作方法开始，也可以选择上方模板。'}</p>{hasFilters && <button className="btn small" onClick={() => { setQuery(''); setFilter(gallery ? 'builtin' : 'all'); setCategory('all'); setRoleFilter('all'); setEngineFilter('all') }}>清除筛选</button>}</div>}
+    {!items ? !error && <Loading/> : <div className="skill-grid">{visible?.map(item => <article className={'skill-card' + (!item.enabled ? ' is-off' : '')} key={item.id}>
+      <div className="skill-card-top"><span className="skill-symbol"><Blocks size={21}/></span><span className="pref-tag">{item.plugin_name ? `插件 · ${item.plugin_name}` : item.pack ? `${item.pack.original ? '若境' : '精选'} · ${item.category_label}` : item.builtin ? '内置' : item.marketplace ? '单独安装' : '自定义'}</span><Toggle label={`启用 ${item.name}`} checked={item.enabled} disabled={busy} onChange={enabled => void toggle(item, enabled)}/></div>
+      <h3>{item.name}</h3><p>{item.description}</p><div className="skill-roles">{item.roles.length ? item.roles.map(id => <span key={id}>{roles.find(r => r.id === id)?.name || id}</span>) : <span>所有专家</span>}</div>
+      {!!item.capabilities?.length && <CapabilityBadges capabilities={item.capabilities} catalog={capCatalog}/>}
+      <div className="skill-card-bottom"><small>{item.engines.length ? item.engines.map(id => engines.find(e => e.id === id)?.name || id).join(' · ') : '所有引擎'} · {ACTIVATION_LABEL[item.activation] ?? '按需'}</small>
+        <button disabled={busy} onClick={() => openEditor(fields(item), item)}><FileText size={14}/>{item.builtin ? '查看指令' : '查看与编辑'}</button>
+        {onUse && item.enabled && <button disabled={busy} aria-label={`使用${item.name}创建任务`} onClick={() => onUse(item, selectedRole, selectedEngine)}>创建任务<ExternalLink size={13}/></button>}
+      </div></article>)}</div>}
+    {items && !visible?.length && <div className="pref-empty"><Blocks size={28}/><strong>{hasFilters ? '没有匹配的 Skill' : '创建你的第一个 Skill'}</strong><p>{hasFilters ? '试试其他关键词，或调整来源、状态、专家与引擎范围。' : '从一段制作方法开始，也可以选择上方模板。'}</p>{hasFilters && <button className="btn small" onClick={resetFilters}>清除筛选</button>}</div>}
     {editor && <Modal wide title={editor.item?.builtin ? editor.item.name : editor.item ? '编辑 Skill' : '新建 Skill'} onClose={close} footer={<><button className="btn" disabled={busy} onClick={() => exportSkill(editor.form)}><Download size={14}/>导出</button>{editor.item && !editor.item.builtin && <button className="btn danger" disabled={busy} onClick={() => void remove(editor.item!)}><Trash2 size={14}/>删除</button>}<span className="grow"/><button className="btn" disabled={busy} onClick={close}>关闭</button>{editor.item?.builtin ? <button className="btn primary" disabled={busy || editor.form.instructions.length > MAX_INSTRUCTIONS} title={editor.form.instructions.length > MAX_INSTRUCTIONS ? `正文超过 ${MAX_INSTRUCTIONS} 字，请导出后精简再导入` : undefined} onClick={() => copySkill(editor.form)}><Copy size={14}/>复制为自定义</button> : <button className="btn primary" disabled={busy || !dirty || !editor.form.name.trim() || !editor.form.description.trim() || !editor.form.instructions.trim()} onClick={() => void save()}>{busy ? '保存中…' : '保存 Skill'}</button>}</>}>
       {editor.item && !editor.item.builtin && <SkillVersions item={editor.item} onRestored={item => { replace(item); const form = fields(item); setEditor({ item, form, initial: fingerprint(form) }) }}/>}
       {error && <Failure error={error}/>}
       {editor.item?.builtin && !editor.item.pack && !editor.item.plugin_name ? <article className="builtin-method" aria-label="内置 Skill 正文">
-        <div className="builtin-method-meta"><strong>内置 Skill · v{editor.item.version}</strong><span>{editor.item.enabled ? '已启用 · 常驻' : '已停用'}</span></div>
+        <div className="builtin-method-meta"><strong>内置 Skill · v{editor.item.version}</strong><span>{editor.item.enabled ? `已启用 · ${ACTIVATION_LABEL[editor.item.activation]}` : '已停用'}</span></div>
         <p className="builtin-method-scope">{editor.form.roles.map(id => roles.find(role => role.id === id)?.name ?? id).join('、')} · {editor.form.engines.map(id => engines.find(engine => engine.id === id)?.name ?? id).join('、') || '所有引擎'}</p>
         {editor.form.instructions.split('\n\n').map(section => {
           const [first, ...steps] = section.split('\n')

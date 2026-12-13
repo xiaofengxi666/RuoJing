@@ -46,6 +46,10 @@ button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px currentColor; }
 button.primary { color: var(--primary-ink, #ffffff); background: var(--primary, #24564a); border-color: transparent; }
 button:focus-visible { outline: 3px solid var(--focus, #ff9b40); outline-offset: 2px; z-index: 1; }
 @media (hover: hover) { button:hover:not(:disabled) { filter: brightness(.91); } }
+button[data-action]:enabled:active {
+  filter: brightness(.82);
+  box-shadow: inset 0 0 0 3px currentColor;
+}
 .art { display: block; width: 100%; height: auto; }
 .board {
   display: grid; gap: 5px; grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
@@ -75,7 +79,10 @@ button:focus-visible { outline: 3px solid var(--focus, #ff9b40); outline-offset:
   main { padding: max(12px, env(safe-area-inset-top)) 12px 16px; }
   header { align-items: flex-start; margin-bottom: 12px; gap: 8px; }
   h1 { font-size: 25px; }
-  .meter { padding: 4px 8px; min-height: 32px; }
+  #hud, .meter { min-width: 0; max-width: 100%; }
+  .meter { padding: 4px 8px; min-height: 32px; gap: 2px 6px; font-size: 14px; overflow-wrap: anywhere; }
+  .meter strong, .game-options button, button { font-size: 16px; }
+  .game-options button, #toolbar > button { padding-inline: 10px; }
   .scene { display: block; }
   .scene-copy { padding: 9px 0 0; }
   .spatial #stage { height: min(60svh, 500px); }

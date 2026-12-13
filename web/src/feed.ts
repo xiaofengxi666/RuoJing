@@ -330,6 +330,8 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
         : notes.some(item => item.task_id === note.task_id && item.role === note.role && item.kind === note.kind && item.text === note.text)
       return duplicate ? run : { ...run, notes: [...notes, note] }
     }
+    case 'permission.live':
+      return { ...run, live_permissions: d.cards }
     case 'agent.note_delivered': {
       const seqs = Array.isArray(d.seqs) ? d.seqs.map(Number).filter(Number.isFinite) : []
       const reader = typeof d.reader === 'string' && d.reader ? d.reader : null

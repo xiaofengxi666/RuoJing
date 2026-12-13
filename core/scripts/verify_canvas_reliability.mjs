@@ -46,7 +46,7 @@ try {
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `
     sessionStorage.setItem('ruojing.session:'+location.origin,${JSON.stringify(token)});
     localStorage.setItem('ruojing.view','canvas');localStorage.setItem('ruojing.canvasCompact','off');
-    window.probe = {failSave:false, loseSaveResponse:false, delay:0, started:[], canvasStarted:[], canvasTasks:[], status:'running', assist:null};
+    window.probe = {failSave:false, loseSaveResponse:false, delay:0, started:[], canvasStarted:[], canvasTasks:[], status:'running', assist:null, assistRequest:null};
     const nativeFetch = window.fetch.bind(window);
     window.fetch = async (url, options={}) => {
       const path = url instanceof Request ? url.url : String(url);
@@ -57,7 +57,8 @@ try {
       }
       if (path.endsWith('/canvas/assist')) {
         const body = JSON.parse(options.body);
-        return await new Promise(resolve=>{ probe.assist=()=>resolve(new Response(JSON.stringify({summary:'修改碰撞结果', changes:[{id:'rule',name:'AI碰撞规则',data:{...body.nodes[0].data,then:'AI结果'}}],new_nodes:[]}),{status:200,headers:{'Content-Type':'application/json'}})); });
+        probe.assistRequest=body;
+        return await new Promise(resolve=>{ probe.assist=()=>{probe.assist=null;resolve(new Response(JSON.stringify({summary:'修改碰撞结果', changes:[{id:body.nodes[0].id,name:'AI碰撞规则',data:{...body.nodes[0].data,when:'AI触发条件',then:'AI结果'}}],new_nodes:[]}),{status:200,headers:{'Content-Type':'application/json'}}))}; });
       }
       if (path.endsWith('/canvas/run') && method === 'POST') {
         const body = JSON.parse(options.body);
@@ -91,6 +92,11 @@ try {
   const setText = async (selector, value) => evaluate(`(() => {
     const el=document.querySelector(${JSON.stringify(selector)}); if(!el) throw Error('Missing field: '+${JSON.stringify(selector)});
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,${JSON.stringify(value)});
+    el.dispatchEvent(new Event('input',{bubbles:true}));
+  })()`)
+  const setInput = async (selector, value) => evaluate(`(() => {
+    const el=document.querySelector(${JSON.stringify(selector)}); if(!el) throw Error('Missing field: '+${JSON.stringify(selector)});
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,${JSON.stringify(value)});
     el.dispatchEvent(new Event('input',{bubbles:true}));
   })()`)
   const clickText = async (text, scope = 'button') => evaluate(`(() => {
@@ -135,22 +141,73 @@ try {
   assert.equal(afterRun.data.then, '执行期间继续编辑')
   mark('完成回填只确认提交快照，运行期间的新编辑仍待同步')
 
-  // Delayed AI response, then a conflicting local field edit.
+  // A message keeps its selected node target when the user changes the canvas selection.
+  await clickText('结构与复用', '.cv-left-tabs button')
+  await evaluate("document.querySelector('.cv-node-library > summary').click()")
+  await clickText('规则', '.cv-structure-pane .cv-palette-group button')
+  await waitFor(`document.querySelectorAll('.cv-node').length === 2`, 'second rule node added')
+  await setInput('.cv-inspector [aria-label="节点名称"]', 'Boss阶段')
+  await settle()
+  const bossId = await evaluate(`document.querySelectorAll('.cv-node')[1].dataset.node`)
   await browser.click('[data-node=rule] .cv-node-head')
-  await clickText('AI 助手', '.cv-side-tabs button')
+  await clickText('AI 对话', '.cv-left-tabs button')
   await waitFor(`!!document.querySelector('.cv-instruction')`, 'selected rule')
   await setText('.cv-instruction', '修改碰撞结果')
-  await clickText('生成修改建议', '.cv-side-body button')
+  await waitFor(`document.querySelector('.cv-chosen')?.textContent.includes('碰撞规则')`, 'selected node attached to the message')
+  await browser.screenshot(path.join(output, 'p0-context-capsule.png'))
+  await browser.click(`[data-node="${bossId}"] .cv-node-head`)
+  await waitFor(`document.querySelector('.cv-inspector h3')?.textContent.includes('Boss阶段')`, 'different node selected during message')
+  assert.ok(await evaluate(`document.querySelector('.cv-chosen')?.textContent.includes('碰撞规则') && !document.querySelector('.cv-chosen')?.textContent.includes('Boss阶段')`))
+  await clickText('生成修改建议', '.cv-assistant-pane button')
   await waitFor('!!probe.assist', 'assist held')
-  await setText(thenField, '等待 AI 时手工编辑')
+  const assistRequest = await evaluate('probe.assistRequest')
+  assert.equal(assistRequest.instruction, '修改碰撞结果')
+  assert.deepEqual(assistRequest.nodes.map(node => node.id), ['rule'])
   await evaluate('probe.assist()')
+  await waitFor(`!!document.querySelector('.cv-proposal-result') && !!document.querySelector('.cv-proposal-review')`, 'collapsed result card shown')
+  await waitFor(`!document.querySelector('.cv-proposal-actions button:nth-child(2)')?.disabled`, 'AI suggestion ready')
+  assert.equal(await evaluate(`document.querySelector('.cv-process-collapse').open`), false)
+  await browser.screenshot(path.join(output, 'p0-result-card.png'))
+  assert.ok(await evaluate(`document.querySelector('.cv-change-summary')?.textContent.includes('你 ') && document.querySelector('[data-node=rule] .cv-field[data-edit-source="user"] .cv-edit-badge')?.textContent === '你'`))
+  await setText(thenField, '等待 AI 时手工编辑')
+  await waitFor(`!!document.querySelector('.cv-proposal-review')`, 'AI proposal review available')
+  await evaluate(`document.querySelector('.cv-proposal-review').open=true`)
   await waitFor(`!!document.querySelector('.cv-proposal .cv-merge-fields fieldset')`, 'AI conflict surfaced')
-  assert.ok(await evaluate(`document.querySelector('.cv-proposal-actions .primary').disabled`))
-  await browser.click('.cv-proposal .cv-merge-fields input')
-  await clickText('采纳到画布', '.cv-proposal-actions button')
+  assert.ok(await evaluate(`document.querySelector('.cv-proposal-review .cv-proposal-actions button.primary').disabled`))
+  await evaluate("document.querySelector('.cv-proposal .cv-merge-fields input').click()")
+  assert.ok(await evaluate(`document.querySelector('.cv-proposal .cv-merge-fields input')?.checked`))
+  await waitFor(`!document.querySelector('.cv-proposal-review .cv-proposal-actions button.primary')?.disabled`, 'conflict choice selected')
+  await browser.click('.cv-proposal-review .cv-proposal-actions button.primary')
   assert.equal(await thenValue(), '等待 AI 时手工编辑')
   assert.equal(await evaluate(`document.querySelector('[data-node=rule] .cv-node-head strong').textContent`), 'AI碰撞规则')
-  mark('AI 冲突逐字段选择：保留手工结果，同时采纳不冲突的新名称')
+  await browser.click('[data-node=rule] .cv-node-head')
+  assert.ok(await evaluate(`document.querySelector('.cv-inspector-fields .cv-field[data-edit-source="user"] .cv-edit-badge')?.textContent === '你'`))
+  assert.ok(await evaluate(`document.querySelector('.cv-inspector-fields .cv-field[data-edit-source="ai"] .cv-edit-badge')?.textContent === 'AI'`))
+  assert.ok(await evaluate(`document.querySelector('.cv-change-summary')?.textContent.includes('AI 1')`))
+  await browser.screenshot(path.join(output, 'p0-edit-attribution.png'))
+  await browser.click('[aria-label="撤销"]')
+  assert.equal(await evaluate(`document.querySelector('[data-node=rule] .cv-node-head strong').textContent`), '碰撞规则')
+  assert.ok(await evaluate(`!document.querySelector('.cv-inspector-fields .cv-field[data-edit-source="ai"] .cv-edit-badge')`))
+  await browser.click('[aria-label="重做"]')
+  await browser.click('[data-node=rule] .cv-node-head')
+  assert.equal(await evaluate(`document.querySelector('[data-node=rule] .cv-node-head strong').textContent`), 'AI碰撞规则')
+  assert.ok(await evaluate(`document.querySelector('.cv-inspector-fields .cv-field[data-edit-source="ai"] .cv-edit-badge')?.textContent === 'AI'`))
+  assert.ok(await evaluate(`document.querySelector('.cv-change-summary')?.textContent.includes('AI 1')`))
+  assert.equal(await evaluate(`document.querySelectorAll('.cv-project-reply .cv-followups button').length`), 3)
+  assert.equal(await evaluate(`document.querySelector('[data-node="${bossId}"] .cv-node-head strong').textContent`), 'Boss阶段')
+  const followup = await evaluate(`document.querySelector('.cv-project-reply .cv-followups button').textContent`)
+  await browser.click('.cv-project-reply .cv-followups button')
+  await waitFor(`probe.assistRequest?.instruction === ${JSON.stringify(followup)}`, 'follow-up sent from a suggestion chip')
+  assert.deepEqual(await evaluate('probe.assistRequest.nodes.map(node=>node.id)'), ['rule'])
+  await waitFor('!!probe.assist', 'follow-up assist held')
+  await evaluate('probe.assist()')
+  await waitFor(`!!document.querySelector('.cv-proposal-result')`, 'follow-up result card')
+  await clickText('放弃建议', '.cv-proposal-result-actions button')
+  await browser.click(`[data-node="${bossId}"] .cv-node-head`)
+  await browser.click('[aria-label="删除所选"]')
+  await waitFor(`!document.querySelector('[data-node="${bossId}"]')`, 'temporary Boss node removed')
+  await settle()
+  mark('消息节点引用：输入后切换到 Boss，建议仍只针对原规则；成果卡折叠过程，快捷追问直发，撤销/重做保留节点和汇总的 AI/你归属')
   await settle()
 
   // Network failure, reload, merge the local draft, save the restored edit.

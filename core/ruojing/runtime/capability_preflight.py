@@ -3,9 +3,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..capabilities import CAPABILITY_SPEC_MAP, ENGINE_IDS, CapabilityId, parse_mcp_capability
+from ..capabilities import CAPABILITY_SPEC_MAP, ENGINE_IDS, MAX_SELECTED_EXPERTS, CapabilityId, parse_mcp_capability
 from ..capability_status import capability_availability, capability_is_available, mcp_capability_metadata
-from ..library import MAX_SELECTED_SKILLS
+from ..library import MAX_SELECTED_SKILLS, SKILL_BUDGET
 from .adapters import RuntimeId
 from .creation_policy import GenerationOptions, expert_generation_tools
 from .production_routes import ProductionRoute, route_allows_tool
@@ -20,7 +20,7 @@ class CreationCapabilityInput(BaseModel):
     runtime: RuntimeId = "native"
     role: str | None = Field(None, max_length=100)
     team_id: str | None = Field(None, max_length=100)
-    expert_roles: list[str] | None = Field(None, max_length=12)
+    expert_roles: list[str] | None = Field(None, max_length=MAX_SELECTED_EXPERTS)
     skill_ids: list[str] | None = Field(None, max_length=MAX_SELECTED_SKILLS)
     generation_options: GenerationOptions | None = None
     production_route: ProductionRoute | None = None
@@ -64,6 +64,21 @@ def team_skill_ids(profile, skill_ids):
     if profile and profile["skill_ids"] and skill_ids != []:
         return list(dict.fromkeys([*profile["skill_ids"], *(skill_ids or [])]))
     return skill_ids
+
+
+def check_skill_recipients(skills: list[dict], roles: list[Role]) -> None:
+    remaining = {role.id: SKILL_BUDGET for role in roles}
+    for skill in skills:
+        recipients = [identity for identity in remaining
+                      if identity == "agent" or not skill["roles"] or identity in skill["roles"]]
+        if not recipients:
+            raise ValueError(f"所选 Skill「{skill['name']}」在当前专家团或制作流程中没有适用的专家，请调整成员或制作流程。")
+        size = len(skill["instructions"])
+        eligible = [identity for identity in recipients if remaining[identity] >= size]
+        if not eligible:
+            raise ValueError(f"所选 Skill「{skill['name']}」超出接手专家的 {SKILL_BUDGET} 字预算，请减少绑定或改用按需匹配。")
+        for identity in eligible:
+            remaining[identity] -= size
 
 
 def _unavailable_reason(cid, tool, users, options, route, runtime, available, mcp):

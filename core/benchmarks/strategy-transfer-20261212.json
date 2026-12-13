@@ -1,0 +1,690 @@
+{
+  "date": "2026-12-12",
+  "mode": "single-edit model responses replayed by native agent, local Edge",
+  "lock": {
+    "frozen": "transfer-pre02",
+    "request_sha": {
+      "bridge": "3571748a24382d2538bea4ae1adc6d156826e70f3f1e13d6e1ec5b9173e9742b",
+      "ice": "3b1a5d9c8d5a5ecc211869f6450e755d6e37522802ea894caedcf6f1647faf1e"
+    },
+    "waves": {
+      "port": [
+        [
+          2,
+          1
+        ],
+        [
+          5,
+          0
+        ],
+        [
+          6,
+          0
+        ]
+      ],
+      "fork": [
+        [
+          2,
+          1
+        ],
+        [
+          4,
+          0
+        ],
+        [
+          7,
+          0
+        ]
+      ],
+      "surge": [
+        [
+          4,
+          0
+        ],
+        [
+          6,
+          0
+        ],
+        [
+          8,
+          0
+        ]
+      ]
+    },
+    "design": {
+      "port": "A > C and A not worse than original and A/B/C win",
+      "fork": "A > C and A not worse than original and A/C win",
+      "surge": "C > A and C not worse than original and A/C win",
+      "ice": "A remains 6 turns 500, B remains 4 turns 200, C wins in 6 below 500, red fish 2, bonus fish absent from catch"
+    },
+    "limits": "One isolated response each; no repair retry. On bridge only one capacity value may be changed. No changes to holdout parameters after the call. Desktop and touch must agree."
+  },
+  "lock_sha256": "90ea91393b924c20788b9133990d2b43118a04deb987fd5d0614611ee4b52da2",
+  "proposals": {
+    "bridge": {
+      "meter": {
+        "model": "gpt-6.3-astra",
+        "status": "completed",
+        "request_number": 1,
+        "network_attempts": 1,
+        "prompt_tokens": 1493,
+        "completion_tokens": 134,
+        "elapsed_ms": 5844,
+        "http_status": null,
+        "error_code": null
+      },
+      "source": "224edb91c3079dcf84524df64302796b0d8b3bc06227a1c496b19c2292db11c9",
+      "revision": "0374db284f8d92d201d773b2e848c626cce7cd58d82e8e1aec5640c157f8ffb1",
+      "changed": [
+        "tuning.json"
+      ],
+      "edits": [
+        {
+          "path": "tuning.json",
+          "edits": [
+            {
+              "old": "    {\"id\":\"upgrade_gain\",\"name\":\"升级增量\",\"value\":2,\"min\":1,\"max\":5,\"step\":1},",
+              "new": "    {\"id\":\"upgrade_gain\",\"name\":\"升级增量\",\"value\":3,\"min\":1,\"max\":5,\"step\":1},"
+            }
+          ]
+        }
+      ],
+      "control": "rejoined",
+      "recheck": "different",
+      "prechoice_text_retrospective": "changed",
+      "low_quality_status": "completed",
+      "trial_scores": {
+        "A_before": [
+          3,
+          13
+        ],
+        "C_before": [
+          2,
+          13
+        ],
+        "A_after": [
+          3,
+          14
+        ],
+        "C_after": [
+          2,
+          13
+        ]
+      }
+    },
+    "ice": {
+      "meter": {
+        "model": "gpt-6.3-astra",
+        "status": "completed",
+        "request_number": 2,
+        "network_attempts": 1,
+        "prompt_tokens": 3097,
+        "completion_tokens": 95,
+        "elapsed_ms": 3344,
+        "http_status": null,
+        "error_code": null
+      },
+      "source": "92f39046d154326b203023fe3b7d706e248cb200fbe518414b1c29a684d300a2",
+      "revision": "b22b1ba46f477d888deae1b8823e922a300a45ace0732c29fe9d9e81711fbb8e",
+      "changed": [
+        "src/rules.js"
+      ],
+      "edits": [
+        {
+          "path": "src/rules.js",
+          "edits": [
+            {
+              "old": " at+=d;trail.push(at);if('FB'.includes(k)&&!fish.includes(at))fish.push(at);",
+              "new": " at+=d;trail.push(at);if((k==='F'||(k==='B'&&s.turn>0&&!s.trail.length))&&!fish.includes(at))fish.push(at);"
+            }
+          ]
+        }
+      ],
+      "control": "substitute",
+      "recheck": "different",
+      "prechoice_text_retrospective": "unchanged",
+      "low_quality_status": "completed",
+      "trial_scores": {
+        "A_before": [
+          300,
+          500
+        ],
+        "C_before": [
+          300,
+          500
+        ],
+        "A_after": [
+          300,
+          500
+        ],
+        "C_after": [
+          0,
+          200
+        ]
+      }
+    }
+  },
+  "runs": {
+    "fork-new-desktop-A": {
+      "sequence": "BUU",
+      "scores": [
+        3,
+        7,
+        14
+      ],
+      "lives": 7,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "fork-new-desktop-C": {
+      "sequence": "UUU",
+      "scores": [
+        2,
+        6,
+        13
+      ],
+      "lives": 6,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "fork-new-mobile-A": {
+      "sequence": "BUU",
+      "scores": [
+        3,
+        7,
+        14
+      ],
+      "lives": 7,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "fork-new-mobile-C": {
+      "sequence": "UUU",
+      "scores": [
+        2,
+        6,
+        13
+      ],
+      "lives": 6,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "fork-old-desktop-A": {
+      "sequence": "BUU",
+      "scores": [
+        3,
+        7,
+        13
+      ],
+      "lives": 6,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "fork-old-desktop-C": {
+      "sequence": "UUU",
+      "scores": [
+        2,
+        6,
+        13
+      ],
+      "lives": 6,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "fork-old-mobile-A": {
+      "sequence": "BUU",
+      "scores": [
+        3,
+        7,
+        13
+      ],
+      "lives": 6,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "fork-old-mobile-C": {
+      "sequence": "UUU",
+      "scores": [
+        2,
+        6,
+        13
+      ],
+      "lives": 6,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "ice-new-desktop-A": {
+      "turn": 6,
+      "score": 500,
+      "catch": [
+        15,
+        25,
+        49
+      ],
+      "phase": "won",
+      "progress": 2
+    },
+    "ice-new-desktop-B": {
+      "turn": 4,
+      "score": 200,
+      "catch": [
+        49,
+        25
+      ],
+      "phase": "won",
+      "progress": 2
+    },
+    "ice-new-desktop-C": {
+      "turn": 6,
+      "score": 200,
+      "catch": [
+        25,
+        49
+      ],
+      "phase": "won",
+      "progress": 2
+    },
+    "ice-new-mobile-A": {
+      "turn": 6,
+      "score": 500,
+      "catch": [
+        15,
+        25,
+        49
+      ],
+      "phase": "won",
+      "progress": 2
+    },
+    "ice-new-mobile-B": {
+      "turn": 4,
+      "score": 200,
+      "catch": [
+        49,
+        25
+      ],
+      "phase": "won",
+      "progress": 2
+    },
+    "ice-new-mobile-C": {
+      "turn": 6,
+      "score": 200,
+      "catch": [
+        25,
+        49
+      ],
+      "phase": "won",
+      "progress": 2
+    },
+    "port-new-desktop-A": {
+      "sequence": "BUU",
+      "scores": [
+        3,
+        8,
+        14
+      ],
+      "lives": 7,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "port-new-desktop-B": {
+      "sequence": "UBU",
+      "scores": [
+        2,
+        7,
+        13
+      ],
+      "lives": 6,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "port-new-desktop-C": {
+      "sequence": "UUU",
+      "scores": [
+        2,
+        7,
+        13
+      ],
+      "lives": 6,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "port-new-mobile-A": {
+      "sequence": "BUU",
+      "scores": [
+        3,
+        8,
+        14
+      ],
+      "lives": 7,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "port-new-mobile-B": {
+      "sequence": "UBU",
+      "scores": [
+        2,
+        7,
+        13
+      ],
+      "lives": 6,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "port-new-mobile-C": {
+      "sequence": "UUU",
+      "scores": [
+        2,
+        7,
+        13
+      ],
+      "lives": 6,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "port-old-desktop-A": {
+      "sequence": "BUU",
+      "scores": [
+        3,
+        7,
+        13
+      ],
+      "lives": 6,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "port-old-desktop-B": {
+      "sequence": "UBU",
+      "scores": [
+        2,
+        6,
+        12
+      ],
+      "lives": 5,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "port-old-desktop-C": {
+      "sequence": "UUU",
+      "scores": [
+        2,
+        7,
+        13
+      ],
+      "lives": 6,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "port-old-mobile-A": {
+      "sequence": "BUU",
+      "scores": [
+        3,
+        7,
+        13
+      ],
+      "lives": 6,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "port-old-mobile-B": {
+      "sequence": "UBU",
+      "scores": [
+        2,
+        6,
+        12
+      ],
+      "lives": 5,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "port-old-mobile-C": {
+      "sequence": "UUU",
+      "scores": [
+        2,
+        7,
+        13
+      ],
+      "lives": 6,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "surge-new-desktop-A": {
+      "sequence": "BUU",
+      "scores": [
+        2,
+        7,
+        15
+      ],
+      "lives": 4,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "surge-new-desktop-C": {
+      "sequence": "UUU",
+      "scores": [
+        4,
+        10,
+        18
+      ],
+      "lives": 7,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "surge-new-mobile-A": {
+      "sequence": "BUU",
+      "scores": [
+        2,
+        7,
+        15
+      ],
+      "lives": 4,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "surge-new-mobile-C": {
+      "sequence": "UUU",
+      "scores": [
+        4,
+        10,
+        18
+      ],
+      "lives": 7,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "surge-old-desktop-A": {
+      "sequence": "BUU",
+      "scores": [
+        2,
+        6,
+        12
+      ],
+      "lives": 1,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "surge-old-desktop-C": {
+      "sequence": "UUU",
+      "scores": [
+        4,
+        10,
+        18
+      ],
+      "lives": 7,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "surge-old-mobile-A": {
+      "sequence": "BUU",
+      "scores": [
+        2,
+        6,
+        12
+      ],
+      "lives": 1,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    },
+    "surge-old-mobile-C": {
+      "sequence": "UUU",
+      "scores": [
+        4,
+        10,
+        18
+      ],
+      "lives": 7,
+      "phase": "won",
+      "turn": 3,
+      "reset": true
+    }
+  },
+  "checks": {
+    "port-desktop": true,
+    "port-mobile": true,
+    "fork-desktop": true,
+    "fork-mobile": true,
+    "surge-desktop": true,
+    "surge-mobile": true,
+    "ice-desktop": true,
+    "ice-mobile": true
+  },
+  "enumeration": {
+    "port-old": {
+      "maximum": 13,
+      "optimal": [
+        "BUU",
+        "UUB",
+        "UUU"
+      ],
+      "scores": {
+        "BBB": "lost",
+        "BBU": 9,
+        "BUB": 11,
+        "BUU": 13,
+        "UBB": 10,
+        "UBU": 12,
+        "UUB": 13,
+        "UUU": 13
+      }
+    },
+    "fork-old": {
+      "maximum": 13,
+      "optimal": [
+        "BUU",
+        "UUU"
+      ],
+      "scores": {
+        "BBB": "lost",
+        "BBU": 9,
+        "BUB": 11,
+        "BUU": 13,
+        "UBB": 10,
+        "UBU": 12,
+        "UUB": 12,
+        "UUU": 13
+      }
+    },
+    "surge-old": {
+      "maximum": 18,
+      "optimal": [
+        "UUU"
+      ],
+      "scores": {
+        "BBB": "lost",
+        "BBU": "lost",
+        "BUB": "lost",
+        "BUU": 12,
+        "UBB": 12,
+        "UBU": 14,
+        "UUB": 16,
+        "UUU": 18
+      }
+    },
+    "port-new": {
+      "maximum": 14,
+      "optimal": [
+        "BUU"
+      ],
+      "scores": {
+        "BBB": "lost",
+        "BBU": 10,
+        "BUB": 13,
+        "BUU": 14,
+        "UBB": 12,
+        "UBU": 13,
+        "UUB": 13,
+        "UUU": 13
+      }
+    },
+    "fork-new": {
+      "maximum": 14,
+      "optimal": [
+        "BUU"
+      ],
+      "scores": {
+        "BBB": "lost",
+        "BBU": 10,
+        "BUB": 12,
+        "BUU": 14,
+        "UBB": 11,
+        "UBU": 13,
+        "UUB": 13,
+        "UUU": 13
+      }
+    },
+    "surge-new": {
+      "maximum": 18,
+      "optimal": [
+        "UUB",
+        "UUU"
+      ],
+      "scores": {
+        "BBB": "lost",
+        "BBU": "lost",
+        "BUB": 12,
+        "BUU": 15,
+        "UBB": 14,
+        "UBU": 17,
+        "UUB": 18,
+        "UUU": 18
+      }
+    }
+  },
+  "archive_sha256": "1dde32fb2336524cde699b07affa01c6a5f48f7c96d9e847d40048546fa3dcc3",
+  "files": {
+    "01-潮灯渡-原关-原版.html": "d0d0f471273b32d487526a7d8a93c23f95e3c2d4488a5b24ecf2834bae6e1257",
+    "01-潮灯渡-原关-模型改版.html": "e6d9a996e52a58a1342953b5f767221beceba0355a5b11ccc03c247942bfaa83",
+    "02-潮灯渡-双河-原版.html": "539bff15c20a9b13cd82e887758fe0a9c74738c5ea6a49c9f5504933c4f43488",
+    "02-潮灯渡-双河-模型改版.html": "a6c4cd9b7169ed5b09f65b511d1e24b0fd95b54f6afeab0a29c378a749f886f3",
+    "03-潮灯渡-主河-原版.html": "2222d2a43586d51fb5a3faf25da4ae6a8fa0f11d3e235d6b1c65dc12a77bf7b2",
+    "03-潮灯渡-主河-模型改版.html": "071498770b0a536972901d7ed3667267ce66be8e0c2074904aaa1ce47e14aa53",
+    "04-冰湖渔记-原版.html": "6aa5086ee7705ad110c72ec064dda10a278959d7c51784681e854772a533c67a",
+    "04-冰湖渔记-模型改版.html": "910ab98fc150c5e7c00e669deadb9d0274261941e259bf05249ae2c880c6196f"
+  }
+}

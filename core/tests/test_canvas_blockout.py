@@ -79,6 +79,33 @@ def test_plan_rejects_a_reply_without_objects(creator, pid):
     assert response.status_code == 502
 
 
+def test_replan_preserves_identity_and_rejects_duplicate_claims(creator, pid):
+    svc = creator.app.state.services
+    svc.blender = FakeBlender(fail=True)
+    route = f"/api/projects/{pid}/canvas/blockout/plan"
+    def plan(objects, previous=None):
+        svc.model = FakeModel(lambda messages, tools: reply(json.dumps({"objects": objects})))
+        return creator.post(route, json={"prompt": "重排", "previous": previous})
+    chair, lamp = PLAN["objects"][:2]
+    scene = plan([chair, lamp]).json()["scene"]
+    a, b = scene["slots"]
+    a.update(id="slot-0", check_id="seat", replacedWith="chair-wood", fittedAssetId="ast_fit")
+    result = plan([lamp, {**chair, "existing_id": "slot-0", "label": "左椅", "role": "goal"},
+                   {**chair, "label": "新椅"}], scene).json()["scene"]
+    first, moved, new = result["slots"]
+    assert first["id"] == b["id"] and new["id"] not in (a["id"], b["id"])
+    assert [moved[k] for k in ("id", "check_id", "role", "replacedWith", "fittedAssetId")] == [
+        "slot-0", "seat", "goal", "chair-wood", "ast_fit"]
+    from ruojing.canvas_api import _node_brief
+    brief = _node_brief({"type": "blockout", "data": {"scene": result}})
+    assert all(value in brief for value in ("slot-0", "goal", "ast_fit", "check_id=seat"))
+    resized = plan([{**chair, "existing_id": "slot-0", "size": [2, 2, 2]}], result).json()["scene"]["slots"][0]
+    assert resized["replacedWith"] == "chair-wood" and not resized.get("fittedAssetId")
+    assert plan([{**chair, "existing_id": "slot-0"}] * 2, scene).status_code == 502
+    assert plan([{**chair, "existing_id": "removed"}], scene).status_code == 502
+    assert plan([chair], {**scene, "slots": [a, a]}).status_code == 422
+
+
 def test_planned_scene_saves_into_a_blockout_node(creator, pid):
     svc = creator.app.state.services
     svc.model = FakeModel(lambda messages, tools: reply(json.dumps(PLAN, ensure_ascii=False)))
@@ -135,7 +162,12 @@ def test_real_blender_fits_the_chair_into_its_slot(tmp_path):
     _, source = catalog_model("chair-wood")
     box = [[0.75, 0, -2.25], [1.25, 0.9, -1.75]]
     result = asyncio.run(blender.call("blockout_fit", path=str(source), out_glb=str(tmp_path / "fit.glb"), bbox=box,
-                                      anchor="floor", rotation_y=0, timeout=180))
+                                      anchor="floor", rotation_y=0, slot_id="slot-0", check_id="seat",
+                                      library_asset="chair-wood", timeout=180))
+    from ruojing.modeling.gltf import read_glb
+    nodes = read_glb((tmp_path / "fit.glb").read_bytes())[0]["nodes"]
+    assert any(node.get("extras", {}).get("ruojing_slot_id") == "slot-0"
+               and node["extras"].get("ruojing_check_id") == "seat" for node in nodes)
     lo, hi = result["fitted_bbox"]
     assert abs(lo[1]) < 1e-3, "lands on the slot floor"
     for axis in range(3):

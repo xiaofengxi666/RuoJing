@@ -1,10 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, Blocks, CheckCircle2, ChevronRight, Code2, PanelLeft, Puzzle, Users, X } from 'lucide-react'
+import { AlertCircle, Blocks, CheckCircle2, ChevronRight, Code2, Package, PanelLeft, Store, Users, WandSparkles, X } from 'lucide-react'
 import { API_BASE, api, errMsg, type CloudModelStatus } from './api'
 import { MetaContext, modelConnectionReady, type LlmInfo, type Meta } from './meta'
 import type { Engine, Project, ProjectChatSelection, Providers, Role, Settings } from './types'
 import { useProjectEvents } from './events'
 import { draftStore } from './drafts'
+import { computerUseRequest } from './intent'
 import { TAB_LABEL, ToastContext, nameFromPrompt, type Tab } from './ui'
 import Rail from './components/shell/Rail'
 import Sidebar from './components/shell/Sidebar'
@@ -22,8 +23,9 @@ import CapabilityPage from './components/ecosystem/CapabilityPage'
 import type { EffectFamily } from './pixel-effects'
 import { continueCreation, creationRequestKey, readCreations, removeCreation, saveCreation, type CreationAttempt } from './creation-recovery'
 import type { SourceLocation } from './components/canvas/RuntimeEntityTrace'
-import { LAST_PROJECT_KEY } from './workspace-routes'
+import { ecosystemArea, LAST_PROJECT_KEY, libraryView } from './workspace-routes'
 import { useWorkspaceRouter, WorkspaceGuards } from './useWorkspaceRouter'
+import { isUnbuiltDraft } from './canvas-blueprint'
 import './components/home/creation-recovery.css'
 
 const PixelEffectsPage = lazy(() => import('./components/effects/PixelEffectsPage'))
@@ -35,16 +37,22 @@ const ProjectView = lazy(() => import('./components/project/ProjectView'))
 const SettingsPage = lazy(() => import('./components/settings/SettingsPage'))
 const CanvasPage = lazy(() => import('./components/canvas/CanvasPage'))
 const GameComponentsPage = lazy(() => import('./components/project/GameComponentsPage'))
+const TemplatesPage = lazy(() => import('./components/templates/TemplatesPage'))
+const AssetsHubPage = lazy(() => import('./components/assets/AssetsHubPage'))
 
 const SIDEBAR_KEY = 'ruojing.sidebarCollapsed'
 const CREATION_SCOPE = API_BASE || window.location.origin
 // 特效页按需加载，面包屑只取分类名，不在首屏引入特效渲染代码。
 const EFFECT_FAMILY_LABEL: Record<EffectFamily | 'arena', string> = { pixel: '像素特效', '2d': '2D 特效', '3d': '3D 特效', own: '自制特效', arena: '特效训练场' }
 const ECOSYSTEM_SECTIONS = [
-  { kind: 'development', label: '生态开发', icon: Code2 },
-  { kind: 'experts', label: '专家中心', icon: Users },
-  { kind: 'skills', label: '技能中心', icon: Blocks },
-  { kind: 'extensions', label: '扩展中心', icon: Puzzle },
+  { id: 'market', label: '扩展市场', icon: Store, target: { kind: 'extensions' } },
+  { id: 'installed', label: '我的扩展', icon: Blocks, target: { kind: 'extensions', section: 'manage' } },
+  { id: 'experts', label: '专家团队', icon: Users, target: { kind: 'experts' } },
+  { id: 'development', label: '生态开发', icon: Code2, target: { kind: 'development' } },
+] as const
+const ASSET_SECTIONS = [
+  { kind: 'assets', label: '我的产物', icon: Package },
+  { kind: 'effects', label: '游戏特效', icon: WandSparkles },
 ] as const
 
 export default function App() {
@@ -69,7 +77,21 @@ export default function App() {
   const [templateDraft, setTemplateDraft] = useState<{ pid: string; text: string } | null>(null)
   const [error, setError] = useState('')
   const [toast, setToast] = useState('')
+  const [quickDrawer, setQuickDrawer] = useState(false)
   const toastTimer = useRef<number | undefined>(undefined)
+
+  useEffect(() => {
+    const onShortcut = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === '\\' || e.code === 'Backslash')) {
+        e.preventDefault()
+        setQuickDrawer(open => !open)
+      } else if (e.key === 'Escape' && quickDrawer) {
+        setQuickDrawer(false)
+      }
+    }
+    window.addEventListener('keydown', onShortcut)
+    return () => window.removeEventListener('keydown', onShortcut)
+  }, [quickDrawer])
 
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
@@ -124,11 +146,12 @@ export default function App() {
     setSettings(s)
   }, [])
 
+  const modelSetupRequired = !!(onboardingRequired || cloudModel?.enabled) && !!settings && llm?.configured === false
   const promptForModel = useCallback(() => {
-    if (!(onboardingRequired || cloudModel?.enabled) || !settings || llm?.configured !== false) return false
+    if (!modelSetupRequired) return false
     setShowModelSetup(true)
     return true
-  }, [onboardingRequired, cloudModel?.enabled, settings, llm])
+  }, [modelSetupRequired])
 
   const reloadMeta = useCallback(() => {
     api.roles().then(setRoles).catch(() => {})
@@ -262,7 +285,7 @@ export default function App() {
   const openSource = (pid: string, source: SourceLocation) => {
     setView({ kind: 'project', pid, tab: 'workspace', source })
   }
-  const openCanvas = useCallback((pid: string, replace = false) => setView({ kind: 'canvas', pid }, replace), [setView])
+  const openCanvas = useCallback((pid: string, replace = false, runId?: string) => setView({ kind: 'canvas', pid, runId }, replace), [setView])
 
   const openTask = (pid: string, runId?: string) => openProject(pid, runId ? 'team' : 'context', runId)
 
@@ -278,9 +301,12 @@ export default function App() {
     try {
       const result = await continueCreation(attempt, {
         save: rememberCreation,
-        createProject: (req, requestId) => api.createProject({ name: nameFromPrompt(req.prompt), engine: req.engine,
-          dimension: req.dimension, quality: req.quality, creation_stage: req.creation_stage,
-          validation_brief: req.validation_brief, description: req.prompt.slice(0, 4000), request_id: requestId }),
+        createProject: (req, requestId) => {
+          const idea = computerUseRequest(req.prompt)?.task ?? req.prompt
+          return api.createProject({ name: nameFromPrompt(idea), engine: req.engine,
+            dimension: req.dimension, quality: req.quality, creation_stage: req.creation_stage,
+            validation_brief: req.validation_brief, description: idea.slice(0, 4000), request_id: requestId })
+        },
         projectCreated: p => { setProjects(ps => [p, ...ps.filter(x => x.id !== p.id)]) },
         upload: async (pid, item, requestId) => (await uploadAttachments(pid, [item], undefined, requestId))[0],
         run: (pid, body, requestId) => api.createRun(pid, body, requestId),
@@ -290,7 +316,7 @@ export default function App() {
       pendingCreationsRef.current = next; setPendingCreations(next)
       if (localStorage.getItem(HOME_DRAFT_KEY)?.trim() === attempt.request.prompt.trim()) localStorage.removeItem(HOME_DRAFT_KEY)
       setProjects(ps => [result.project, ...ps.filter(p => p.id !== result.project.id)])
-      openProject(result.project.id, 'team', result.run.id)
+      openCanvas(result.project.id, false, result.run.id)
       notify('制作任务已启动，可在项目中查看进度。')
     } catch (e) {
       const latest = pendingCreationsRef.current.find(item => item.id === attempt.id) ?? attempt
@@ -313,21 +339,40 @@ export default function App() {
 
   const blender = providers.model3d.some((p) => p.id === 'parametric' && p.configured)
   const meta = useMemo<Meta>(
-    () => ({ roles, engines, providers, llm, cloudModel, setCloudModel, settings, changingModel, changeModel, blender, reloadMeta, promptForModel }),
-    [roles, engines, providers, llm, cloudModel, settings, changingModel, changeModel, blender, reloadMeta, promptForModel],
+    () => ({ roles, engines, providers, llm, cloudModel, setCloudModel, settings, changingModel, changeModel, blender, reloadMeta, modelSetupRequired, promptForModel }),
+    [roles, engines, providers, llm, cloudModel, settings, changingModel, changeModel, blender, reloadMeta, modelSetupRequired, promptForModel],
   )
 
   const openGameEffects = () => setView({ kind: 'effects' })
   const openEffectFamily = (category: EffectFamily | 'arena') => setView({ kind: 'effects', category })
   const openPixelEffects = () => openEffectFamily('pixel')
-  const ecosystemSection = ECOSYSTEM_SECTIONS.find(section => section.kind === view.kind)
-  const openEcosystem = () => setView({ kind: 'development' })
+  const openAssetsHub = () => setView({ kind: 'assets' })
+  const openTemplates = () => setView({ kind: 'templates' })
+  const assetSection = ASSET_SECTIONS.find(section => section.kind === view.kind)
+  const ecosystemSection = ECOSYSTEM_SECTIONS.find(section => section.id === ecosystemArea(view))
+  const openEcosystem = () => setView({ kind: 'extensions' })
 
   const crumbs = () => {
     if (view.kind === 'home') return null
+    if (view.kind === 'templates') {
+      return <>
+        <button onClick={() => setView({ kind: 'home' })}>创作首页</button>
+        <ChevronRight size={12} />
+        <span>模板库</span>
+      </>
+    }
+    if (view.kind === 'assets') {
+      return <>
+        <button onClick={() => setView({ kind: 'home' })}>创作首页</button>
+        <ChevronRight size={12} />
+        <span>我的产物与资产</span>
+      </>
+    }
     if (view.kind === 'effects') {
       return <>
         <button onClick={() => setView({ kind: 'home' })}>创作首页</button>
+        <ChevronRight size={12} />
+        <button onClick={openAssetsHub}>资产与产物</button>
         <ChevronRight size={12} />
         {view.category ? <>
           <button onClick={openGameEffects}>游戏特效</button>
@@ -363,7 +408,7 @@ export default function App() {
           <button onClick={openEcosystem}>生态与扩展</button>
           <ChevronRight size={12} />
           <span>{ecosystemSection.label}</span>
-        </> : <span>{view.kind === 'settings' ? '设置' : view.kind === 'updates' ? '应用更新' : view.kind === 'extensions' ? '扩展中心' : view.kind === 'community' ? '社区' : view.kind === 'canvas' ? '创作画布' : view.kind === 'components' ? '游戏组件' : '使用指南'}</span>}
+        </> : <span>{view.kind === 'settings' ? '设置' : view.kind === 'updates' ? '应用更新' : view.kind === 'community' ? '社区' : view.kind === 'canvas' ? '创作画布' : view.kind === 'components' ? '游戏组件' : '使用指南'}</span>}
       </>
     )
   }
@@ -377,10 +422,12 @@ export default function App() {
             view={view}
             onHome={() => setView({ kind: 'home' })}
             onProjects={() => setView({ kind: 'projects' })}
+            onTemplates={openTemplates}
+            onAssets={openAssetsHub}
             onSettings={() => setView({ kind: 'settings' })}
             onCommunity={() => setView({ kind: 'community' })}
             onCanvas={() => setView({ kind: 'canvas' })}
-            onEffects={openGameEffects}
+            assetsActive={!!assetSection}
             ecosystemActive={!!ecosystemSection}
             onEcosystem={openEcosystem}
           />
@@ -442,11 +489,20 @@ export default function App() {
               </section>)}
             </div>}
 
-            {ecosystemSection && (
-              <nav className="ecosystem-nav" aria-label="生态与扩展导航">
-                {ECOSYSTEM_SECTIONS.map(({ kind, label, icon: Icon }) => (
-                  <button key={kind} aria-current={ecosystemSection.kind === kind ? 'page' : undefined}
+            {assetSection && (
+              <nav className="ecosystem-nav" aria-label="资产与产物导航">
+                {ASSET_SECTIONS.map(({ kind, label, icon: Icon }) => (
+                  <button key={kind} aria-current={assetSection.kind === kind ? 'page' : undefined}
                     onClick={() => { if (view.kind !== kind) setView({ kind }) }}><Icon size={15} aria-hidden="true" />{label}</button>
+                ))}
+              </nav>
+            )}
+
+            {ecosystemSection && (
+              <nav className="ecosystem-nav is-ecosystem" aria-label="生态与扩展导航">
+                {ECOSYSTEM_SECTIONS.map(({ id, label, icon: Icon, target }) => (
+                  <button key={id} aria-current={ecosystemSection.id === id ? 'page' : undefined}
+                    onClick={() => { if (ecosystemSection.id !== id) setView(target) }}><Icon size={15} aria-hidden="true" />{label}</button>
                 ))}
               </nav>
             )}
@@ -459,14 +515,17 @@ export default function App() {
             ) : view.kind === 'updates' ? (
               <UpdatesPage />
             ) : view.kind === 'guide' ? (
-              <GuidePage onStart={() => setView({ kind: 'home' })} onSkills={() => setView({ kind: 'skills', section: 'mine' })}
+              <GuidePage onStart={() => setView({ kind: 'home' })} onSkills={() => setView(libraryView('skill'))}
                 onSettings={(tab) => setView({ kind: 'settings', tab })} />
             ) : view.kind === 'community' ? (
               <CommunityPage projects={projects} onOpenProject={openProject} initialProjectId={view.projectId} initialScope={view.scope} />
             ) : view.kind === 'canvas' ? (
               <Suspense fallback={<div className="page-loading muted">正在打开规则画布…</div>}>
                 <CanvasPage projects={projects} loaded={loaded} initialPid={selectedPid} routePid={view.pid} initialNode={view.nodeId}
+                  initialRunId={view.runId} subscribe={events.subscribe} onChatSelected={setSelectedChat}
                   onOpenProject={openProject} onOpenSource={openSource} onSelectProject={openCanvas}
+                  onOpenConversation={(pid, runId) => openCanvas(pid, false, runId)}
+                  onConfigure={tab => setView(tab === 'extensions' ? { kind: 'extensions', section: 'connections' } : { kind: 'settings', tab })}
                   onOpenComponents={pid => setView({ kind: 'components', pid })} onProjectCreated={p => {
                   setProjects(ps => [p, ...ps.filter(x => x.id !== p.id)])
                   openCanvas(p.id)
@@ -479,6 +538,26 @@ export default function App() {
                   onOpenCanvas={openCanvas}
                   onStartAgent={(pid, prompt) => { setTemplateDraft({ pid, text: prompt }); openProject(pid, 'team') }} />
               </Suspense>
+            ) : view.kind === 'templates' ? (
+              <Suspense fallback={<div className="page-loading muted">正在打开模板库…</div>}>
+                <TemplatesPage
+                  busy={creating || changingModel || !recoveryReady}
+                  onCreated={(p, prompt) => {
+                    setProjects((ps) => [p, ...ps.filter((x) => x.id !== p.id)])
+                    setTemplateDraft(prompt ? { pid: p.id, text: prompt } : null)
+                    openProject(p.id, prompt || p.engine !== 'web' ? 'team' : 'play')
+                  }}
+                />
+              </Suspense>
+            ) : view.kind === 'assets' ? (
+              <Suspense fallback={<div className="page-loading muted">正在打开我的产物与资产…</div>}>
+                <AssetsHubPage
+                  projects={projects}
+                  onOpenProjectAssets={pid => openProject(pid, 'assets')}
+                  onOpenEffects={openGameEffects}
+                  onCreate={() => setShowNew('create')}
+                />
+              </Suspense>
             ) : view.kind === 'effects' ? (
               <Suspense fallback={<div className="page-loading muted">正在打开游戏特效…</div>}>
                 {view.category === 'arena'
@@ -490,19 +569,25 @@ export default function App() {
             ) : view.kind === 'development' ? (
               <Suspense fallback={<div className="page-loading muted">正在打开生态开发…</div>}>
                 <DevelopmentPage key={view.resource ?? 'all'} initialKind={view.resource}
-                  onSettings={tab => setView(tab === 'extensions' ? { kind: 'extensions', section: 'mcp' } : { kind: 'settings', tab })}
+                  onSettings={tab => setView(tab === 'extensions' ? { kind: 'extensions', section: 'connections' } : { kind: 'settings', tab })}
                   onProjectsChanged={() => { void reloadProjects() }}
-                  onLibrary={kind => setView(kind === 'extensions' ? { kind } : { kind, section: 'mine' })}
+                  onLibrary={kind => setView(libraryView(kind))}
                   onOpenProject={(pid, runId) => { void reloadProjects().then(() => openProject(pid, 'team', runId)) }}/>
               </Suspense>
-            ) : view.kind === 'experts' || view.kind === 'skills' || view.kind === 'extensions' ? (
+            ) : view.kind === 'experts' || view.kind === 'extensions' ? (
               <CapabilityPage key={view.kind} view={view} onNavigate={setView}
+                onUseSkill={(prompt, skill, expert, engine) => {
+                  const draft = localStorage.getItem(HOME_DRAFT_KEY)?.trim()
+                  if (prompt) localStorage.setItem(HOME_DRAFT_KEY, draft ? `${draft}\n${prompt}` : prompt)
+                  setView({ kind: 'home', skill, expert, engine })
+                }}
                 onUseTeam={team => setView({ kind: 'home', team })} onEffects={openPixelEffects} onDevelop={resource => setView({ kind: 'development', resource })}/>
             ) : view.kind === 'project' && project ? (
               <Suspense fallback={<div className="page-loading muted">正在打开项目…</div>}>
                 <ProjectView
                   key={project.id}
                   project={project}
+                  compactActions={compact}
                   tab={view.tab}
                   events={events}
                   chatFocused={chatFocused}
@@ -510,7 +595,7 @@ export default function App() {
                   initialRunId={view.runId}
                   source={view.source}
                   onOpenSource={source => openSource(project.id, source)}
-                  onOpenCanvasNode={nodeId => setView({ kind: 'canvas', pid: project.id, nodeId })}
+                  onOpenCanvas={nodeId => setView({ kind: 'canvas', pid: project.id, nodeId })}
                   onOpenComponents={() => setView({ kind: 'components', pid: project.id })}
                   onChatSelected={setSelectedChat}
                   onOpenRun={rid => setView(current => current.kind === 'project' && (current.tab !== 'team' || current.runId !== rid)
@@ -519,7 +604,7 @@ export default function App() {
                   onInitialDraftConsumed={() => setTemplateDraft(null)}
                   onTab={(tab) => setView({ kind: 'project', pid: project.id, tab })}
                   onPublishToCommunity={(projectId, scope) => setView({ kind: 'community', projectId, scope })}
-                  onConfigure={tab => setView(tab === 'extensions' ? { kind: 'extensions', section: 'mcp' } : { kind: 'settings', tab })}
+                  onConfigure={tab => setView(tab === 'extensions' ? { kind: 'extensions', section: 'connections' } : { kind: 'settings', tab })}
                   onForked={child => {
                     setProjects(items => [child, ...items.filter(p => p.id !== child.id)])
                     openProject(child.id, 'history')
@@ -542,7 +627,8 @@ export default function App() {
                 projects={projects}
                 loaded={loaded}
                 loadError={loadError}
-                onOpen={(pid) => openProject(pid, 'team')}
+                onOpen={openProject}
+                onCanvas={openCanvas}
                 onNew={() => setShowNew('create')}
                 onImport={() => setShowNew('open')}
                 onRestored={p => {
@@ -557,14 +643,18 @@ export default function App() {
             ) : (
               <HomePage
                 initialTeam={view.kind === 'home' ? view.team : undefined}
+                initialSkill={view.kind === 'home' ? view.skill : undefined}
+                initialExpert={view.kind === 'home' ? view.expert : undefined}
+                initialEngine={view.kind === 'home' ? view.engine : undefined}
                 projects={projects}
                 busy={creating || changingModel || !recoveryReady}
                 onStart={startCreation}
                 onOpenProject={(pid) => openProject(pid, 'team')}
                 onProjects={() => setView({ kind: 'projects' })}
+                onTemplates={openTemplates}
                 onNewProject={() => setShowNew('create')}
-                onSettings={tab => setView(tab === 'extensions' ? { kind: 'extensions', section: 'mcp' } : { kind: 'settings', tab })}
-                onCapability={(kind, section) => setView(kind === 'extensions' ? { kind } : { kind, section })}
+                onSettings={tab => setView(tab === 'extensions' ? { kind: 'extensions', section: 'connections' } : { kind: 'settings', tab })}
+                onSkills={() => setView(libraryView('skill'))}
                 onExampleCreated={(p, prompt) => {
                   setProjects((ps) => [p, ...ps.filter((x) => x.id !== p.id)])
                   setTemplateDraft(prompt ? { pid: p.id, text: prompt } : null)
@@ -595,7 +685,7 @@ export default function App() {
             onComplete={() => { setOnboardingRequired(false); setShowModelSetup(false) }} />
         </Suspense>}
 
-        <FloatingPet subscribe={events.subscribe} hidden={chatFocused || view.kind === 'home' || view.kind === 'guide' || view.kind === 'canvas' || (view.kind === 'project' && view.tab === 'play')}
+        <FloatingPet subscribe={events.subscribe} hidden={chatFocused || ['home', 'guide', 'projects', 'canvas', 'templates', 'assets', 'settings'].includes(view.kind) || (view.kind === 'project' && view.tab === 'play')}
           project={project} selectedChat={selectedChat}
           onOpenRun={(pid, rid) => openProject(pid, 'team', rid)}
           // 正看着专家团页时切到新任务；在别的页面不打断，进展由星灵播报
@@ -606,6 +696,35 @@ export default function App() {
             localStorage.setItem(HOME_DRAFT_KEY, draft?.trim() ? `${draft}\n${text}` : text)
             setView({ kind: 'home' })
           }} />
+
+        {quickDrawer && (
+          <div className="quick-drawer-backdrop" onClick={() => setQuickDrawer(false)}>
+            <aside className="quick-drawer" role="dialog" aria-modal="true" aria-label="快速切换项目与会话" onClick={e => e.stopPropagation()}>
+              <header>
+                <strong>快速切换项目</strong>
+                <small>Ctrl + \</small>
+                <button className="icon-button tiny" aria-label="关闭抽屉" onClick={() => setQuickDrawer(false)}><X size={14} /></button>
+              </header>
+              <div className="quick-drawer-list">
+                {[...projects].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map(p => (
+                  <button key={p.id} type="button" className={'quick-drawer-item' + (project?.id === p.id ? ' active' : '')}
+                    onClick={() => { setQuickDrawer(false); if (view.kind === 'canvas') setView({ kind: 'canvas', pid: p.id }); else openProject(p.id, 'team') }}>
+                    <span>
+                      <strong>{p.name}</strong>
+                      <small>{p.engine.toUpperCase()} · {p.dimension.toUpperCase()}</small>
+                    </span>
+                    {isUnbuiltDraft(p) && <em className="draft-badge">未建成</em>}
+                  </button>
+                ))}
+                {!projects.length && <p className="muted small">暂无项目，去首页创建第一个游戏吧。</p>}
+              </div>
+              <footer>
+                <button type="button" className="secondary small" onClick={() => { setQuickDrawer(false); setView({ kind: 'home' }) }}>回到首页</button>
+                <button type="button" className="secondary small" onClick={() => { setQuickDrawer(false); setShowNew('create') }}>新建项目</button>
+              </footer>
+            </aside>
+          </div>
+        )}
 
         {toast && (
           <div className="toast" role="status">

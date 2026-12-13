@@ -14,12 +14,13 @@ export type MediaNodeSnapshot = {
   error: string
   provenance?: GenerationInputState
   images: Asset[]
+  audioChoices: Asset[]
   inputAssets: Asset[]
   imageInputs: number
   textInputs: number
   workflowId?: string
 }
-export const emptyMediaNode: MediaNodeSnapshot = { busy: false, error: '', images: emptyAssets, inputAssets: emptyAssets, imageInputs: 0, textInputs: 0 }
+export const emptyMediaNode: MediaNodeSnapshot = { busy: false, error: '', images: emptyAssets, audioChoices: emptyAssets, inputAssets: emptyAssets, imageInputs: 0, textInputs: 0 }
 export type MediaSnapshot = {
   doc: CanvasDoc
   assets: Asset[]
@@ -37,16 +38,16 @@ export function sameMediaDocument(a: CanvasDoc, b: CanvasDoc): boolean {
     && a.nodes.every((node, index) => {
       const other = b.nodes[index]
       return node.id === other.id && node.type === other.type && node.name === other.name
-        && (!(isGenerationNode(node) || node.type === 'effect') || node.data === other.data)
+        && node.data === other.data
     })
-    && a.edges.every((edge, index) => edge.from === b.edges[index].from && edge.to === b.edges[index].to)
+    && a.edges.every((edge, index) => edge.from === b.edges[index].from && edge.to === b.edges[index].to && edge.kind === b.edges[index].kind)
 }
 
 const sameItems = <T,>(a: T[], b: T[]) => a.length === b.length && a.every((item, index) => item === b[index])
 function sameNode(a: MediaNodeSnapshot, b: MediaNodeSnapshot): boolean {
   return a.job === b.job && a.asset === b.asset && a.busy === b.busy && a.error === b.error && a.provenance === b.provenance
     && a.imageInputs === b.imageInputs && a.textInputs === b.textInputs && a.workflowId === b.workflowId
-    && sameItems(a.images, b.images) && sameItems(a.inputAssets, b.inputAssets)
+    && sameItems(a.images, b.images) && sameItems(a.audioChoices, b.audioChoices) && sameItems(a.inputAssets, b.inputAssets)
 }
 
 /** Stable external store: polling notifies only subscribers whose data changed. */
@@ -56,6 +57,7 @@ export class CanvasMediaStore {
   private byAsset = new Map<string, Asset>()
   private incoming: Map<string, CanvasNode[]>
   private images: Asset[] = emptyAssets
+  private audio: Asset[] = emptyAssets
   private operations = new Set<string>()
   private reserved = new Map<string, string>()
   private loadErrors = { assets: '', generations: '' }
@@ -99,7 +101,8 @@ export class CanvasMediaStore {
     return {
       job: this.state.jobs[id], asset: this.byAsset.get(node.data.asset_id ?? ''),
       busy: this.state.busy.has(id), error: this.state.errors[id] ?? '', provenance,
-      images: node.type === 'video' || (node.type === 'model3d' && node.data.mode === 'image') ? this.images : emptyAssets,
+      images: node.type === 'image' || node.type === 'video' || (node.type === 'model3d' && node.data.mode === 'image') ? this.images : emptyAssets,
+      audioChoices: node.type === 'audio' ? this.audio : emptyAssets,
       inputAssets: provenance?.input?.images.flatMap(id => { const asset = this.byAsset.get(id); return asset ? [asset] : [] }) ?? emptyAssets,
       imageInputs: sources.filter(node => node.type === 'image').length,
       textInputs: sources.filter(node => node.type === 'text').length,
@@ -118,6 +121,7 @@ export class CanvasMediaStore {
       this.byAsset = new Map(patch.assets.map(asset => [asset.id, asset]))
       const images = patch.assets.filter(asset => asset.kind === 'image')
       if (!sameItems(this.images, images)) this.images = images
+      this.audio = patch.assets.filter(asset => asset.kind === 'audio')
     }
     if (patch.doc || patch.assets) {
       const states = generationInputStates(this.state.doc, this.state.assets, this.incoming)

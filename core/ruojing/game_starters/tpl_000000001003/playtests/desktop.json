@@ -42,7 +42,8 @@
       "action": "key",
       "label": "跟随第三段气流",
       "key": "ArrowRight",
-      "duration_ms": 75
+      "duration_ms": 75,
+      "expect": {"area": "feedback", "source": "event", "path": "updraft_caught", "value": 1}
     },
     {
       "action": "key",

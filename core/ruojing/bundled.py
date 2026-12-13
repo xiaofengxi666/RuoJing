@@ -68,13 +68,17 @@ def is_pinoc(config: dict) -> bool:
 def node_mcp_command(config: dict, env: dict[str, str]) -> tuple[str, list[str]] | None:
     """Resolve the pinned stdio packages without npm or a download on installed desktops."""
     args = config["args"]
+    node_name = "node.exe" if os.name == "nt" else "node"
+    if config["command"] == "node" and config.get("catalog_connection"):
+        for candidate in (ROOT / "node" / node_name, ROOT / "desktop/.stage/node" / node_name):
+            if candidate.is_file():
+                return str(candidate), args
     if config["command"] != "npx" or len(args) < 4 or args[:3] != NPM_ARGS:
         return None
     package = args[3]
     entrypoint = NODE_MCP_ENTRIES.get(package)
     if not entrypoint or (package == PINOC_PACKAGE and not is_pinoc(config)):
         return None
-    node_name = "node.exe" if os.name == "nt" else "node"
     for directory in (ROOT / "node", ROOT / "desktop/.stage/node", ROOT / "desktop"):
         entry = directory / entrypoint
         if entry.is_file():

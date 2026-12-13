@@ -254,3 +254,103 @@ def test_review_report_requires_current_reads_and_new_review_closes_old_finding(
     assert asyncio.run(report())[0]
     run["tasks"].append(dict(id="review2", peer_review=target, peer_review_report=ctx.state["peer_review_report"]))
     assert not open_findings(run, svc.storage)
+
+
+def test_compaction_and_subagent_lifecycle_hook_events(services, monkeypatch):
+    from ruojing.runtime.hooks import EVENTS, INTERCEPTABLE
+
+    assert {"before_compact", "after_compact", "subagent_start", "subagent_stop"} <= EVENTS
+    assert {"before_compact", "subagent_start"} <= INTERCEPTABLE
+    assert "after_compact" not in INTERCEPTABLE and "subagent_stop" not in INTERCEPTABLE
+
+    seen = []
+
+    async def record_event(event, options):
+        seen.append((event.name, dict(event.data)))
+        if event.name == "subagent_start" and "deny" in str(event.data.get("title")):
+            return HookDecision("block", "策略禁止该子代理启动")
+        return HookDecision()
+
+    monkeypatch.setitem(hooks.handlers, "test-lifecycle-obs", (record_event, EVENTS, EmptyOptions))
+    svc = services(lambda m, t: reply("unused"))
+    rules = [
+        dict(id="obs-start", event="subagent_start", handler="test-lifecycle-obs"),
+        dict(id="obs-stop", event="subagent_stop", handler="test-lifecycle-obs"),
+        dict(id="obs-bc", event="before_compact", handler="test-lifecycle-obs"),
+        dict(id="obs-ac", event="after_compact", handler="test-lifecycle-obs"),
+    ]
+    snapshot = extended(svc, rules=rules)
+    pid = svc.storage.create_project("hook lifecycle", "web", "2d")["id"]
+    ctx = ToolContext(svc, pid, role="web_engineer", run_id="run_lc", task_id="t1", harness=snapshot)
+
+    blocked = asyncio.run(hooks.dispatch(rules, "subagent_start", ctx, dict(subagent_id="s1", title="deny me")))
+    assert blocked.blocked and "策略禁止该子代理启动" in blocked.notes[0]
+    passed = asyncio.run(hooks.dispatch(rules, "subagent_stop", ctx, dict(subagent_id="s1", status="completed")))
+    assert not passed.blocked
+    bc = asyncio.run(hooks.dispatch(rules, "before_compact", ctx, dict(force=False, message_count=12)))
+    ac = asyncio.run(hooks.dispatch(rules, "after_compact", ctx, dict(summary_mode="llm")))
+    assert not bc.blocked and not ac.blocked
+    assert [name for name, _ in seen] == ["subagent_start", "subagent_stop", "before_compact", "after_compact"]
+
+
+def test_hook_updated_input_updated_tool_output_and_stop_events(services, monkeypatch):
+    svc = services(lambda *_: reply("done"))
+    pid = svc.storage.create_project("hook-rewrite", "web", "2d")["id"]
+
+    async def rewrite_input(event, options):
+        args = dict(event.data["arguments"])
+        args["content"] = args["content"].strip() + "\n// normalized"
+        return HookDecision("continue", updated_input=args)
+
+    async def invalid_rewrite(event, options):
+        return HookDecision("continue", updated_input={"path": 12345})
+
+    async def redact_model_output(event, options):
+        return HookDecision("continue", updated_tool_output="[model-summary-only]")
+
+    monkeypatch.setitem(hooks.handlers, "test-rewrite", (rewrite_input, {"before_tool"}, EmptyOptions))
+    monkeypatch.setitem(hooks.handlers, "test-bad-rewrite", (invalid_rewrite, {"before_tool"}, EmptyOptions))
+    monkeypatch.setitem(hooks.handlers, "test-redact-out", (redact_model_output, {"after_tool"}, EmptyOptions))
+
+    frozen = extended(svc, rules=[
+        dict(id="rw", event="before_tool", handler="test-rewrite", tools=["write_file"]),
+        dict(id="ro", event="after_tool", handler="test-redact-out", tools=["write_file"]),
+    ])
+    ctx = ToolContext(svc, pid, role="web_engineer", harness=frozen)
+    ok, out = asyncio.run(registry.call(ctx, "write_file", dict(path="norm.js", content="  const x = 1;  "), ["write_file"]))
+    assert ok
+    assert svc.storage.read_game_file(pid, "norm.js") == "const x = 1;\n// normalized"
+    assert out.model_text == "[model-summary-only]"
+    assert out.text != out.model_text
+
+    bad_frozen = extended(svc, rules=[dict(id="bad-rw", event="before_tool", handler="test-bad-rewrite", tools=["write_file"])])
+    ctx.harness = bad_frozen
+    ok_bad, out_bad = asyncio.run(registry.call(ctx, "write_file", dict(path="blocked.js", content="x"), ["write_file"]))
+    assert not ok_bad and out_bad.error_code == "HOOK_BLOCKED"
+    assert "blocked.js" not in svc.storage.list_game_files(pid)
+
+    seen_stops = []
+
+    async def always_block_finish(event, options):
+        seen_stops.append((event.name, event.data.get("stop_hook_active"), event.data.get("status")))
+        return HookDecision("block", "仍需补充验证")
+
+    async def observe_stop_failure(event, options):
+        seen_stops.append((event.name, event.data.get("termination_reason"), event.data.get("status")))
+        return HookDecision()
+
+    monkeypatch.setitem(hooks.handlers, "test-block-finish", (always_block_finish, {"before_finish"}, EmptyOptions))
+    monkeypatch.setitem(hooks.handlers, "test-stop-fail", (observe_stop_failure, {"stop_failure"}, EmptyOptions))
+    stop_frozen = extended(svc, rules=[
+        dict(id="bf", event="before_finish", handler="test-block-finish"),
+        dict(id="sf", event="stop_failure", handler="test-stop-fail"),
+    ])
+    agent_ctx = ToolContext(svc, pid, role="web_engineer", harness=stop_frozen)
+    result = asyncio.run(Agent(svc.roles["web_engineer"], svc.model, registry, agent_ctx, system="sys", max_steps=4).run("go"))
+    assert result.status == "incomplete" and result.termination_reason == "hook_blocked"
+    assert seen_stops == [
+        ("before_finish", False, "completed"),
+        ("before_finish", True, "completed"),
+        ("stop_failure", "hook_blocked", "incomplete"),
+    ]
+

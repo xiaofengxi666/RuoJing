@@ -41,8 +41,8 @@ def test_settings_mask_secrets(tmp_path, monkeypatch):
         http.put("/api/settings", json={"llm": {"api_key": "***", "model": "deepseek-chat"}})
         assert http.app.state.services.settings.get("llm.api_key") == "sk-secret"
         providers = http.get("/api/providers").json()
-        assert {p["id"] for p in providers["image"]} == {"dashscope", "openai", "comfyui", "kling"}
-        assert {p["id"] for p in providers["video"]} == {"openai", "kling"}
+        assert {p["id"] for p in providers["image"]} == {"dashscope", "openai", "comfyui", "kling", "qwen_maas"}
+        assert {p["id"] for p in providers["video"]} == {"openai", "kling", "vidu", "pixverse"}
         assert providers["model3d"][0]["id"] == "parametric"
 
 

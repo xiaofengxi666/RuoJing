@@ -43,12 +43,15 @@ from .examples_api import router as examples_router
 from .example_tuning import router as example_tuning_router
 from .game_tuning import router as game_tuning_router
 from .templates_api import router as templates_router
+from .godot_slots import router as godot_slots_router
+from .godot_feedback import router as godot_feedback_router
 from .community_api import public_router as community_public_router, router as community_router
 from .community_commerce_api import public_router as community_shop_router, router as community_sales_router
 from .player_api import router as player_router
 from .canvas_api import require_canvas_revision, router as canvas_router
 from .effects_api import router as effects_router
 from .canvas_generation import CanvasGenerationJobs, router as canvas_generation_router
+from .canvas_playtest import router as canvas_playtest_router
 from .canvas_workflows import CanvasWorkflows, router as canvas_workflow_router
 from .character_workflow import router as character_workflow_router
 from .blockout_api import router as blockout_router
@@ -63,6 +66,7 @@ from .iteration_api import router as iteration_router
 from .runtime_api import router as runtime_router
 from .conversation_api import router as conversation_router
 from .verification_api import router as verification_router
+from . import wechat_review
 from .project_transfer import recover_project_imports, router as project_transfer_router
 from .submissions import AttachmentIn, PlanDecisionIn, ResumeIn, Submission as RunIn
 from .always_on import AlwaysOn
@@ -70,6 +74,7 @@ from .providers import image as image_providers
 from .providers import model3d as model3d_providers
 from .providers import game_audio, tts, video
 from .runtime.team import Team
+from .steering_memory import SteeringMemoryScope
 from .runtime.rollout import RecoveryRequired, RunLease
 from .quality import Quality
 from .iteration import CreationStage
@@ -118,15 +123,7 @@ async def core_services(app: FastAPI):
         await app.state.canvas_generations.close()
         services.market_login.close()
         await app.state.always_on.close()
-        await services.library.sources.close()
-        await services.skilldev.shutdown()
-        await services.development.shutdown()
-        await app.state.team.shutdown()
-        await services.scene_observer.close()
-        if close := getattr(services.model, "aclose", None):
-            await close()
-        await asyncio.to_thread(services.preview.close)
-        await asyncio.to_thread(services.blender_gui.backend.close)
+        await services.close_runtime(app.state.team)
 
 
 app = FastAPI(title="若境 Core", version=__version__, lifespan=lifespan)
@@ -155,6 +152,8 @@ app.include_router(examples_router)
 app.include_router(example_tuning_router)
 app.include_router(game_tuning_router)
 app.include_router(templates_router)
+app.include_router(godot_slots_router)
+app.include_router(godot_feedback_router)
 app.include_router(community_router)
 app.include_router(community_sales_router)
 app.include_router(player_router)
@@ -165,6 +164,7 @@ app.include_router(page_layout_router)
 app.include_router(canvas_router)
 app.include_router(effects_router)
 app.include_router(canvas_generation_router)
+app.include_router(canvas_playtest_router)
 app.include_router(canvas_workflow_router)
 app.include_router(character_workflow_router)
 app.include_router(avatar_animations_router)
@@ -471,6 +471,35 @@ async def delete_project(request: Request, pid: str):
     svc.storage.delete_project(pid)
     team.forget_project(pid)
     return {"ok": True}
+
+
+@app.get("/api/assets")
+async def all_assets(
+    request: Request,
+    kind: Literal["image", "model", "video", "audio", "file"] | None = None,
+    project_id: str | None = None,
+):
+    store = services(request).storage
+    items = []
+    for project in store.list_projects():
+        pid = project["id"]
+        if project_id and pid != project_id:
+            continue
+        try:
+            project_assets = store.list_assets(pid)
+        except (KeyError, OSError, ValueError):
+            continue
+        for asset in project_assets:
+            if kind is not None and asset.get("kind") != kind:
+                continue
+            items.append({
+                **asset,
+                "project_id": pid,
+                "project_name": project.get("name", pid),
+                "project_engine": project.get("engine"),
+            })
+    items.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
+    return items
 
 
 @app.get("/api/projects/{pid}/assets")
@@ -802,6 +831,26 @@ class BuildIn(BaseModel):
     target: str | None = None
 
 
+@app.get("/api/projects/{pid}/wechat-preview", response_model=wechat_review.WechatPreview | None)
+def wechat_preview(request: Request, pid: str):
+    if _project(request, pid)["engine"] != "wechat":
+        raise HTTPException(400, "真机预览仅适用于微信工程")
+    return wechat_review.current_preview(services(request).storage, pid)
+
+
+@app.post("/api/projects/{pid}/wechat-preview/review", response_model=wechat_review.WechatPreview)
+def review_wechat_preview(request: Request, pid: str, body: wechat_review.DeviceReview):
+    if _project(request, pid)["engine"] != "wechat":
+        raise HTTPException(400, "真机验收仅适用于微信工程")
+    try:
+        svc = services(request)
+        result = wechat_review.submit_review(svc.storage, pid, body)
+        svc.bus.publish("wechat.preview.updated", pid, {})
+        return result
+    except FileConflictError as error:
+        raise HTTPException(409, str(error)) from None
+
+
 @app.post("/api/projects/{pid}/build")
 async def build(request: Request, pid: str, body: BuildIn):
     _project(request, pid)
@@ -846,6 +895,12 @@ async def console(request: Request, pid: str, body: ConsoleIn):
 async def start_run(request: Request, pid: str, body: RunIn):
     _project(request, pid)
     def before_start():
+        if body.expected_game_revision:
+            from .iteration import ensure_idle
+            store = services(request).storage
+            ensure_idle(store, pid)
+            if store.game_revision(pid) != body.expected_game_revision:
+                raise LibraryConflict("试玩版本已更新，请重新加载游戏后再标注。")
         if "expected_canvas_revision" in body.model_fields_set:
             require_canvas_revision(request, pid, body.expected_canvas_revision)
     try:
@@ -915,6 +970,7 @@ async def get_run(request: Request, rid: str):
     page = await asyncio.to_thread(svc.storage.run_event_page, run, svc.bus.history(rid))
     run.update(events=page["items"], next_before_seq=page["next_before_seq"])
     run.pop("canvas_plan", None)
+    run["live_permissions"] = svc.live_permissions.cards(rid)
     run["mcp_apps"] = list_apps(services(request).storage, run)
     run["plan_proposal"] = request.app.state.team.proposal_view(run)
     if revision := await asyncio.to_thread(request.app.state.team.execution_plan_revision, run):
@@ -954,6 +1010,7 @@ class SteeringIn(BaseModel):
     request_id: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")
     visual_decision: VisualDecision | None = None
     target_task_id: str | None = Field(None, min_length=1, max_length=100)
+    memory_scope: SteeringMemoryScope = "auto"
 
     @model_validator(mode="after")
     def require_content(self):
@@ -965,6 +1022,7 @@ class SteeringIn(BaseModel):
 class SteeringUpdateIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     text: str = Field(min_length=1, max_length=4000)
+    memory_scope: SteeringMemoryScope | None = None
 
 
 @app.post("/api/runs/{rid}/steering")
@@ -972,7 +1030,8 @@ async def steer_run(request: Request, rid: str, body: SteeringIn):
     try:
         return request.app.state.team.steer(rid, body.text, body.request_id,
             visual_decision=body.visual_decision.model_dump() if body.visual_decision else None,
-            target_task_id=body.target_task_id, attachment_refs=[ref.model_dump() for ref in body.attachment_refs])
+            target_task_id=body.target_task_id, attachment_refs=[ref.model_dump() for ref in body.attachment_refs],
+            memory_scope=body.memory_scope)
     except KeyError:
         raise HTTPException(404, "运行不存在") from None
     except ValueError as error:
@@ -984,7 +1043,7 @@ async def steer_run(request: Request, rid: str, body: SteeringIn):
 @app.patch("/api/runs/{rid}/steering/{sid}")
 async def update_steering(request: Request, rid: str, sid: str, body: SteeringUpdateIn):
     try:
-        return request.app.state.team.update_steering(rid, sid, body.text)
+        return request.app.state.team.update_steering(rid, sid, body.text, memory_scope=body.memory_scope)
     except KeyError:
         raise HTTPException(404, "运行或补充要求不存在") from None
     except ValueError as error:
@@ -1025,6 +1084,18 @@ async def resume_run(request: Request, rid: str, body: ResumeIn):
         raise HTTPException(404, "运行不存在") from None
     except (RecoveryRequired, FileConflictError) as error:
         raise HTTPException(409, str(error)) from None
+
+
+class LivePermissionDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    option: str = Field(min_length=1, max_length=200)
+
+
+@app.post("/api/runs/{rid}/permissions/{identity}")
+async def decide_live_permission(request: Request, rid: str, identity: str, body: LivePermissionDecision):
+    if not services(request).live_permissions.resolve(rid, identity, body.option):
+        raise HTTPException(409, "审批请求已结束或选项无效，请刷新运行详情。")
+    return {"ok": True}
 
 
 @app.get("/api/runs/{rid}/permissions")

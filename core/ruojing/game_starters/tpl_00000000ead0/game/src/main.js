@@ -354,11 +354,16 @@ function placeCamera(blend, subject = player.position) {
   camera.lookAt(focus);
   camera.updateMatrixWorld();
 }
+function insideAutoAimFrame(lantern) {
+  const projected = probe.copy(lantern.top).project(camera);
+  return Math.abs(projected.x) <= 0.9 && Math.abs(projected.y) <= 0.9 && Math.abs(projected.z) <= 1;
+}
 function updateAim(target) {
   if (!target) {
     aimedProp = null;
     const nearby = game.mode === 'story' ? null : lanterns.find(lantern => !lantern.lit && Math.hypot(lantern.x - player.position.x, lantern.z - player.position.z) < 8
-      && (lantern.x - player.position.x) * forward.x + (lantern.z - player.position.z) * forward.z > 3);
+      && (lantern.x - player.position.x) * forward.x + (lantern.z - player.position.z) * forward.z > 3
+      && insideAutoAimFrame(lantern));
     if (nearby) aim.point.set(nearby.x, 0, nearby.z);
     else aim.point.copy(player.position).addScaledVector(forward, 8.5);
   } else if (!target.touch || target !== lastTouchTarget) {
@@ -785,6 +790,16 @@ window.__ruojingInspect = () => ({
   meadow: meadow ? meadow.stats() : { burning: 0, scorched: 0 }, particles: fx?.particles ?? 0, quality: game.quality,
   sound: settings.sound, music: settings.music,
 });
+
+window.__ruojingFraming = id => {
+  const mesh = id === 'reticle' ? reticle : id === 'camp_crystal' ? lanterns?.[0]?.crystal : null;
+  if (game.phase !== 'playing' || !mesh?.visible || !mesh.material.visible) return null;
+  for (let parent = mesh.parent; parent; parent = parent.parent) if (!parent.visible) return null;
+  const positions = mesh.geometry.attributes.position;
+  const vertex = new THREE.Vector3();
+  return Array.from({ length: positions.count }, (_, index) =>
+    vertex.fromBufferAttribute(positions, index).applyMatrix4(mesh.matrixWorld).project(camera).toArray());
+};
 
 boot().catch(error => {
   console.error(error);

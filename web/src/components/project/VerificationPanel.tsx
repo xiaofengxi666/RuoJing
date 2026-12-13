@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CheckCircle2, ChevronDown, ClipboardCheck, Hammer, RefreshCw } from 'lucide-react'
 import { api, errMsg } from '../../api'
+import { areas, changeMethod, methods, ruleError } from '../../acceptance'
 import { useEvents, type Subscribe } from '../../events'
 import type { AcceptanceContract, DeliveryStatus, Project } from '../../types'
 import AcceptanceDetails from '../team/AcceptanceDetails'
+import AcceptanceRuleFields from './AcceptanceRuleFields'
 import Modal from '../shared/Modal'
 import './verification.css'
 
 const labels = { unverified: '尚未验证', checking: '验证中', passed: '所选范围验证通过', failed: '验证未通过', incomplete: '验证未完成', stale: '验证已失效' }
-const areas = { start: '开始', controls: '操作响应', progress: '目标进展', ending: '结算', restart: '重开', layout: '布局', feedback: '交互反馈' }
 const scopes = { presentation: '网页展示 / 原型', increment: '已有项目修改', game: '完整游戏', asset: '资产展示' }
-const methods = { engine_validate: '工程校验', engine_run: '实际运行', simulate: '规则仿真', playtest: '实际试玩', source_review: '源码审查', human_review: '人工评审', visual_review: '参考图视觉验收' }
 
 function initialContract(project: Project, delivery: DeliveryStatus): AcceptanceContract {
   if (delivery.acceptance) {
@@ -67,7 +67,7 @@ export default function VerificationPanel({ project, subscribe, signal, active, 
     finally { setBusy(false) }
   }
   const verify = async () => {
-    if (!contract || !delivery || busy || active) return
+    if (!contract || !delivery || busy || active || !valid) return
     const body = { expected_revision: delivery.current_revision, acceptance: contract, max_run_tokens: budget }
     const fingerprint = JSON.stringify(body)
     if (attempt.current?.fingerprint !== fingerprint) attempt.current = { fingerprint, id: crypto.randomUUID(), sourceRunId: delivery.run_id ?? undefined }
@@ -81,7 +81,7 @@ export default function VerificationPanel({ project, subscribe, signal, active, 
   }
   const valid = !!contract && contract.goal.trim().length >= 2 && budget >= 1 && Number.isInteger(budget)
     && !!contract.web_coverage?.devices.length && !!contract.web_coverage?.areas.length
-    && contract.criteria.some(c => c.required) && contract.criteria.every(c => c.description.trim().length >= 2 && c.procedure.trim().length >= 2)
+    && contract.criteria.some(c => c.required) && contract.criteria.every(c => c.description.trim().length >= 2 && c.procedure.trim().length >= 2 && !ruleError(c))
   const title = project.engine === 'dsl' ? '网页交付验证' : '交付验证'
   return <section className={'verification-panel' + (compact ? ' verification-compact' : '')} aria-label="当前版本交付验证">
     <div className="verification-heading">
@@ -121,9 +121,11 @@ export default function VerificationPanel({ project, subscribe, signal, active, 
           <p className="muted">原型或局部修改请选择实际适用的流程；需要验证具体行为时添加“实际试玩”项并写清操作与预期。</p>
           {contract.criteria.map((criterion, index) => <div className="verification-criterion" key={criterion.id}>
             <label>检查项 {index + 1}<input required minLength={2} maxLength={600} value={criterion.description} onChange={e => setContract({ ...contract, criteria: contract.criteria.map((c, i) => i === index ? { ...c, description: e.target.value } : c) })}/></label>
-            <label>验证方法<select value={criterion.method} onChange={e => setContract({ ...contract, criteria: contract.criteria.map((c, i) => i === index ? { ...c, method: e.target.value as typeof c.method } : c), visual_targets: contract.visual_targets?.filter(t => t.criterion_id !== criterion.id) })}>{Object.entries(methods)
+            <label>验证方法<select value={criterion.method} onChange={e => setContract({ ...contract, criteria: contract.criteria.map((c, i) => i === index ? changeMethod(c, e.target.value as typeof c.method) : c), visual_targets: contract.visual_targets?.filter(t => t.criterion_id !== criterion.id) })}>{Object.entries(methods)
               .filter(([value]) => (value !== 'visual_review' || criterion.method === 'visual_review') && (value !== 'simulate' || project.engine === 'web'))
               .map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>
+            <AcceptanceRuleFields criterion={criterion} update={change => setContract({ ...contract,
+              criteria: contract.criteria.map((item, position) => position === index ? { ...item, ...change } : item) })}/>
             <label>操作步骤与可观察的预期<textarea required minLength={2} maxLength={1000} value={criterion.procedure} onChange={e => setContract({ ...contract, criteria: contract.criteria.map((c, i) => i === index ? { ...c, procedure: e.target.value } : c) })}/></label>
             <div className="verification-options"><label><input type="checkbox" checked={criterion.required} onChange={e => setContract({ ...contract, criteria: contract.criteria.map((c, i) => i === index ? { ...c, required: e.target.checked } : c) })}/>必需通过</label><label><input type="checkbox" checked={criterion.regression} onChange={e => setContract({ ...contract, criteria: contract.criteria.map((c, i) => i === index ? { ...c, regression: e.target.checked } : c) })}/>保留已有行为</label>
               <button type="button" disabled={contract.criteria.length <= 1} onClick={() => setContract({ ...contract, criteria: contract.criteria.filter((_, i) => i !== index), visual_targets: contract.visual_targets?.filter(t => t.criterion_id !== criterion.id) })}>移除</button></div>

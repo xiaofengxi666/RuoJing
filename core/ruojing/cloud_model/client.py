@@ -16,6 +16,7 @@ from ..credentials import SecretFilter
 from ..model_policy import model_context_window
 from ..storage import _atomic_write
 from . import Login, ModelOffer, RechargeOrder, RunCharges, Wallet, valid_reference
+from .catalog import canonical_model_id
 
 
 class CloudStatus(BaseModel):
@@ -36,6 +37,7 @@ class Session(BaseModel):
     offer: ModelOffer
     offers: list[ModelOffer] = Field(default_factory=list)
     active: bool = True
+    media_enabled: bool = False
 
     @property
     def authenticated(self):
@@ -110,6 +112,12 @@ class CloudConnection:
                                   "max_output": item.max_output_tokens, "tools": True, "vision": item.vision}
                                  for item in sorted(offers, key=lambda item: -len(item.model))]}
 
+    def media_config(self, custom):
+        session = self.session
+        enabled = session and session.authenticated and session.media_enabled
+        return {**custom, "base_url": f"{self.url}/v1/media" if self.url else "",
+                "api_key": session.token if enabled else "", "account": session.username if enabled else ""}
+
     async def _request(self, method, path, *, token="", body=None, params=None):
         if not self.url:
             raise HTTPException(404, "当前版本尚未启用若境云模型")
@@ -145,7 +153,8 @@ class CloudConnection:
                 wallet = Wallet.model_validate(data["wallet"])
                 session = Session(gateway=self.url, token=data["token"], username=wallet.username,
                                   expires=time.time() + min(30 * 86400, int(data["expires_in"])),
-                                  offer=ModelOffer.model_validate(wallet.model_dump()), offers=wallet.offers)
+                                  offer=ModelOffer.model_validate(wallet.model_dump()), offers=wallet.offers,
+                                  media_enabled=wallet.media_enabled)
                 if not session.authenticated:
                     raise ValueError
             except (httpx.HTTPError, ValueError, TypeError, KeyError):
@@ -170,13 +179,13 @@ class CloudConnection:
     def _sync_offers(self, wallet: Wallet, model: str | None = None) -> ModelOffer:
         default = ModelOffer.model_validate(wallet.model_dump())
         offers = wallet.offers or [default]
-        selected = model if model is not None else self.session.offer.model
-        offer = next((item for item in offers if item.model == selected), None)
+        selected = canonical_model_id(model if model is not None else self.session.offer.model)
+        offer = next((item for item in offers if canonical_model_id(item.model) == selected), None)
         if offer is None and model is not None:
             raise HTTPException(404, "该云模型未开放，请刷新列表后选择")
         offer = offer or default
-        if (offer, offers) != (self.session.offer, self.session.offers):
-            self._save(self.session.model_copy(update={"offer": offer, "offers": offers}))
+        if (offer, offers, wallet.media_enabled) != (self.session.offer, self.session.offers, self.session.media_enabled):
+            self._save(self.session.model_copy(update={"offer": offer, "offers": offers, "media_enabled": wallet.media_enabled}))
         return offer
 
     async def wallet(self) -> Wallet:

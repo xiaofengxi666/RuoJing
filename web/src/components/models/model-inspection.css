@@ -5,6 +5,20 @@
 .model-viewer-animation input[type=range] { flex:1; width:100px; min-width:60px; max-width:180px; margin:0; padding:0; height:20px; accent-color:#b98cdb; }
 .model-viewer-animation > span { font-size:10px; white-space:nowrap; min-width:30px; }
 .model-viewer-animation select[aria-label="动画播放速度"] { max-width:68px; }
+.model-viewer-animation .model-check-toggle { font-size:11px; white-space:nowrap; color:#e4c5ff; background:#433053; border-radius:5px; padding:5px 8px; }
+.model-viewer-playback .model-viewer-animation .model-check-toggle[aria-expanded=true] { color:#25192e; background:#d5afea; }
+.model-motion-check { position:absolute; bottom:calc(100% + 7px); left:50%; transform:translateX(-50%); box-sizing:border-box; width:min(100%, 390px); max-height:190px; overflow:auto; display:grid; gap:5px; padding:10px 12px; border:1px solid #574166; border-radius:9px; background:#211b2af5; color:#d7c7e6; font-size:11px; line-height:1.45; }
+.model-motion-check > strong { color:#f3e8ff; }
+.model-motion-check small { font-size:10px; color:#b9abc8; }
+.model-viewer-animation .model-motion-check button { display:flex; gap:9px; align-items:baseline; text-align:left; font-size:11px; white-space:normal; overflow-wrap:anywhere; color:#eadcf5; background:#37293f; padding:6px 8px; border-radius:5px; }
+.model-motion-check button strong { color:#f4cf92; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.model-viewer-animation .model-motion-check button:is(:hover,:focus-visible) { background:#513b63; }
+.model-viewer-animation:has(.model-check-toggle) > span { min-width:43px; font-variant-numeric:tabular-nums; }
+@media(max-width:480px) {
+  .model-viewer-animation:has(.model-check-toggle) { gap:4px; }
+  .model-viewer-playback .model-viewer-animation:has(.model-check-toggle) select[aria-label="模型动画"] { max-width:88px; }
+  .model-viewer-animation:has(.model-check-toggle) select[aria-label="动画播放速度"] { max-width:55px; }
+}
 .model-reference-error { position:absolute; top:12px; left:12px; right:12px; color:#f2aaa6; font-size:11px; padding:8px; background:#321c2de8; }
 .model-viewer-playback { position:absolute; bottom:44px; left:12px; right:12px; display:flex; flex-direction:column; align-items:center; gap:7px; pointer-events:none; }
 .model-viewer-avatar > .model-viewer-playback { top:10px; bottom:auto; }

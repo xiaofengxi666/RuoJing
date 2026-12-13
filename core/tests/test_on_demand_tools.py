@@ -66,6 +66,16 @@ def test_controlled_tool_discovery_pair(services, needs_image):
     print("controlled-estimate", json.dumps(rows))
 
 
+def test_web_engineer_can_read_sprite_example_from_guide(services):
+    svc = services(lambda *_: pytest.fail("Local reference lookup should not invoke a model"))
+    project = svc.storage.create_project("图集接入", "web", "2d")
+    guide = svc.engine_for(project).guide("2d")
+    assert 'lookup_api(query="drawSprite")' in guide and "function drawSprite" not in guide
+    ctx = ToolContext(svc, project["id"])
+    ok, result = asyncio.run(registry.call(ctx, "lookup_api", {"query": "drawSprite"}, svc.roles["web_engineer"].tools))
+    assert ok and "function drawSprite" in result.text and "ctx.drawImage" in result.text
+
+
 def test_tool_discovery_recovers_after_receipt_and_enforces_scopes(services):
     changed = []
     svc = services(lambda m, t: reply())
@@ -128,3 +138,20 @@ def test_unloaded_guesses_cannot_execute_and_legacy_settings_stay_full(services)
     assert "找不到匹配项" in outputs[0] and "host_run_command" not in outputs[0]
     assert "不能使用工具 import_asset" in outputs[1]
     assert not ctx.state.get("loaded_tools")
+
+
+def test_tool_search_index_supports_multi_token_ranking_and_exact_match():
+    from ruojing.tools.discovery import search_tool_catalog
+
+    catalog = {
+        "blender_rt_export": "导出 Blender 实时场景模型为 GLB",
+        "blender_rt_start": "启动 Blender 实时建模会话",
+        "engine_export": "导出工程为目标平台安装包",
+        "import_asset": "从资产库导入图片或音频到工程",
+        "prepare_sprite": "裁切并规整精灵图序列",
+    }
+    assert search_tool_catalog(catalog, "import_asset") == ["import_asset"]
+    assert search_tool_catalog(catalog, "blender export") == ["blender_rt_export"]
+    assert search_tool_catalog(catalog, "导出 GLB") == ["blender_rt_export"]
+    assert search_tool_catalog(catalog, "export")[0] in {"blender_rt_export", "engine_export"}
+    assert search_tool_catalog(catalog, "nonexistent xyz") == []

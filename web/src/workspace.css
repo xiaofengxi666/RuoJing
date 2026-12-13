@@ -9,7 +9,7 @@
 .rail-item:hover:not(:disabled) { background: var(--bg-hover); }
 .rail-item.active { color: var(--brand-ink); background: var(--brand-soft); }
 .rail-item span { text-align: center; }
-.rail-item[aria-label="生态与扩展"] span { max-width: 4em; }
+.rail-item[aria-label="生态与扩展"] span { white-space: nowrap; letter-spacing: -.04em; }
 .app-shell > .sidebar { width: auto; min-width: 0; padding: 24px 14px 0; gap: 5px; }
 .sidebar-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; padding: 0 6px; }
 .workspace-name { display: flex; flex-direction: column; gap: 3px; font-size: 18px; font-weight: 650; }

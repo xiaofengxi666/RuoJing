@@ -89,3 +89,31 @@ func load_sheet(json_path: String) -> Dictionary:
 可用 `expect.node` 指定相对主场景的节点路径；步骤也支持可选 `hold_frames`（按住帧数）、`wait_frames`（等待帧数）、`click: {"x": ..., "y": ...}` 与 `capture`（在有渲染视口时保存 PNG 截帧）。执行 `engine_validate` 后检查各步断言和运行时错误；未配置步骤的工程只检查主场景启动。如需浏览器交互与视觉评审，先用 `engine_export(target="web")` 导出 `build/web/index.html`（导出失败时会自动清理陈旧产物），再对其调用 `play_game` 与 `review_playtest`。
 
 写完后调用 `engine_validate`（headless 导入 + 运行），根据报错修改直到通过；不确定的 API 用 `lookup_api`（例如 `CharacterBody2D`、`Tween.tween_property`）查询本地 Godot 文档。
+
+3D 工程可在同一份试玩文件里声明模型槽位。下面的移动步骤核对 GLB 来源、场景中的可见网格，以及按住方向键时的骨骼姿态变化。
+
+```json
+{
+  "model_slots": {
+    "scout": {"label": "巡岛员", "node": "Player/Avatar", "target": "assets/scout.glb"}
+  },
+  "steps": [
+    {"key": "Up", "hold_frames": 25, "model_slot": "scout", "clip": "Walking_A", "expect_forward_motion": true,
+     "expect": {"property": "collected", "equals": 1}, "capture": "拾取第一枚透镜"}
+  ]
+}
+```
+
+槽位路径相对当前场景，目标为工程 `assets/` 下的 GLB。动作名按引擎导入后的名称填写。试玩器在按键和等待帧内采样，至少两帧同时观测到播放时间与绑定骨骼的局部姿态发生变化。静态道具省略 `clip`。画布的「模型换装与复验」使用相同声明和路线。
+
+工程只需声明试玩路线，就可以在画布「模型换装与复验」里勾选实机帧和连续录制。Godot 在视口绘制完成后按模拟时间每秒最多采样 10 帧，最长 20 秒。报告可按时间拖动，并显示与输入步骤关联的未变化、跳变和闪烁观测。减少动态和暂停的验收见《潮汐信标》的 `mechanic_contract.json` 与随模板提供的试玩路线。
+
+本机可用 FFmpeg 和 ffprobe 时，报告还提供静音 H.264 MP4 下载。可在引擎设置中指定两者的路径，也可以通过环境变量 `RUOJING_FFMPEG`、`RUOJING_FFPROBE` 或系统 `PATH` 提供。逐帧回放和时序检查可单独使用。
+
+在角色应当向前行走的步骤设 `expect_forward_motion: true`。每个有水平位移的采样帧都会将模型实例的世界正面与位移方向比较，允许偏差 45°。报告保留正面轴、移动帧数和最小点积。横移、倒退和原地转身步骤可省略此项。
+
+内置 KayKit 骑士和法师按原件 SHA-256 登记为 glTF `+Z`。项目模型可用 `review_model(check_orientation=true)` 核验，保留相机位于正负 X/Z 的视图、可见依据和模型哈希。人工核验或需要将结论随工程分发时，在对应槽位的 `forward_axes` 对象里，以完整的小写 SHA-256 为键、以 `+X`、`-X`、`+Z` 或 `-Z` 为值。模型换版后需核对新字节。
+
+## 护盾反馈
+
+要接入特效页的护盾预设，复用《潮汐信标》的 `game/feedback/`，参考模板 `main.tscn` 的 Player 子树。玩家提供无参数信号 `shield_hit` 和 `wave_blocked`，以及 `Chest` 和 `ShieldHand` 两个 Marker3D。将 `shield_player.gd` 挂在玩家的一个子节点上，`sheet` 和 `atlas` 分别绑定 `res://feedback/shield.json` 与 `res://feedback/shield.png`，在试玩路线顶层声明 `"shield_feedback": "feedback/shield.json"`。从玩家的受击处理发出相应信号。接收器会读取图集原点、帧率、挂点与音色，跟随玩家移动，使用当前视口的 Camera3D 叠加短暂震动。

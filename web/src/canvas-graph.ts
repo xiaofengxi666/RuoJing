@@ -1,5 +1,5 @@
 import { edgePath, inputAnchor, nodeSummary, outputAnchor } from './canvas.ts'
-import { resolveReference, ruleReferences } from './canvas-rules.ts'
+import { resolveReference, ruleReferences, runtimeReferences } from './canvas-rules.ts'
 import type { CanvasDoc, CanvasEdge, CanvasNode } from './types.ts'
 
 export type GraphView = 'all' | 'influence' | 'dependency' | 'story'
@@ -20,7 +20,7 @@ export function storyEdges(nodes: CanvasNode[]): StoryEdge[] {
 
 /** Reference links affect design impact, never task scheduling or saved edges. */
 export function referenceEdges(nodes: CanvasNode[]): CanvasEdge[] {
-  return nodes.flatMap(n => n.type === 'rule' && n.data.structure && n.data.enabled ? [...new Set(ruleReferences(n.data.structure).map(r => r.node_id))].map(from => ({ id: `ref:${from}:${n.id}`, from, to:n.id, kind:'influence' as const })) : [])
+  return nodes.flatMap(n => n.type === 'rule' && !n.data.enabled ? [] : [...new Set(runtimeReferences(n))].map(from => ({ id: `ref:${from}:${n.id}`, from, to:n.id, kind:'influence' as const })))
 }
 
 /** Directional traversal, including cycles, visits each node once per direction. */

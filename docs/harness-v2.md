@@ -2,6 +2,14 @@
 
 Harness v2 把工具操作说明、已注册的生命周期规则和专家互评策略纳入每次运行的冻结配置。入口仍是 [Harness CLI/API](harness.md)，无需更换 Agent 执行器。默认配置启用工具指南，Hook 列表为空，互评关闭；可在单独变体中逐项开启并评测。
 
+## 代码边界与嵌入
+
+`ruojing.harness` 放不依赖项目存储、游戏引擎或传输层的纯策略，目前包括记忆权重、影子对照和任务计量。它与读取版本化配置的 `ruojing.runtime.harness` 不同。`tests/test_harness_boundary.py` 检查纯策略仅依赖标准库和层内模块，并禁止原生运行时反向导入应用入口、HTTP 路由或 SDK。工程、试玩、存储与编排仍保留现有模块；这一步不引入跨进程服务或新安装包。
+
+引擎指南的 `## 2D（Canvas 2D）` 与 `## 3D（three.js）` 两个渲染实现小节按需加载：Web 工程师只接收当前项目维度对应的小节，体验官不接收这两节。两者都保留通用规则和试玩观测协议。运行时组装和离线预算校验使用同一个过滤函数。自定义指南的验收要求应放在独立的通用或观测小节。
+
+要从 Python 调用原生任务而不启动 HTTP 服务，见[嵌入式 SDK](embedded-sdk.md)。
+
 ## 配置与兼容
 
 在仓库根目录执行：
@@ -132,4 +140,4 @@ python -m ruojing.harness_check tool-restore ../storage/harnesses/reviewed read_
 
 对应离线测试为 `core/tests/test_harness_extensions.py`，覆盖版本管理、旧快照、Hook 顺序与错误处理、完成纠正、复核依赖和证据时效；`core/scripts/verify_peer_review.mjs` 使用明确标注的隔离合成记录验证真实浏览器界面，不调用模型，也不计入真实生成成功率。
 
-本轮实际回归、界面和打包资源验证，以及保留缺陷说明的 24 次原始实验与 4 次知识准备修正补测，见 [验收记录](evidence/harness-v2-validation.md)。结果尚不支持普遍提质降本的结论。
+24 次原始实验和 4 次知识准备修正补测的结果尚不支持普遍提质降本的结论。

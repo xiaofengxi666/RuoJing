@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "parameters": [
+    {"id":"warning","name":"险情预警余量","value":1,"min":1,"max":3,"step":1},
+    {"id":"bar_height","name":"每级堤高","value":6,"min":4,"max":7,"step":1},
+    {"id":"rise_ms","name":"筑堤反馈时长","value":180,"min":60,"max":300,"step":20},
+    {"id":"flash_ms","name":"受损提示时长","value":260,"min":100,"max":500,"step":20}
+  ]
+}

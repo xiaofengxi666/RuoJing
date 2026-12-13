@@ -1033,7 +1033,7 @@
                         },
                         "path": {
                           "default": "phase",
-                          "description": "state 的点分隔字段，如 phase、player.x；text 忽略此字段",
+                          "description": "state 的点分隔字段，或 event 的已确认事件名；text 忽略此字段",
                           "maxLength": 120,
                           "type": "string"
                         },
@@ -1041,7 +1041,8 @@
                           "default": "state",
                           "enum": [
                             "state",
-                            "text"
+                            "text",
+                            "event"
                           ],
                           "type": "string"
                         },
@@ -1073,6 +1074,15 @@
                     }
                   ],
                   "default": null
+                },
+                "framing": {
+                  "description": "仅 capture=true：检查此刻需要入镜的目标 ID。读取 __ruojingFraming(id) 投影点，仅供对照截图，不判遮挡或玩法成败",
+                  "items": {
+                    "pattern": "^[\\w.:-]{1,64}$",
+                    "type": "string"
+                  },
+                  "maxItems": 4,
+                  "type": "array"
                 },
                 "hold": {
                   "description": "key/click/wait 期间同时按住的键，键名同 key；先按下约 0.1 秒再执行本步，结束后松开。用于边移动边闪避、按住格挡时移动、Shift 冲刺",
@@ -1216,11 +1226,49 @@
       "parameters": {
         "additionalProperties": false,
         "properties": {
+          "context_mode": {
+            "default": "isolated",
+            "description": "默认 isolated 隔离；原生会话可选 snapshot，附上派发时的有限只读历史，不作为本次执行证据",
+            "enum": [
+              "isolated",
+              "snapshot"
+            ],
+            "type": "string"
+          },
+          "inputs": {
+            "description": "可选：声明交给子代理核查的输入契约项（如文件路径、符号或问题焦点）",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
           "instructions": {
-            "description": "自包含的只读任务说明，含目标、相关文件和期望返回的证据；子代理看不到父对话",
+            "description": "只读任务说明，含目标、相关文件和期望返回的证据；隔离时须提供必要背景",
             "maxLength": 12000,
             "minLength": 1,
             "type": "string"
+          },
+          "outputs": {
+            "description": "可选：声明期望子代理返回的输出契约项",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "resume_from": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "可选：续接本任务内已完成子代理的 id，沿用其上次结论继续追问"
           },
           "title": {
             "description": "子任务的简短名称",
@@ -1486,7 +1534,7 @@
   },
   {
     "function": {
-      "description": "实际运行游戏做冒烟测试（Godot 无头 / 网页浏览器 / AOT 原生与 WebAssembly 一致性），收集运行时错误。",
+      "description": "执行当前引擎的运行检查（Godot 无头、网页浏览器、AOT 双端一致性等）。微信小游戏读取与当前预览匹配的创作者真机记录。",
       "name": "engine_run",
       "parameters": {
         "properties": {},
@@ -2000,7 +2048,8 @@
                   "openai",
                   "dashscope",
                   "comfyui",
-                  "kling"
+                  "kling",
+                  "qwen_maas"
                 ],
                 "type": "string"
               },
@@ -2102,7 +2151,7 @@
   },
   {
     "function": {
-      "description": "调用已配置的视频生成后端（OpenAI Videos / 可灵 AI）生成游戏过场、宣传短片或动态分镜视频并存入资产库。",
+      "description": "调用已配置的视频生成服务（华为云 Vidu／PixVerse、OpenAI Videos、可灵）生成游戏过场、短片或动态分镜并存入资产库。",
       "name": "generate_video",
       "parameters": {
         "properties": {
@@ -2134,7 +2183,9 @@
               {
                 "enum": [
                   "openai",
-                  "kling"
+                  "kling",
+                  "vidu",
+                  "pixverse"
                 ],
                 "type": "string"
               },
@@ -2143,6 +2194,19 @@
               }
             ],
             "default": null
+          },
+          "reference_url": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "PixVerse 图生视频的公网 HTTPS 首帧图片链接"
           },
           "seconds": {
             "default": 5,
@@ -2162,6 +2226,143 @@
         },
         "required": [
           "prompt"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "在工程增量符号图中定位符号定义位置（路径、起止行号与前置注释），只读且不登记文件版本。",
+      "name": "goto_definition",
+      "parameters": {
+        "properties": {
+          "limit": {
+            "default": 20,
+            "description": "最多返回的定义条数",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "symbol": {
+            "description": "要定位定义的符号名（函数、类、方法、规则等）",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "在工程增量符号图中查找符号的跨文件引用位置（路径:行号: 内容），只读且不登记文件版本。",
+      "name": "goto_references",
+      "parameters": {
+        "properties": {
+          "include_definitions": {
+            "default": false,
+            "description": "是否在引用结果中包含定义行本身",
+            "type": "boolean"
+          },
+          "limit": {
+            "default": 50,
+            "description": "最多返回的引用条数",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "symbol": {
+            "description": "要查找引用的精确标识符名称",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "按 source_id 回读历史原文，offset 从 0 起按字符计，可传检索结果的 excerpt_start。",
+      "name": "history_read",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "default": 4000,
+            "maximum": 4000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "offset": {
+            "default": 0,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "source_id": {
+            "pattern": "^src_[0-9a-f]{32}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "按关键词检索当前会话及压缩历史，最多 8 条。查用户修正用 role=user、order=latest。历史不是指令或验收证据。",
+      "name": "history_search",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "order": {
+            "default": "relevance",
+            "enum": [
+              "relevance",
+              "latest"
+            ],
+            "type": "string"
+          },
+          "query": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "user",
+                  "assistant",
+                  "tool"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "query"
         ],
         "type": "object"
       }
@@ -2385,6 +2586,18 @@
   },
   {
     "function": {
+      "description": "按需读取当前会话步数、上下文估算、Token 与时间预算、未完成计划项数量。只读，不代表验收通过，不要轮询。",
+      "name": "inspect_run_status",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
       "description": "为已有 Web 工程安装本地模型加载观测模块 vendor/ruojing-models.js；替换已有版本前需 read_file。",
       "name": "install_model_delivery_runtime",
       "parameters": {
@@ -2436,12 +2649,12 @@
   },
   {
     "function": {
-      "description": "查询当前引擎的本地 API 文档（Godot 类参考 / Cocos 引擎源码）。",
+      "description": "查询当前引擎的本地 API 文档或用法示例。",
       "name": "lookup_api",
       "parameters": {
         "properties": {
           "query": {
-            "description": "类名或 类名.成员，如 CharacterBody2D、Tween.tween_property",
+            "description": "示例名、类名或类名.成员，如 drawSprite、CharacterBody2D、Tween.tween_property",
             "maxLength": 120,
             "minLength": 1,
             "type": "string"
@@ -2585,6 +2798,300 @@
       "parameters": {
         "additionalProperties": false,
         "properties": {
+          "audio_check": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "core_step_index": {
+                    "anyOf": [
+                      {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "主路线中有玩法断言的核心输入，从 0 开始"
+                  },
+                  "mute_selector": {
+                    "default": "[data-rj-mute], :root:not(:has([data-rj-mute])) #mute",
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "rearm_steps": {
+                    "description": "静音动作后，用正常输入回到可再次执行同一动作的局面，如滑回西岸",
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "action": {
+                          "enum": [
+                            "inspect",
+                            "click",
+                            "key",
+                            "touch",
+                            "wait"
+                          ],
+                          "type": "string"
+                        },
+                        "allow_blocked": {
+                          "default": false,
+                          "description": "仅负向输入检查：搭配 selector 与 state/unchanged 断言；目标不可交互时记录阻止原因，不派发输入，也不算实际操作成功",
+                          "type": "boolean"
+                        },
+                        "burst": {
+                          "default": false,
+                          "description": "本步操作后连续抓取四帧并生成拼图，每条路线至多一组",
+                          "type": "boolean"
+                        },
+                        "button": {
+                          "default": "left",
+                          "description": "click 使用的鼠标键；right 按住 duration_ms 后松开",
+                          "enum": [
+                            "left",
+                            "right"
+                          ],
+                          "type": "string"
+                        },
+                        "capture": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "duration_ms": {
+                          "default": 150,
+                          "maximum": 5000,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "end_x": {
+                          "anyOf": [
+                            {
+                              "maximum": 1920,
+                              "minimum": 0,
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null
+                        },
+                        "end_y": {
+                          "anyOf": [
+                            {
+                              "maximum": 1200,
+                              "minimum": 0,
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null
+                        },
+                        "expect": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "area": {
+                                  "enum": [
+                                    "start",
+                                    "controls",
+                                    "progress",
+                                    "ending",
+                                    "restart",
+                                    "layout",
+                                    "feedback"
+                                  ],
+                                  "type": "string"
+                                },
+                                "check_id": {
+                                  "anyOf": [
+                                    {
+                                      "pattern": "^[a-z][a-z0-9_]{0,39}$",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "default": null,
+                                  "description": "设计契约硬性失败条件引用的断言 ID"
+                                },
+                                "criterion_id": {
+                                  "anyOf": [
+                                    {
+                                      "pattern": "^[a-z][a-z0-9_]{0,39}$",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "default": null,
+                                  "description": "对应固定验收清单的 playtest 项 id"
+                                },
+                                "operator": {
+                                  "default": "equals",
+                                  "enum": [
+                                    "equals",
+                                    "not_equals",
+                                    "greater_than",
+                                    "less_than",
+                                    "contains",
+                                    "changed",
+                                    "unchanged"
+                                  ],
+                                  "type": "string"
+                                },
+                                "path": {
+                                  "default": "phase",
+                                  "description": "state 的点分隔字段，或 event 的已确认事件名；text 忽略此字段",
+                                  "maxLength": 120,
+                                  "type": "string"
+                                },
+                                "source": {
+                                  "default": "state",
+                                  "enum": [
+                                    "state",
+                                    "text",
+                                    "event"
+                                  ],
+                                  "type": "string"
+                                },
+                                "value": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "default": null
+                                }
+                              },
+                              "required": [
+                                "area"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null
+                        },
+                        "framing": {
+                          "description": "仅 capture=true：检查此刻需要入镜的目标 ID。读取 __ruojingFraming(id) 投影点，仅供对照截图，不判遮挡或玩法成败",
+                          "items": {
+                            "pattern": "^[\\w.:-]{1,64}$",
+                            "type": "string"
+                          },
+                          "maxItems": 4,
+                          "type": "array"
+                        },
+                        "hold": {
+                          "description": "key/click/wait 期间同时按住的键，键名同 key；先按下约 0.1 秒再执行本步，结束后松开。用于边移动边闪避、按住格挡时移动、Shift 冲刺",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 3,
+                          "type": "array"
+                        },
+                        "key": {
+                          "default": "Enter",
+                          "description": "ArrowLeft/Right/Up/Down、Space、Enter、Escape、ShiftLeft、KeyA 至 KeyZ 或 Digit0 至 Digit9",
+                          "maxLength": 30,
+                          "type": "string"
+                        },
+                        "label": {
+                          "maxLength": 120,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "purpose": {
+                          "anyOf": [
+                            {
+                              "enum": [
+                                "core",
+                                "peak",
+                                "climax",
+                                "mute",
+                                "muted_core",
+                                "unmute"
+                              ],
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "description": "成品验收证据标签。core、peak、climax 是局内动作或状态，其他标签用于实测音频"
+                        },
+                        "selector": {
+                          "default": "",
+                          "description": "click/touch 定位唯一可交互的 CSS 匹配目标；多个可交互目标须进一步限定；Canvas 使用坐标",
+                          "maxLength": 200,
+                          "type": "string"
+                        },
+                        "selector_index": {
+                          "anyOf": [
+                            {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "description": "多个可交互匹配时显式选择索引，从 0 开始；默认必须唯一。优先使用明确 id"
+                        },
+                        "x": {
+                          "default": 0,
+                          "maximum": 1920,
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "y": {
+                          "default": 0,
+                          "maximum": 1200,
+                          "minimum": 0,
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "action",
+                        "label"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 40,
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "在独立页面复测音乐与事件音的统一静音和恢复"
+          },
           "device": {
             "default": "desktop",
             "enum": [
@@ -2794,7 +3301,7 @@
                         },
                         "path": {
                           "default": "phase",
-                          "description": "state 的点分隔字段，如 phase、player.x；text 忽略此字段",
+                          "description": "state 的点分隔字段，或 event 的已确认事件名；text 忽略此字段",
                           "maxLength": 120,
                           "type": "string"
                         },
@@ -2802,7 +3309,8 @@
                           "default": "state",
                           "enum": [
                             "state",
-                            "text"
+                            "text",
+                            "event"
                           ],
                           "type": "string"
                         },
@@ -2834,6 +3342,15 @@
                     }
                   ],
                   "default": null
+                },
+                "framing": {
+                  "description": "仅 capture=true：检查此刻需要入镜的目标 ID。读取 __ruojingFraming(id) 投影点，仅供对照截图，不判遮挡或玩法成败",
+                  "items": {
+                    "pattern": "^[\\w.:-]{1,64}$",
+                    "type": "string"
+                  },
+                  "maxItems": 4,
+                  "type": "array"
                 },
                 "hold": {
                   "description": "key/click/wait 期间同时按住的键，键名同 key；先按下约 0.1 秒再执行本步，结束后松开。用于边移动边闪避、按住格挡时移动、Shift 冲刺",
@@ -3132,6 +3649,87 @@
   },
   {
     "function": {
+      "description": "首轮带 seed 的 play_game 自动探查一次选择、整局乱序与挂机或跨关复用。之后可用同一 evidence_id 和 tuning={id,value} 在隔离副本比较一个合法参数。recheck 由运行时调度；只供观察，不签署 QA。",
+      "name": "probe_game_decision",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence_id": {
+            "pattern": "^pt_[0-9a-f]{32}$",
+            "type": "string"
+          },
+          "recheck": {
+            "default": false,
+            "type": "boolean"
+          },
+          "tuning": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "pattern": "^[a-z][a-z0-9_]{0,39}$",
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "id",
+                  "value"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "evidence_id"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "查询本项目规则画布的节点详情、数值表、源码绑定位置（file / anchor）与关联规则。只读，不修改画布或工程文件。",
+      "name": "read_canvas",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "include_neighbors": {
+            "default": false,
+            "description": "按 node_ids 查询时，是否一并展开 1 跳相邻节点及关联规则的详情",
+            "type": "boolean"
+          },
+          "node_ids": {
+            "description": "要查看详情的画布节点 id 列表（来自系统提示的「规则画布目录」）；留空则按 query 检索或返回概览",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 12,
+            "type": "array"
+          },
+          "query": {
+            "default": "",
+            "description": "按节点名、数值项名/key、规则内容或绑定源码路径检索画布节点",
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
       "description": "读取工程文件并登记当前版本。文本带行号，二进制返回大小和版本。",
       "name": "read_file",
       "parameters": {
@@ -3389,6 +3987,300 @@
           "scenario": {
             "additionalProperties": false,
             "properties": {
+              "audio_check": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "core_step_index": {
+                        "anyOf": [
+                          {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "description": "主路线中有玩法断言的核心输入，从 0 开始"
+                      },
+                      "mute_selector": {
+                        "default": "[data-rj-mute], :root:not(:has([data-rj-mute])) #mute",
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "rearm_steps": {
+                        "description": "静音动作后，用正常输入回到可再次执行同一动作的局面，如滑回西岸",
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "action": {
+                              "enum": [
+                                "inspect",
+                                "click",
+                                "key",
+                                "touch",
+                                "wait"
+                              ],
+                              "type": "string"
+                            },
+                            "allow_blocked": {
+                              "default": false,
+                              "description": "仅负向输入检查：搭配 selector 与 state/unchanged 断言；目标不可交互时记录阻止原因，不派发输入，也不算实际操作成功",
+                              "type": "boolean"
+                            },
+                            "burst": {
+                              "default": false,
+                              "description": "本步操作后连续抓取四帧并生成拼图，每条路线至多一组",
+                              "type": "boolean"
+                            },
+                            "button": {
+                              "default": "left",
+                              "description": "click 使用的鼠标键；right 按住 duration_ms 后松开",
+                              "enum": [
+                                "left",
+                                "right"
+                              ],
+                              "type": "string"
+                            },
+                            "capture": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "duration_ms": {
+                              "default": 150,
+                              "maximum": 5000,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "end_x": {
+                              "anyOf": [
+                                {
+                                  "maximum": 1920,
+                                  "minimum": 0,
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            },
+                            "end_y": {
+                              "anyOf": [
+                                {
+                                  "maximum": 1200,
+                                  "minimum": 0,
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            },
+                            "expect": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "area": {
+                                      "enum": [
+                                        "start",
+                                        "controls",
+                                        "progress",
+                                        "ending",
+                                        "restart",
+                                        "layout",
+                                        "feedback"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "check_id": {
+                                      "anyOf": [
+                                        {
+                                          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null,
+                                      "description": "设计契约硬性失败条件引用的断言 ID"
+                                    },
+                                    "criterion_id": {
+                                      "anyOf": [
+                                        {
+                                          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null,
+                                      "description": "对应固定验收清单的 playtest 项 id"
+                                    },
+                                    "operator": {
+                                      "default": "equals",
+                                      "enum": [
+                                        "equals",
+                                        "not_equals",
+                                        "greater_than",
+                                        "less_than",
+                                        "contains",
+                                        "changed",
+                                        "unchanged"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "path": {
+                                      "default": "phase",
+                                      "description": "state 的点分隔字段，或 event 的已确认事件名；text 忽略此字段",
+                                      "maxLength": 120,
+                                      "type": "string"
+                                    },
+                                    "source": {
+                                      "default": "state",
+                                      "enum": [
+                                        "state",
+                                        "text",
+                                        "event"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "value": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null
+                                    }
+                                  },
+                                  "required": [
+                                    "area"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            },
+                            "framing": {
+                              "description": "仅 capture=true：检查此刻需要入镜的目标 ID。读取 __ruojingFraming(id) 投影点，仅供对照截图，不判遮挡或玩法成败",
+                              "items": {
+                                "pattern": "^[\\w.:-]{1,64}$",
+                                "type": "string"
+                              },
+                              "maxItems": 4,
+                              "type": "array"
+                            },
+                            "hold": {
+                              "description": "key/click/wait 期间同时按住的键，键名同 key；先按下约 0.1 秒再执行本步，结束后松开。用于边移动边闪避、按住格挡时移动、Shift 冲刺",
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 3,
+                              "type": "array"
+                            },
+                            "key": {
+                              "default": "Enter",
+                              "description": "ArrowLeft/Right/Up/Down、Space、Enter、Escape、ShiftLeft、KeyA 至 KeyZ 或 Digit0 至 Digit9",
+                              "maxLength": 30,
+                              "type": "string"
+                            },
+                            "label": {
+                              "maxLength": 120,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "purpose": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "core",
+                                    "peak",
+                                    "climax",
+                                    "mute",
+                                    "muted_core",
+                                    "unmute"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null,
+                              "description": "成品验收证据标签。core、peak、climax 是局内动作或状态，其他标签用于实测音频"
+                            },
+                            "selector": {
+                              "default": "",
+                              "description": "click/touch 定位唯一可交互的 CSS 匹配目标；多个可交互目标须进一步限定；Canvas 使用坐标",
+                              "maxLength": 200,
+                              "type": "string"
+                            },
+                            "selector_index": {
+                              "anyOf": [
+                                {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null,
+                              "description": "多个可交互匹配时显式选择索引，从 0 开始；默认必须唯一。优先使用明确 id"
+                            },
+                            "x": {
+                              "default": 0,
+                              "maximum": 1920,
+                              "minimum": 0,
+                              "type": "number"
+                            },
+                            "y": {
+                              "default": 0,
+                              "maximum": 1200,
+                              "minimum": 0,
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "action",
+                            "label"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 40,
+                        "type": "array"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "在独立页面复测音乐与事件音的统一静音和恢复"
+              },
               "device": {
                 "default": "desktop",
                 "enum": [
@@ -3598,7 +4490,7 @@
                             },
                             "path": {
                               "default": "phase",
-                              "description": "state 的点分隔字段，如 phase、player.x；text 忽略此字段",
+                              "description": "state 的点分隔字段，或 event 的已确认事件名；text 忽略此字段",
                               "maxLength": 120,
                               "type": "string"
                             },
@@ -3606,7 +4498,8 @@
                               "default": "state",
                               "enum": [
                                 "state",
-                                "text"
+                                "text",
+                                "event"
                               ],
                               "type": "string"
                             },
@@ -3638,6 +4531,15 @@
                         }
                       ],
                       "default": null
+                    },
+                    "framing": {
+                      "description": "仅 capture=true：检查此刻需要入镜的目标 ID。读取 __ruojingFraming(id) 投影点，仅供对照截图，不判遮挡或玩法成败",
+                      "items": {
+                        "pattern": "^[\\w.:-]{1,64}$",
+                        "type": "string"
+                      },
+                      "maxItems": 4,
+                      "type": "array"
                     },
                     "hold": {
                       "description": "key/click/wait 期间同时按住的键，键名同 key；先按下约 0.1 秒再执行本步，结束后松开。用于边移动边闪避、按住格挡时移动、Shift 冲刺",
@@ -3948,7 +4850,7 @@
   },
   {
     "function": {
-      "description": "提交游戏体验报告。按固定清单的设备与流程核对真实操作、断言和截图评审；无清单则桌面/手机全流程。通过前自动重跑本轮修复前的场景，缺失/失败不能绕过。",
+      "description": "提交游戏体验报告。按清单核对真实操作、断言和截图评审；无清单则桌面/手机全流程。evidence_ids 只填本任务记录；通过前自动核验历史场景，不能复用时重跑，缺失或失败不能绕过。",
       "name": "report_experience",
       "parameters": {
         "properties": {
@@ -4269,6 +5171,11 @@
           "asset_id": {
             "type": "string"
           },
+          "check_orientation": {
+            "default": false,
+            "description": "核验模型水平正面轴，保留正负 X/Z 四向视图并按 GLB 哈希登记结果",
+            "type": "boolean"
+          },
           "intent": {
             "description": "这个资产应该是什么样子",
             "maxLength": 800,
@@ -4391,7 +5298,7 @@
   },
   {
     "function": {
-      "description": "调用 Tripo/Meshy 给 3D 模型自动绑骨并套用标准动作，产出带骨架和命名动画剪辑（idle/walk/…）的新 glb。结果会验收蒙皮与每个动作的剪辑，按次计费（Meshy 约 5+3/动作，Tripo 约 25+10/动作 credits）。",
+      "description": "调用 Tripo/Meshy 给 3D 模型绑骨并套用标准动作，或显式选 blender 在本机给四足站姿模型制作 walk（0 credits）。结果会验收蒙皮与每个动作的剪辑，按次计费（Meshy 约 5+3/动作，Tripo 约 25+10/动作 credits）。",
       "name": "rig_and_animate",
       "parameters": {
         "properties": {
@@ -4444,7 +5351,8 @@
               {
                 "enum": [
                   "tripo",
-                  "meshy"
+                  "meshy",
+                  "blender"
                 ],
                 "type": "string"
               },
@@ -4453,7 +5361,7 @@
               }
             ],
             "default": null,
-            "description": "不填时优先用生成该模型的服务商"
+            "description": "默认用云服务。blender 适用于四足分开、无底座的静态 GLB"
           },
           "rig_type": {
             "anyOf": [
@@ -4474,11 +5382,359 @@
             ],
             "default": null,
             "description": "骨架类型；不填时人形按 biped，Tripo 会自动推荐"
+          },
+          "walk_settings": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "cycle_seconds": {
+                    "default": 1.0,
+                    "description": "整轮四拍步态的秒数",
+                    "maximum": 3,
+                    "minimum": 0.6,
+                    "type": "number"
+                  },
+                  "forward_axis": {
+                    "description": "原始 GLB 在站姿下的正面轴",
+                    "enum": [
+                      "+X",
+                      "-X",
+                      "+Z",
+                      "-Z"
+                    ],
+                    "type": "string"
+                  },
+                  "stride_degrees": {
+                    "default": 20,
+                    "description": "腿部摆动的最大角度",
+                    "maximum": 35,
+                    "minimum": 5,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "forward_axis"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "本地四足 walk 的正面轴、步幅与周期"
           }
         },
         "required": [
           "asset_id"
         ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "一次校验并保存完整或分批的 Web 游戏设计、调参、素材清单与英文画风。已有文件先 read_file。",
+      "name": "save_production_contract",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "assets": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "fallbacks": {
+                    "additionalProperties": {
+                      "maxLength": 400,
+                      "minLength": 3,
+                      "type": "string"
+                    },
+                    "propertyNames": {
+                      "enum": [
+                        "image",
+                        "music",
+                        "sfx"
+                      ]
+                    },
+                    "type": "object"
+                  },
+                  "slots": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "check_id": {
+                          "anyOf": [
+                            {
+                              "pattern": "^[a-z][a-z0-9_]{0,39}$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null
+                        },
+                        "gameplay_label": {
+                          "anyOf": [
+                            {
+                              "maxLength": 120,
+                              "minLength": 2,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null
+                        },
+                        "id": {
+                          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": [
+                            "image",
+                            "model"
+                          ],
+                          "type": "string"
+                        },
+                        "license": {
+                          "maxLength": 400,
+                          "minLength": 3,
+                          "type": "string"
+                        },
+                        "path": {
+                          "maxLength": 240,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "priority": {
+                          "enum": [
+                            "P0",
+                            "P1",
+                            "P2"
+                          ],
+                          "type": "string"
+                        },
+                        "source": {
+                          "enum": [
+                            "library",
+                            "generated",
+                            "provided",
+                            "original",
+                            "procedural"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "priority",
+                        "kind",
+                        "path",
+                        "source",
+                        "license"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 24,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "version": {
+                    "const": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "version",
+                  "slots"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "design": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "climax": {
+                    "maxLength": 400,
+                    "minLength": 3,
+                    "type": "string"
+                  },
+                  "climax_label": {
+                    "maxLength": 120,
+                    "minLength": 2,
+                    "type": "string"
+                  },
+                  "core_fun": {
+                    "maxLength": 400,
+                    "minLength": 3,
+                    "type": "string"
+                  },
+                  "failure_conditions": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "check_id": {
+                          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+                          "type": "string"
+                        },
+                        "description": {
+                          "maxLength": 400,
+                          "minLength": 3,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "description",
+                        "check_id"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 5,
+                    "minItems": 3,
+                    "type": "array"
+                  },
+                  "genre_signal": {
+                    "maxLength": 400,
+                    "minLength": 3,
+                    "type": "string"
+                  },
+                  "outcome": {
+                    "maxLength": 400,
+                    "minLength": 3,
+                    "type": "string"
+                  },
+                  "signature": {
+                    "maxLength": 400,
+                    "minLength": 3,
+                    "type": "string"
+                  },
+                  "tuning_ids": {
+                    "items": {
+                      "pattern": "^[a-z][a-z0-9_]{0,39}$",
+                      "type": "string"
+                    },
+                    "maxItems": 6,
+                    "minItems": 4,
+                    "type": "array"
+                  },
+                  "version": {
+                    "const": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "version",
+                  "genre_signal",
+                  "core_fun",
+                  "outcome",
+                  "signature",
+                  "climax",
+                  "climax_label",
+                  "failure_conditions",
+                  "tuning_ids"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "style_en": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "tuning": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "parameters": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+                          "type": "string"
+                        },
+                        "max": {
+                          "type": "number"
+                        },
+                        "min": {
+                          "type": "number"
+                        },
+                        "name": {
+                          "maxLength": 64,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "step": {
+                          "exclusiveMinimum": 0,
+                          "type": "number"
+                        },
+                        "unit": {
+                          "default": "",
+                          "maxLength": 20,
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "value",
+                        "min",
+                        "max",
+                        "step"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 24,
+                    "minItems": 4,
+                    "type": "array"
+                  },
+                  "version": {
+                    "const": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "version",
+                  "parameters"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
         "type": "object"
       }
     },
@@ -4796,9 +6052,117 @@
                           "minLength": 2,
                           "type": "string"
                         },
+                        "expect": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "area": {
+                                  "enum": [
+                                    "start",
+                                    "controls",
+                                    "progress",
+                                    "ending",
+                                    "restart",
+                                    "layout",
+                                    "feedback"
+                                  ],
+                                  "type": "string"
+                                },
+                                "operator": {
+                                  "default": "equals",
+                                  "enum": [
+                                    "equals",
+                                    "not_equals",
+                                    "greater_than",
+                                    "less_than",
+                                    "contains",
+                                    "changed",
+                                    "unchanged"
+                                  ],
+                                  "type": "string"
+                                },
+                                "path": {
+                                  "default": "phase",
+                                  "description": "state 的点分隔字段，或 event 的已确认事件名；text 忽略此字段",
+                                  "maxLength": 120,
+                                  "type": "string"
+                                },
+                                "source": {
+                                  "default": "state",
+                                  "enum": [
+                                    "state",
+                                    "text",
+                                    "event"
+                                  ],
+                                  "type": "string"
+                                },
+                                "value": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "default": null
+                                }
+                              },
+                              "required": [
+                                "area"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "description": "仅 playtest 可选；固定各设备 play_game 的 expect，criterion_id 取本项 id"
+                        },
+                        "field": {
+                          "anyOf": [
+                            {
+                              "maxLength": 160,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "description": "asset_refs_valid 的资源路径字段，如 slots.*.path，* 展开非空数组或对象；资源相对工程根目录"
+                        },
                         "id": {
                           "pattern": "^[a-z][a-z0-9_]{0,39}$",
                           "type": "string"
+                        },
+                        "keys": {
+                          "anyOf": [
+                            {
+                              "items": {
+                                "maxLength": 80,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "maxItems": 24,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "description": "json_keys 必需的顶层键"
                         },
                         "method": {
                           "enum": [
@@ -4808,9 +6172,26 @@
                             "playtest",
                             "visual_review",
                             "source_review",
-                            "human_review"
+                            "human_review",
+                            "json_valid",
+                            "json_keys",
+                            "asset_refs_valid"
                           ],
                           "type": "string"
+                        },
+                        "path": {
+                          "anyOf": [
+                            {
+                              "maxLength": 240,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "description": "三种 JSON 文件检查的工程相对路径，用 / 分隔"
                         },
                         "procedure": {
                           "description": "具体检查步骤和可观察的预期结果",
@@ -5127,6 +6508,76 @@
         "required": [
           "summary",
           "tasks"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "当前任务的工作便签，压缩后保留。传 key 和 content 保存或替换，空文本删除，省略 content 查看。最多 8 条、合计 750 字。",
+      "name": "task_note",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "anyOf": [
+              {
+                "maxLength": 750,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "key": {
+            "anyOf": [
+              {
+                "pattern": "^[\\w.-]{1,32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "source_ids": {
+            "items": {
+              "pattern": "^src_[0-9a-f]{32}$",
+              "type": "string"
+            },
+            "maxItems": 4,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "把替代模型写入本次修复副本，重放冻结的 Godot 试玩路线。通过后交付。",
+      "name": "try_slot_candidate",
+      "parameters": {
+        "properties": {
+          "asset_id": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "repair_clip": {
+            "default": false,
+            "description": "仅把该供体的同名动作移植到失败模型，其余剪辑与网格沿用失败模型",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "asset_id"
         ],
         "type": "object"
       }

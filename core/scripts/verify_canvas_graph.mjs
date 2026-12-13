@@ -77,6 +77,7 @@ try {
   async function dragStart(selector, target) { const from = await point(selector); await mouse('mousePressed', from); await mouse('mouseMoved', { x: from.x + 30, y: from.y + 20 }); await mouse('mouseMoved', target); await sleep(80) }
 
   await browser.click('[data-node=a] .cv-node-head')
+  await text('结构与复用', '.cv-left-tabs button')
   assert.ok(await evaluate(`!!document.querySelector('.cv-palette [aria-label="搜索画布节点"]') && !!document.querySelector('.cv-side .cv-inspector')`))
   await text('专注画布', '.cv-workspace-actions button')
   assert.equal(await evaluate(`getComputedStyle(document.querySelector('.cv-side')).display`), 'none')
@@ -94,7 +95,7 @@ try {
   assert.equal(await evaluate(`document.querySelectorAll('.cv-edge.executing').length`), 0)
   mark('玩法 / 执行视图只过滤显示；上下游路径高亮不冒充执行')
 
-  await text('AI 助手', '.cv-workspace-actions button')
+  await text('AI 对话', '.cv-left-tabs button')
   await field('.cv-instruction','合成 UI 测试：增加奖励')
   const beforeAI = (await saved()).doc
   await text('生成修改建议')
@@ -102,10 +103,10 @@ try {
   assert.ok(await evaluate(`document.querySelector('[data-node=a] .cv-proposal-delta')?.textContent.includes('增加 30 分')`))
   assert.ok(await evaluate(`assistRequest.context.includes('influence: params') && assistRequest.context.includes('dependency: a')`))
   assert.equal((await saved()).doc.nodes.length,beforeAI.nodes.length)
-  await text('查看全部建议','.cv-side button')
+  await text('查看全部建议','.cv-assistant-pane button')
   await waitFor(`(()=>{const n=document.querySelector('.cv-proposal-ghost').getBoundingClientRect(),s=document.querySelector('.cv-stage').getBoundingClientRect();return n.left>=s.left&&n.right<=s.right&&n.top>=s.top&&n.bottom<=s.bottom})()`)
   await browser.screenshot(path.join(output,'ai-preview.png'))
-  await text('放弃', '.cv-side button')
+  await text('放弃', '.cv-assistant-pane button')
   await waitFor(`!document.querySelector('.cv-proposal-ghost')`)
   assert.equal((await saved()).doc.nodes.length,beforeAI.nodes.length)
   mark('合成 AI 建议显示修改、新节点和连线；上下文携带显式关系；放弃不改文档')
@@ -157,6 +158,7 @@ try {
   await undo(); assert.equal((await saved()).doc.edges.find(e=>e.id==='influence').to,'a')
   mark('重路由点可拖动并保存；检查器重连端点可撤销')
 
+  await text('结构与复用', '.cv-left-tabs button')
   await evaluate(`document.querySelector('.cv-node-library').open=true`)
   await text('注释框','.cv-node-library button'); await settle()
   await waitFor(`!!document.querySelector('.cv-annotation')`)

@@ -8,7 +8,7 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .capabilities import ENGINE_IDS
-from .engines.web import MEADOW_MODULES, VENDOR_DIR
+from .engines.web import MEADOW_MODULES, PRODUCTION_KIT, VENDOR_DIR
 from .history import manifest_revision
 from .library import SkillInput
 from .payments.public_app import ProductFields
@@ -24,7 +24,7 @@ MEADOW_VENDOR_FILES = frozenset("vendor/" + name for name in (
     *MEADOW_MODULES, "ruojing-movement.js", "three/three.core.js", "three/three.module.js", "three/LICENSE",
     "three/addons/loaders/GLTFLoader.js", "three/addons/utils/BufferGeometryUtils.js", "three/addons/utils/SkeletonUtils.js"))
 SHARED_STARTER_FILES = frozenset({
-    "vendor/ruojing-production.js",
+    *("vendor/" + name for name in PRODUCTION_KIT),
     "vendor/ruojing-starters/game.js", "vendor/ruojing-starters/game.css",
     "vendor/ruojing-starters/scene.js", "vendor/ruojing-starters/story.js",
     "vendor/three/three.core.js", "vendor/three/three.module.js", "vendor/three/LICENSE",

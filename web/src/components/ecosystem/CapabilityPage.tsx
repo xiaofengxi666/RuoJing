@@ -1,54 +1,82 @@
-import { Blocks, Code2, Compass, Globe, Plus, Puzzle, Users } from 'lucide-react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { ArrowUpRight, Code2, Plus } from 'lucide-react'
 import type { DevelopmentKind } from '../../development'
-import type { TeamProfile } from '../../types'
-import type { View } from '../../workspace-routes'
+import type { Role, Skill, TeamProfile } from '../../types'
+import { marketView, type CapabilityView, type ExpertSection, type SkillLibraryView } from '../../workspace-routes'
+import CatalogToolbar from './CatalogToolbar'
 import ExpertLibrary from './ExpertLibrary'
+import { InstalledNavigation } from './ExtensionNavigation'
 import SkillsSettings from '../settings/SkillsSettings'
 import SkillMarket from '../settings/SkillMarket'
 import ExtensionsPage from './ExtensionsPage'
-import StudioPageHeading from '../shared/StudioPageHeading'
 import '../settings/settings.css'
 import '../settings/settings-center.css'
 import './capabilities.css'
 
-export type CapabilityKind = 'experts' | 'skills' | 'extensions'
-export type CapabilitySection = 'square' | 'mine' | 'create' | 'market'
-export type ExtensionSection = 'plugins' | 'market' | 'mcp'
+type Props = {
+  view: CapabilityView
+  onNavigate: (view: CapabilityView) => void
+  onUseTeam: (team: TeamProfile) => void
+  onUseSkill: (prompt: string, skill?: Skill, expert?: Role, engine?: string) => void
+  onEffects: () => void
+  onDevelop: (kind: DevelopmentKind) => void
+}
 
-type CapabilityView = Extract<View, { kind: CapabilityKind }>
-type Props = { view: CapabilityView; onNavigate: (view: CapabilityView) => void; onUseTeam: (team: TeamProfile) => void; onEffects: () => void; onDevelop: (kind: DevelopmentKind) => void }
+function ExpertTeams({ section, onNavigate, onUseTeam, onDevelop }: Pick<Props, 'onNavigate' | 'onUseTeam' | 'onDevelop'> & { section: ExpertSection }) {
+  const [query, setQuery] = useState('')
+  const inLibrary = section === 'mine' || section === 'create'
+  const searchLabel = section === 'roles' ? '搜索专家角色' : inLibrary ? '搜索专家团' : '搜索团队模板'
+  const open = (next: ExpertSection) => onNavigate({ kind: 'experts', section: next })
+  return <div className="store-layout">
+    <header className="store-heading capability-heading">
+      <div><h1 id="capability-title">专家团队</h1><p>从团队模板开始，选择成员、分配职责并绑定技能。</p></div>
+      <div className="store-heading-actions">
+        <button className="store-button" onClick={() => onNavigate(marketView('experts'))}>发现专家<ArrowUpRight size={14}/></button>
+        {inLibrary ? <button className="store-button" onClick={() => onDevelop('expert')}><Code2 size={15}/>开发专家预设</button>
+          : <button className="store-button solid" onClick={() => open('create')}><Plus size={15}/>创建专家团</button>}
+      </div>
+    </header>
+    <CatalogToolbar searchLabel={searchLabel} query={query} onQuery={setQuery}>
+      <nav className="store-tabs capability-tabs" aria-label="专家团队">
+        <button aria-current={section === 'square' ? 'page' : undefined} onClick={() => open('square')}>团队模板</button>
+        <button aria-current={section === 'roles' ? 'page' : undefined} onClick={() => open('roles')}>专家角色</button>
+        <button aria-current={inLibrary ? 'page' : undefined} onClick={() => open('mine')}>我的专家团</button>
+      </nav>
+    </CatalogToolbar>
+    <ExpertLibrary section={section} query={query} onClearSearch={() => setQuery('')} onUse={onUseTeam}
+      onSkills={roleFilter => onNavigate({ kind: 'extensions', section: 'installed-skills', roleFilter })}/>
+  </div>
+}
 
-const centers = {
-  experts: { title: '专家中心', icon: Users, description: '浏览专家角色，选择团队模板或组建自己的专家团。', action: '开发专家预设', resource: 'expert' },
-  skills: { title: '技能中心', icon: Blocks, description: '查找、启用和定制专家在任务中使用的制作方法。', action: '开发 Skill', resource: 'skill' },
-  extensions: { title: '扩展中心', icon: Puzzle, description: '管理工作室的插件，连接专家可以调用的 MCP 工具。', action: '开发插件包', resource: 'plugin' },
-} as const
+function SkillLibrary({ view, onNavigate, onUseSkill, onDevelop }: Pick<Props, 'onNavigate' | 'onUseSkill' | 'onDevelop'> & {
+  view: SkillLibraryView
+}) {
+  const [query, setQuery] = useState('')
+  return <div className="store-layout">
+    <InstalledNavigation tab="installed-skills" onNavigate={onNavigate} search={{ query, onQuery: setQuery }}>
+      <button className="store-button" onClick={() => onDevelop('skill')}><Code2 size={15}/>开发 Skill</button>
+    </InstalledNavigation>
+    <div className="capability-content"><SkillsSettings query={query} onClearSearch={() => setQuery('')}
+      startCreating={view.createSkill} role={view.roleFilter} source={view.skillSource}
+      onScope={(roleFilter, skillSource) => onNavigate({ kind: 'extensions', section: 'installed-skills', roleFilter, skillSource })}
+      onUse={(skill, role, engine) => onUseSkill('', skill, role, engine)}/></div>
+  </div>
+}
 
-export default function CapabilityPage({ view, onNavigate, onUseTeam, onEffects, onDevelop }: Props) {
-  const { kind } = view
-  const section = view.kind === 'extensions' ? 'square' : view.section ?? 'square'
-  const setSection = (next: CapabilitySection) => {
-    if (kind !== 'extensions' && section !== next) onNavigate({ kind, section: next })
-  }
-  const { title, icon: Icon, description, action, resource } = centers[kind]
-
-  return <section className="preferences-page capability-page" aria-labelledby="capability-title">
-    <StudioPageHeading id="capability-title" icon={Icon} title={title} description={description}>
-      <button className="btn" title={`前往生态开发 · ${action}`} onClick={() => onDevelop(resource)}><Code2 size={15}/>{action}</button>
-    </StudioPageHeading>
-    <div className="capability-body">
-      {view.kind === 'extensions' ? <ExtensionsPage tab={view.section ?? 'plugins'} onTab={section => onNavigate({ kind: 'extensions', section })} onEffects={onEffects}/> : <>
-        <nav className="capability-tabs" aria-label={title}>
-          <button data-settings-tab aria-current={section === 'square' ? 'page' : undefined} onClick={() => setSection('square')}><Compass size={17}/>{kind === 'experts' ? '专家广场' : '技能广场'}</button>
-          <button data-settings-tab aria-current={section === 'market' ? 'page' : undefined} onClick={() => setSection('market')}><Globe size={17}/>在线市场</button>
-          <button data-settings-tab aria-current={section === 'mine' ? 'page' : undefined} onClick={() => setSection('mine')}><Icon size={17}/>{kind === 'experts' ? '我的专家团' : '我的 Skill'}</button>
-          <button data-settings-tab aria-current={section === 'create' ? 'page' : undefined} onClick={() => setSection('create')}><Plus size={17}/>{kind === 'experts' ? '创建专家团' : '创建 Skill'}</button>
-        </nav>
-        {section === 'market'
-          ? <div className="capability-content"><SkillMarket scope={kind === 'experts' ? 'expert' : 'skill'}/></div>
-          : kind === 'experts' ? <ExpertLibrary key={section} section={section} onUse={onUseTeam}/>
-          : <div className="capability-content"><SkillsSettings key={section} initialFilter={section === 'square' ? 'builtin' : 'custom'} startCreating={section === 'create'} gallery={section === 'square'}/></div>}
-      </>}
-    </div>
+export default function CapabilityPage({ view, onNavigate, onUseTeam, onUseSkill, onEffects, onDevelop }: Props) {
+  const page = useRef<HTMLElement>(null)
+  const marketKind = view.section === 'market' ? view.marketKind : undefined
+  useLayoutEffect(() => {
+    if (page.current) page.current.scrollTop = 0
+  }, [view.kind, view.section, marketKind])
+  const library = view.kind === 'experts' || view.section === 'installed-skills'
+  return <section ref={page} className={'preferences-page capability-page ' + (library ? 'capability-hub-page' : 'extension-store')} aria-labelledby="capability-title">
+    {view.kind === 'experts'
+      ? <ExpertTeams key={view.section ?? 'square'} section={view.section ?? 'square'} onNavigate={onNavigate} onUseTeam={onUseTeam} onDevelop={onDevelop}/>
+      : view.section === 'installed-skills'
+        ? <SkillLibrary view={view} onNavigate={onNavigate} onUseSkill={onUseSkill} onDevelop={onDevelop}/>
+        : view.section === 'market'
+          ? <SkillMarket key={view.marketKind} scope={view.marketKind} onNavigate={onNavigate}/>
+          : <ExtensionsPage tab={view.section ?? 'featured'} onNavigate={onNavigate} onUseSkill={onUseSkill} onEffects={onEffects} onDevelop={() => onDevelop('plugin')}/>}
   </section>
 }

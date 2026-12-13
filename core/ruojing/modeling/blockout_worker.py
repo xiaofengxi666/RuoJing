@@ -20,12 +20,17 @@ def to_y_up(lo, hi):
             [round(hi.x, 4), round(hi.z, 4), round(-lo.y, 4)])
 
 
-def grey_material():
-    mat = bpy.data.materials.new("blockout_grey")
+def blockout_material(role):
+    colors = {"scenery": (0.26, 0.29, 0.38), "player": (0.038, 0.25, 0.64), "goal": (0.12, 0.43, 0.12),
+              "hazard": (0.73, 0.13, 0.11), "interactive": (0.75, 0.37, 0.08)}
+    name = "blockout_" + role
+    if existing := bpy.data.materials.get(name):
+        return existing
+    mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     bsdf = mat.node_tree.nodes.get("Principled BSDF")
     if bsdf:
-        bsdf.inputs["Base Color"].default_value = (0.55, 0.58, 0.64, 1)
+        bsdf.inputs["Base Color"].default_value = (*colors[role], 1)
         bsdf.inputs["Roughness"].default_value = 0.9
     return mat
 
@@ -34,7 +39,6 @@ def build(args, helpers):
     """One cube per planned object; returns each object's measured Y-up bounding box."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.scene.unit_settings.system = "METRIC"
-    material = grey_material()
     built = []
     for slot in args["slots"]:
         w, h, d = slot["size"]
@@ -47,16 +51,21 @@ def build(args, helpers):
         obj.scale = (w, d, h)  # Blender X = width, Y = depth, Z = height
         bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
         obj.location = to_blender((x, bottom + h / 2, z))
-        obj.data.materials.append(material)
+        role = slot.get("role", "scenery")
+        obj.data.materials.append(blockout_material(role))
+        obj["ruojing_slot_id"] = slot["id"]
+        obj["ruojing_role"] = role
         obj["ruojing_tag"] = slot.get("tag", "")
         obj["ruojing_label"] = slot.get("label", "")
+        if slot.get("check_id"):
+            obj["ruojing_check_id"] = slot["check_id"]
         built.append((slot, obj))
     measured = []
     for slot, obj in built:
         lo, hi = helpers["bounds"]([obj])
         measured.append(dict(id=slot["id"], bbox=to_y_up(lo, hi)))
     helpers["save"](args["out_blend"])
-    helpers["export_glb"](args["out_glb"])
+    bpy.ops.export_scene.gltf(filepath=args["out_glb"], export_format="GLB", export_extras=True)
     return dict(objects=measured, blend=args["out_blend"], glb=args["out_glb"],
                 blender_version=bpy.app.version_string)
 
@@ -86,9 +95,13 @@ def fit(args, helpers):
     placement = Matrix.Translation(target) @ rotation @ Matrix.Scale(scale, 4) @ Matrix.Translation(-base)
     for ob in [o for o in bpy.context.scene.objects if o.parent is None]:
         ob.matrix_world = placement @ ob.matrix_world
+        for key in ("slot_id", "library_asset", "check_id"):
+            if args.get(key):
+                ob["ruojing_" + key] = args[key]
     bpy.context.view_layer.update()
     flo, fhi = helpers["bounds"](helpers["visible_meshes"]())
-    helpers["export_glb"](args["out_glb"])
+    bpy.ops.export_scene.gltf(filepath=args["out_glb"], export_format="GLB", export_apply=True, export_extras=True,
+                              export_cameras=False, export_lights=False, use_visible=True)
     return dict(glb=args["out_glb"], scale=round(scale, 5), fitted_bbox=to_y_up(flo, fhi),
                 blender_version=bpy.app.version_string)
 

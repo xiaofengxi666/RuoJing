@@ -123,6 +123,7 @@ def test_forbidden_tools_are_hidden_and_rejected_even_with_allowlist(services, r
     ("blender", dict(role="modeler", requires_capabilities=["model3d"])),
     ("blender", dict(role="modeler")),
     ("blender", dict(role="web_engineer")),
+    ("blender", dict(role="dsl_engineer")),
 ])
 def test_plan_revisions_cannot_change_selected_method(services, route, task):
     svc = services(lambda *_: reply(""))

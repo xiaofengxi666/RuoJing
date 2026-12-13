@@ -99,9 +99,10 @@ class LocalToolchain(Engine):
     async def open(self, game_dir: Path) -> BuildResult:
         raise NotImplementedError
 
-    def source_export(self, game_dir: Path) -> BuildResult:
+    def source_export(self, game_dir: Path, *, source_subtree: Path | None = None) -> BuildResult:
         path = output_path(game_dir, "source", ".zip")
-        write_archive(game_dir, path, exclude=("local.properties", "project.private.config.json", ".jks", ".keystore"))
+        write_archive(game_dir, path, exclude=("local.properties", "project.private.config.json", ".jks", ".keystore"),
+                      source_subtree=source_subtree)
         return BuildResult(True, "export", "已打包工程源码，可用对应开发工具打开；尚未证明编译或运行通过。",
             [path.relative_to(game_dir).as_posix()], target="source", details={"verification": "source_exported"})
 

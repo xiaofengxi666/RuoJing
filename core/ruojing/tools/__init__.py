@@ -1,5 +1,6 @@
 from . import playtest  # noqa: F401 — register the playtesting tools after builtin tools
 from . import player_strategies
+from . import decision_probe
 from . import knowledge  # noqa: F401 — search_knowledge / read_knowledge
 from . import peer_review  # noqa: F401 — independently attributed source review reports
 from . import character_workflow  # noqa: F401 — stage artifacts; human acceptance is separate
@@ -12,3 +13,4 @@ from . import sprite_prep  # noqa: F401 — deterministic background removal for
 from . import discovery  # noqa: F401
 from . import game_assets  # noqa: F401
 from . import execution_plan  # noqa: F401
+from . import canvas  # noqa: F401 — read_canvas

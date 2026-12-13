@@ -4,6 +4,7 @@ import { useMeta } from '../../meta'
 import type { Project } from '../../types'
 import { engineIcon, projectKind, type Tab } from '../../ui'
 import { workspaceHref } from '../../workspace-routes'
+import { isUnbuiltDraft } from '../../canvas-blueprint'
 
 type Props = {
   modal?: boolean
@@ -86,6 +87,7 @@ export default function Sidebar(props: Props) {
                   <strong>{p.name}</strong>
                   <small>
                     {projectKind(p)}
+                    {isUnbuiltDraft(p) ? ' · 未建成' : ''}
                     {engine && !engine.available ? ' · 引擎未就绪' : ''}
                   </small>
                 </span>

@@ -118,7 +118,12 @@ try {
   mark('390px 手机布局无横向溢出，模板弹窗支持 Esc 关闭')
 
   const harbor = templates.find(item => item.id === 'tpl_00000000a11a')
-  await click('input[aria-label="搜索游戏模板"]', true)
+  await click('.template-shelf-heading button', true)
+  await waitFor('location.hash === "#/templates" && !!document.querySelector(".templates-page-grid article")')
+  assert.equal(await evaluate('document.querySelector(".templates-filter-toggle").getAttribute("aria-expanded")'), 'false')
+  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 190, y: 580, deltaX: 0, deltaY: 600 })
+  await waitFor('document.querySelector(".templates-page").scrollTop > 0', '模板列表可以滚动')
+  await click('input[aria-label="搜索模板"]', true)
   await send('Input.insertText', { text: harbor.name })
   const useHarbor = `button[aria-label=${JSON.stringify(`使用模板「${harbor.name}」`)}]`
   await waitFor(`!!document.querySelector(${JSON.stringify(useHarbor)})`, 'harbor template is visible')

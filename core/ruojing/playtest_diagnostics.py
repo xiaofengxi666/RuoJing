@@ -10,30 +10,92 @@ import time
 from pathlib import Path
 
 
+FRAMING_PROBE = """ids => {
+  const width = innerWidth, height = innerHeight;
+  const targets = ids.map(id => {
+    const unknown = reason => ({id, status: 'unknown', reason});
+    try {
+      if (typeof window.__ruojingFraming !== 'function') return unknown('未接入取景观测');
+      const points = window.__ruojingFraming(id);
+      if (points == null) return unknown('目标不可测');
+      if (points instanceof Promise) {
+        points.catch(() => {});
+        return unknown('需要同步取景观测');
+      }
+      if (!Array.isArray(points) || !points.length || points.length > 256) return unknown('需要 1–256 个投影点');
+      const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+      for (let index = 0; index < points.length; index++) {
+        const point = points[index];
+        if (!Array.isArray(point) || point.length !== 3) return unknown('投影点需要三个坐标');
+        for (let axis = 0; axis < 3; axis++) {
+          const value = point[axis];
+          if (!Number.isFinite(value) || Math.abs(value) > 1e9) return unknown('投影坐标无效');
+          low[axis] = Math.min(low[axis], value);
+          high[axis] = Math.max(high[axis], value);
+        }
+      }
+      const outside = low.some((value, axis) => value > 1 || high[axis] < -1);
+      const clipped = low.some((value, axis) => value < -1 || high[axis] > 1);
+      const edge = low[0] < -0.9 || high[0] > 0.9 || low[1] < -0.9 || high[1] > 0.9;
+      const status = outside ? 'outside' : clipped ? 'clipped' : edge ? 'edge' : 'safe';
+      const pixel = (coord, span) => Number(((1 + coord) * span / 2).toFixed(1));
+      return {id, status, points: points.length, depth: [low[2], high[2]],
+        bounds_px: [pixel(low[0], width), pixel(-high[1], height), pixel(high[0], width), pixel(-low[1], height)]};
+    } catch { return unknown('取景观测异常'); }
+  });
+  return {width, height, targets};
+}"""
+
+
 FRAME_START = """(() => {
-  const samples=[], intervals=[]; let previous=null, running=true, start=null, frame=0, taskCount=0, taskMax=0;
+  const samples=[], intervals=[];
+  let previous=null, running=true, current=null, frame=0, taskCount=0, taskMax=0, taskStep=null, taskStart=null;
+  const layouts=[];
   const supported=globalThis.PerformanceObserver?.supportedEntryTypes?.includes('longtask') === true;
   const collect=entries=>{for(const entry of entries){
     const at=entry.startTime;
-    if((start!==null && at>=start)||intervals.some(([from,to])=>at>=from&&at<=to)){
-      ++taskCount; taskMax=Math.max(taskMax,entry.duration);
+    const interval=current && at>=current.from ? current : intervals.find(i=>at>=i.from && at<=i.to);
+    if(interval){
+      ++taskCount;
+      if(entry.duration>taskMax){taskMax=entry.duration;taskStep=interval.step;taskStart=at;}
     }
   }};
   const observer=supported ? new PerformanceObserver(list=>collect(list.getEntries())) : null;
   observer?.observe({type:'longtask'});
-  const tick=t=>{if(!running)return;if(start!==null){
+  const collectLayouts=entries=>{
+    for(const entry of entries){
+      for(const script of entry.scripts){
+        const ms=script.forcedStyleAndLayoutDuration;
+        if(ms>0 && layouts.length<128) layouts.push({start:script.startTime,end:script.startTime+script.duration,ms});
+      }
+    }
+  };
+  const layoutObserver=globalThis.PerformanceObserver?.supportedEntryTypes?.includes('long-animation-frame')
+    ? new PerformanceObserver(list=>collectLayouts(list.getEntries())) : null;
+  layoutObserver?.observe({type:'long-animation-frame'});
+  const tick=t=>{if(!running)return;if(current){
     if(previous!==null){samples.push(t-previous);if(samples.length>300)samples.shift();}
     previous=t;
   }frame=requestAnimationFrame(tick);};
   frame=requestAnimationFrame(tick);
-  globalThis.__ruojingFrameInterval=active=>{
-    if(active){start=performance.now();previous=null;}
-    else if(start!==null){intervals.push([start,performance.now()]);start=null;}
+  globalThis.__ruojingFrameInterval=(active,step)=>{
+    if(active){current={from:performance.now(),step};previous=null;}
+    else if(current){current.to=performance.now();intervals.push(current);current=null;}
   };
+  globalThis.__ruojingFrameCount=()=>samples.length;
   globalThis.__ruojingFrameSample=()=>{
     running=false;cancelAnimationFrame(frame);
     if(observer){collect(observer.takeRecords());observer.disconnect();}
-    return {samples,long_task_count:supported ? taskCount : null,max_long_task_ms:supported ? taskMax : null};
+    if(layoutObserver){collectLayouts(layoutObserver.takeRecords());layoutObserver.disconnect();}
+    // Nested script entries can overlap. Report the largest single measured interval.
+    const inTask=(start,end)=>taskStart!==null && start>=taskStart && end<=taskStart+taskMax+1;
+    const forced=layouts.reduce((max,script)=>inTask(script.start,script.end) ? Math.max(max,script.ms) : max,0);
+    const audio=performance.getEntriesByName('ruojing.synth.context','measure').slice(0,16).reduce((max,entry)=>
+      inTask(entry.startTime,entry.startTime+entry.duration) ? Math.max(max,entry.duration) : max,0);
+    return {samples,long_task_count:supported ? taskCount : null,max_long_task_ms:supported ? taskMax : null,
+            first_contentful_paint_ms:performance.getEntriesByName('first-contentful-paint','paint')[0]?.startTime,
+            bootstrap_ready_ms:performance.getEntriesByName('ruojing.bootstrap.ready','mark')[0]?.startTime,
+            max_long_task_step:taskStep,max_long_task_forced_layout_ms:forced,max_long_task_audio_context_ms:audio};
   };
   return true;
 })()"""
@@ -60,7 +122,7 @@ class PerformanceProbe:
         self.context = None
         self.before = {}
         self.report = dict(mode="diagnostic_only", available=False, gpu="unverified",
-            note="只采样试玩操作与等待区段，排除首次加载、截图与自检。请在同机、同浏览器、同场景及种子下比较。",
+            note="帧与长任务只采样操作和等待区段。首屏绘制、游戏初始化单列；开始响应从输入算到断言值首次变化。请在同机、同浏览器、同场景及种子下比较。",
             environment=dict(platform=platform.system(), architecture=platform.machine(),
                 host_id=hashlib.sha256(platform.node().encode()).hexdigest()[:12], rendering="headless_browser_default"))
 
@@ -87,16 +149,32 @@ class PerformanceProbe:
         except Exception as error:
             self.report["error"] = str(error)[:300] or "性能采样初始化超时"
 
-    async def interval(self, active):
+    async def interval(self, active, step=None):
         if self.report["available"]:
             try:
                 async with asyncio.timeout(PROBE_TIMEOUT_SECONDS):
                     await self.cdp.send("Runtime.evaluate", {
-                        "expression": f"globalThis.__ruojingFrameInterval({str(active).lower()})",
+                        "expression": f"globalThis.__ruojingFrameInterval({str(active).lower()},{'null' if step is None else step})",
                         "contextId": self.context,
                     })
             except (ValueError, OSError, TimeoutError) as error:
                 self.report.update(available=False, error=str(error)[:300] or "无法记录性能采样区段")
+
+    async def sample_peak(self, budget_ms, step=None):
+        """Only called on an independent replay stopped at its peak gameplay step."""
+        if not self.report["available"] or budget_ms <= 0:
+            return
+        await self.interval(True, step)
+        deadline = time.monotonic() + min(2.5, budget_ms / 1000)
+        try:
+            while time.monotonic() < deadline:
+                result = await self.cdp.send("Runtime.evaluate", {"expression": "__ruojingFrameCount()",
+                                              "contextId": self.context, "returnByValue": True})
+                if result.get("result", {}).get("value", 0) >= 60:
+                    break
+                await asyncio.sleep(.05)
+        finally:
+            await self.interval(False)
 
     async def finish(self):
         if not self.report["available"]:
@@ -111,6 +189,15 @@ class PerformanceProbe:
                 self.report["frames"] = frame_statistics(sample["samples"])
                 self.report["long_task_count"] = sample["long_task_count"]
                 self.report["max_long_task_ms"] = sample["max_long_task_ms"]
+                for key in ("first_contentful_paint_ms", "bootstrap_ready_ms"):
+                    if type(sample.get(key)) in (int, float) and math.isfinite(sample[key]) and sample[key] >= 0:
+                        self.report[key] = round(sample[key], 1)
+                if type(sample.get("max_long_task_step")) is int:
+                    self.report["max_long_task_step"] = sample["max_long_task_step"]
+                if sample.get("max_long_task_forced_layout_ms", 0) > 0:
+                    self.report["max_long_task_forced_layout_ms"] = sample["max_long_task_forced_layout_ms"]
+                if sample.get("max_long_task_audio_context_ms", 0) > 0:
+                    self.report["max_long_task_audio_context_ms"] = round(sample["max_long_task_audio_context_ms"], 1)
                 after = await self._metrics()
                 self.report["metrics"] = {key: after[key] for key in after if key.startswith("JSHeap")}
                 self.report["metric_deltas"] = {key: max(0, after[key] - self.before[key]) for key in after

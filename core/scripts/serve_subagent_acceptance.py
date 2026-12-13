@@ -33,10 +33,11 @@ class Model:
             if not outputs:
                 calls = [ToolCall(id="read", name="read_file", arguments='{"path":"logic.js"}')]
             else:
-                text = "logic.js 的 scoreIncrement 为 7。此结果来自只读代码检查，未进行试玩。"
+                text = "logic.js 的 scoreIncrement 为 7 [r1 read_file]。此结果来自只读代码检查，未进行试玩。"
         elif tools and not outputs:
             calls = [ToolCall(id="delegate", name="delegate_task", arguments=json.dumps({
-                "title": "定位计分逻辑", "instructions": "读取 logic.js，返回计分数值和文件位置，不修改工程。"}, ensure_ascii=False))]
+                "title": "定位计分逻辑", "context_mode": "snapshot",
+                "instructions": "读取 logic.js，返回计分数值和文件位置，不修改工程。"}, ensure_ascii=False))]
         if kwargs.get("on_delta") and text:
             kwargs["on_delta"](text)
         return ChatResult(content=text, tool_calls=calls, usage={"prompt_tokens": 10, "completion_tokens": 5})
@@ -55,6 +56,15 @@ async def lifespan(application):
     project = svc.storage.create_project("子代理界面验收（模拟模型）", "web", "2d")
     svc.ensure_scaffold(project["id"])
     svc.storage.write_game_file(project["id"], "logic.js", "export const scoreIncrement = 7;\n")
+    canvas = {"nodes": [
+        {"id": "points", "type": "params", "name": "计分逻辑", "x": 0, "y": 0, "data": {"items": [
+            {"id": "increment", "label": "每次加分", "value": 7,
+             "binding": {"file": "logic.js", "anchor": "const scoreIncrement = 7"}}]}},
+        {"id": "hud", "type": "component", "name": "得分栏", "x": 300, "y": 0,
+         "data": {"params": {"score": {"$ref": {"node_id": "points", "item_id": "increment"}}}}},
+        {"id": "shop", "type": "params", "name": "无关商店", "x": 0, "y": 300, "data": {}},
+    ]}
+    (svc.storage.project_dir(project["id"]) / "canvas.json").write_text(json.dumps(canvas), "utf-8")
     run = team.start(project["id"], "委派只读子代理定位计分逻辑", mode="expert", role="web_engineer")
     try:
         await asyncio.wait_for(team.active[run["id"]], 10)

@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import { AlertCircle, ArrowUpRight, Clock3, FolderOpen, GalleryHorizontal, LoaderCircle, Play, Plus, RefreshCw, Search, Sparkles, X } from 'lucide-react'
+import { useRef, useState, type MouseEvent } from 'react'
+import { AlertCircle, ArchiveRestore, ArrowUpRight, ArrowDownWideNarrow, Clock3, FolderOpen, GalleryHorizontal, LayoutGrid, List, LoaderCircle, Play, Plus, RefreshCw, Search, Sparkles, Workflow, X } from 'lucide-react'
 import type { Project } from '../../types'
 import { api, errMsg } from '../../api'
 import { engineIcon, fmtRelative, projectKind } from '../../ui'
@@ -7,21 +7,26 @@ import './projects.css'
 import GalleryDialog from './GalleryDialog'
 import { hasWebDelivery } from '../../publishing'
 import { workspaceHref } from '../../workspace-routes'
+import { isUnbuiltDraft } from '../../canvas-blueprint'
+import StudioPageHeading from '../shared/StudioPageHeading'
+import ProjectCover from './ProjectCover'
 
-const COVER_TONES = 5
+const VIEW_KEY = 'ruojing.projects.layout'
+type Layout = 'grid' | 'list'
+type SortOrder = 'updated_at' | 'created_at' | 'name'
 
-/** 按项目 id 稳定地选择封面色调，同一项目每次显示一致 */
-const coverTone = (id: string): number => {
-  let hash = 0
-  for (const ch of id) hash = (hash * 31 + ch.charCodeAt(0)) | 0
-  return Math.abs(hash) % COVER_TONES
+function follow(event: MouseEvent<HTMLAnchorElement>, open: () => void) {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  event.preventDefault()
+  open()
 }
 
 type Props = {
   projects: Project[]
   loaded: boolean
   loadError: string | null
-  onOpen: (pid: string) => void
+  onOpen: (pid: string, tab: 'team' | 'play') => void
+  onCanvas: (pid: string) => void
   onNew: () => void
   onImport: () => void
   onRestored: (project: Project) => void
@@ -29,8 +34,15 @@ type Props = {
   onRetry: () => void
 }
 
-export default function ProjectsPage({ projects, loaded, loadError, onOpen, onNew, onImport, onRestored, onCreate, onRetry }: Props) {
+export default function ProjectsPage({ projects, loaded, loadError, onOpen, onCanvas, onNew, onImport, onRestored, onCreate, onRetry }: Props) {
   const [query, setQuery] = useState('')
+  const [sort, setSort] = useState<SortOrder>('updated_at')
+  const [layout, setLayout] = useState<Layout>(() => localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'grid')
+  function changeLayout(next: Layout) {
+    setLayout(next)
+    localStorage.setItem(VIEW_KEY, next)
+  }
+  const searchInput = useRef<HTMLInputElement>(null)
   const [gallery, setGallery] = useState(false)
   const archiveInput = useRef<HTMLInputElement>(null)
   const [restoring, setRestoring] = useState(false)
@@ -49,40 +61,73 @@ export default function ProjectsPage({ projects, loaded, loadError, onOpen, onNe
   }
   const search = query.trim().toLowerCase()
   const matching = projects
-    .filter(project => `${project.name} ${project.description} ${projectKind(project)}`.toLowerCase().includes(search))
-    .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+    .filter(project => `${project.name} ${project.description} ${project.engine} ${projectKind(project)}`.toLowerCase().includes(search))
+    .sort((first, second) => sort === 'name'
+      ? first.name.localeCompare(second.name, 'zh-CN', { numeric: true })
+      : second[sort].localeCompare(first[sort]))
+  const listReady = loaded && !loadError
+  const emptyLibrary = listReady && projects.length === 0
+  const galleryProjects = projects.filter(project => hasWebDelivery(project) && project.preview_url)
+  const clearSearch = () => {
+    setQuery('')
+    searchInput.current?.focus()
+  }
 
   return (
-    <section className="projects-page" aria-labelledby="projects-title">
-      <header className="projects-header">
-        <div>
-          <div className="projects-eyebrow"><FolderOpen size={15} />若境 · 项目空间</div>
-          <h1 id="projects-title">我的项目</h1>
-          <p>所有游戏项目都在这里，随时回来继续制作。</p>
-        </div>
-        <div className="header-actions"><button onClick={onImport}><FolderOpen size={16}/>打开已有项目</button><button className="primary" onClick={onNew}><Plus size={16} />新建项目</button></div>
-      </header>
-
-      <div className="projects-toolbar">
+    <section className="studio-library-page projects-page" aria-labelledby="projects-title">
+      <StudioPageHeading
+        className="projects-header"
+        id="projects-title"
+        icon={FolderOpen}
+        title="我的项目"
+        description={listReady && !emptyLibrary ? `共 ${projects.length} 个项目 · ${projects.filter(project => project.preview_url).length} 个可试玩` : '打开本地工程，或恢复若境导出的 ZIP 归档。'}
+      >
+        <button type="button" className="secondary" onClick={onImport}>
+          <FolderOpen size={16} aria-hidden="true" />打开项目文件夹
+        </button>
         <input hidden ref={archiveInput} type="file" accept=".zip" aria-label="选择若境创作归档" onChange={event => {
           const file = event.target.files?.[0]
           event.target.value = ''
           void restore(file)
-        }}/>
-        <button type="button" disabled={restoring} onClick={() => archiveInput.current?.click()}>
-          {restoring ? <LoaderCircle size={16} className="spin"/> : <FolderOpen size={16}/>}
-          {restoring ? '正在恢复…' : '恢复创作归档'}
+        }} />
+        <button type="button" className="secondary" disabled={restoring} onClick={() => archiveInput.current?.click()}>
+          {restoring ? <LoaderCircle size={16} className="spin" aria-hidden="true" /> : <ArchiveRestore size={16} aria-hidden="true" />}
+          {restoring ? '正在恢复…' : '从归档恢复'}
         </button>
-        <button type="button" disabled={!loaded || !!loadError || !projects.some(hasWebDelivery)} onClick={() => setGallery(true)}><GalleryHorizontal size={16}/>导出作品画廊</button>
-        <label className="projects-search">
-          <Search size={16} />
-          <input aria-label="搜索全部项目" placeholder="搜索名称、描述或引擎…" value={query} onChange={event => setQuery(event.target.value)} />
-          {query && <button className="icon-button tiny" aria-label="清除项目搜索" onClick={() => setQuery('')}><X size={14} /></button>}
-        </label>
-        {loaded && !loadError && <span role="status">{search ? `${matching.length} / ${projects.length}` : projects.length} 个项目 · 最近更新优先</span>}
-      </div>
+        {!emptyLibrary && (
+          <button type="button" className="primary" onClick={onNew}><Plus size={16} aria-hidden="true" />新建项目</button>
+        )}
+      </StudioPageHeading>
 
-      {restoreError && <p role="alert">{restoreError}</p>}
+      {restoreError && <p className="projects-restore-error" role="alert">{restoreError}</p>}
+      {listReady && projects.length > 0 && (
+        <div className="projects-toolbar">
+          <div className="projects-search" role="search" aria-label="项目搜索">
+            <Search size={16} aria-hidden="true" />
+            <input ref={searchInput} aria-label="搜索全部项目" placeholder="搜索名称、描述或引擎…" value={query} onChange={event => setQuery(event.target.value)} />
+            {query && <button type="button" className="icon-button tiny" aria-label="清除项目搜索" onClick={clearSearch}><X size={14} /></button>}
+          </div>
+          <span className="projects-result" role="status">{search && `${matching.length} / ${projects.length} 个项目`}</span>
+          <label className="projects-order">
+            <ArrowDownWideNarrow size={15} aria-hidden="true" />
+            <select aria-label="项目排序" value={sort} onChange={event => setSort(event.target.value as SortOrder)}>
+              <option value="updated_at">最近更新</option>
+              <option value="created_at">最近创建</option>
+              <option value="name">项目名称</option>
+            </select>
+          </label>
+          <div className="projects-layout" role="group" aria-label="项目视图">
+            <button type="button" title="卡片视图" aria-label="卡片视图" aria-pressed={layout === 'grid'} onClick={() => changeLayout('grid')}><LayoutGrid size={16} /></button>
+            <button type="button" title="列表视图" aria-label="列表视图" aria-pressed={layout === 'list'} onClick={() => changeLayout('list')}><List size={17} /></button>
+          </div>
+          {galleryProjects.length > 0 && (
+            <button type="button" className="secondary projects-gallery" title="导出作品画廊" onClick={() => setGallery(true)}>
+              <GalleryHorizontal size={16} aria-hidden="true" /><span>导出作品画廊</span>
+            </button>
+          )}
+        </div>
+      )}
+
       {loadError ? (
         <div className="projects-state" role="alert">
           <AlertCircle size={32} />
@@ -92,50 +137,55 @@ export default function ProjectsPage({ projects, loaded, loadError, onOpen, onNe
         </div>
       ) : !loaded ? (
         <div className="projects-state" role="status"><LoaderCircle size={28} className="spin" /><p>正在读取项目…</p></div>
-      ) : projects.length === 0 ? (
-        <div className="projects-state">
-          <FolderOpen size={36} strokeWidth={1.4} />
-          <h2>第一个游戏，从一个想法开始</h2>
-          <p>去创作页描述你的灵感，或新建一个空项目。创建后，它会出现在这里。</p>
-          <button className="primary" onClick={onCreate}><Sparkles size={16} />去创作</button>
+      ) : emptyLibrary ? (
+        <div className="projects-state projects-empty">
+          <ProjectCover id="first-game" />
+          <h2>创建你的第一个游戏</h2>
+          <p>描述游戏玩法，或选一个引擎自行搭建。</p>
+          <div className="projects-empty-actions">
+            <button type="button" className="primary" onClick={onCreate}><Sparkles size={16} aria-hidden="true" />从想法开始</button>
+            <button type="button" className="secondary" onClick={onNew}><Plus size={16} aria-hidden="true" />新建空项目</button>
+          </div>
         </div>
       ) : matching.length === 0 ? (
         <div className="projects-state">
           <Search size={32} />
           <h2>没有找到相关项目</h2>
           <p>试试其他关键词，或清除搜索查看全部项目。</p>
-          <button className="secondary" onClick={() => setQuery('')}>清除搜索</button>
+          <button className="secondary" onClick={clearSearch}>清除搜索</button>
         </div>
       ) : (
-        <div className="projects-grid">
+        <div className="projects-grid" data-layout={layout}>
           {matching.map(project => {
             const Icon = engineIcon(project.engine)
+            const timestamp = sort === 'created_at' ? project.created_at : project.updated_at
             return (
-              <a className="project-card" key={project.id} href={workspaceHref({ kind: 'project', pid: project.id, tab: 'team' })}
-                onClick={event => {
-                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-                  event.preventDefault()
-                  onOpen(project.id)
-                }} aria-label={`打开项目：${project.name}`}>
-                <div className={`project-card-cover cover-${coverTone(project.id)}`}>
-                  <span className="project-card-icon"><Icon size={26} strokeWidth={1.5} /></span>
-                  {project.preview_url && <span className="project-card-preview"><Play size={11} fill="currentColor" />可试玩</span>}
-                </div>
-                <div className="project-card-body">
-                  <span className="project-card-kind">{projectKind(project)}</span>
-                  <h2>{project.name}</h2>
-                  <p>{project.description || '还没有项目描述，打开项目开始制作。'}</p>
-                  <div className="project-card-footer">
-                    <span><Clock3 size={13} />{fmtRelative(project.updated_at)}</span>
-                    <span className="project-card-open">打开<ArrowUpRight size={14} /></span>
+              <article className="project-tile" key={project.id}>
+                <a className="project-card" title={project.name} href={workspaceHref({ kind: 'project', pid: project.id, tab: 'team' })}
+                  onClick={event => follow(event, () => onOpen(project.id, 'team'))} aria-label={`打开项目：${project.name}`}>
+                  <ProjectCover id={project.id} />
+                  <div className="project-card-body">
+                    <div className="project-card-meta">
+                      <span className="project-card-kind"><Icon size={13} />{projectKind(project)}</span>
+                      {project.preview_url ? <span className="project-card-preview">可试玩</span> : isUnbuiltDraft(project) ? <span className="project-card-preview draft-badge">未建成</span> : null}
+                    </div>
+                    <h2><span>{project.name}</span><ArrowUpRight size={15} aria-hidden="true" /></h2>
+                    <p>{project.description || '暂无项目描述'}</p>
                   </div>
+                </a>
+                <div className="project-card-footer">
+                  <time dateTime={timestamp} title={new Date(timestamp).toLocaleString()}><Clock3 size={13} />{sort === 'created_at' ? '创建于 ' : ''}{fmtRelative(timestamp)}</time>
+                  <a aria-label={`打开画布：${project.name}`} href={workspaceHref({ kind: 'canvas', pid: project.id })}
+                    onClick={event => follow(event, () => onCanvas(project.id))}><Workflow size={14} />画布</a>
+                  {project.preview_url && <a aria-label={`试玩：${project.name}`} href={workspaceHref({ kind: 'project', pid: project.id, tab: 'play' })}
+                    onClick={event => follow(event, () => onOpen(project.id, 'play'))}><Play size={13} />试玩</a>}
                 </div>
-              </a>
+              </article>
             )
           })}
         </div>
       )}
-      {gallery && <GalleryDialog projects={projects} onClose={() => setGallery(false)}/>}
+      {gallery && <GalleryDialog projects={galleryProjects} onClose={() => setGallery(false)} />}
     </section>
   )
 }

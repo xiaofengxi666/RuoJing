@@ -2,10 +2,13 @@
 import json
 import os
 import socket
+from io import BytesIO
 from pathlib import Path
 
+from PIL import Image
+
 from ..config import find_executable
-from ..storage import IGNORED_DIRS, safe_join
+from ..storage import IGNORED_DIRS, content_revision, safe_join
 from .base import BuildResult, run_process
 from .toolchain import LocalToolchain, command, component, output_path, read_object, write_sources
 
@@ -46,9 +49,28 @@ class WechatEngine(LocalToolchain):
                 "安装 miniprogram-automator@0.13.0，将其包目录填入自动化组件路径。", AUTOMATOR_URL),
         }, ready={"validate": bool(node), "build": bool(cli), "open": bool(cli),
                   "run": bool(cli and node and automator), "source_export": True},
-            notes=["检测路径不代表已登录或服务端口可用。", "小游戏可打开和预览编译；页面自动化仅适用于小程序。"])
+            notes=["检测路径不代表已登录或服务端口可用。", "小游戏在编译预览后登记真机验收。页面自动化适用于小程序。"])
+
+    async def detect(self, game_dir):
+        result = await super().detect(game_dir)
+        try:
+            _, _, kind = self.project_config(game_dir)
+        except (OSError, ValueError):
+            return result
+        if kind == "game":
+            ready = result.details["environment"]["ready"]
+            ready["run"] = ready["validate"]
+            result.log += "\n小游戏由创作者扫码实测。预览编译需要 CLI 和 Node.js，读取已有真机记录需要 Node.js。"
+        return result
 
     def scaffold(self, game_dir, project):
+        config = safe_join(game_dir, "project.config.json")
+        if config.is_file():
+            try:
+                if read_object(config).get("compileType") == "game":
+                    return
+            except ValueError:
+                return  # Leave an incomplete user configuration available for repair.
         write_sources(game_dir, {
             "project.config.json": json.dumps({"projectname": project["name"], "appid": "touristappid",
                 "compileType": "miniprogram", "miniprogramRoot": "./", "setting": {"es6": True},
@@ -64,12 +86,17 @@ class WechatEngine(LocalToolchain):
             ".gitignore": "node_modules/\nbuild/\nproject.private.config.json\n",
         })
 
-    def project_config(self, game_dir):
+    @staticmethod
+    def project_config(game_dir):
         config = read_object(safe_join(game_dir, "project.config.json"))
         kind = config.get("compileType", "miniprogram")
-        if kind not in {"miniprogram", "game"}:
+        if kind not in ("miniprogram", "game"):
             raise ValueError("仅支持 compileType=miniprogram 或 game")
-        root = safe_join(game_dir, config.get("miniprogramRoot" if kind == "miniprogram" else "gameRoot", "."))
+        relative = config.get("miniprogramRoot", ".")
+        relative = config.get("gameRoot", relative) if kind == "game" else relative
+        if not isinstance(relative, str):
+            raise ValueError("工程入口目录必须为相对路径")
+        root = safe_join(game_dir, relative)
         return config, root, kind
 
     async def validate(self, game_dir):
@@ -104,7 +131,7 @@ class WechatEngine(LocalToolchain):
                 if code:
                     return self.failed("validate", code, log)
             return BuildResult(True, "validate", f"工程入口、JSON 与 {len(scripts)} 个 JavaScript 文件检查通过；平台编译请使用预览导出。",
-                usage={"processes": len(scripts)}, details={"verification": "source_checked"})
+                usage={"processes": len(scripts)}, details={"verification": "source_checked", "compile_type": kind})
         except (OSError, ValueError, TypeError) as error:
             return BuildResult(False, "validate", str(error), error_code="INVALID_PROJECT")
 
@@ -125,8 +152,8 @@ class WechatEngine(LocalToolchain):
             return BuildResult(False, "export", "微信工程支持 source（源码）或 preview（平台编译和预览二维码）。",
                                error_code="UNSUPPORTED_TARGET", target=target)
         if target in {None, "source", "wechat"}:
-            self.project_config(game_dir)
-            return self.source_export(game_dir)
+            _, root, kind = self.project_config(game_dir)
+            return self.source_export(game_dir, source_subtree=root if kind == "game" else None)
         check = await self.validate(game_dir)
         if not check.ok:
             check.action = "export"
@@ -137,11 +164,16 @@ class WechatEngine(LocalToolchain):
         qr = output_path(game_dir, "preview", ".png")
         code, log = await run_process(command(cli, "preview", "--project", str(game_dir),
             "--qr-format", "image", "--qr-output", str(qr)), cwd=game_dir, timeout=180, detach=True)
-        if code or not qr.is_file() or not qr.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
+        data = qr.read_bytes() if not code and qr.is_file() else b""
+        try:
+            with Image.open(BytesIO(data), formats=["PNG"]) as png:
+                png.verify()
+        except (OSError, ValueError, SyntaxError):
             return self.failed("export", code, log + "\n未取得本次预览二维码；请检查 AppID、登录与服务端口。")
         return BuildResult(True, "export", log + "\n平台预览编译完成；扫码后仍需真机复核。",
             [qr.relative_to(game_dir).as_posix()], target="preview", usage={"processes": check.usage.get("processes", 0) + 1},
-            details={"verification": "compiled"})
+            details={"verification": "compiled", "compile_type": check.details.get("compile_type"),
+                     "qr_sha256": content_revision(data)})
 
     async def run(self, game_dir, seconds=3):
         check = await self.validate(game_dir)
@@ -150,8 +182,9 @@ class WechatEngine(LocalToolchain):
             return check
         _, root, kind = self.project_config(game_dir)
         if kind == "game":
-            return BuildResult(False, "run", "小游戏尚无页面自动化检查；可打开工具或导出预览后人工复核。",
-                               error_code="UNSUPPORTED_OPERATION")
+            return BuildResult(False, "run", "请导出微信编译预览，在工程面板扫码并记录本版本的真机操作结果。",
+                               error_code="DEVICE_REVIEW_REQUIRED", usage=check.usage,
+                               details={"verification": "unverified", "compile_type": kind})
         cli, node, automator = self.executable(), self.node(), self.automator()
         if not all((cli, node, automator)):
             return self.missing("run", "自动运行需要开发者工具 CLI、Node.js 和 miniprogram-automator；见环境检测结果。")

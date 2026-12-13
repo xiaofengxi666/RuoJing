@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { reduceFeed, reduceRun, type FeedItem } from '../src/feed.ts'
+import { subagentContextText, subagentReceiptText } from '../src/subagent-evidence.ts'
 import type { RuoEvent, Run, Subagent } from '../src/types.ts'
 
 let sequence = 0
@@ -48,4 +49,20 @@ test('interleaved parent and child text and identical tool IDs remain separate',
   assert.equal(tools[1].progress, 'child is reading')
   assert.equal(tools[1].done, true)
   assert.equal(tools[1].ok, false)
+})
+
+test('snapshot details distinguish missing, failed and unknown execution evidence from acceptance', () => {
+  const verdict = { source: 'receipt_citations', requirement: 'cited_ids_in_execution_record', receipt_count: 2,
+    cited: ['r1', 'r2', 'r9'], resolved: ['r1'], failed: [{ id: 'r2', reason: 'anchor mismatch' }], unknown: ['r9'],
+    citation_resolved: false, summary: 'untrusted summary' }
+  const snapshot = { ...child, context_mode: 'snapshot', snapshot_info: { message_count: 5, truncated: true }, receipt_verdict: verdict }
+  const run = reduceRun({ tasks: [{ id: 'parent', status: 'running' }] } as unknown as Run, event('subagent.status', snapshot))
+  const current = run.tasks[0].subagents![0]
+  assert.equal(subagentContextText(child), '独立上下文')
+  assert.equal(subagentContextText(current), '只读快照 · 5 条历史（已截短）')
+  assert.match(subagentReceiptText(current.receipt_verdict), /回执匹配 1\/3.*r2.*r9.*不证明结论正确/)
+  assert.equal(subagentReceiptText({ ...verdict, citation_resolved: true }), '')
+  assert.equal(subagentReceiptText({ ...verdict, source: 'model' }), '')
+  assert.equal(subagentReceiptText(child.receipt_verdict), '')
+  assert.match(subagentReceiptText({ ...verdict, cited: [], resolved: [], failed: [], unknown: [] }), /未核实/)
 })

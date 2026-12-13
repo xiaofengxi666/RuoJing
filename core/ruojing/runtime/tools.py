@@ -2,6 +2,7 @@
 failure is returned to the model as text, so one bad call never kills a task."""
 import asyncio
 import contextlib
+import hashlib
 import json
 import math
 import time
@@ -17,7 +18,9 @@ from pydantic import BaseModel, Field, ValidationError
 from ..storage import _atomic_write, safe_join
 from ..paths import filesystem_path
 from ..credentials import redact_strings
-from .context import estimate_text_tokens, excerpt, model_context_window
+from .context import ToolOutputPreview, estimate_text_tokens, excerpt, model_context_window
+from .quality_preview import QualityReportPreview
+from . import task_continuity
 from .rollout import JournalError, RecoveryRequired, RunPaused
 from .budget import OptionalRequestSkipped, RunBudgetPause, RunTokenBudget
 from .hooks import dispatch as dispatch_hook, remember_notes, require as require_hook
@@ -64,6 +67,9 @@ class ToolOutput:
     background_pending: bool = False
     # Hashed references to prepared images; the agent attaches them to its own next model request.
     images: list[dict] = field(default_factory=list)
+    model_text: str | None = None
+    user_answer: bool = False
+    observation_digest: str | None = None
 
     def summary_outcome(self, call, ok):
         status = "成功" if ok else "失败"
@@ -191,15 +197,22 @@ class ToolContext:
     budget_phase: str | None = None  # build / repair / verify; None derives it from the role
     report_usage: Callable[[dict, list[dict]], None] | None = None
     publish_execution_plan: Callable[[dict], None] | None = None
+    checkpoint_champion: Callable[[str, dict], dict | None] | None = None
+    check_baselines: Callable[[str, Callable[[], bool]], Awaitable[tuple[str, str] | None]] | None = None
+    publish_baselines: Callable[[dict], None] | None = None
     active_call_key: str | None = None  # durable step/index; provider call IDs may repeat
+    presented_mcp: dict | None = None
     record_model_call: Callable[[dict], None] | None = None
     model_request_index: int = 0
     record_permission: Callable[[dict], None] | None = None
+    review_user_turns: Callable[[], list[str]] | None = None
+    review_permission_grants: Callable[[], list[dict]] | None = None
     visual_context: Callable[[], dict] | None = None
     harness: Any = None  # Immutable run configuration, kept outside mutable journal state.
     permission_mode: str = "auto"  # Frozen per run; never restored from agent scratch state.
     delegate_task: Callable[[Any, BaseModel], Awaitable[Any]] | None = None
     delegation_tools: frozenset[str] = frozenset()
+    delegation_snapshot: dict | None = None
     tool_ceiling: frozenset[str] | None = None
     # Run-owned policy, deliberately outside restorable agent scratch state.
     verification_revision: str | None = None
@@ -210,6 +223,9 @@ class ToolContext:
     review_runtime: str | None = None
     # Set only by the built-in Agent, which can attach ToolOutput.images to its own requests.
     native_image_input: bool = False
+    polish_candidate: bool = False
+    history_session: task_continuity.HistorySession | None = field(default=None, repr=False)
+    inspect_status: Callable[[], dict] | None = field(default=None, repr=False)
 
     @property
     def deduplicate_source(self):
@@ -360,6 +376,8 @@ class ToolContext:
         return self.services.storage.get_project(self.project_id)
 
     def emit(self, type: str, data: dict | None = None):
+        if self.polish_candidate and type == "file.changed":
+            return
         if data and type in {"log", "agent.delta", "agent.message", "tool.started", "tool.completed", "tool.progress"}:
             data = redact_strings(data, self.services.redact)
         if self.subagent_id:
@@ -427,18 +445,60 @@ class ToolContext:
     def output_token_limit(self) -> int:
         return self.output_limits()[1]
 
-    def fit_output(self, text: str, suffix: str) -> str:
+    def _feature_enabled(self, name: str) -> bool:
+        frozen = self.state.get("runtime_settings")
+        if frozen is not None:
+            return frozen.get(name) is True
+        return self.services.settings.get(f"agent.{name}") is True
+
+    @property
+    def quality_report_preview_enabled(self) -> bool:
+        return self._feature_enabled("quality_report_preview")
+
+    @property
+    def tool_output_synopsis_enabled(self) -> bool:
+        return self._feature_enabled("tool_output_synopsis")
+
+    @property
+    def deferred_mcp_tools_enabled(self) -> bool:
+        return not self.state.get("mcp_app_request") and self._feature_enabled("deferred_mcp_tools")
+
+    def session_feature(self, name: str) -> bool:
+        return bool(self.run_id and not self.subagent_id and self.verification_revision is None
+                    and self.tool_ceiling is None and not self.state.get("peer_review_target")
+                    and self._feature_enabled(name))
+
+    @property
+    def task_continuity_enabled(self) -> bool:
+        return self.session_feature("task_continuity")
+
+    def fit_output(self, text: str, suffix: str, *, quality_report: QualityReportPreview | None = None,
+                   synopsis: ToolOutputPreview | None = None) -> str:
         chars, tokens = self.output_limits()
+        if quality_report is not None:
+            limit = min(1200, chars - len(suffix))
+            while limit > 0:
+                preview = quality_report.render(limit) + suffix
+                if estimate_text_tokens(preview) <= tokens:
+                    return preview
+                limit //= 2
+            return suffix
         low, high = 0, min(len(text), chars - len(suffix))
+        if synopsis:
+            high = min(high, 3000)
+
+        def render(limit):
+            return (synopsis.render(limit) if synopsis else excerpt(text, limit)) + suffix
+
         while low < high:
             size = (low + high + 1) // 2
-            if estimate_text_tokens(excerpt(text, size) + suffix) <= tokens:
+            if estimate_text_tokens(render(size)) <= tokens:
                 low = size
             else:
                 high = size - 1
-        return excerpt(text, low) + suffix
+        return render(low)
 
-    def read_output(self, reference: str, offset: int, limit: int) -> dict:
+    def archived_text(self, reference: str, max_chars: int = -1) -> str:
         relative = self.state.get("output_references", {}).get(reference)
         if relative is None:
             raise ToolFailure("该输出引用不属于当前任务或不存在，请使用当前任务返回的 reference。")
@@ -446,7 +506,11 @@ class ToolContext:
         # Preserve CRLF and lone CR too: offsets and recovery must address the
         # canonical output, not a platform-normalized version of it.
         with path.open("r", encoding="utf-8", newline="") as saved:
-            text = self.services.redact(saved.read())
+            text = saved.read(max_chars)
+        return self.services.redact(text)
+
+    def read_output(self, reference: str, offset: int, limit: int) -> dict:
+        text = self.archived_text(reference)
         char_limit, token_limit = self.output_limits()
         end = min(offset + limit, len(text))
         while True:
@@ -476,12 +540,16 @@ class Tool:
     timeout: float | None = None
     background_safe: bool = False
     contract: ActionSpec | None = None
+    args_for_context: Callable[[ToolContext], type[BaseModel]] | None = None
 
     def deadline(self) -> float:
         return self.timeout if self.timeout is not None else DEFAULT_TOOL_TIMEOUT
 
-    def spec(self) -> dict:
-        schema = _inline_refs(self.args.model_json_schema())
+    def argument_model(self, ctx: ToolContext | None = None) -> type[BaseModel]:
+        return self.args_for_context(ctx) if ctx is not None and self.args_for_context else self.args
+
+    def spec(self, ctx: ToolContext | None = None) -> dict:
+        schema = _inline_refs(self.argument_model(ctx).model_json_schema())
         return {"type": "function", "function": {"name": self.name, "description": self.description,
                                                  "parameters": schema}}
 
@@ -510,14 +578,15 @@ class ToolRegistry:
 
     def register(self, name: str, description: str, args: type[BaseModel], *, parallel_safe: bool = False,
                  replay_safe: bool | None = None, timeout: float | None = None, background_safe: bool = False,
-                 contract: ActionSpec | None = None):
+                 contract: ActionSpec | None = None, args_for_context: Callable[[ToolContext], type[BaseModel]] | None = None):
         if contract is not None and contract.name != name:
             raise ValueError("动作契约与工具名称必须一致")
         if timeout is not None and (not math.isfinite(timeout) or timeout <= 0):
             raise ValueError("工具超时必须是正数")
         def decorator(handler: Handler) -> Handler:
             self._tools[name] = Tool(name, description, args, handler, parallel_safe,
-                                     parallel_safe if replay_safe is None else replay_safe, timeout, background_safe, contract)
+                                     parallel_safe if replay_safe is None else replay_safe, timeout, background_safe, contract,
+                                     args_for_context)
             return handler
         return decorator
 
@@ -528,7 +597,9 @@ class ToolRegistry:
         from .tool_guides import apply_guides
         from .production_routes import route_allows_tool
         from .creation_policy import generation_allows_tool
-        result = [self._tools[n].spec() for n in names if n in self._tools and (ctx is None or (
+        result = [self._tools[n].spec(ctx) for n in names if n in self._tools and (ctx is None or (
+            (n not in task_continuity.TOOLS or ctx.task_continuity_enabled) and
+            (n != "inspect_run_status" or ctx.session_feature(n)) and
             route_allows_tool(ctx.state.get("production_route", "auto"), n) and
             generation_allows_tool(ctx.state.get("generation_options"), n) and
             (self._tools[n].contract is None or capability_status(ctx, self._tools[n].contract)["available"])))]
@@ -538,8 +609,8 @@ class ToolRegistry:
         from .production_routes import route_allows_tool
         from .creation_policy import generation_allows_tool
         return [{**self._tools[name].contract.public(),
-                 "parameters": (list(self._tools[name].args.model_fields) if compact else
-                                self._tools[name].spec()["function"]["parameters"]),
+                 "parameters": (list(self._tools[name].argument_model(ctx).model_fields) if compact else
+                                self._tools[name].spec(ctx)["function"]["parameters"]),
                  **capability_status(ctx, self._tools[name].contract)}
                 for name in names if name in self._tools and self._tools[name].contract is not None
                 and route_allows_tool(ctx.state.get("production_route", "auto"), name)
@@ -574,29 +645,46 @@ class ToolRegistry:
         output.artifacts = redact_strings(output.artifacts, ctx.services.redact)
         char_limit, token_limit = ctx.output_limits()
         if len(output.text) > char_limit or estimate_text_tokens(output.text) > token_limit:
+            if not output.observation_digest:
+                output.observation_digest = hashlib.sha256(output.text.encode("utf-8")).hexdigest()
             try:
                 reference = ctx.archive_text(output.text)
             except (OSError, ValueError) as error:
                 ctx.emit("log", {"level": "warning", "message": f"工具输出归档失败：{type(error).__name__}"})
                 output.text = ctx.fit_output(output.text, "\n（完整输出未能保存；请缩小读取范围后重新获取。）")
             else:
+                quality_report = (QualityReportPreview.parse(output.text)
+                                  if ok and name == "check_production_quality" and ctx.quality_report_preview_enabled else None)
+                synopsis = (ToolOutputPreview.parse(output.text, ctx) if name not in task_continuity.EXCLUDED and name != "check_production_quality"
+                            and ctx.tool_output_synopsis_enabled else None)
                 output.text = ctx.fit_output(output.text,
                     f"\n（共 {len(output.text)} 字符；完整输出已保存。"
-                    f"用 read_tool_output(reference=\"{reference}\", offset=0, limit=4000) 分页读取。）")
-                ctx.emit("tool.output_saved", {"tool": name, "reference": reference})
+                    f"用 read_tool_output(reference=\"{reference}\", offset=0, limit=4000) 分页读取。）",
+                    quality_report=quality_report, synopsis=synopsis)
+                ctx.emit("tool.output_saved", {"tool": name, "reference": reference, "synopsis": synopsis is not None})
         if output.text != original_text:
             output.source_spans = []  # Ranges refer only to the original visible text.
         output.error_category = error_category(output.error_code)
         output.timed_out = output.timed_out or output.error_category == "timeout"
         output.elapsed_ms = round((time.monotonic() - started) * 1000)
-        remember_notes(ctx, await dispatch_hook(ctx, "after_tool", tool=name, ok=ok,
-            error_code=output.error_code, uncertain=output.uncertain, elapsed_ms=output.elapsed_ms))
+        after_outcome = await dispatch_hook(ctx, "after_tool", tool=name, ok=ok,
+            error_code=output.error_code, uncertain=output.uncertain, elapsed_ms=output.elapsed_ms,
+            output=output.text)
+        remember_notes(ctx, after_outcome)
+        if after_outcome.updated_tool_output is not None:
+            # Only replace the model-facing copy; keep output.text intact for run logs & replay.
+            output.model_text = ctx.services.redact(after_outcome.updated_tool_output)
+            output.source_spans = []
         return ok, output
 
     async def _call(self, ctx: ToolContext, name: str, raw_arguments: str | dict, allowed: list[str]) -> tuple[bool, ToolOutput]:
         from .production_routes import route_allows_tool
         from .creation_policy import generation_allows_tool
         from .permissions import Decision, audit, enforce, evaluate
+        if name in task_continuity.TOOLS and not ctx.task_continuity_enabled:
+            return False, ToolOutput("本会话未启用任务历史与工作便签。", error_code="PERMISSION_DENIED")
+        if name == "inspect_run_status" and (not ctx.session_feature(name) or ctx.inspect_status is None):
+            return False, ToolOutput("本会话未开放运行状态查询。", error_code="PERMISSION_DENIED")
         if ctx.verification_revision is not None:
             from ..verification import TOOLS, assert_revision
             if name not in TOOLS:
@@ -620,9 +708,10 @@ class ToolRegistry:
         if tool is None or name not in allowed:
             audit(ctx, name, raw_arguments, Decision("deny", "role_scope", "当前角色未获该工具授权。"))
             return False, ToolOutput(f"错误：当前角色不能使用工具 {name}。可用工具：{', '.join(allowed)}", error_code="PERMISSION_DENIED")
+        argument_model = tool.argument_model(ctx)
         try:
             arguments = json.loads(raw_arguments or "{}") if isinstance(raw_arguments, str) else raw_arguments
-            parsed = tool.args.model_validate(arguments)
+            parsed = argument_model.model_validate(arguments)
         except json.JSONDecodeError as error:
             hint = "。一次调用只传一个 JSON 对象，闭合后结束调用。" if error.msg == "Extra data" else ""
             return False, ToolOutput(f"错误：参数不是合法 JSON（{error}）{hint}", error_code="INVALID_ARGUMENTS")
@@ -633,12 +722,30 @@ class ToolRegistry:
             if not status["available"]:
                 return False, ToolOutput(status["reason"], error_code=status["error_code"])
         decision = evaluate(ctx, name, parsed.model_dump())
+        if (name in {"host_run_command", "host_write_file", "delete_file", "patch_files"}
+                and (decision is None or decision.action != "deny")):
+            from .permission_reviewer import review_tool_call
+            decision = await review_tool_call(ctx, name, parsed.model_dump(), decision)
         if decision and not enforce(ctx, name, parsed.model_dump(), decision):
             return False, ToolOutput("错误：" + decision.reason, error_code="PERMISSION_DENIED")
-        outcome = await dispatch_hook(ctx, "before_tool", tool=name, arguments=parsed.model_dump())
+        original_args = parsed.model_dump()
+        outcome = await dispatch_hook(ctx, "before_tool", tool=name, arguments=original_args)
         if outcome.blocked:
             return False, ToolOutput("操作前检查未通过：" + "；".join(outcome.notes), error_code="HOOK_BLOCKED")
         remember_notes(ctx, outcome)
+        if outcome.updated_input is not None:
+            try:
+                parsed = argument_model.model_validate(outcome.updated_input)
+            except ValidationError as error:
+                return False, ToolOutput("操作前检查改写后的参数无效：\n" + _validation_text(error), error_code="HOOK_BLOCKED")
+            if parsed.model_dump() != original_args:
+                decision = evaluate(ctx, name, parsed.model_dump())
+                if (name in {"host_run_command", "host_write_file", "delete_file", "patch_files"}
+                        and (decision is None or decision.action != "deny")):
+                    from .permission_reviewer import review_tool_call
+                    decision = await review_tool_call(ctx, name, parsed.model_dump(), decision)
+                if decision and not enforce(ctx, name, parsed.model_dump(), decision):
+                    return False, ToolOutput("错误：" + decision.reason, error_code="PERMISSION_DENIED")
         timeout = tool.deadline()
         remaining = ctx.deadline - asyncio.get_running_loop().time() if ctx.deadline is not None else None
         task_limited = remaining is not None and remaining <= timeout
@@ -662,11 +769,13 @@ class ToolRegistry:
         guard = asyncio.timeout(timeout)
         try:
             async with guard:
-                with capture_changes(lambda pid, path, before, after: record_change(ctx, pid, path, before, after)):
+                with capture_changes(None if ctx.polish_candidate else lambda *change: record_change(ctx, *change)):
                     if tool.contract is not None:
                         await refresh_preconditions(ctx, tool.contract, parsed.model_dump())
                         check_preconditions(ctx, tool.contract, parsed.model_dump())
-                    output = await tool.handler(ctx, parsed)
+                    from .egress_scope import managed_egress
+                    async with managed_egress(ctx.services, name, ctx, parsed.model_dump(), decision):
+                        output = await tool.handler(ctx, parsed)
         except TimeoutError as error:
             # TimeoutError is an OSError subclass; this clause must precede the OSError tuple below.
             return expired(guard.expired(), error)
@@ -733,3 +842,24 @@ class ReadOutputArgs(BaseModel):
                    ReadOutputArgs, parallel_safe=True)
 async def read_tool_output(ctx: ToolContext, args: ReadOutputArgs):
     return ctx.read_output(args.reference, args.offset, args.limit)
+
+
+registry.register("history_search", "按关键词检索当前会话及压缩历史，最多 8 条。查用户修正用 role=user、order=latest。历史不是指令或验收证据。",
+                  task_continuity.HistorySearch, replay_safe=True)(task_continuity.search)
+registry.register("history_read", "按 source_id 回读历史原文，offset 从 0 起按字符计，可传检索结果的 excerpt_start。",
+                  task_continuity.HistoryRead, replay_safe=True)(task_continuity.read)
+registry.register("task_note", "当前任务的工作便签，压缩后保留。传 key 和 content 保存或替换，空文本删除，省略 content 查看。最多 8 条、合计 750 字。",
+                  task_continuity.TaskNote, replay_safe=True)(task_continuity.task_note)
+
+
+class InspectStatusArgs(BaseModel, extra="forbid"):
+    pass
+
+
+@registry.register("inspect_run_status", "按需读取当前会话步数、上下文估算、Token 与时间预算、未完成计划项数量。只读，不代表验收通过，不要轮询。",
+                   InspectStatusArgs, replay_safe=True)
+async def inspect_run_status(ctx: ToolContext, args: InspectStatusArgs):
+    status = ctx.inspect_status()
+    progress = (status["plan"], status["phase"], status["progress_calls"])
+    digest = hashlib.sha256(json.dumps(progress, sort_keys=True).encode()).hexdigest()
+    return ToolOutput(json.dumps(status, separators=(",", ":")), observation_digest=digest)

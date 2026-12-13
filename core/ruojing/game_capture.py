@@ -33,7 +33,7 @@ def compose_burst(folder, frames, label):
     return dict(file=file, label=label, width=sheet.width, height=sheet.height, sequence=frames)
 
 
-def burst_pixel_change(folder, before, frames):
+def burst_pixel_changes(folder, before, frames):
     def sample(frame):
         with Image.open(folder / frame["file"]) as source:
             image = source.convert("RGB")
@@ -41,9 +41,9 @@ def burst_pixel_change(folder, before, frames):
             return image
 
     initial = sample(before)
-    changed = 0
+    fractions = []
     for frame in frames:
         delta = ImageChops.difference(initial, sample(frame))
         largest = ImageChops.lighter(ImageChops.lighter(delta.getchannel(0), delta.getchannel(1)), delta.getchannel(2))
-        changed = max(changed, sum(largest.histogram()[9:]))
-    return round(changed / (initial.width * initial.height), 5)
+        fractions.append(round(sum(largest.histogram()[9:]) / (initial.width * initial.height), 5))
+    return fractions

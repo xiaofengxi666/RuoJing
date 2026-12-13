@@ -19,14 +19,13 @@ from .builtin_skills import BUILTIN_SKILLS
 from .events import now
 from .storage import FileConflictError, new_id
 from .retrieval import rank
-from .capabilities import (BROWSER_ENGINES, ENGINE_IDS, MAX_CAPABILITY_BINDINGS, MCPInput, ROLE_IDS,
-                           SkillCapability, TeamInput, engineer_for)
+from .capabilities import (ENGINE_IDS, ENGINEER_ROLES, MAX_CAPABILITY_BINDINGS, MCPInput, ROLE_IDS,
+                           SkillCapability, TeamInput, engineer_for, roles_for_engine)
 from .capability_status import capability_availability, mcp_capability_metadata
-from .skillpacks import SKILL_PRESETS, pack_skills
+from .skillpacks import SKILL_PRESETS, compatible_presets, pack_skills
 from .skill_context import (catalog_prompt, ranked_skills, select_catalog,
                             skill_capability_summary, skill_prompt_block, skill_section)
 from .skill_parameters import SkillParameter
-ENGINEER_ROLES = {"godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer"}
 BLENDER_MCP_ID = "mcp-blender"
 BLENDER_MCP_DESCRIPTION = ("在 Blender 中提示式建模、改材质与场景（随安装包的第三方 MIT 组件，默认关闭）。"
                            "需先在 Blender 首选项→插件中安装安装目录下 mcp-for-blender\\blender_mcp\\bundled\\addon.py。")
@@ -46,7 +45,7 @@ class SkillInput(BaseModel):
     description: str = Field(min_length=1, max_length=300)
     instructions: str = Field(min_length=1, max_length=8000)
     roles: list[str] = Field(default_factory=list, max_length=len(ROLE_IDS))
-    engines: list[str] = Field(default_factory=list, max_length=5)
+    engines: list[str] = Field(default_factory=list, max_length=len(ENGINE_IDS))
     enabled: bool = True
     # always：每次任务整段注入（适合必须遵守的规则）；on_demand：列入目录，由专家按需加载。
     activation: Literal["always", "on_demand"] = "on_demand"
@@ -270,6 +269,12 @@ class PluginInput(BaseModel):
             raise ValueError(f"插件需要宿主 API v{self.host_api_version}，当前若境提供 v{PLUGIN_HOST_API_VERSION}")
 
 
+class CatalogPluginInput(PluginInput):
+    """Locally packaged catalogs can contain more skills than a portable JSON upload."""
+    skills: list[SkillInput] = Field(default_factory=list, max_length=100)
+    mcp_servers: list[MCPInput] = Field(default_factory=list, max_length=8)
+
+
 class Library:
     def __init__(self, root: Path):
         self.path = root / "library.json"
@@ -347,14 +352,19 @@ class Library:
         with self._lock:
             return self._skills(self._data)
 
-    def skills_for(self, workspace: dict | None):
+    def skills_for(self, workspace: dict | None, *, engine: str, team_presets=()):
         items = self.skills()
+        available = compatible_presets(engine)
+        sources = {}
+        for key, selected in (("project_presets", (workspace or {}).get("skill_presets", ())), ("team_presets", team_presets)):
+            for preset in selected:
+                if preset in available:
+                    for identity in SKILL_PRESETS[preset]:
+                        sources.setdefault(identity, {}).setdefault(key, []).append(preset)
+        for item in items:
+            if item.get("pack") and item["id"] in sources:
+                item.update(enabled=True, **sources[item["id"]])
         if workspace is not None:
-            local_ids = {identity for preset in workspace.get("skill_presets", [])
-                         for identity in SKILL_PRESETS.get(preset, ())}
-            for item in items:
-                if item.get("pack") and item["id"] in local_ids:
-                    item["enabled"] = True
             items.extend(copy.deepcopy(workspace["skills"]))
         return items
 
@@ -393,11 +403,11 @@ class Library:
         with self._lock:
             return copy.deepcopy(self._data[kind])
 
-    def team_snapshot(self, item_id: str, engine: str):
+    def team_snapshot(self, item_id: str, engine: str | None):
         item = next((item for item in self.entries("teams") if item["id"] == item_id), None)
         if not item or not item["enabled"]:
             raise ValueError("所选专家团已删除或停用，请重新选择")
-        if item["engine"] != engine:
+        if engine is not None and item["engine"] != engine:
             raise ValueError("专家团与项目引擎不匹配，请选择对应引擎的专家团")
         return item
 
@@ -437,18 +447,33 @@ class Library:
             plugin_id = old["id"] if old else new_id("plug")
             item = dict(body.model_dump(exclude={"version", "canvas", "mcp_servers"}), id=plugin_id,
                         manifest_version=body.version, version=old["version"] + 1 if old else 1,
-                        enabled=market_source is None, created_at=old["created_at"] if old else stamp, updated_at=stamp)
+                        enabled=market_source is None or isinstance(body, CatalogPluginInput),
+                        created_at=old["created_at"] if old else stamp, updated_at=stamp)
             item["skills"] = [dict(skill.model_dump(exclude={"expected_version"}), activation="on_demand") for skill in body.skills]
             if market_source is not None:
                 item["marketplace"] = copy.deepcopy(market_source)
                 item["skills"] = [_market_skill(plugin_id, skill) for skill in (market_skills or ())]
+                if old and isinstance(body, CatalogPluginInput):
+                    item["enabled"] = old["enabled"]
+                    enabled = {_plugin_skill_id(plugin_id, i, skill): skill["enabled"] for i, skill in enumerate(old["skills"])}
+                    for skill in item["skills"]:
+                        skill["enabled"] = enabled.get(skill["id"], skill["enabled"])
             if body.mcp_servers:
-                if len(data["mcps"]) + len(body.mcp_servers) > 100:
-                    raise ValueError("安装后 MCP 服务将超过 100 个")
                 item["mcp_server_ids"] = []
                 for server in body.mcp_servers:
+                    origin = None
+                    if isinstance(body, CatalogPluginInput) and market_source:
+                        origin = {"plugin": market_source["asset_id"], "key": server.name, "source": market_source["market_url"]}
+                        existing = next((m for m in data["mcps"] if m.get("catalog_connection") == origin), None)
+                        if existing:
+                            item["mcp_server_ids"].append(existing["id"])
+                            continue
+                    if len(data["mcps"]) >= 100:
+                        raise ValueError("安装后 MCP 服务将超过 100 个")
                     connection = dict(server.model_dump(exclude={"expected_version"}), id=new_id("mcp"),
                                       plugin_id=item["id"], version=1, created_at=now(), updated_at=now())
+                    if origin:
+                        connection["catalog_connection"] = origin
                     data["mcps"].append(connection)
                     item["mcp_server_ids"].append(connection["id"])
             if development_source:
@@ -576,8 +601,13 @@ class Library:
 
     def save(self, kind: str, body: SkillInput | KnowledgeInput | TeamInput | MCPInput, item_id: str | None = None,
              *, origin: dict | None = None, market_source: dict | None = None, market_references: list | None = None,
-             market_skills: list[dict] | None = None, development_source: dict | None = None):
+             market_skills: list[dict] | None = None, development_source: dict | None = None,
+             catalog_connection: dict | None = None):
         with self._lock:
+            if catalog_connection and kind == "mcps" and item_id is None:
+                existing = next((m for m in self._data["mcps"] if m.get("catalog_connection") == catalog_connection), None)
+                if existing:
+                    return copy.deepcopy(existing)
             if development_source and item_id is None:
                 existing = next((item for item in self._data[kind]
                                  if item.get("development_source") == development_source), None)
@@ -606,9 +636,17 @@ class Library:
             if development_source or (old and old.get("development_source")):
                 item["development_source"] = copy.deepcopy(development_source or old["development_source"])
             if kind == "mcps" and old:
-                for key in ("plugin_id", "builtin"):
+                for key in ("plugin_id", "builtin", "catalog_connection"):
                     if key in old:
                         item[key] = old[key]
+            if catalog_connection:
+                item["catalog_connection"] = dict(catalog_connection)
+                parent = next((p for p in data["plugins"] if p.get("marketplace", {}).get("asset_id") == catalog_connection["plugin"]
+                               and p["marketplace"]["market_url"] == catalog_connection["source"]), None)
+                if parent:
+                    item["plugin_id"] = parent["id"]
+                    parent.setdefault("mcp_server_ids", []).append(item["id"])
+                    parent.update(version=parent["version"] + 1, updated_at=stamp)
             if kind == "teams":
                 if market_source is not None:
                     item["marketplace"] = copy.deepcopy(market_source)
@@ -619,7 +657,7 @@ class Library:
                 elif old and old.get("marketplace"):
                     item["marketplace"] = copy.deepcopy(old["marketplace"])
                     item["market_skills"] = old.get("market_skills", [])
-                    if any(item[key] != old[key] for key in ("name", "description", "engine", "instructions", "members", "skill_ids")):
+                    if any(item[key] != old.get(key, []) for key in ("name", "description", "engine", "instructions", "members", "skill_ids", "skill_presets")):
                         item["marketplace"]["locally_modified"] = True
             if kind == "skills":
                 item["builtin"] = False
@@ -651,7 +689,7 @@ class Library:
             if skill and skill.get("plugin_id") and enabled:
                 plugin = next(item for item in self._data["plugins"] if item["id"] == skill["plugin_id"])
                 if not plugin["enabled"]:
-                    raise ValueError("所属插件已停用，请先在扩展中心启用插件")
+                    raise ValueError("所属插件已停用，请先在「我的扩展 → 已安装插件」启用插件")
             data = copy.deepcopy(self._data)
             if skill and skill.get("pack"):
                 self._set_pack_enabled(data, [item_id], enabled)
@@ -708,9 +746,9 @@ class Library:
                 data["mcps"] = [m for m in data["mcps"] if m.get("plugin_id") != item_id]
                 removed = {_plugin_skill_id(item_id, index, skill) for index, skill in enumerate(old["skills"])}
                 data["disabled_builtin"] = [key for key in data["disabled_builtin"] if key not in removed]
-            elif kind == "mcps" and old.get("plugin_id"):
+            elif kind == "mcps":
                 for plugin in data["plugins"]:
-                    if plugin["id"] == old["plugin_id"]:
+                    if item_id in plugin.get("mcp_server_ids", []):
                         plugin["mcp_server_ids"] = [sid for sid in plugin.get("mcp_server_ids", []) if sid != item_id]
                         plugin.update(version=plugin["version"] + 1, updated_at=now())
             self._commit(data)
@@ -734,12 +772,16 @@ class Library:
                              market_source=historical.get("marketplace"),
                              market_references=historical.get("references"))
 
-    def install_market_skill(self, body: SkillInput, source: dict, references: list[str], expected_version: int | None):
+    def install_market_skill(self, body: SkillInput, source: dict, references: list[str], expected_version: int | None,
+                             *, enable_on_install: bool = False):
         with self._lock:
             existing = _market_entry(self._data["skills"], source, expected_version)
             if existing and expected_version is None:
                 return copy.deepcopy(existing)
-            body = body.model_copy(update={"expected_version": expected_version, "enabled": False, "activation": "on_demand"})
+            enabled, activation = enable_on_install, "on_demand"
+            if existing and enable_on_install:
+                enabled, activation = existing["enabled"], existing.get("activation", "on_demand")
+            body = body.model_copy(update={"expected_version": expected_version, "enabled": enabled, "activation": activation})
             return self.save("skills", body, existing["id"] if existing else None,
                              market_source=source, market_references=references)
 
@@ -753,12 +795,17 @@ class Library:
             body = body.model_copy(update={"expected_version": expected_version})
             return self.save("teams", body, existing["id"] if existing else None, market_source=source, market_skills=skills)
 
-    def select_skills(self, engine: str, skill_ids: list[str], *, workspace=None, role=None):
-        if len(skill_ids) > MAX_SELECTED_SKILLS:
-            raise ValueError(f"一次最多选择 {MAX_SELECTED_SKILLS} 个 Skill")
+    def select_skills(self, engine: str, skill_ids: list[str], *, workspace=None, role=None, team_presets=()):
         if not skill_ids:
             return []
-        by_id = {item["id"]: item for item in self.skills_for(workspace)}
+        items = self.skills_for(workspace, engine=engine, team_presets=team_presets)
+        return self._select_from(items, engine, skill_ids, role)
+
+    @staticmethod
+    def _select_from(items, engine, skill_ids, role):
+        if len(skill_ids) > MAX_SELECTED_SKILLS:
+            raise ValueError(f"一次最多选择 {MAX_SELECTED_SKILLS} 个 Skill")
+        by_id = {item["id"]: item for item in items}
         skills = []
         for item_id in dict.fromkeys(skill_ids):
             item = by_id.get(item_id)
@@ -776,17 +823,17 @@ class Library:
     def snapshot(self, project: dict, prompt: str, settings, skill_ids: list[str] | None = None,
                  role: str | None = None, knowledge_enabled: bool = True, workspace: dict | None = None,
                  *, team_roles: list[str] | None = None, project_rules: dict | None = None,
-                 team_skills: list[dict] | None = None, blender_available: bool = False):
+                 team_skills: list[dict] | None = None, team_presets=(), blender_available: bool = False):
         policy = workspace["policy"] if workspace else {}
+        available = self.skills_for(workspace, engine=project["engine"], team_presets=team_presets) if skill_ids != [] else []
         if skill_ids is None:
-            available = self.skills_for(workspace)
             if policy.get("shared_skills") is False:
                 available = [s for s in available if s.get("project_id") == project["id"]
                              or s["builtin"] and not s.get("plugin_id")]
             # 未指定时取所有已启用且适用于引擎的 Skill，下方再按生效方式分为常驻与按需两部分。
             skills = [item for item in available if item["enabled"] and (not item["engines"] or project["engine"] in item["engines"])]
         else:
-            skills = self.select_skills(project["engine"], skill_ids, workspace=workspace, role=role)
+            skills = self._select_from(available, project["engine"], skill_ids, role)
         memories = [item for item in settings.get("memory.items", []) if item["enabled"]] if settings.get("memory.enabled", True) else []
         if policy.get("shared_memory") is False:
             memories = []
@@ -827,25 +874,19 @@ class Library:
         listed = {item["id"] for item in [*knowledge, *knowledge_catalog]}
         knowledge_index = [self.freeze_knowledge(item) for item in applicable if item["id"] not in listed]
         catalog, omitted_catalog = None, 0
-        if team_skills and skill_ids != []:
-            scope = set(team_roles or ())
-            team_skills = [item for item in team_skills if not item["roles"] or not scope.isdisjoint(item["roles"])]
-            if skill_ids is not None:
-                catalog = team_skills
-        if skill_ids is None:
-            # 自动模式按生效方式拆分：常驻 Skill 整段注入；按需 Skill 连同正文冻结为目录，由专家用 use_skill 加载。
-            # 运行中修改或停用 Skill 不影响本次任务。目录过长时按与需求的相关度保留。
-            scope = set(team_roles) if team_roles is not None else None
+        if skill_ids is None or (skill_ids and (team_skills or team_presets)):
+            scope = roles_for_engine(project["engine"]) if team_roles is None else set(team_roles)
             if role:
                 scope = {role}
-            catalog = [item for item in skills if item["activation"] != "always"
-                       and (scope is None or not item["roles"] or not scope.isdisjoint(item["roles"]))]
-            skills = [item for item in skills if item["activation"] == "always"]
-            catalog_roles = sorted(scope if scope is not None else ROLE_IDS - ENGINEER_ROLES | {engineer_for(project["engine"])})
-            if project["engine"] not in BROWSER_ENGINES:
-                catalog_roles = [identity for identity in catalog_roles if identity != "playtester"]
-            bundled = team_skills or []
-            chosen = select_catalog(catalog, prompt, catalog_roles, MAX_CATALOG_SKILLS - len(bundled))
+            if skill_ids is None:
+                catalog = [item for item in skills if item["activation"] != "always"]
+                skills = [item for item in skills if item["activation"] == "always"]
+            else:
+                pinned_ids = set(skill_ids)
+                catalog = [item for item in available if item.get("team_presets") and item["id"] not in pinned_ids]
+            catalog = [item for item in catalog if not item["roles"] or not scope.isdisjoint(item["roles"])]
+            bundled = [item for item in team_skills or [] if not item["roles"] or not scope.isdisjoint(item["roles"])]
+            chosen = select_catalog(catalog, prompt, sorted(scope), MAX_CATALOG_SKILLS - len(bundled))
             omitted_catalog = len(catalog) - len(chosen)
             catalog = [*bundled, *chosen]
         # A bounded per-role skill context prevents custom skills from displacing the current task.
@@ -970,14 +1011,14 @@ def planning_skill_prompt(snapshot: dict, roles: list[str], query: str, *, gener
 
 
 def context_prompt(snapshot: dict, role: str, *, query: str = "", skill_ids: list[str] | None = None,
-                   generation_options: dict | None = None) -> str:
+                   generation_options: dict | None = None, deferred_mcp_tools: bool = False) -> str:
     parts = []
     capabilities = snapshot.get("capabilities")
     mcp_capabilities = snapshot.get("mcp_capabilities")
     for skill in snapshot.get("skills", []):
         if not skill["roles"] or role in skill["roles"]:
             parts.append(skill_prompt_block(skill, capabilities, generation_options, mcp_capabilities,
-                                            snapshot.get("capability_checks", [])))
+                                            snapshot.get("capability_checks", []), deferred_mcp_tools=deferred_mcp_tools))
     catalog = catalog_for(snapshot, role)
     if skill_ids is not None:
         allowed = set(skill_ids)

@@ -18,6 +18,6 @@
     {"id":"harbor-runner","dimension":"3d","prompt":"做一款 3D 海港跑酷游戏，在视野中提前展示岔路、风险和奖励。","choice":"在同一岔路穿过奖励门或走安全道，比较奖励","metric":"routeReward","relation":"different"},
     {"id":"valley-exploration","dimension":"3d","prompt":"做一款山谷遗迹 3D 探索游戏，沿可见地标探索可发现遗物，也可回营结束本次探险。","choice":"A 探索地标，B 略过地标，比较已发现遗物数","metric":"discoveries","relation":"greater"},
     {"id":"one-thumb-stack","dimension":"2d","prompt":"做一款 9:16 单手竖屏叠塔游戏，精确落点和偏移落点会留下不同的平台宽度。","choice":"A 精确放置，B 偏移放置，比较留下的平台宽度","metric":"platformWidth","relation":"greater"},
-    {"id":"frozen-lake","dimension":"2d","prompt":"做一款冰湖取物回合解谜游戏，玩家可以等冰面变化或选择立刻滑行。","choice":"同一回合等待或滑行，比较玩家所在格子标识","metric":"tileId","relation":"different"}
+    {"id":"frozen-lake","dimension":"2d","prompt":"做一款冰湖取物回合解谜游戏，玩家可以等冰面变化或选择立刻滑行。","choice":"同一开局，A 原地等一回合后右滑，B 立即右滑，比较第一次滑行停稳后的所在格","metric":"tileId","relation":"different","wait_turn":true}
   ]
 }

@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { Plus, Search, Trash2, X } from 'lucide-react'
-import { changeExpertEngine, renamePluginSkill } from '../../development'
+import { renamePluginSkill } from '../../development'
+import { changeExpertEngine, changeTeamMembers, requiredRoles, roleFitsTeam, skillFitsTeam } from '../../team-roster'
 import type { DevelopmentArtifact, DevelopmentCatalog, DevelopmentCanvas, DevelopmentKind, DevelopmentPlugin } from '../../development'
 import type { EngineId, SkillFields, TeamFields } from '../../types'
 import { SkillCapabilityPicker, TeamCapabilityPicker } from './CapabilityBindings'
 import { Field, Toggle } from '../settings/controls'
+import TeamSkillPresets from '../team/TeamSkillPresets'
 
 const toggle = (values: string[], value: string, checked: boolean) => checked ? [...values, value] : values.filter(item => item !== value)
 const blankSkill = (): SkillFields => ({ name: '新技能', description: '', instructions: '', roles: [], engines: [], enabled: true, activation: 'on_demand', capabilities: [] })
@@ -29,7 +31,7 @@ function SkillEditor({ value, onChange, catalog, plugin = false }: { value: Skil
       />
     </Field>
     <Field label="适用专家" hint="留空表示所有专家均可使用。"><div className="development-checks">{catalog.roles.map(role => <label key={role.id}><input type="checkbox" checked={value.roles.includes(role.id)} onChange={event => onChange({ ...value, roles: toggle(value.roles, role.id, event.target.checked) })}/>{role.name}</label>)}</div></Field>
-    <Field label="适用引擎" hint="留空表示适用于所有引擎，最多指定五项。"><div className="development-checks">{catalog.engines.map(engine => <label key={engine.id}><input type="checkbox" checked={value.engines.includes(engine.id)} disabled={value.engines.length >= 5 && !value.engines.includes(engine.id)} onChange={event => onChange({ ...value, engines: toggle(value.engines, engine.id, event.target.checked) })}/>{engine.name}</label>)}</div></Field>
+    <Field label="适用引擎" hint="留空表示适用于所有引擎。"><div className="development-checks">{catalog.engines.map(engine => <label key={engine.id}><input type="checkbox" checked={value.engines.includes(engine.id)} onChange={event => onChange({ ...value, engines: toggle(value.engines, engine.id, event.target.checked) })}/>{engine.name}</label>)}</div></Field>
     {!plugin && <Field label="加载方式"><select value={value.activation} onChange={event => onChange({ ...value, activation: event.target.value as SkillFields['activation'] })}><option value="on_demand">按需加载</option><option value="always">常驻</option></select></Field>}
     <Toggle label="安装后启用此 Skill" checked={value.enabled} onChange={enabled => onChange({ ...value, enabled })}/>
   </div>
@@ -37,12 +39,9 @@ function SkillEditor({ value, onChange, catalog, plugin = false }: { value: Skil
 
 function ExpertEditor({ value, onChange, catalog }: { value: TeamFields; onChange: (value: TeamFields) => void; catalog: DevelopmentCatalog }) {
   const [skillQuery, setSkillQuery] = useState('')
-  const engineer = value.engine === 'web' ? 'web_engineer' : value.engine === 'godot' ? 'godot_engineer' : value.engine === 'dsl' ? 'dsl_engineer' : 'engine_engineer'
-  const required = ['producer', 'qa', engineer, ...((value.engine === 'web' || value.engine === 'dsl') ? ['playtester'] : [])]
-  const roles = catalog.roles.filter(role => (!role.engines.length || role.engines.includes(value.engine)) &&
-    (!['web_engineer', 'godot_engineer', 'dsl_engineer', 'engine_engineer'].includes(role.id) || role.id === engineer) && ((value.engine === 'web' || value.engine === 'dsl') || role.id !== 'playtester'))
-  const skills = catalog.skills.filter(skill => (!skill.engines.length || skill.engines.includes(value.engine)) &&
-    (!skill.roles.length || value.members.some(member => skill.roles.includes(member.role))))
+  const required = requiredRoles(value.engine)
+  const roles = catalog.roles.filter(role => roleFitsTeam(role, value.engine))
+  const skills = catalog.skills.filter(skill => skillFitsTeam(skill, value.engine, value.members))
   const matchingSkills = skills.filter(skill => `${skill.name} ${skill.description}`.toLocaleLowerCase().includes(skillQuery.trim().toLocaleLowerCase()))
   const addMembers = (roleIds: string[]) => {
     const existing = new Set(value.members.map(member => member.role))
@@ -51,7 +50,7 @@ function ExpertEditor({ value, onChange, catalog }: { value: TeamFields; onChang
   }
   return <div className="development-fields">
     <IdentityFields value={value} onChange={patch => onChange({ ...value, ...patch })}/>
-    <Field label="制作引擎" hint="切换引擎后请重新选择绑定的 Skill。"><select value={value.engine} onChange={event => onChange(changeExpertEngine(value, event.target.value as EngineId))}>{catalog.engines.map(engine => <option key={engine.id} value={engine.id}>{engine.name}</option>)}</select></Field>
+    <Field label="制作引擎" hint="切换引擎会沿用工程分工，保留新团队仍可使用的 Skill。"><select value={value.engine} onChange={event => onChange(changeExpertEngine(value, event.target.value as EngineId, catalog.skills))}>{catalog.engines.map(engine => <option key={engine.id} value={engine.id}>{engine.name}</option>)}</select></Field>
     <Field label="融合外部 API 能力" hint="勾选团队协作中需要联动的外部生成服务；例如开启 AI 图像生成并加入原画师即可直接生图。">
       <TeamCapabilityPicker
         value={value.capabilities ?? []}
@@ -63,15 +62,15 @@ function ExpertEditor({ value, onChange, catalog }: { value: TeamFields; onChang
       />
     </Field>
     <Field label="协作要求"><textarea rows={5} maxLength={8000} value={value.instructions} onChange={event => onChange({ ...value, instructions: event.target.value })}/></Field>
-    <Field label="专家与分工" hint="制作人、对应引擎工程师和 QA 是必要成员；Web 还包括游戏体验官。"><div className="development-members">{roles.map(role => {
+    <Field label="专家与分工" hint="制作人、对应引擎工程师和 QA 是必要成员，Web 和 DSL 项目还包括游戏体验官。"><div className="development-members">{roles.map(role => {
       const member = value.members.find(item => item.role === role.id)
       return <div key={role.id} className={member ? 'selected' : ''}><label><input type="checkbox" checked={!!member} disabled={required.includes(role.id)} onChange={event => {
         const members = event.target.checked ? [...value.members, { role: role.id, instructions: '' }] : value.members.filter(item => item.role !== role.id)
-        const skill_ids = value.skill_ids.filter(id => { const skill = catalog.skills.find(s => s.id === id); return skill && (!skill.roles.length || members.some(m => skill.roles.includes(m.role))) })
-        onChange({ ...value, members, skill_ids })
+        onChange(changeTeamMembers(value, members, catalog.skills))
       }}/><strong>{role.name}</strong>{required.includes(role.id) && <small>必要成员</small>}</label>
       {member && <textarea aria-label={`${role.name}的分工`} rows={2} maxLength={3000} value={member.instructions} placeholder="为这位专家补充分工与交付要求" onChange={event => onChange({ ...value, members: value.members.map(item => item.role === role.id ? { ...item, instructions: event.target.value } : item) })}/>}</div>
     })}</div></Field>
+    <TeamSkillPresets team={value} onChange={skill_presets => onChange({ ...value, skill_presets })}/>
     <Field label="绑定 Skill" hint={`已选择 ${value.skill_ids.length} 项，共 ${skills.length} 项适用技能。`}><div className="development-skill-picker">
       {skills.length > 0 && <div className="development-search"><Search size={14}/><input aria-label="搜索可绑定 Skill" value={skillQuery} placeholder="按名称或用途查找 Skill…" onChange={event => setSkillQuery(event.target.value)}/>{skillQuery && <button type="button" aria-label="清除 Skill 搜索" onClick={() => setSkillQuery('')}><X size={13}/></button>}</div>}
       <div className="development-skill-bindings">{matchingSkills.map(skill => <label key={skill.id}><input type="checkbox" checked={value.skill_ids.includes(skill.id)} onChange={event => onChange({ ...value, skill_ids: toggle(value.skill_ids, skill.id, event.target.checked) })}/><span>{skill.name}<small>{skill.description}</small></span></label>)}{!matchingSkills.length && <p className="pref-hint">{skills.length ? '没有匹配的 Skill，试试其他关键词。' : '暂无适用的已启用 Skill。'}</p>}</div>

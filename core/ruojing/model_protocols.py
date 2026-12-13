@@ -171,7 +171,11 @@ def _responses_request(body):
     for message in body["messages"]:
         history = message.get("_native_history", {}).get("openai_responses")
         if history:
-            items.extend(history)
+            calls = iter(message.get("tool_calls") or ())
+            for item in history:
+                if item.get("type") == "function_call" and (call := next(calls, None)):
+                    item = {**item, "call_id": call["id"]}
+                items.append(item)
             continue
         role, content = message["role"], message.get("content")
         if role == "tool":

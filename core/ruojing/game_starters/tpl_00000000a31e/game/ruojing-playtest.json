@@ -1,0 +1,48 @@
+{
+  "shield_feedback": "feedback/shield.json",
+  "model_slots": {
+    "scout": {
+      "label": "巡岛员",
+      "node": "Player/Avatar",
+      "target": "assets/scout.glb",
+      "forward_axes": {"860635cfd80d59a9a54d49e230dc6a7dc16d86b6e4d41b0dfb3d0b8a6a5a3e92": "+Z"}
+    },
+    "lens": {
+      "label": "透镜",
+      "node": "Relics/Lens1",
+      "target": "assets/lens.glb"
+    },
+    "gate": {
+      "label": "信标门",
+      "node": "Gate/Arch",
+      "target": "assets/gate.glb"
+    }
+  },
+  "steps": [
+    {"expect":{"node":"Relics/Lens1","property":"visible","equals":true},"model_slot":"lens","capture":"出发"},
+    {"key":"Up","hold_frames":25,"expect":{"property":"collected","equals":1},"model_slot":"scout","clip":"Walking_A","expect_forward_motion":true,"capture":"拾取第一枚透镜"},
+    {"expect":{"node":"Relics/Lens1","property":"visible","equals":false}},
+    {"key":"Left","hold_frames":25,"expect":{"property":"collected","equals":1}},
+    {"key":"Left","hold_frames":25,"expect":{"property":"collected","equals":1}},
+    {"key":"Up","hold_frames":25,"expect":{"property":"collected","equals":2}},
+    {"key":"Right","hold_frames":25,"expect":{"property":"collected","equals":2}},
+    {"key":"Right","hold_frames":25,"expect":{"property":"collected","equals":2}},
+    {"key":"Right","hold_frames":25,"expect":{"property":"collected","equals":2}},
+    {"key":"Right","hold_frames":25,"expect":{"property":"collected","equals":2}},
+    {"key":"Up","hold_frames":25,"expect":{"property":"collected","equals":3}},
+    {"key":"Left","hold_frames":25,"expect":{"property":"collected","equals":3}},
+    {"key":"Left","hold_frames":25,"expect":{"property":"collected","equals":3}},
+    {"key":"Up","hold_frames":25,"expect":{"property":"collected","equals":3}},
+    {"key":"E","expect":{"property":"gate_open","equals":true},"model_slot":"gate","capture":"点亮信标"},
+    {"key":"R","expect":{"property":"collected","equals":0}},
+    {"expect":{"property":"gate_open","equals":false}},
+    {"expect":{"node":"Relics/Lens1","property":"visible","equals":true},"capture":"重新巡岛"},
+    {"key":"H","expect":{"node":"Player","property":"last_event","equals":"shield_hit"}},
+    {"key":"Down","expect":{"node":"Player/ShieldFeedback","property":"play_count","equals":1}},
+    {"key":"Up","hold_frames":25,"expect":{"property":"collected","equals":1}},
+    {"key":"H","expect":{"node":"Player","property":"last_event","equals":"shield_missed"}},
+    {"expect":{"node":"Player/ShieldFeedback","property":"play_count","equals":1}},
+    {"key":"R","expect":{"property":"collected","equals":0}}
+  ]
+}
+

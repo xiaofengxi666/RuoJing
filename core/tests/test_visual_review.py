@@ -1,6 +1,7 @@
 """Visual findings, immutable references and real image bytes must survive handoff."""
 import asyncio
 import copy
+import hashlib
 import io
 import json
 
@@ -9,6 +10,9 @@ from PIL import Image
 
 from conftest import reply
 from ruojing.acceptance import normalize_contract
+from ruojing.game_production import RUBRIC
+from ruojing.llm import LLMError
+from ruojing.runtime.budget import RunBudgetPause, RunTokenBudget
 from ruojing.runtime.tools import ToolContext, ToolFailure, registry
 from ruojing.storage import _atomic_write
 from ruojing.tools.playtest import ExperienceArgs, VisualReviewArgs, get_evidence, report_experience, review_playtest
@@ -54,6 +58,86 @@ def visual(services):
 
 def review(ctx, entry, **kwargs):
     return asyncio.run(review_playtest(ctx, VisualReviewArgs(evidence_id=entry["id"], focus="检查布局和参考图", **kwargs)))
+
+
+def test_missing_feedback_needs_new_evidence_before_repeating_auto_review(visual):
+    svc, ctx, records, response = visual
+    ctx.state["game_production"] = dict(gates=["visual"], auto_visual_review=True)
+    response["production_rubric"] = {key: dict(score=None if key == "feedback" else 2, reason="没有失败截图", frame="frame-1.png")
+                                     for key in RUBRIC}
+    review(ctx, records[0], frame_files=["frame-1.png"])
+    with pytest.raises(ToolFailure, match="反馈证据不足"):
+        review(ctx, records[0], frame_files=["frame-1.png"])
+    assert len(svc.model.requests) == 1
+    review(ctx, records[0])
+    assert len(svc.model.requests) == 2
+    with pytest.raises(ToolFailure, match="反馈证据不足"):
+        review(ctx, records[0], frame_files=["frame-2.png"])
+    assert len(svc.model.requests) == 2
+
+
+def metered_review(visual, tmp_path, used=89788, **scenario):
+    svc, ctx, records, _ = visual
+    ctx.run_id = "run_review"
+    ctx.role = "agent"
+    ctx.active_tool = "review_playtest"
+    ctx.active_call_key = "4:0"
+    ctx.state["single_agent"] = True
+    ctx.token_budget = RunTokenBudget(tmp_path, 150000, baseline=dict(prompt_tokens=used),
+                                      verification_reserve=.2, repair_reserve=.15)
+    for entry in records:
+        entry.update(run_id=ctx.run_id, scenario=scenario)
+        data = json.dumps(entry).encode()
+        _atomic_write(svc.storage.project_dir(ctx.project_id) / entry["directory"] / "report.json", data)
+        entry["report_sha"] = hashlib.sha256(data).hexdigest()
+    return ctx, records
+
+
+@pytest.mark.parametrize("phase", [None, "build", "verify"])
+def test_both_issued_reviews_spend_verification_without_changing_agent_phase(visual, tmp_path, monkeypatch, phase):
+    monkeypatch.setattr("ruojing.runtime.budget.estimate_tokens", lambda *args, **kwargs: 9000)
+    ctx, records = metered_review(visual, tmp_path)
+    ctx.budget_phase = phase
+    for index, entry in enumerate(records):
+        ctx.active_call_key = f"4:{index}"
+        review(ctx, entry)
+        assert get_evidence(ctx, entry["id"])["visual_review"]["revision"] == entry["revision"]
+        assert ctx.budget_phase == phase
+    assert len(ctx.services.model.requests) == 2
+    restored = RunTokenBudget(tmp_path, 150000)
+    assert restored.snapshot()["phase_used"] == dict(build=0, verify=30, repair=0)
+    assert restored.snapshot()["used"] == 89818
+    assert len({item["accounting"]["request_id"] for item in restored.data["entries"]}) == 2
+
+
+@pytest.mark.parametrize("reason", ["legacy", "team", "other_run", "unbound", "standalone", "other_tool", "setup"])
+def test_review_reserve_requires_current_single_agent_browser_evidence(visual, tmp_path, monkeypatch, reason):
+    monkeypatch.setattr("ruojing.runtime.budget.estimate_tokens", lambda *args, **kwargs: 9000)
+    ctx, records = metered_review(visual, tmp_path, standalone=reason == "standalone",
+                                  visual_setup={"scene": "demo"} if reason == "setup" else None)
+    if reason == "legacy":
+        ctx.token_budget.data["version"] = 1
+    elif reason == "team":
+        ctx.state["single_agent"] = False
+    elif reason == "other_run":
+        ctx.run_id = "another"
+    elif reason == "unbound":
+        records[0].pop("report_sha")
+    elif reason == "other_tool":
+        ctx.active_tool = "view_image"
+    with pytest.raises(LLMError) as error:
+        review(ctx, records[0])
+    assert error.value.code == "build_budget" and not ctx.services.model.requests
+
+
+@pytest.mark.parametrize("used,error", [(127300, LLMError), (149900, RunBudgetPause)])
+def test_review_never_borrows_repair_or_exceeds_total(visual, tmp_path, monkeypatch, used, error):
+    monkeypatch.setattr("ruojing.runtime.budget.estimate_tokens", lambda *args, **kwargs: 9000)
+    ctx, records = metered_review(visual, tmp_path, used)
+    with pytest.raises(error):
+        review(ctx, records[0])
+    assert not ctx.services.model.requests and not ctx.token_budget.data["entries"]
+    assert "visual_review" not in records[0]
 
 
 def report(ctx, records, passed=True):
@@ -263,8 +347,10 @@ def test_qa_visual_criterion_rechecks_reference_hash(visual):
     assert evaluate_criteria(ctx, [])[0]["status"] == "unverified"
 
 
-def test_model_review_uses_run_budget_and_keeps_reference_evidence(visual, monkeypatch):
+@pytest.mark.parametrize("check_orientation,axis", [(False, None), (True, "-X"), (True, None)])
+def test_model_review_uses_run_budget_and_keeps_reference_evidence(visual, monkeypatch, check_orientation, axis):
     from ruojing.runtime.budget import RunTokenBudget
+    from ruojing.engines.godot import reviewed_forward_axes
     svc, ctx, _, response = visual
     asset, _ = reference(visual)
     model_path = svc.storage.new_asset_path(ctx.project_id, "model", ".glb", "hero")
@@ -273,22 +359,37 @@ def test_model_review_uses_run_budget_and_keeps_reference_evidence(visual, monke
     async def render(operation, **args):
         from pathlib import Path
         assert operation == "views"
-        assert args["px"] == 768 and args.get("names") is None
-        for name in ("front", "side", "top", "perspective"):
+        assert args["px"] == 768
+        names = args.get("names")
+        if check_orientation:
+            assert set(names) == {"front", "back", "side", "left", "top", "perspective"}
+        else:
+            assert names is None
+        for name in names or ("front", "side", "top", "perspective"):
             _atomic_write(Path(args["out_dir"]) / (name + ".png"), png("blue"))
         return dict(render_manifest=dict(blender_version="test", views={"front": {"camera": {"lens": 50}}}))
     monkeypatch.setattr(svc.blender, "call", render)
     monkeypatch.setattr(svc.blender, "executable", lambda: "test-blender")
     response.clear()
     response.update(score=.8, decision="accept", summary="外观匹配", issues=[])
+    if check_orientation:
+        response.update(forward_axis=axis, facing_evidence="四向外观对称" if axis is None else "面罩出现在 -X 视图")
     ctx.token_budget = RunTokenBudget(svc.storage.project_dir(ctx.project_id) / "budget-test", 20000)
     records = []
     ctx.record_model_call = records.append
     ctx.visual_context = lambda: {"user_request": "参考图中的轮廓必须保留", "task": {"instructions": "检查新版本肩甲"}}
-    ok, output = asyncio.run(registry.call(ctx, "review_model", dict(asset_id=model["id"], intent="蓝色角色", reference_asset_id=asset["id"]), ["review_model"]))
+    ok, output = asyncio.run(registry.call(ctx, "review_model", dict(asset_id=model["id"], intent="蓝色角色",
+        reference_asset_id=asset["id"], check_orientation=check_orientation), ["review_model"]))
     assert ok, output.text
     result = json.loads(output.text)
-    assert len(result["evidence"]["frames"]) == 4 and result["evidence"]["reference"]["asset_id"] == asset["id"]
+    assert len(result["evidence"]["frames"]) == (6 if check_orientation else 4)
+    assert result["evidence"]["reference"]["asset_id"] == asset["id"]
+    reviewed = reviewed_forward_axes(svc.storage.list_assets(ctx.project_id))
+    assert reviewed == ({result["evidence"]["asset_sha256"]: axis} if axis else {})
+    if check_orientation:
+        labels = {frame["label"] for frame in result["evidence"]["frames"]}
+        assert {f"相机位于 glTF {direction}" for direction in ("+X", "-X", "+Z", "-Z")} <= labels
+        assert result["forward_axis"] == axis and result["facing_evidence"]
     assert result["evidence"]["render_manifest"]["views"]["front"]["camera"]["lens"] == 50
     assert result["evidence"]["review_context"]["task"]["instructions"] == "检查新版本肩甲"
     assert "参考图中的轮廓必须保留" in svc.model.requests[-1]["messages"][0]["content"][0]["text"]

@@ -293,6 +293,25 @@ def test_partial_read_points_to_batched_continuation(services):
     assert ok and output.text.startswith("  201| const v200 = 200;") and "还有" not in output.text
 
 
+def test_truncated_markdown_read_appends_subsequent_heading_outline(services):
+    svc = services(lambda m, t: None)
+    pid = svc.storage.create_project("md-outline", "web", "2d")["id"]
+    lines = ["# 标题", "简介", *[f"正文 {i}" for i in range(12)],
+             "## 核心循环", "说明", "```md", "## 代码块里的伪标题", "```", "### 挑战设计", "内容"]
+    svc.storage.write_game_file(pid, "GDD.md", "\n".join(lines) + "\n")
+    ctx = ToolContext(svc, pid)
+
+    ok, output = invoke(ctx, "read_file", path="GDD.md", offset=0, limit=5)
+    assert ok and "后续章节索引" in output.text
+    assert "   15| ## 核心循环" in output.text
+    assert "   20| ### 挑战设计" in output.text
+    assert "代码块里的伪标题" not in output.text
+    assert "    1| # 标题" not in output.text.split("后续章节索引", 1)[1]
+
+    ok_full, output_full = invoke(ctx, "read_file", path="GDD.md", offset=0, limit=50)
+    assert ok_full and "后续章节索引" not in output_full.text
+
+
 def test_two_line_page_keeps_memory_bounded_and_checks_edits_outside_the_page(services):
     from ruojing.tools.builtin import ReadFileArgs, read_file
 

@@ -81,9 +81,13 @@ try {
   assert.notEqual(await checkPalette('dark', editor), lightStage)
   await chooseTheme('跟随系统', 'system')
   assert.equal(await checkPalette('light', editor), lightStage)
+  assert.equal(await evaluate(`document.querySelector('.cv-panel-toggle').ariaExpanded`), 'false')
   await evaluate(`document.querySelector('.cv-start-actions button').click()`)
   await waitFor("document.querySelectorAll('.cv-generation-node').length === 4 && document.querySelector('.cv-save')?.textContent === '已保存'")
   await evaluate(`document.querySelector('button[aria-label="小地图"][aria-pressed="true"]')?.click()`)
+  await waitFor(`document.querySelector('.cv-panel-toggle').ariaExpanded === 'true' && !!document.querySelector('.cv-overview-nodes button')`, 'workflow overview')
+  await click('.cv-overview-nodes button')
+  await waitFor(`!!document.querySelector('.cv-text.selected .cv-generation-prompt textarea')`, 'locate the full text node from the overview')
   const nodes = { ...editor, '.cv-creation-dock': '--bg-panel', '.cv-text .cv-node-head': '--surface', '.cv-text .cv-generation-prompt textarea': '--bg-input' }
   await checkPalette('light', nodes)
   await screenshot(path.join(output, 'canvas-light.png'))

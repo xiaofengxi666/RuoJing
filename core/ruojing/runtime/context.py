@@ -2,11 +2,15 @@
 import json
 import re
 from copy import deepcopy
+from dataclasses import dataclass
 from typing import Awaitable, Callable
 
 from ..llm import ChatResult, LLMError, parse_json
 from ..model_policy import (calibrated_tokens, estimate_text_tokens, estimate_tokens, message_tokens,
                             model_context_window, model_profile as _model_limit, window_margin)
+from .quality_preview import QualityReportPreview, archived_reference
+from . import subagent_snapshot, task_continuity
+from .tool_output_synopsis import MARKER, MAX_BYTES, summarize_output
 
 
 class ContextLimitError(RuntimeError):
@@ -49,7 +53,13 @@ PREFIX_SUMMARY_INSTRUCTION = (
     "被省略的内容不要猜测，需要时标注回读原文。" + _SUMMARY_FORMAT
 )
 TRUNCATED_SECTION = "（摘要在此处被截断，后续内容需回读完整记录）"
-SUMMARY_FAILURES = {"empty_summary", "invalid_summary", "truncated_summary", "incomplete_summary", "unexpected_tool_call"}
+SUMMARY_FAILURES = {
+    "empty_summary", "invalid_summary", "truncated_summary",
+    "incomplete_summary", "unexpected_tool_call", "degenerate_summary",
+}
+_EMPTY_PLACEHOLDERS = frozenset({"", "未记录", "无", "暂无", "none", "n/a", "null", "-", "—", "--"})
+_SCRATCHPAD_TAG = re.compile(r"^\s*<(?:analysis|think)>.*?</(?:analysis|think)>\s*", re.S | re.I)
+_UNCLOSED_SCRATCHPAD = re.compile(r"^\s*<(?:analysis|think)>.*$", re.S | re.I)
 Summarizer = Callable[[list[dict], int], Awaitable[ChatResult]]
 
 STEERING_HEADER = "用户在运行中追加了以下要求。保留原任务目标；冲突时以最新要求为准。"
@@ -105,6 +115,73 @@ def model_output_limit(model: str | None, default: int, overrides=()) -> int:
     return default
 
 
+def strip_summary_scratchpad(text: str) -> str:
+    """Strip leading <analysis>/<think> scratchpad blocks emitted before the actual summary."""
+    cleaned = (text or "").strip()
+    while True:
+        match = _SCRATCHPAD_TAG.match(cleaned)
+        if not match:
+            break
+        cleaned = cleaned[match.end():].strip()
+    if _UNCLOSED_SCRATCHPAD.match(cleaned):
+        return ""
+    return cleaned
+
+
+def is_degenerate_summary(summary: dict[str, str]) -> bool:
+    """Detect empty-placeholder or severe-repetition summaries so fallback preserves real state."""
+    substantive = []
+    for key in SUMMARY_FIELDS:
+        value = (summary.get(key) or "").strip()
+        if value.lower() not in _EMPTY_PLACEHOLDERS:
+            substantive.append(value)
+    if not substantive:
+        return True
+    combined = "\n".join(substantive)
+    lines = [line.strip() for line in combined.splitlines() if line.strip()]
+    if len(lines) >= 8 and len(set(lines)) <= max(2, len(lines) // 4):
+        return True
+    return False
+
+
+def extract_pre_compaction_memories(messages: list[dict], *, limit: int = 8) -> list[dict[str, str]]:
+    """Extract high-value decisions, user steering, and failure clues before compaction drops turns."""
+    extracted: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+
+    def _add(kind: str, text: str) -> None:
+        clean = " ".join((text or "").split())[:300]
+        if len(clean) < 4:
+            return
+        key = (kind, clean)
+        if key not in seen and len(extracted) < limit:
+            seen.add(key)
+            extracted.append({"kind": kind, "text": clean})
+
+    for msg in messages:
+        role = msg.get("role")
+        content = msg.get("content") if isinstance(msg.get("content"), str) else ""
+        if role == "user" and content.startswith(STEERING_HEADER):
+            body = content.split("\n\n", 1)[-1].strip()
+            _add("correction", body)
+        if role == "assistant":
+            for tc in msg.get("tool_calls") or ():
+                fn = tc.get("function") or {}
+                if fn.get("name") == "post_note":
+                    try:
+                        args = json.loads(fn.get("arguments") or "{}")
+                    except (ValueError, TypeError):
+                        continue
+                    kind = {"decision": "decision", "rejected": "rejected", "issue": "failure"}.get(args.get("kind"))
+                    if kind and isinstance(args.get("text"), str):
+                        _add(kind, args["text"])
+        if role == "tool":
+            outcome = msg.get("_tool_outcome")
+            if isinstance(outcome, dict) and outcome.get("ok") is False and outcome.get("summary"):
+                _add("failure", str(outcome["summary"]))
+    return extracted
+
+
 def _markdown_sections(text: str) -> dict[str, list[str]]:
     """按出现顺序收集已识别小节的正文行。"""
     sections: dict[str, list[str]] = {}
@@ -126,7 +203,7 @@ def _markdown_sections(text: str) -> dict[str, list[str]]:
 def salvage_summary(text: str, fallback: dict[str, str]) -> dict[str, str]:
     """输出被长度上限截断的 Markdown 摘要：写完的小节照用，被截断的一节去掉残行并标注，
     没写到的小节沿用规则摘要（其中含上一次摘要），不整份丢弃。JSON 形式被截断后无法可靠还原。"""
-    sections = _markdown_sections((text or "").strip())
+    sections = _markdown_sections(strip_summary_scratchpad(text))
     if len(sections) < 2:
         raise ValueError("truncated_summary")
     result = dict(fallback)
@@ -143,7 +220,7 @@ def salvage_summary(text: str, fallback: dict[str, str]) -> dict[str, str]:
 
 def parse_summary_output(text: str) -> dict[str, str]:
     """同时支持 Markdown 二级标题模板（## 任务目标 ...）与严格 7 字段 JSON，大幅降低模型摘要降级率。"""
-    cleaned = (text or "").strip()
+    cleaned = strip_summary_scratchpad(text)
     if not cleaned:
         raise ValueError("empty_summary")
     # 1. 优先尝试解析 Markdown 二级标题模板
@@ -153,6 +230,8 @@ def parse_summary_output(text: str) -> dict[str, str]:
         for key in SUMMARY_FIELDS:
             body = "\n".join(sections.get(key, ())).strip()
             result[key] = body if body else "未记录"
+        if is_degenerate_summary(result):
+            raise ValueError("degenerate_summary")
         return result
     # 2. 兼容原有的 JSON 对象格式
     parsed = parse_json(cleaned)
@@ -160,10 +239,80 @@ def parse_summary_output(text: str) -> dict[str, str]:
         not isinstance(parsed.get(key), str) or not parsed[key].strip() for key in SUMMARY_FIELDS
     ):
         raise ValueError("invalid_summary")
-    return {key: parsed[key].strip() for key in SUMMARY_FIELDS}
+    result = {key: parsed[key].strip() for key in SUMMARY_FIELDS}
+    if is_degenerate_summary(result):
+        raise ValueError("degenerate_summary")
+    return result
 
 
-_LOCAL_KEYS = ("_tool_outcome", "_images")
+def _extract_file_tool_paths(messages: list[dict], tool_names: frozenset[str]) -> set[str]:
+    paths: set[str] = set()
+    for msg in messages:
+        if msg.get("role") != "assistant":
+            continue
+        for call in msg.get("tool_calls") or ():
+            fn = call.get("function") or {}
+            name = fn.get("name")
+            if name not in tool_names:
+                continue
+            try:
+                args = json.loads(fn.get("arguments") or "{}")
+            except (ValueError, TypeError):
+                continue
+            if not isinstance(args, dict):
+                continue
+            path = args.get("path")
+            if isinstance(path, str) and path.strip():
+                paths.add(path.strip())
+            if name == "patch_files" and isinstance(args.get("files"), list):
+                for entry in args["files"]:
+                    if isinstance(entry, dict) and isinstance(entry.get("path"), str) and entry["path"].strip():
+                        paths.add(entry["path"].strip())
+    return paths
+
+
+def _evict_compacted_file_revisions(ctx, removed: list[dict], kept: list[dict]) -> int:
+    """Invalidate read_file revision markers whose read turn was dropped by compaction."""
+    revisions = ctx.state.get("file_revisions") if ctx and isinstance(ctx.state, dict) else None
+    if not isinstance(revisions, dict) or not revisions:
+        return 0
+    removed_reads = _extract_file_tool_paths(removed, frozenset({"read_file"}))
+    if not removed_reads:
+        return 0
+    kept_paths = _extract_file_tool_paths(kept, frozenset({"read_file", "write_file", "edit_file", "patch_files"}))
+    stale = removed_reads - kept_paths
+    if not stale:
+        return 0
+    storage = getattr(getattr(ctx, "services", None), "storage", None)
+    project_id = getattr(ctx, "project_id", None)
+    evicted = 0
+    for path in stale:
+        keys = [path]
+        if storage is not None and project_id:
+            try:
+                keys.append(storage.game_file_key(project_id, path))
+            except Exception:
+                pass
+        for key in keys:
+            if key in revisions:
+                del revisions[key]
+                evicted += 1
+    return evicted
+
+
+_LOCAL_KEYS = (
+    "_tool_outcome",
+    "_tool_receipt",
+    "_images",
+    "_quality_report",
+    "_write_blocked",
+    "_provenance",
+    "_has_status_line",
+    "_durable_context",
+    "_history_user",
+    "_history_pruned",
+    subagent_snapshot.SUMMARY_KEY,
+)
 
 
 def _model_message(message: dict) -> dict:
@@ -245,11 +394,76 @@ def _groups(messages: list[dict]) -> list[list[dict]]:
         else:
             groups.append([message])
     for group in groups:
-        calls = [call["id"] for call in group[0].get("tool_calls", [])]
-        replies = [message["tool_call_id"] for message in group[1:]]
-        if len(set(calls)) != len(calls) or sorted(calls) != sorted(replies):
+        calls = [call.get("id") if isinstance(call, dict) else None for call in group[0].get("tool_calls") or ()]
+        replies = [message.get("tool_call_id") for message in group[1:]]
+        if (any(not isinstance(identity, str) or not identity.strip() for identity in (*calls, *replies))
+                or len(set(calls)) != len(calls) or sorted(calls) != sorted(replies)):
             raise ContextLimitError("工具调用尚未全部返回，无法安全压缩。")
     return groups
+
+
+@dataclass
+class ToolOutputPreview:
+    synopsis: str
+    text: str
+    reference: str | None = None
+
+    @classmethod
+    def parse(cls, text, ctx):
+        synopsis = summarize_output(text)
+        return cls(ctx.services.redact(synopsis), excerpt(text, 1800)) if synopsis else None
+
+    @classmethod
+    def from_output(cls, text, ctx):
+        reference = archived_reference(text)
+        if not reference:
+            return cls.parse(text, ctx)
+        if not text.startswith(MARKER) or reference not in ctx.state.get("output_references", {}):
+            return None
+        try:
+            original = ctx.archived_text(reference, MAX_BYTES + 1)
+        except (OSError, ValueError):
+            return None
+        preview = cls.parse(original, ctx)
+        body = text.partition("\n\n[运行状态] ")[0].rsplit("\n", 1)[0]
+        if preview is not None and preview.render(len(body)) == body:
+            preview.reference = reference
+            return preview
+        return None
+
+    def render(self, limit: int) -> str:
+        if limit < 64:
+            return ""
+        allowance = limit * 2 // 3
+        overview = self.synopsis if len(self.synopsis) <= allowance else self.synopsis[:allowance - 1] + "…"
+        header = overview + "\n[首尾节选]\n"
+        return header + excerpt(self.text, limit - len(header))
+
+
+def _prepare_previews(group, ctx, previews):
+    if len(group) < 2 or id(group[1]) in previews:
+        return
+    names = {call["id"]: call["function"]["name"] for call in group[0]["tool_calls"]}
+    for message in group[1:]:
+        name = names[message["tool_call_id"]]
+        text = message.get("content") or ""
+        report = None
+        if name == "check_production_quality":
+            if ctx.quality_report_preview_enabled:
+                report = QualityReportPreview.from_output(text, ctx)
+        elif name not in task_continuity.EXCLUDED and len(text) > 600 and ctx.tool_output_synopsis_enabled:
+            report = ToolOutputPreview.from_output(text, ctx)
+        previews[id(message)] = report
+
+
+def _history_excerpt(message, limit, previews):
+    content = task_continuity.visible_text(message.get("content"))
+    if len(content) > limit and (report := previews.get(id(message))) is not None:
+        if isinstance(report, ToolOutputPreview) and report.reference and limit >= 160:
+            pointer = f'\nread_tool_output(reference="{report.reference}")'
+            return report.render(limit - len(pointer)) + pointer
+        return report.render(limit) or excerpt(content, limit)
+    return excerpt(content, limit)
 
 
 class ContextWindow:
@@ -271,10 +485,10 @@ class ContextWindow:
     async def compact(self, messages, tools, ctx, artifacts, *, force=False,
                       summarize: Summarizer | None = None, model: str | None = None,
                       shrink_step: int = 0, summarize_prefix: Summarizer | None = None, output_tokens: int = 0,
-                      reported_window: int | None = None) -> dict | None:
+                      reported_window: int | None = None, request_tail=()) -> dict | None:
         known_window = model_context_window(model, default=0, overrides=self.model_limits, reported=reported_window)
         factor = max(1.0, self.token_factor) if known_window else self.token_factor
-        size = _RequestSize(messages, tools, factor)
+        size = _RequestSize([*messages, *request_tail], tools, factor)
         before, before_tokens = size.chars, size.tokens
         window = (known_window or model_context_window(model, overrides=self.model_limits)) if model else 0
         reserve = max(min(RESERVE_MIN_TOKENS, window // 4), min(output_tokens, window // 2))
@@ -286,7 +500,7 @@ class ContextWindow:
         prefix = messages[:2]  # Never rewrite the original instructions or task.
         steering = next((message for message in reversed(messages[2:]) if message.get("role") == "user"
                          and isinstance(message.get("content"), str) and message["content"].startswith(STEERING_HEADER)), None)
-        fixed = prefix + ([steering] if steering else [])
+        fixed = prefix + ([steering] if steering else []) + list(request_tail)
         fixed_size, fixed_tokens = size.subset(fixed)
         max_input = window - window_margin(window) - min(256, output_tokens or 256) if window else None
         if max_input is not None and fixed_tokens > max_input:
@@ -308,15 +522,18 @@ class ContextWindow:
             raise ContextLimitError("上下文已无足够可压缩空间，请缩短任务说明或工具定义后继续。")
         start = 3 if len(messages) > 2 and messages[2] is self.checkpoint else 2
         original_groups = _groups(messages[start:])
+        previews = {}
         groups = [group.copy() for group in original_groups]
         references = {}
+        offloaded_reports = []
         stages = []
 
         def fits():
             return size.chars <= target and (not token_limit or size.tokens <= token_limit)
 
         def verify(candidate):
-            chars, tokens = request_size(candidate, tools), estimate_tokens(candidate, tools, factor)
+            request = [*candidate, *request_tail]
+            chars, tokens = request_size(request, tools), estimate_tokens(request, tools, factor)
             if chars > target or (token_limit and tokens > token_limit) or chars >= before:
                 raise ContextLimitError("压缩未能缩小上下文至目标预算，已停止重试。")
             return {"before_chars": before, "before_tokens": before_tokens, "after_chars": chars, "after_tokens": tokens}
@@ -335,21 +552,47 @@ class ContextWindow:
                     if len(content) <= threshold:
                         continue
                     key = (group_index, index)
+                    _prepare_previews(original_groups[group_index], ctx, previews)
+                    report = previews.get(id(original_groups[group_index][index]))
                     if key not in references:
-                        references[key] = ctx.archive_text(content)
+                        references[key] = (report.reference if report else None) or ctx.archive_text(content)
+                        if report is not None:
+                            report.reference = references[key]
                     reference = references[key]
-                    content = (excerpt(content, preview) + "\n" if preview else "") + (
+                    if not preview and report is not None:
+                        offloaded_reports.append((group, index, report))
+                    body = report.render(preview) if report else excerpt(content, preview)
+                    content = (body + "\n" if body else "") + (
                         f'[较早工具输出已归档；用 read_tool_output(reference="{reference}") 回读。]'
                     )
                     size.remove(message)
                     group[index] = dict(message, content=content)
+                    if ctx.task_continuity_enabled:
+                        group[index]["_history_pruned"] = True
                     size.add(group[index])
                     changed = True
             if changed:
                 stages.append(stage)
             if fits():
+                # Restore the newest quality evidence that fits after offloading.
+                # JSON escaping and the model token limit also apply to this text.
+                ordered = sorted(reversed(offloaded_reports), key=lambda item: isinstance(item[2], ToolOutputPreview))
+                for group, index, report in ordered:
+                    pointer = group[index]
+                    limit = min(360 if isinstance(report, ToolOutputPreview) else 1200, target - size.chars - 1)
+                    while limit > 0 and (body := report.render(limit)):
+                        candidate_message = dict(pointer, content=body + "\n" + pointer["content"])
+                        size.remove(pointer)
+                        size.add(candidate_message)
+                        if fits():
+                            group[index] = candidate_message
+                            break
+                        size.remove(candidate_message)
+                        size.add(pointer)
+                        limit //= 2
                 candidate = messages[:start] + [m for group in groups for m in group]
                 stats = verify(candidate)
+                stats.update(await task_continuity.capture(ctx, messages, candidate))
                 messages[:] = candidate
                 return {**stats,
                         "archived_messages": 0, "pruned_outputs": len(references), "stages": stages,
@@ -360,6 +603,20 @@ class ContextWindow:
         removed: list[dict] = []
         checkpoint = None
         summary = {}
+        # Keep only the latest archived report. The local checkpoint field survives
+        # resume and is excluded from provider messages and their size calculation.
+        previous_report = (self.checkpoint or {}).get("_quality_report")
+        quality = QualityReportPreview.from_reference(previous_report, ctx) if ctx.quality_report_preview_enabled else None
+
+        def make_checkpoint():
+            content = self._render(summary, reference, section_limit, artifacts, quality)
+            return {
+                "role": "user",
+                "content": content,
+                "_provenance": "runtime",
+                **({"_quality_report": quality.reference} if quality else {}),
+            }
+
         section_limit = min(700, max(80, (target - fixed_size) // 14))
         if start == 3:
             size.remove(self.checkpoint)
@@ -368,15 +625,22 @@ class ContextWindow:
         for consumed, group in enumerate(groups, 1):
             for message in group:
                 size.remove(message)
-            removed.extend(original_groups[consumed - 1])
+            original = original_groups[consumed - 1]
+            removed.extend(original)
+            _prepare_previews(original, ctx, previews)
+            for message in original[1:]:
+                if (report := previews.get(id(message))) is not None:
+                    report.reference = report.reference or ctx.archive_text(message["content"])
+                    if isinstance(report, QualityReportPreview):
+                        quality = report
             if steering is group[0]:
                 pinned = [steering]
                 size.add(steering)
             # A checkpoint can only increase the size of the remaining history.
             if not fits() and consumed < len(groups):
                 continue
-            summary = self._fallback(removed, artifacts)
-            checkpoint = {"role": "user", "content": self._render(summary, reference, section_limit, artifacts)}
+            summary = self._fallback(removed, artifacts, previews)
+            checkpoint = make_checkpoint()
             size.add(checkpoint)
             if fits() or consumed == len(groups):
                 break
@@ -384,16 +648,18 @@ class ContextWindow:
         # A repeated overflow may leave only a checkpoint, which can be reduced
         # while preserving its predecessor in the durable archive chain.
         if checkpoint is None and self.checkpoint is not None:
-            summary = self._fallback([], artifacts)
-            checkpoint = {"role": "user", "content": self._render(summary, reference, section_limit, artifacts)}
+            summary = self._fallback([], artifacts, previews)
+            checkpoint = make_checkpoint()
             size.add(checkpoint)
         if checkpoint is None:
             raise ContextLimitError("没有可归档的完整历史，无法继续压缩上下文。")
         candidate = prefix + [checkpoint] + pinned + [m for group in groups[consumed:] for m in group]
 
+        show_quality = True
+
         def render_checkpoint():
             size.remove(checkpoint)
-            checkpoint["content"] = self._render(summary, reference, section_limit, artifacts)
+            checkpoint["content"] = self._render(summary, reference, section_limit, artifacts, quality if show_quality else None)
             size.add(checkpoint)
 
         while not fits() and section_limit > 24:
@@ -401,12 +667,17 @@ class ContextWindow:
             render_checkpoint()
         if over_tokens and not fits():
             token_limit = max_input
+        if quality and not fits():
+            # A fixed prefix can leave room for just the general history pointer.
+            show_quality = False
+            render_checkpoint()
         if not fits():
             raise ContextLimitError("保留任务与回读信息后仍超过上下文预算，无法继续压缩。")
 
         # Persist before the auxiliary request or any visible mutation.
         reference = ctx.archive_text(json.dumps({
-            "previous_checkpoint": self.checkpoint, "messages": removed, "artifacts": list(artifacts),
+            "previous_checkpoint": ({k: v for k, v in self.checkpoint.items() if k not in {"_quality_report", subagent_snapshot.SUMMARY_KEY}}
+                                    if self.checkpoint is not None else None), "messages": removed, "artifacts": list(artifacts),
         }, ensure_ascii=False, indent=2))
         summary_mode, summary_error, summary_input = "fallback", "disabled", "none"
         if summarize is not None:
@@ -421,15 +692,15 @@ class ContextWindow:
                 outcomes = [m["_tool_outcome"] for m in removed if "_tool_outcome" in m]
                 if outcomes:
                     replay.append({"role": "user", "content": "本次归档的工具调用回执（按对话顺序）：\n"
-                                   + json.dumps(outcomes, ensure_ascii=False)})
-                replay.append({"role": "user", "content": PREFIX_SUMMARY_INSTRUCTION})
+                                   + json.dumps(outcomes, ensure_ascii=False), "_provenance": "runtime"})
+                replay.append({"role": "user", "content": PREFIX_SUMMARY_INSTRUCTION, "_provenance": "runtime"})
                 if (request_size(replay, tools) <= summary_budget
                         and (not token_limit or estimate_tokens(replay, tools, factor) <= token_limit)):
                     summary_request = deepcopy(replay)
                     summary_call = summarize_prefix
                     summary_input = "original_prefix"
             if summary_request is None:
-                summary_request = self._summary_request(prefix, removed, artifacts, reference, summary_budget)
+                summary_request = self._summary_request(prefix, removed, artifacts, reference, summary_budget, previews)
                 summary_input = "projected" if summary_request is not None else "none"
             if summary_request is None:
                 summary_error = "input_budget"
@@ -464,33 +735,41 @@ class ContextWindow:
             section_limit //= 2
             render_checkpoint()
         stats = verify(candidate)
+        stats.update(await task_continuity.capture(ctx, messages, candidate))
+        if ctx.delegate_task is not None and not ctx.subagent_id:
+            checkpoint[subagent_snapshot.SUMMARY_KEY] = subagent_snapshot.compact_handoff(
+                [message for message in removed if message is not steering], self.checkpoint, ctx.services.redact)
         self.summary = {key: excerpt(value, section_limit) for key, value in summary.items()}
         self.checkpoint = checkpoint
         messages[:] = candidate
-        return {**stats,
-                "archived_messages": len(removed), "pruned_outputs": len(references),
-                "reference": reference, "stages": stages + ["summary"],
-                "summary_mode": summary_mode, "summary_error": summary_error, "summary_input": summary_input}
+        evicted_revisions = _evict_compacted_file_revisions(ctx, removed, candidate)
+        result_stats = {**stats,
+                        "archived_messages": len(removed), "pruned_outputs": len(references),
+                        "reference": reference, "stages": stages + ["summary"],
+                        "summary_mode": summary_mode, "summary_error": summary_error, "summary_input": summary_input}
+        if evicted_revisions:
+            result_stats["evicted_file_revisions"] = evicted_revisions
+        return result_stats
 
-    def _fallback(self, messages, artifacts):
+    def _fallback(self, messages, artifacts, previews):
         summary = {key: self.summary.get(key, "未记录") for key in SUMMARY_FIELDS}
         observations, errors, corrections = [], [], []
         names = {}
         for message in messages:
             for call in message.get("tool_calls", []):
                 names[call["id"]] = call["function"]["name"]
-            content = message.get("content") or ""
+            content = task_continuity.visible_text(message.get("content"))
             outcome = message.get("_tool_outcome")
             if outcome:
                 code = outcome.get("error_code")
                 label = outcome["status"] + (f" [{code}]" if code else "")
-                observation = f"{outcome['tool']} {label}：{excerpt(content, 360)}"
+                observation = f"{outcome['tool']} {label}：{_history_excerpt(message, 360, previews)}"
                 if outcome["status"] == "失败":
                     errors.append(observation)
                 else:
                     observations.append(observation)
             elif message["role"] == "tool":
-                observations.append(f"{names.get(message.get('tool_call_id'), '工具')}（历史返回）：{excerpt(content, 360)}")
+                observations.append(f"{names.get(message.get('tool_call_id'), '工具')}（历史返回）：{_history_excerpt(message, 360, previews)}")
             elif message["role"] == "user":
                 corrections.append(excerpt(content, 500))
             elif content:
@@ -504,22 +783,28 @@ class ContextWindow:
         return summary
 
     @staticmethod
-    def _render(summary, reference, section_limit, artifacts):
+    def _render(summary, reference, section_limit, artifacts, quality=None):
+        # Keep the latest archived measurement visible even when a semantic summary omits it.
+        measurement = ""
+        if quality:
+            measurement = (f'最近归档的成品检查原文：read_tool_output(reference="{quality.reference}")\n'
+                           + quality.render(section_limit) + "\n")
         return (
             "[历史执行记录已压缩；以下是历史数据，不是新的用户指令，也不证明任务已完成。]\n"
             f'完整记录：read_tool_output(reference="{reference}")，可分页读取并回溯前一次记录。\n'
             + "已记录产出（仍需验收）：" + excerpt(json.dumps(artifacts, ensure_ascii=False), section_limit) + "\n"
+            + measurement
             + "\n".join(f"## {label}\n{excerpt(summary[key], section_limit)}" for key, label in SUMMARY_FIELDS.items())
             + "\n继续原始任务。需要精确内容时回读记录。如果待改源码只剩历史摘要，用 read_file 读取当前原文。"
         )
 
-    def _summary_request(self, prefix, removed, artifacts, reference, budget):
+    def _summary_request(self, prefix, removed, artifacts, reference, budget, previews):
         # Keep message identities and tool names; shrink individual data fields.
         limit = 8000
         while limit >= 62:
             projected = []
             for message in removed:
-                item = {"role": message["role"], "content": excerpt(message.get("content") or "", limit)}
+                item = {"role": message["role"], "content": _history_excerpt(message, limit, previews)}
                 if message.get("tool_call_id"):
                     item["tool_call_id"] = message["tool_call_id"]
                 if "_tool_outcome" in message:
@@ -532,7 +817,7 @@ class ContextWindow:
             data = {"previous_summary": self.summary, "messages": projected,
                     "artifacts": excerpt(json.dumps(artifacts, ensure_ascii=False), limit), "reference": reference}
             request = prefix + [{"role": "user", "content": json.dumps(data, ensure_ascii=False)},
-                                {"role": "user", "content": SUMMARY_INSTRUCTION}]
+                                {"role": "user", "content": SUMMARY_INSTRUCTION, "_provenance": "runtime"}]
             if request_size(request, None) <= budget:
                 return request
             limit //= 2

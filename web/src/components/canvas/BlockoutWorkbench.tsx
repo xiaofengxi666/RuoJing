@@ -1,4 +1,3 @@
-import { useConfirm } from '../shared/ConfirmDialog'
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Boxes, Check, LoaderCircle, RotateCcw, Sparkles, Undo2, Wand2 } from 'lucide-react'
 import type { CanvasNode } from '../../types'
@@ -42,7 +41,6 @@ function useFittedUrls(paths: Record<string, string>) {
 }
 
 export default function BlockoutWorkbench({ node, close }: { node: Extract<CanvasNode, { type: 'blockout' }>; close: () => void }) {
-  const confirm = useConfirm()
   const media = useMedia()!
   const notify = useToast()
   const { prompt, scene, library, selected_slot: selected } = node.data
@@ -66,11 +64,10 @@ export default function BlockoutWorkbench({ node, close }: { node: Extract<Canva
 
   async function plan() {
     if (!prompt.trim()) { notify('先写下想要的场景'); return }
-    if (scene?.slots.some(s => s.replacedWith) && !await confirm('重新生成会丢弃当前白膜和已做的替换，继续吗？')) return
     setPlanning(true); setWarning('')
     try {
-      const result = await api.planBlockout(media.pid, { prompt: prompt.trim() })
-      set({ scene: result.scene, selected_slot: result.scene.slots[0]?.id ?? null }, 'scene')
+      const result = await api.planBlockout(media.pid, { prompt: prompt.trim(), previous: scene ?? undefined })
+      set({ scene: result.scene, selected_slot: result.scene.slots.some(s => s.id === selected) ? selected : result.scene.slots[0]?.id ?? null }, 'scene')
       setWarning(result.warning)
     } catch (e) { notify('白膜生成失败：' + errMsg(e)) } finally { setPlanning(false) }
   }
@@ -79,7 +76,7 @@ export default function BlockoutWorkbench({ node, close }: { node: Extract<Canva
     if (!scene || !slot) return
     setFitting(assetId)
     try {
-      const result = await api.fitBlockout(media.pid, { slot: { id: slot.id, bbox: slot.bbox, anchor: slot.anchor, rotationY: slot.rotationY }, asset_id: assetId })
+      const result = await api.fitBlockout(media.pid, { slot: { id: slot.id, bbox: slot.bbox, anchor: slot.anchor, rotationY: slot.rotationY, check_id: slot.check_id }, asset_id: assetId })
       media.rememberAssets([result.asset])
       set({ scene: replaceSlot(scene, slot.id, assetId, result.asset.id) }, 'scene')
       const next = scene.slots.find(s => s.id !== slot.id && !s.replacedWith)
@@ -104,7 +101,7 @@ export default function BlockoutWorkbench({ node, close }: { node: Extract<Canva
         <label className="bw-field"><span>场景描述</span>
           <textarea aria-label="白膜场景描述" rows={5} maxLength={2000} value={prompt} placeholder="例如：一间客厅，中间一张餐桌和四把椅子，墙边一个柜子，角落一盆植物"
             onChange={e => set({ prompt: e.target.value }, 'prompt')} /></label>
-        <button className="bw-primary" disabled={planning || !prompt.trim()} onClick={() => void plan()}>
+        <button className="bw-primary" disabled={planning || !!fitting || !prompt.trim()} onClick={() => void plan()}>
           {planning ? <LoaderCircle size={15} className="spin" /> : scene ? <RotateCcw size={15} /> : <Wand2 size={15} />}
           {planning ? 'AI 规划并在 Blender 搭建中…' : scene ? '重新生成白膜' : '生成白膜'}</button>
         {warning && <p className="bw-warning">{warning}</p>}
@@ -129,10 +126,19 @@ export default function BlockoutWorkbench({ node, close }: { node: Extract<Canva
         {catalog.error && <p className="bw-warning">{catalog.error}</p>}
         {!slot ? <p className="mw-tip">{scene ? '在 3D 视图或左侧列表里点选一个灰盒。' : '生成白膜后，这里会列出可替换的资产。'}</p> : <>
           <div className="mw-library-heading"><span>{slot.label}</span><em>{size} m</em></div>
-          {slot.replacedWith && <button className="bw-secondary" onClick={() => set({ scene: clearSlot(scene!, slot.id) }, 'scene')}><Undo2 size={14} />恢复为灰盒</button>}
+          <small>{{ scenery: '布景', player: '玩家', goal: '目标', hazard: '危险', interactive: '交互' }[slot.role ?? 'scenery']} · {slot.id}</small>
+          <label className="bw-field">试玩断言 ID<input key={slot.id} defaultValue={slot.check_id ?? ''} maxLength={40}
+            pattern="[a-z][a-z0-9_]{0,39}" disabled={planning || !!fitting}
+            onBlur={e => {
+              const checkId = e.target.value || null
+              if (e.target.reportValidity() && scene && checkId !== (slot.check_id ?? null)) {
+                set({ scene: { ...scene, slots: scene.slots.map(s => s.id === slot.id ? { ...s, check_id: checkId, fittedAssetId: undefined } : s) } }, 'scene')
+              }
+            }} /></label>
+          {slot.replacedWith && <button className="bw-secondary" disabled={planning || !!fitting} onClick={() => set({ scene: clearSlot(scene!, slot.id) }, 'scene')}><Undo2 size={14} />恢复为灰盒</button>}
           <p className="mw-tip">按标签、比例和尺寸匹配内置资产，选中后由 Blender 等比缩放对齐进灰盒。</p>
           <ul className="bw-candidates" aria-label="候选资产">{matches.map(m => <li key={m.asset.id}>
-            <button className={slot.replacedWith === m.asset.id ? 'selected' : ''} disabled={!!fitting} onClick={() => void replace(m.asset.id)}>
+            <button className={slot.replacedWith === m.asset.id ? 'selected' : ''} disabled={planning || !!fitting} onClick={() => void replace(m.asset.id)}>
               <div><strong>{m.asset.name}</strong><small>{m.asset.bbox_size.map(v => v.toFixed(2)).join(' × ')} m</small></div>
               <div className="bw-score"><b>{Math.round(m.score * 100)}</b>{m.reasons.map(r => <i key={r}>{r}</i>)}</div>
               {fitting === m.asset.id ? <LoaderCircle size={14} className="spin" /> : slot.replacedWith === m.asset.id ? <Check size={14} /> : <Sparkles size={14} />}

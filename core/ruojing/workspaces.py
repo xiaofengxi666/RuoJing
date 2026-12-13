@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .events import now
 from .library import ALWAYS_BUDGET, LibraryConflict, SkillInput
-from .skillpacks import SKILL_PRESETS
+from .skillpacks import SKILL_PRESETS, compatible_presets
 from .storage import _write_json, new_id, safe_join
 
 
@@ -63,8 +63,12 @@ class Workspaces:
                 raise LibraryConflict("工作空间已更新，请刷新后再保存")
             data["policy"] = body.model_dump(include=set(WorkspacePolicy.model_fields))
             if body.skill_presets is not None:
-                if set(body.skill_presets) - SKILL_PRESETS.keys():
+                added = set(body.skill_presets) - set(data["skill_presets"])
+                if added - SKILL_PRESETS.keys():
                     raise ValueError("包含未知的项目技能组合")
+                engine = self.storage.get_project(pid)["engine"]
+                if unavailable := added - compatible_presets(engine):
+                    raise ValueError(f"技能组合不适用于当前引擎 {engine}：{'、'.join(sorted(unavailable))}")
                 data["skill_presets"] = list(dict.fromkeys(body.skill_presets))
             if body.auto_dream is not None:
                 data["auto_dream"] = body.auto_dream

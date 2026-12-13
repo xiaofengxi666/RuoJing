@@ -334,3 +334,83 @@ def test_steering_edit_and_withdraw_api(tmp_path, monkeypatch):
         assert http.delete(f"/api/runs/{rid}/steering/req-edit").status_code == 409
         http.post(f"/api/runs/{rid}/cancel")
 
+
+def test_combine_steering_batch_merges_plain_followups_and_respects_gates():
+    from ruojing.runtime.inbox import combine_steering_batch, format_steering_batch
+
+    items = [
+        {"id": "s1", "seq": 1, "text": "把主角速度调快", "attachments": [{"name": "ref.png", "ref": "a1"}]},
+        {"id": "s2", "seq": 2, "text": "同时降低重力"},
+        {"id": "s3", "seq": 3, "text": "补一个二段跳"},
+        {"id": "s4", "seq": 4, "text": "参考这张背景", "attachments": [{"name": "bg.png", "ref": "a2"}]},
+        {"id": "s5", "seq": 5, "text": "只改 UI 字体", "target_task_id": "ui"},
+        {"id": "s6", "seq": 6, "text": "按钮加圆角", "target_task_id": "ui"},
+    ]
+    merged = combine_steering_batch(items)
+    assert len(merged) == 3
+    assert merged[0]["combined_seqs"] == [1, 2, 3]
+    assert merged[0]["combined_ids"] == ["s1", "s2", "s3"]
+    assert merged[0]["text"] == "把主角速度调快\n\n同时降低重力\n\n补一个二段跳"
+    assert merged[1]["id"] == "s4" and "combined_seqs" not in merged[1]
+    assert merged[2]["combined_seqs"] == [5, 6] and merged[2]["target_task_id"] == "ui"
+
+    # Held/edited items in skip_ids act as merge boundaries.
+    held = combine_steering_batch(items[:3], skip_ids={"s2"})
+    assert len(held) == 3
+
+    formatted = format_steering_batch(items[:3])
+    assert formatted.startswith("[1..3] 把主角速度调快")
+    assert "asset_id=a1" in formatted
+
+
+def test_steering_delivery_modes_steer_queue_and_interject(services):
+    from ruojing.runtime.inbox import format_steering_batch, has_interrupting_steering, normalize_delivery_mode
+
+    q_item = dict(id="q1", seq=1, text="下轮再改配色", delivery_mode="queue")
+    s_item = dict(id="s1", seq=2, text="现在调整速度", delivery_mode="steer")
+    i_item = dict(id="i1", seq=3, text="立刻停止删除", delivery_mode="interject")
+    assert normalize_delivery_mode(q_item) == "queue"
+    assert normalize_delivery_mode(dict(id="x", seq=4, text="默认")) == "steer"
+    assert not has_interrupting_steering([q_item])
+    assert has_interrupting_steering([q_item, s_item])
+    assert not has_interrupting_steering([s_item], include_steer=False)
+    assert has_interrupting_steering([i_item], include_steer=False)
+    rendered = format_steering_batch([s_item, i_item])
+    assert "[3] [紧急插话] 立刻停止删除" in rendered
+
+    svc = services(lambda m, t: reply("done"))
+    pid = svc.storage.create_project("queue-mode", "web", "2d")["id"]
+    reg, writes, queue, requests = ToolRegistry(), [], [], []
+
+    class Args(BaseModel):
+        pass
+
+    @reg.register("write", "mutation", Args)
+    async def write(ctx, args):
+        writes.append(1)
+        return "written"
+
+    async def main():
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def chat(messages, tools=None, **kwargs):
+            requests.append(json.loads(json.dumps(messages)))
+            if len(requests) == 1:
+                entered.set()
+                await release.wait()
+                return reply("", call("write"))
+            return reply("完成")
+
+        svc.model.chat = chat
+        ctx = ToolContext(svc, pid, steering=lambda: queue)
+        task = asyncio.create_task(Agent(Role("test", "test", "test", "", ["write"]), svc.model, reg, ctx, system="s").run("原始任务"))
+        await asyncio.wait_for(entered.wait(), 5)
+        queue.append(dict(id="q1", seq=1, text="排入下一轮的补充", delivery_mode="queue"))
+        release.set()
+        result = await asyncio.wait_for(task, 5)
+        assert result.status == "completed"
+
+    asyncio.run(main())
+    assert writes == [1]
+
+

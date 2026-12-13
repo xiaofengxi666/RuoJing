@@ -21,7 +21,7 @@ test('sceneFromBlender derives tags from object names before the dot', () => {
   assert.equal(scene.slots.length, 2)
   assert.equal(scene.slots[0].tag, 'chair')
   assert.equal(scene.slots[1].tag, 'table')
-  assert.equal(scene.slots[0].id, 'slot-0')
+  assert.match(scene.slots[0].id, /^slot_[a-f0-9]+$/)
   assert.deepEqual(scene.slots[0].bbox, [[0, 0, 0], [0.5, 0.9, 0.5]])
 })
 
@@ -35,12 +35,13 @@ test('slot geometry helpers', () => {
 test('replace / clear are immutable and tracked by progress', () => {
   const scene = sceneFromBlender('x', objects)
   assert.deepEqual(sceneProgress(scene), { replaced: 0, total: 2 })
-  const after = replaceSlot(scene, 'slot-0', 'chair-wood')
-  assert.equal(getSlot(scene, 'slot-0')?.replacedWith, undefined, 'original untouched')
-  assert.equal(getSlot(after, 'slot-0')?.replacedWith, 'chair-wood')
+  const id = scene.slots[0].id
+  const after = replaceSlot(scene, id, 'chair-wood')
+  assert.equal(getSlot(scene, id)?.replacedWith, undefined, 'original untouched')
+  assert.equal(getSlot(after, id)?.replacedWith, 'chair-wood')
   assert.deepEqual(sceneProgress(after), { replaced: 1, total: 2 })
-  const cleared = clearSlot(after, 'slot-0')
-  assert.equal(getSlot(cleared, 'slot-0')?.replacedWith, undefined)
+  const cleared = clearSlot(after, id)
+  assert.equal(getSlot(cleared, id)?.replacedWith, undefined)
 })
 
 test('matchAssets ranks the right tag first for a chair slot', () => {
@@ -86,15 +87,29 @@ test('ceiling anchor hangs the asset from the top of the slot', () => {
 
 test('replaceSlot records the Blender-fitted asset and a later pick drops the stale one', () => {
   const scene = sceneFromBlender('x', objects)
-  const fitted = replaceSlot(scene, 'slot-0', 'chair-wood', 'ast_1')
-  assert.equal(getSlot(fitted, 'slot-0')?.fittedAssetId, 'ast_1')
-  const repicked = replaceSlot(fitted, 'slot-0', 'bench-park')
-  assert.equal(getSlot(repicked, 'slot-0')?.replacedWith, 'bench-park')
-  assert.equal(getSlot(repicked, 'slot-0')?.fittedAssetId, undefined, 'old fitted GLB no longer matches the pick')
+  const id = scene.slots[0].id
+  const fitted = replaceSlot(scene, id, 'chair-wood', 'ast_1')
+  assert.equal(getSlot(fitted, id)?.fittedAssetId, 'ast_1')
+  const repicked = replaceSlot(fitted, id, 'bench-park')
+  assert.equal(getSlot(repicked, id)?.replacedWith, 'bench-park')
+  assert.equal(getSlot(repicked, id)?.fittedAssetId, undefined, 'old fitted GLB no longer matches the pick')
 })
 
 test('clearSlot removes both the pick and the fitted asset', () => {
-  const scene = replaceSlot(sceneFromBlender('x', objects), 'slot-0', 'chair-wood', 'ast_1')
-  const slot = getSlot(clearSlot(scene, 'slot-0'), 'slot-0')!
+  const base = sceneFromBlender('x', objects), id = base.slots[0].id
+  const scene = replaceSlot(base, id, 'chair-wood', 'ast_1')
+  const slot = getSlot(clearSlot(scene, id), id)!
   assert.ok(!('replacedWith' in slot) && !('fittedAssetId' in slot))
+})
+
+test('legacy slot survives reorder and rename by explicit Blender ID, with a stale fit removed on resize', () => {
+  const base = sceneFromBlender('x', objects)
+  Object.assign(base.slots[0], { id: 'slot-0', check_id: 'reach_chair', replacedWith: 'chair-wood', fittedAssetId: 'ast_1' })
+  const renamed = { ...objects[0], ruojing_slot_id: 'slot-0', ruojing_label: '书椅', ruojing_role: 'goal' as const }
+  const changed = sceneFromBlender('y', [objects[1], renamed], base)
+  assert.deepEqual(changed.slots.map(s => s.id), [base.slots[1].id, 'slot-0'])
+  assert.equal(changed.slots[1].fittedAssetId, 'ast_1')
+  const resized = sceneFromBlender('z', [{ ...renamed, world_bounding_box: [[0,0,0],[2,2,2]] }], changed).slots[0]
+  assert.deepEqual([resized.check_id, resized.replacedWith, resized.fittedAssetId, resized.role], ['reach_chair','chair-wood',undefined,'goal'])
+  assert.throws(() => sceneFromBlender('z', [renamed, renamed]), /重复/)
 })

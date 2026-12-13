@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Check, ChevronDown, Circle, CircleAlert, CircleDot, History, LoaderCircle, RotateCcw } from 'lucide-react'
 import { TASK_STATUS_LABEL } from '../../feed'
 import { taskProgress } from '../../progress'
+import { subagentContextText, subagentReceiptText } from '../../subagent-evidence'
 import { roleColor, roleOf, useMeta } from '../../meta'
 import type { ExecutionPlan, Task, SteeringInput } from '../../types'
 import ExperienceDetails from '../project/ExperienceDetails'
@@ -203,12 +204,17 @@ export default function TaskBoard({ tasks, selected, onSelect, onOpenRunLog, pla
                   {t.error && <p className="job-error">{t.error}</p>}
                   {!!t.subagents?.length && <section aria-label="子代理任务">
                     <span className="section-eyebrow">只读子代理</span>
-                    {t.subagents.map(child => <details key={child.id}>
-                      <summary>{child.title} · {TASK_STATUS_LABEL[child.status]}</summary>
-                      <p>{child.instructions}</p>
-                      {child.result && <p>{child.result}</p>}
-                      <p className="muted small">{child.steps} 步 · {(child.usage.prompt_tokens ?? 0) + (child.usage.completion_tokens ?? 0)} Tokens</p>
-                    </details>)}
+                    {t.subagents.map(child => {
+                      const receipts = subagentReceiptText(child.receipt_verdict)
+                      return <details key={child.id}>
+                        <summary>{child.title} · {TASK_STATUS_LABEL[child.status]}</summary>
+                        <p className="muted small">{subagentContextText(child)}</p>
+                        <p>{child.instructions}</p>
+                        {child.result && <p>{child.result}</p>}
+                        {receipts && <p className="muted small">{receipts}</p>}
+                        <p className="muted small">{child.steps} 步 · {(child.usage.prompt_tokens ?? 0) + (child.usage.completion_tokens ?? 0)} Tokens</p>
+                      </details>
+                    })}
                   </section>}
                   {!!t.review_results?.length && <section aria-label="统一评审结果">
                     <span className="section-eyebrow">评审与证据</span>

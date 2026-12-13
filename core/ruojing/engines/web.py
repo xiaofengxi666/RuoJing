@@ -40,6 +40,8 @@ THREE_FILES = ["build/three.module.js", "build/three.core.js", "examples/jsm/loa
                "examples/jsm/utils/SkeletonUtils.js", "examples/jsm/environments/RoomEnvironment.js", "LICENSE"]
 MEADOW_MODULES = ("ruojing-meadow.js", "ruojing-meadow-flora.js", "ruojing-spellfx.js")
 VENDOR_DIR = Path(__file__).with_name("vendor")
+PRODUCTION_KIT = ("ruojing-production.js", "ruojing-bootstrap.js", "ruojing-juice.js", "ruojing-synth.js",
+                  "ruojing-ui.js", "ruojing-ui.css")
 BROWSERS = ["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
             "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
             "C:/Program Files/Google/Chrome/Application/chrome.exe",
@@ -309,6 +311,11 @@ class WebEngine(Engine):
     name = "网页小游戏 (HTML5)"
     guide_file = "web.md"
 
+    def lookup_api(self, query: str) -> str:
+        if query.strip().casefold() == "drawsprite":
+            return (Path(__file__).with_name("guides") / "web-draw-sprite.md").read_text("utf-8")
+        return "可查阅的 Web 示例为 drawSprite（Canvas 2D 精灵图绘制）。"
+
     def node(self) -> str | None:
         return find_executable(self.settings.get("engines.node_path", ""), "NODE", ["node"])
 
@@ -324,6 +331,9 @@ class WebEngine(Engine):
 
     def scaffold(self, game_dir: Path, project: dict) -> None:
         name = project["name"].replace("\r", " ").replace("\n", " ").replace("\u2028", " ").replace("\u2029", " ")
+        if not (game_dir / "index.html").exists():
+            for module in PRODUCTION_KIT:
+                write_if_missing(game_dir / "vendor" / module, (VENDOR_DIR / module).read_text("utf-8"))
         write_if_missing(game_dir / "vendor/ruojing-movement.js",
                          (Path(__file__).with_name("vendor") / "ruojing-movement.js").read_text("utf-8"))
         if project.get("dimension") == "3d":

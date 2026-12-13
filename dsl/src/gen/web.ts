@@ -336,6 +336,15 @@ function endGame(result, msg) { if (!G.over) endGameNow(result, msg); }
 let INIT_S = R.copyInitialStates(S);
 let openingSeed = R.getSeedState();
 let manualClock = false;
+let pausedOnBlur = false;
+const pauseInput = {
+  onPause() {
+    if (!manualClock) { pausedOnBlur = false; G.paused = !G.paused; }
+  },
+  onBlur() {
+    if (!manualClock && !G.paused) { pausedOnBlur = true; G.paused = true; }
+  },
+};
 let manualPointer = { x: 0, y: 0 };
 const playerTypes = new Set(${JSON.stringify([...inferRoles(this.ir).players])});
 const numericStates = Object.keys(S).filter(name => typeof S[name] === 'number');
@@ -367,7 +376,7 @@ function restartGame(seed) {
   for (const e of G.ents) e.dead = true;
   sweepDead(false);
   G.contacts.clear(); G.over = false; G.result = ''; G.msg = '';
-  G.time = 0; G.paused = false; W.fill(false);
+  G.time = 0; G.paused = false; pausedOnBlur = false; W.fill(false);
   if (seed !== undefined) {
     R.setSeed(seed);
     G.seq = 0; G.stamp = 0;
@@ -486,6 +495,13 @@ function observeEnv() {
     events: frameEvents.map(event => ({ ...event })),
     score: typeof frame.S.score === 'number' ? frame.S.score : null};
 }
+window.__ruojingPauseForEdit = () => {
+  const previous = manualClock;
+  const wasPaused = G.paused && !pausedOnBlur;
+  manualClock = true;
+  resetInput();
+  return () => { manualClock = previous; G.paused = wasPaused; pausedOnBlur = false; last = performance.now(); };
+};
 window.__rj = Object.freeze({
   version: 1,
   observe: observeEnv,
@@ -618,7 +634,7 @@ function sweepDead(reportDeaths = true) {
 }
 
 // ===== 主循环 =====
-initInput(In, { onPause: () => { if (!manualClock) G.paused = !G.paused; }, onBlur: () => { if (!manualClock) G.paused = true; } });
+initInput(In, pauseInput);
 buildUI(document.getElementById('rjui'), UIS, () => !manualClock);
 ${this.pads()}
 spawnOpening();
@@ -737,7 +753,7 @@ function sweepDead(reportDeaths = true) {
 }
 
 // ===== 主循环 =====
-initInput(In, { onPause: () => { if (!manualClock) G.paused = !G.paused; }, onBlur: () => { if (!manualClock) G.paused = true; } });
+initInput(In, pauseInput);
 buildUI(document.getElementById('rjui'), UIS, () => !manualClock);
 ${this.pads()}
 spawnOpening();

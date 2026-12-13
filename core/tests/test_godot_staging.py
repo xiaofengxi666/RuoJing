@@ -20,6 +20,25 @@ def project(tmp_path):
     return store, pid, "run_stage", live
 
 
+def test_staging_retries_a_transient_windows_directory_lock(project, monkeypatch):
+    store, pid, rid, _ = project
+    original = storage.os.rename
+    calls = []
+
+    def rename(source, target):
+        calls.append((source, target))
+        if len(calls) == 1:
+            locked = PermissionError("sharing violation")
+            locked.winerror = 32
+            raise locked
+        return original(source, target)
+
+    monkeypatch.setattr(storage.os, "rename", rename)
+    candidate = stage.begin(store, pid, rid)
+    assert len(calls) == 2 and calls[0] == calls[1]
+    assert (candidate / "scripts/main.gd").read_bytes() == b"old entry"
+
+
 def test_stage_is_private_durable_and_preserves_export_and_cache(project):
     store, pid, rid, live = project
     (live / ".git").write_text("gitdir: ../metadata")

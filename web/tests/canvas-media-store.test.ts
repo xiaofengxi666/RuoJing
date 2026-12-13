@@ -80,7 +80,8 @@ test('new library images update reference selectors without redrawing text or ru
   assert.equal(notifications[video.id], 1)
   assert.equal(store.getNodeSnapshot(video.id).images.length, 3)
   assert.equal(notifications[text.id], 0)
-  assert.equal(notifications[image.id], 0)
+  assert.equal(notifications[image.id], 1)
+  assert.equal(store.getNodeSnapshot(image.id).images.length, 3)
   assert.equal(notifications[rule.id], 0)
 })
 

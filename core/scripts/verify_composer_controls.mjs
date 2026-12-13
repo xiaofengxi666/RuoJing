@@ -20,7 +20,7 @@ const token = 'composer-controls-isolated-test-token-0123456789'
 const server = spawn(process.env.RUOJING_PYTHON || 'python', ['-B', 'scripts/serve_iteration_acceptance.py', '--output', path.join(output, 'data'), '--port', String(port)], {
   cwd: path.join(root, 'core'), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
   env: { ...process.env, RUOJING_AUTH_TOKEN: token, RUOJING_CREATOR_HOSTS: '127.0.0.1,localhost',
-    RUOJING_CREATOR_ORIGINS: base, RUOJING_WEB_DIST: path.join(root, 'web/dist'), PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' },
+    RUOJING_CREATOR_ORIGINS: base, RUOJING_WEB_DIST: process.env.RUOJING_WEB_DIST || path.join(root, 'web/dist'), PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' },
 })
 let log = '', browser
 server.stdout.on('data', data => { log += data.toString() })
@@ -52,13 +52,18 @@ try {
   await send('Page.navigate', { url: base })
   await waitFor('document.readyState === "complete"')
   await evaluate(`sessionStorage.setItem(${JSON.stringify('ruojing.session:' + base)}, ${JSON.stringify(token)}); localStorage.setItem('ruojing.view', 'home'); localStorage.setItem('ruojing.homeEngine', 'web')`)
-  await send('Page.reload')
+  await browser.reload()
   await waitFor('!!document.querySelector("textarea[aria-label=游戏创意]")')
   const mic = '.hero-composer .voice-input-button'
   const permission = '.hero-composer button[aria-label^="执行权限："]'
+  const openPermission = async () => {
+    await waitFor(`document.querySelector(${JSON.stringify(permission)})?.disabled === false`)
+    await evaluate(`document.querySelector(${JSON.stringify(permission)}).click()`)
+    await waitFor(`!!document.querySelector('[role=menuitemradio]:first-child')`)
+  }
   await waitFor(`document.querySelector(${JSON.stringify(permission)})?.disabled === false`, 'creation composer ready')
   assert.equal(await evaluate('window.__speechStarts'), 0)
-  await click(permission)
+  await openPermission()
   assert.equal(await evaluate(`document.querySelector('[role=menuitemradio]:last-child').disabled`), false)
   await click('[role=menuitemradio]:last-child')
   await waitFor('!!document.querySelector(".permission-risk-modal")')
@@ -68,14 +73,14 @@ try {
   assert.equal(await evaluate('document.querySelector(".permission-risk-modal .modal-footer .primary").disabled'), false)
   await evaluate(`document.querySelector('.permission-risk-modal .modal-footer .primary').click()`)
   await waitFor(`document.querySelector(${JSON.stringify(permission)})?.getAttribute('aria-label').includes('完全访问')`)
-  await send('Page.reload')
+  await browser.reload()
   await waitFor(`document.querySelector(${JSON.stringify(permission)})?.getAttribute('aria-label').includes('自动审批')`)
-  await click(permission)
+  await openPermission()
   await click('[role=menuitemradio]:first-child')
   await waitFor(`document.querySelector(${JSON.stringify(permission)})?.getAttribute('aria-label').includes('每次询问')`)
-  await send('Page.reload')
+  await browser.reload()
   await waitFor(`document.querySelector(${JSON.stringify(permission)})?.getAttribute('aria-label').includes('每次询问')`)
-  await click(permission)
+  await openPermission()
   await browser.screenshot(path.join(output, 'permissions-desktop.png'))
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape' })
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape' })
@@ -84,11 +89,54 @@ try {
 
   const fill = async (selector, value) => evaluate(`(() => {
     const input = document.querySelector(${JSON.stringify(selector)});
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, ${JSON.stringify(value)});
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set.call(input, ${JSON.stringify(value)});
     input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`)
   const result = async values => evaluate(`window.__speech.onresult?.({ resultIndex: 0, results: ${JSON.stringify(values.map(([transcript, isFinal]) => ({ 0: { transcript }, isFinal })))} })`)
-  const input = 'textarea[aria-label=游戏创意]'
+  const input = '#home-idea'
+  const key = async key => {
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key })
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key })
+  }
+  const connections = []
+  for (const description of ['主画板', '备份画板']) {
+    connections.push(await json('/api/extensions/mcp', 'POST', { name: '画板', description, enabled: true, url: 'http://127.0.0.1:1/mcp' }))
+  }
+  await evaluate(`(() => {
+    const real = fetch.bind(window);
+    window.__connectionTests = 0;
+    window.fetch = (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input, location.href);
+      if (url.pathname.endsWith('/test') && url.pathname.includes('/extensions/mcp/')) {
+        window.__connectionTests++;
+        return Promise.resolve(Response.json({ tools: [{ name: 'inspect_layers' }] }));
+      }
+      return real(input, init);
+    };
+  })()`)
+  await click(input)
+  await fill(input, '＠comp')
+  await waitFor(`document.querySelectorAll('.computer-options [role=option]').length === 4`)
+  await key('ArrowDown')
+  await key('Tab')
+  await waitFor(`document.querySelector('${input}').value === '@Computer use Blender: '`)
+  assert.equal(await evaluate('document.querySelector("button[aria-label=发送应用任务]").disabled'), true)
+  await fill(input, '@Computer use [画板] 检查图层')
+  await waitFor(`document.querySelector('.computer-feedback')?.textContent.includes('匹配到 2 个')`)
+  assert.equal(await evaluate('document.querySelector("button[aria-label=发送应用任务]").disabled'), true)
+  await click('.computer-target button:first-child')
+  await waitFor(`document.querySelectorAll('.computer-options [role=option]').length === 4`)
+  await click('.computer-options [role=option][title*="主画板"]')
+  await waitFor(`document.querySelector('${input}').value === '@Computer use [mcp:${connections[0].id}] 检查图层'`)
+  await waitFor(`!document.querySelector('button[aria-label=发送应用任务]').disabled`)
+  assert.equal(await evaluate('window.__connectionTests'), 0)
+  await click('.computer-feedback .text-button')
+  await waitFor(`document.querySelector('.computer-check')?.textContent.includes('inspect_layers')`)
+  assert.equal(await evaluate('window.__connectionTests'), 1)
+  await browser.screenshot(path.join(output, 'computer-use.png'))
+  await click('.computer-target button:last-child')
+  await waitFor(`document.querySelector('${input}').value === '检查图层' && !document.querySelector('.computer-target')`)
+  mark('首页 @ 键盘补全、同名连接消歧、手动检测、退出后保留正文')
   await fill(input, '做一个')
   await click(mic)
   await waitFor('document.querySelector(".hero-composer .voice-input-button").getAttribute("aria-pressed") === "true"')
@@ -151,6 +199,52 @@ try {
 
   await json(`/api/runs/${runs[0].id}/cancel`, 'POST')
   await waitFor('!!document.querySelector("textarea[aria-label=给智能体的需求]")')
+  const chat = '.revise-composer textarea[aria-label=给智能体的需求]'
+  await click(chat)
+  await fill(chat, '保留草稿')
+  await waitFor(`document.querySelector('.request-composer .send-button')?.disabled === false`, 'chat ready for editing')
+  await click('.request-tools [aria-label=制作设置]')
+  await waitFor(`document.querySelector('.request-settings')?.getAnimations().length === 0`)
+  await click('.request-settings [title=创作阶段]')
+  await click('.creation-select-panel [role=menuitemradio]:first-child')
+  await click('.request-settings .modal-footer .primary')
+  await click('.request-tools [aria-label=本轮验证卡]')
+  await waitFor(`document.querySelector('.request-brief .primary')?.disabled === true`)
+  const question = '玩家是否愿意重玩新关卡？'
+  await fill('.request-brief [aria-label=本轮要验证的问题]', question)
+  await fill('.request-brief [aria-label="必要功能 1"]', '重复挑战')
+  await fill('.request-brief [aria-label=支持继续的信号]', '再次开始挑战')
+  await fill('.request-brief [aria-label=需要调整的信号]', '中途退出')
+  await waitFor(`document.querySelector('.request-brief .primary')?.disabled === false && !document.querySelector('.request-brief').getAnimations().length`)
+  await click('.request-brief .primary')
+  await waitFor(`!!document.querySelector('.request-brief-chip')`)
+  await click('.request-brief-chip')
+  await fill('.request-brief [aria-label=本轮要验证的问题]', '未保存修改')
+  await key('Escape')
+  await waitFor(`!document.querySelector('.request-brief') && !!document.querySelector('${chat}')`)
+  assert.equal(await evaluate(`document.querySelector('.request-brief-chip span').textContent`), question)
+  assert.equal(await evaluate(`document.querySelector('${chat}').value`), '保留草稿')
+  assert.equal((await json(`/api/projects/${project.id}/runs`)).length, runs.length)
+  mark('制作设置和验证卡独立编辑，Esc 保留原卡和正文，添加验证卡不自动发送')
+  await click(chat)
+  await fill(chat, '@Computer use [主画')
+  await waitFor(`document.querySelectorAll('.computer-options [role=option]').length === 1`)
+  await key('Escape')
+  await waitFor(`!!document.querySelector('${chat}') && !document.querySelector('.computer-options')`)
+  assert.equal(await evaluate('document.querySelector("button[aria-label=发送给智能体]").disabled'), true)
+  await fill(chat, '需求：查看图层')
+  await click('.revise-composer .plus-trigger')
+  await waitFor(`!!document.querySelector('[data-plus-sub="computer-use"]')`)
+  await evaluate(`document.querySelector('[data-plus-sub="computer-use"]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`)
+  await waitFor(`!!document.querySelector('.plus-flyout input')`)
+  await click('[data-plus-sub="computer-use"]')
+  await waitFor(`document.activeElement.matches('.plus-flyout input') && document.querySelectorAll('.plus-flyout [role=menuitemradio]').length === 4`)
+  await click('.plus-flyout [role=menuitemradio]')
+  await waitFor(`document.querySelector('${chat}').value === '@Computer use -- 需求：查看图层'`)
+  await click('.computer-target button:last-child')
+  await waitFor(`document.querySelector('${chat}').value === '需求：查看图层'`)
+  await fill(chat, '')
+  mark('项目对话支持筛选应用、Esc 取消及从加号菜单切换为自动选择')
   await click('.revise-composer button[aria-label^="创作模式："]')
   await click('[role=menuitemradio]')
   await waitFor('!!document.querySelector("textarea[aria-label=给智能体的需求]")')
@@ -185,6 +279,21 @@ try {
   assert.equal(next.permission_mode, 'auto')
   assert.equal(next.runtime, 'native')
   assert.equal(next.prompt, '增加一个新关卡。')
+  assert.equal(next.creation_stage, 'prototype')
+  assert.equal(next.validation_brief.question, question)
+  await click('.round-input-mode button:last-child')
+  await waitFor(`!!document.querySelector('textarea[aria-label=下一轮需求]')`)
+  await fill('textarea[aria-label=下一轮需求]', `@Computer use [mcp:${connections[0].id}] 查看当前图层`)
+  await waitFor(`document.querySelector('button[aria-label=提交下一轮需求]')?.disabled === false`)
+  await click('button[aria-label=提交下一轮需求]')
+  await waitFor(`document.querySelector('.queued-followups')?.textContent.includes('查看当前图层')`)
+  const queued = (await json(`/api/projects/${project.id}/runs`)).find(item => item.queue_after_run_id === next.id)
+  assert.equal(queued.prompt, '查看当前图层')
+  assert.equal(queued.computer_use, 'computer')
+  assert.equal(queued.computer_use_app, '画板')
+  assert.deepEqual(Object.keys(queued.computer_use_scope.mcps), [connections[0].id])
+  assert.equal(queued.permission_mode, 'auto')
+  mark('排到下一轮保留指定应用、权限和正文，不改变当前运行')
   await waitFor(`document.querySelector('.steering-composer .voice-input-button')?.disabled === false`, 'steering composer ready')
   await click('.steering-composer .voice-input-button')
   await waitFor(`document.querySelector('.steering-composer .voice-input-button')?.getAttribute('aria-pressed') === 'true'`, 'steering speech started')
@@ -195,7 +304,7 @@ try {
   mark('项目输入框支持权限与语音；离开页面时释放识别并移除回调')
   assert.deepEqual(browser.errors, [])
   await writeFile(path.join(output, 'report.json'), JSON.stringify({ ok: true, checks,
-    limitation: 'Speech lifecycle verified with a synthetic browser recognizer; real microphone and recognition-provider availability require a supported client.' }, null, 2))
+    limitation: 'Synthetic speech recognizer and MCP connection test response. Queued runs do not call a model or an external application.' }, null, 2))
   console.log('Evidence: ' + output)
 } catch (error) {
   await browser?.screenshot(path.join(output, 'failure.png')).catch(() => {})

@@ -25,6 +25,240 @@ def compiler(services):
     return svc, project, node, module
 
 
+@pytest.mark.parametrize("device,fault,expected", [
+    ("desktop", "", None), ("mobile", "", None),
+    ("desktop", "mute-leaks", "muted_core"), ("mobile", "no-restored-sfx", "restored_core"),
+])
+def test_production_kit_and_audio_check_in_browser(compiler, tmp_path, device, fault, expected):
+    from ruojing.engines.web import PRODUCTION_KIT
+    from ruojing.game_production import _audio_route_issue, production_results
+    from ruojing.playtesting import PlayScenario, run_scenario
+    svc, project, node, module = compiler
+    browser = svc.engine_for(project).browser()
+    if not browser:
+        pytest.skip("needs Chromium")
+    pid = project["id"]
+    svc.ensure_scaffold(pid)
+    game = svc.storage.game_dir(pid)
+    root = Path(__file__).resolve().parents[1] / "ruojing"
+    tune = root / "game_starters/tpl_00000000100e/game/tuning.json"
+    fixture = Path(__file__).with_name("fixtures") / "web_production_kit.js"
+    source = fixture.read_text("utf-8").replace('const fault = "";', f"const fault = {json.dumps(fault)};")
+    html = ('<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">'
+            '<link rel=stylesheet href="vendor/ruojing-ui.css"><canvas width=160 height=100></canvas>'
+            '<script type=module src="src/main.js"></script>')
+    files = {"vendor/" + asset: (game / "vendor" / asset).read_bytes() for asset in PRODUCTION_KIT}
+    files.update({"index.html": html.encode(), "src/main.js": source.encode(), "tuning.json": tune.read_bytes()})
+    for path, data in files.items():
+        svc.storage.write_game_bytes(pid, path, data)
+    pointer = "touch" if device == "mobile" else "click"
+    def control(name, key, label, **extra):
+        action = dict(action="touch", selector="#" + name) if device == "mobile" else dict(action="key", key=key)
+        return dict(action, label=label, **extra)
+    route = PlayScenario(name="收取与送达", device=device, steps=[
+        dict(action=pointer, selector="#start", label="开始", duration_ms=350),
+        control("collect", "KeyC", "拾取", purpose="core", duration_ms=300,
+                expect=dict(area="progress", path="parcels", value=1)),
+        dict(action="inspect", label="布局", expect=dict(area="layout", path="css", value="absolute")),
+        control("deliver", "KeyD", "送达", expect=dict(area="ending", path="phase", value="won")),
+        dict(action=pointer, selector="#restart", label="重开", expect=dict(area="restart", path="parcels", value=0)),
+    ])
+    async def run():
+        report = await run_scenario(browser, game, tmp_path / "game", route, production=True,
+                                    require_audio=True, require_performance=False)
+        assert report["ok"], report["errors"]
+        assert len(report["steps"]) == len(route.steps) and report["checks"][0]["actual"] == 1
+        assert report["performance"]["bootstrap_ready_ms"] > 0
+        assert report["performance"]["first_contentful_paint_ms"] > 0
+        assert "start_response_ms" not in report["performance"]
+        trial = report["audio_trial"]
+        assert trial["mode"] == "detected" and report["browser_runs"] == 2
+        assert report["steps"][trial["source_step"]]["mute_selector"] == "[data-rj-mute]"
+        assert trial["ok"] == (expected is None), trial
+        issue = _audio_route_issue(trial["steps"])
+        assert (issue["stage"] if issue else None) == expected, issue
+        gate, = production_results(game, dict(gates=["audio"], silent=False), [report], "r")
+        assert gate["device_issues"].get(device, {}).get("stage") == expected
+        if not fault:
+            content, _ = await bundle_html("index.html", files, node, module)
+            (game / "standalone.html").write_text(content, "utf-8")
+            _, cycle = route.audio_route()
+            bundled = route.model_copy(update=dict(entry="standalone.html", standalone=True, audio_check=None,
+                steps=[*cycle.steps, *route.steps[2:]]))
+            isolated = await run_scenario(browser, game, tmp_path / "bundle", bundled, production=True, require_performance=False)
+            assert isolated["ok"], isolated["errors"]
+            assert not isolated["blocked_requests"] and not _audio_route_issue(isolated["steps"])
+    asyncio.run(run())
+
+
+def test_bootstrap_measures_overflow_without_mutating_game_state(services):
+    from ruojing.playtesting import game_server, probe_page
+
+    svc = services(lambda *_: pytest.fail("bootstrap checks need no model"))
+    project = svc.storage.create_project("检查页面宽度", "web", "2d")
+    browser = svc.engine_for(project).browser()
+    if not browser:
+        pytest.skip("needs Chromium")
+    pid = project["id"]
+    svc.ensure_scaffold(pid)
+    svc.storage.write_game_file(pid, "index.html", "<!doctype html><canvas width=160 height=100></canvas>")
+    svc.storage.write_game_file(pid, "tuning.json", '{"version":1,"parameters":[]}')
+
+    async def check(url):
+        async with probe_page(browser, url, local_only=True) as page:
+            for _ in range(100):
+                if await page.evaluate("location.href !== 'about:blank' && document.readyState === 'complete'"):
+                    break
+                await asyncio.sleep(.05)
+            observed = await page.evaluate("""import('./vendor/ruojing-bootstrap.js').then(async ({bootstrapGame}) => {
+                const state = Object.freeze({phase:'playing'});
+                const first = await bootstrapGame({inspect: () => state, init() {}});
+                const normal = window.__ruojingInspect();
+                const board = document.querySelector('canvas');
+                board.style.width = '200vw';
+                const wide = window.__ruojingInspect();
+                board.style.width = '50vw';
+                const fit = window.__ruojingInspect();
+                first.dispose();
+                const second = await bootstrapGame({inspect: () => ({overflow:'custom'}), init() {}});
+                const explicit = window.__ruojingInspect();
+                second.dispose();
+                return [normal, wide, fit, explicit, state, window.__ruojingReady, typeof window.__ruojingInspect];
+            })""", await_promise=True)
+            assert observed == [dict(phase="playing", overflow=False), dict(phase="playing", overflow=True),
+                                dict(phase="playing", overflow=False), dict(overflow="custom"),
+                                dict(phase="playing"), False, "undefined"]
+
+    with game_server(svc.storage.game_dir(pid)) as url:
+        asyncio.run(check(url))
+
+
+def test_mobile_kit_hud_multitouch_and_focus(services):
+    from ruojing.playtesting import OBSERVE, game_server, probe_page
+
+    svc = services(lambda *_: pytest.fail("UI checks need no model"))
+    project = svc.storage.create_project("手机触控", "web", "2d")
+    browser = svc.engine_for(project).browser()
+    if not browser:
+        pytest.skip("needs Chromium")
+    pid = project["id"]
+    svc.ensure_scaffold(pid)
+    svc.storage.write_game_file(pid, "index.html", """<!doctype html><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <link rel="stylesheet" href="vendor/ruojing-ui.css"><body></body>""")
+
+    async def check(url):
+        async with probe_page(browser, url, local_only=True) as page:
+            await page.send("Emulation.setDeviceMetricsOverride", dict(width=390, height=844, deviceScaleFactor=1, mobile=True))
+            await page.send("Emulation.setTouchEmulationEnabled", dict(enabled=True, maxTouchPoints=2))
+            for _ in range(100):
+                if await page.evaluate("location.href !== 'about:blank' && document.readyState === 'complete'"):
+                    break
+                await asyncio.sleep(.05)
+            await page.evaluate("""import('./vendor/ruojing-ui.js').then(({createGameUI}) => {
+                window.ui = createGameUI({title:'冰湖', controls:'joystick', hint:'滑向冰岸', onPause() {}, onMuteToggle: v => v,
+                    hud:[{id:'cargo', label:'UninterruptedLabel'.repeat(7)}],
+                    actions:[{id:'jump', label:'跳跃', key:'KeyJ'}]});
+                document.querySelector('#start').click();
+                ui.setHud({cargo:'9'.repeat(48)});
+            })""", await_promise=True)
+            sizes = await page.evaluate("""(() => {
+                const meter = document.querySelector('.rj-meter');
+                for (const animation of meter.querySelector('strong').getAnimations()) {
+                    animation.pause();
+                    animation.currentTime = 0;
+                }
+                return [innerWidth, document.documentElement.scrollWidth, meter.scrollWidth, meter.clientWidth,
+                        meter.getBoundingClientRect().right, document.querySelector('.rj-options').getBoundingClientRect().left];
+            })()""")
+            assert sizes[:2] == [390, 390] and sizes[2] <= sizes[3] and sizes[4] <= sizes[5], sizes
+            typography = (await page.evaluate(OBSERVE))["mobile_type"]
+            assert typography["primary"]["px"] >= 16 and typography["auxiliary"]["px"] >= 14, typography
+            await page.send("Emulation.setDeviceMetricsOverride", dict(width=320, height=640, deviceScaleFactor=1, mobile=True))
+            await page.evaluate("ui.setMuted(true); ui.setHud({cargo:9999999999})")
+            narrow = await page.evaluate(OBSERVE)
+            assert not narrow["overflow"] and not narrow["ui_overlaps"] and not narrow["hud"][0]["clipped"]
+            assert all(min(item["width"], item["height"]) >= 44 for item in narrow["controls"] if item["visible"])
+            await page.send("Emulation.setDeviceMetricsOverride", dict(width=390, height=844, deviceScaleFactor=1, mobile=True))
+            points = await page.evaluate("""['joystick','jump'].map((id,i) => {
+                const r = document.getElementById(id).getBoundingClientRect();
+                return {id:i+1, x:r.left+r.width*(i === 0 ? .8 : .5), y:r.top+r.height*.5};
+            })""")
+
+            async def touch(kind, points):
+                await page.send("Input.dispatchTouchEvent", dict(type=kind, touchPoints=points))
+
+            await touch("touchStart", points[:1])
+            await touch("touchStart", points)
+            state = await page.evaluate("ui.getInput()")
+            assert state["x"] > .4 and state["buttons"].get("jump"), state
+            assert await page.evaluate("!!document.querySelector('#jump[data-rj-held]')")
+            await touch("touchCancel", [])
+            assert await page.evaluate("ui.getInput()") == dict(x=0, y=0, buttons={})
+            assert not await page.evaluate("!!document.querySelector('[data-rj-held]')")
+            await touch("touchStart", points[1:])
+            assert await page.evaluate("ui.getInput().buttons.jump")
+            assert await page.evaluate("ui.setCooldown('jump', 1.3); document.querySelector('#jump').disabled && !ui.getInput().buttons.jump")
+            assert not await page.evaluate("!!document.querySelector('[data-rj-held]')")
+            assert await page.evaluate("ui.setCooldown('jump', 0); !document.querySelector('#jump').disabled")
+            await touch("touchEnd", [])
+            await page.send("Input.dispatchKeyEvent", dict(type="keyDown", code="KeyJ", key="j"))
+            assert await page.evaluate("!!document.querySelector('#jump[data-rj-held]')")
+            await page.send("Input.dispatchKeyEvent", dict(type="keyUp", code="KeyJ", key="j"))
+            assert not await page.evaluate("!!document.querySelector('[data-rj-held]')")
+            await touch("touchStart", points[:1])
+            assert await page.evaluate("ui.getInput().x") > .4
+            assert await page.evaluate("window.dispatchEvent(new Event('blur')); ui.getInput().x") == 0
+            await touch("touchEnd", [])
+            assert await page.evaluate("ui.showResult({won:true}); document.activeElement.id") == "restart"
+            assert await page.evaluate("ui.destroy(); !document.querySelector('.rj-game-ui')")
+            await page.evaluate("""document.body.innerHTML = `<canvas></canvas><button style='font-size:8px' aria-label='声音'>♫</button>
+                <aside data-rj-hud style='font-size:22px'><span hidden>隐藏</span><small style='font-size:12px'>回合</small>
+                <strong id='count' style='font-size:clamp(13px,2vw,18px)'>99</strong><span style='opacity:0;font-size:6px'>占位</span>
+                <span style='position:fixed;left:-100px;font-size:5px'>越界</span></aside>`""")
+            measured = (await page.evaluate(OBSERVE))["mobile_type"]
+            assert measured == dict(sampled=2, primary=dict(px=13, id="count", text="99"),
+                                    auxiliary=dict(px=12, id="", text="回合"))
+            await page.evaluate("document.querySelector('aside').remove()")
+            assert (await page.evaluate(OBSERVE))["mobile_type"] == {"sampled": 0}
+            assert not page.errors
+
+    with game_server(svc.storage.game_dir(pid)) as url:
+        asyncio.run(check(url + "/index.html"))
+
+
+def test_mobile_kit_requires_a_separate_touch_to_restart(services, tmp_path):
+    from ruojing.playtesting import PlayScenario, run_scenario
+
+    svc = services(lambda *_: pytest.fail("touch test needs no model"))
+    project = svc.storage.create_project("触屏结算", "web", "2d")
+    browser = svc.engine_for(project).browser()
+    if not browser:
+        pytest.skip("needs Chromium")
+    pid = project["id"]
+    svc.ensure_scaffold(pid)
+    svc.storage.write_game_file(pid, "index.html", """<!doctype html><meta charset=utf-8>
+        <meta name=viewport content="width=device-width,initial-scale=1">
+        <link rel=stylesheet href="vendor/ruojing-ui.css">
+        <style>#up,#restart{position:fixed;left:60px;top:400px;width:120px;height:60px}</style>
+        <body><script type=module>
+        import {createGameUI} from './vendor/ruojing-ui.js';
+        let phase = 'playing', restarts = 0;
+        const ui = createGameUI({controls:'dpad', onControlChange(input) {
+          if (input.buttons.up) setTimeout(() => { phase = 'won'; ui.showResult({won:true}); }, 40);
+        }, onRestart() { restarts++; phase = 'playing'; }});
+        ui.setPhase('playing');
+        window.__ruojingInspect = () => ({phase, restarts});
+        </script>""")
+    route = PlayScenario(name="结算后另按重开", device="mobile", steps=[
+        dict(action="touch", selector="#up", label="滑动", duration_ms=220, expect=dict(area="ending", value="won")),
+        dict(action="touch", selector="#restart", label="重开", expect=dict(area="restart", path="restarts", value=1))])
+    report = asyncio.run(run_scenario(browser, svc.storage.game_dir(pid), tmp_path / "play", route, production=True))
+    assert report["ok"], (report["checks"], report["errors"])
+    assert all("touch_click" not in step["runtime"] for step in report["steps"])
+    assert report["steps"][-1]["observation"]["state"] == {"phase": "playing", "restarts": 1}
+
+
 def test_single_artifact_bundles_modules_styles_importmap_and_asset(compiler):
     svc, project, node, module = compiler
     files = {
@@ -44,6 +278,28 @@ def test_single_artifact_bundles_modules_styles_importmap_and_asset(compiler):
     code = re.search(r'<script type="module">\n(.*?)\n</script>', content, re.S)[1]
     status, output = asyncio.run(run_process([node, "--input-type=module", "-"], input=(code + "\nconsole.log(JSON.stringify(globalThis.result));").encode()))
     assert status == 0 and json.loads(output) == [7, True]
+
+
+def test_stylesheet_imports_and_assets_resolve_relative_to_css_without_importmap(compiler):
+    _, _, node, module = compiler
+    files = {
+        'index.html': b'<script type="importmap">{"imports":{"assets/":"./wrong/"}}</script>'
+                      b'<link rel="stylesheet" href="ui/style.css">',
+        'ui/style.css': b'@import "theme/colors.css"; body { background: url(assets/valley.svg) }',
+        'ui/theme/colors.css': b'.bank { background: url("assets/snow%20bank.svg") }',
+        'ui/assets/valley.svg': b'<svg xmlns="http://www.w3.org/2000/svg"><path/></svg>',
+        'ui/theme/assets/snow bank.svg': b'<svg xmlns="http://www.w3.org/2000/svg"><circle/></svg>',
+    }
+    content, report = asyncio.run(bundle_html('index.html', files, node, module))
+    assert content.count('data:image/svg+xml') == 2
+    assert set(report['inputs']) == set(files)
+
+
+def test_bare_module_still_requires_importmap_even_when_a_local_file_exists(compiler):
+    _, _, node, module = compiler
+    files = {'index.html': b'<script type="module">import "assets/bank.svg";</script>', 'assets/bank.svg': b'<svg/>'}
+    with pytest.raises(ValueError, match='缺少本地 importmap 映射'):
+        asyncio.run(bundle_html('index.html', files, node, module))
 
 
 def test_shared_module_executes_once_and_inline_entries_keep_order(compiler):

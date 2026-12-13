@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ClipboardCheck, LoaderCircle } from 'lucide-react'
 import { api, errMsg } from '../../api'
 import type { PlaytestRegression } from '../../types'
+import type { SourceLocation } from '../canvas/RuntimeEntityTrace'
 import Modal from '../shared/Modal'
 import { ResourceImage, ResourceLink } from '../shared/Resource'
 import { regressionIsStale, regressionRepair } from '../../playtest-regression'
@@ -10,9 +11,11 @@ import './experience.css'
 const labels = { passed: '通过', failed: '失败', unverified: '未完成' }
 const device = (value: string) => value === 'mobile' ? '手机' : '桌面'
 
-export default function PlaytestRegressionDialog({ pid, active, versionSignal, onClose, onHistory, onReport, onAskFix }: {
+export default function PlaytestRegressionDialog({ pid, active, versionSignal, onClose, onHistory, onReport, onAskFix,
+  onOpenSource }: {
   pid: string; active: boolean; versionSignal?: string; onClose: () => void; onHistory: () => void
   onReport: (report: PlaytestRegression) => void; onAskFix?: (text: string) => void
+  onOpenSource: (source: SourceLocation) => void
 }) {
   const [info, setInfo] = useState<PlaytestRegression | null>(null)
   const [busy, setBusy] = useState(false)
@@ -83,6 +86,20 @@ export default function PlaytestRegressionDialog({ pid, active, versionSignal, o
           return <details key={row.baseline_id} className="playtest-record" open={row.status !== 'passed'}>
             <summary>{device(row.device)} · {row.name} · {labels[row.status]}</summary>
             {failure?.step != null && <p>失败步骤 {failure.step + 1} · {failure.label}</p>}
+            {failure?.input_bindings?.flatMap(binding => [
+              binding.registration, ...binding.callers.slice(0, 2),
+            ]).map((location, index) => {
+              const line = location.definition_line ?? location.line
+              const label = location.symbol || location.path
+              return <button key={`${location.path}:${line}:${index}`} type="button" className="text-button"
+                aria-label={`打开 ${label} 的源码第 ${line} 行`}
+                onClick={() => onOpenSource({
+                  file: location.path, line, column: location.definition_line ? 1 : location.column,
+                  symbol: location.symbol ?? '',
+                })}>
+                {label} · {location.path}:{line}
+              </button>
+            })}
             <p className="regression-detail">{row.detail}</p>
             {shot && <div className="playtest-shots"><ResourceLink href={shot.url} target="_blank" rel="noreferrer">
               <ResourceImage src={shot.url} alt={shot.label} loading="lazy"/><span>{shot.label}</span>

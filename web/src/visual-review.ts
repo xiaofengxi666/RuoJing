@@ -1,4 +1,14 @@
-import type { PlaytestEvidence, VisualIssue, VisualFrame, PixelComparison, RecheckVerdict, StaticFacts, LpipsResult, RecordingFrame } from './types'
+import type { ExperienceReport, PlaytestEvidence, VisualIssue, VisualFrame, PixelComparison, RecheckVerdict, StaticFacts, LpipsResult, RecordingFrame } from './types'
+
+export function regressionLabel(receipts: ExperienceReport['regression_receipts'], evidenceId: string): string {
+  const receipt = receipts?.[evidenceId]
+  switch (receipt?.source) {
+    case 'previous_task': return ' · 复用先前任务的记录'
+    case 'current_task': return ' · 复用本任务的记录'
+    case 'fresh': return ' · 自动重跑' + (receipt.reason ? `（${receipt.reason}）` : '')
+    default: return ''
+  }
+}
 
 export const RECHECK_VERDICT_LABEL: Record<RecheckVerdict['verdict'], string> = {
   fixed: '已确认修复',

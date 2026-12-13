@@ -1,16 +1,18 @@
 import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject, type SyntheticEvent } from 'react'
-import { ArrowLeft, Rotate3d } from 'lucide-react'
+import { ChevronUp } from 'lucide-react'
 
 const StarSpirit = lazy(() => import('../shared/StarSpirit'))
 
 type Props = {
   inputRef: RefObject<HTMLTextAreaElement | null>
+  computerUse: boolean
+  engineLabel: string
   expandedSettings: boolean
   mascot: ReactNode
   children: ReactNode
 }
 
-export default function HomeHero({ inputRef, expandedSettings, mascot, children }: Props) {
+export default function HomeHero({ inputRef, computerUse, engineLabel, expandedSettings, mascot, children }: Props) {
   const [writing, setWriting] = useState(expandedSettings)
   const stage = useRef<HTMLDivElement>(null)
   const editorEvents = useRef(new WeakSet<Event>())
@@ -64,34 +66,25 @@ export default function HomeHero({ inputRef, expandedSettings, mascot, children 
 
   return <div className="moon-home-hero" ref={stage} data-mode={writing ? 'write' : 'browse'} tabIndex={-1}>
     <div className="moon-home-copy">
-      <div className="moon-headings">
-        <div className="hero-title moon-title-browse" aria-hidden={writing}>
-          <h1>想做<wbr/><span>什么游戏？</span></h1>
-          <p>描述玩法，或选择一个灵感模板。</p>
-        </div>
-        <div className="hero-title moon-title-write" aria-hidden={!writing}>
-          <h1>描述你的<span>游戏创意</span></h1>
-          <p>玩家要做什么、怎样操作、如何获胜？</p>
-        </div>
-      </div>
+      <header className="moon-headings">
+        <h1><label htmlFor="home-idea">{computerUse ? '应用任务' : '想做什么游戏？'}</label></h1>
+        {(computerUse || engineLabel) && <span className="creation-current">{computerUse ? '仅本轮生效' : engineLabel}</span>}
+      </header>
       <div className="moon-editor"
         onPointerDownCapture={event => { editorPress.current = event.nativeEvent }}
         onClickCapture={insideEditor} onFocusCapture={insideEditor} onKeyDown={handleKey}>
         {mascot}
         {children}
         <button className="moon-return" type="button" inert={!writing} aria-hidden={!writing} title="收起输入框（Esc）" onClick={collapse}>
-          <ArrowLeft size={14} />收起输入框
+          <ChevronUp size={14} />收起输入框
         </button>
       </div>
     </div>
     <div className="moon-home-art" inert={writing} aria-hidden={writing}>
-      <div className="moon-orbit" aria-hidden="true" />
-      <div className="moon-orbit outer" aria-hidden="true" />
-      <div className="moon-figurine" role="img" aria-label="若境星灵手捧星球，坐在月环前">
+      <div className="moon-figurine" role="img" aria-label="若境星灵手捧星球，坐在月环前" title="若境星灵">
         <div className="moon-figurine-poster" aria-hidden="true" />
         <Suspense fallback={null}><StarSpirit /></Suspense>
       </div>
-      <div className="moon-art-caption"><strong>若境星灵</strong><span><Rotate3d size={13} />拖动旋转</span></div>
     </div>
   </div>
 }

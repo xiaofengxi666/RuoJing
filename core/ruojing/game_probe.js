@@ -11,17 +11,28 @@
     const rms = Math.sqrt(data.reduce((sum, value) => sum + value * value, 0) / data.length);
     return [id, Number(rms.toFixed(6))];
   }));
+  const coversPoint = (element, centerX, centerY) => {
+    const hit = () => element.contains(document.elementFromPoint(centerX, centerY));
+    if (hit()) return true;
+    if (getComputedStyle(element).pointerEvents !== "none") return false;
+    const original = element.getAttribute("style");
+    try {
+      element.setAttribute("style", `${original ?? ""};pointer-events:auto!important`);
+      return hit();
+    } finally {
+      if (original === null) element.removeAttribute("style");
+      else element.setAttribute("style", original);
+    }
+  };
   const visibleRect = (element, left, top, width, height) => {
     const x = Math.max(0, left), y = Math.max(0, top);
     const right = Math.min(innerWidth, left + width), bottom = Math.min(innerHeight, top + height);
     if (right - x < 2 || bottom - y < 2) return false;
-    const hit = document.elementFromPoint((x + right) / 2, (y + bottom) / 2);
-    if (hit !== element && !element.contains(hit)) return false;
     for (let node = element; node; node = node.parentElement) {
       const style = getComputedStyle(node);
       if (+style.opacity <= 0.05 || style.visibility !== "visible") return false;
     }
-    return true;
+    return coversPoint(element, (x + right) / 2, (y + bottom) / 2);
   };
   const wrap = (prototype, method, observe) => {
     const original = prototype[method];
@@ -48,6 +59,20 @@
     if (list.size < 64 || list.has(path)) list.set(path, {minX, maxX, minY, maxY});
     paints.set(ctx.canvas, list);
   });
+  const sceneRegion = () => {
+    const marked = document.querySelector('[data-rj-scene]');
+    const candidates = marked ? [marked] : document.querySelectorAll('canvas,svg,[role="grid"],#board,#grid');
+    let largest = innerWidth * innerHeight * .12, region = null;
+    for (const element of Array.from(candidates).slice(0, 24)) {
+      const rect = element.getBoundingClientRect();
+      const area = rect.width * rect.height;
+      if (area < largest || rect.left < 0 || rect.top < 0 || rect.right > innerWidth || rect.bottom > innerHeight
+          || element.closest('[data-rj-hud],button') || !visibleRect(element, rect.left, rect.top, rect.width, rect.height)) continue;
+      largest = area;
+      region = [Math.ceil(rect.left), Math.ceil(rect.top), Math.floor(rect.right), Math.floor(rect.bottom)];
+    }
+    return region;
+  };
   const snapshot = () => {
     const paths = new Set();
     for (const image of [...document.images].slice(0, 100)) {
@@ -68,12 +93,16 @@
       if (performance.now() - sample.at <= 500 && visibleRect(sample.canvas, r.x, r.y, r.width, r.height))
         paths.add(path);
     }
-    return {assets: [...paths].filter(Boolean).slice(0, 64), audio: levels()};
+    return {assets: [...paths].filter(Boolean).slice(0, 64), audio: levels(), scene_region: sceneRegion()};
   };
   const value = spec => {
     if (spec.source === "text") return document.body?.innerText;
     try {
-      return spec.path.split(".").reduce((item, key) => item?.[key], window.__ruojingInspect?.());
+      const state = window.__ruojingInspect?.();
+      if (spec.source === "event") {
+        return state?.events?.findLast(item => item.event === spec.path)?.seq ?? 0;
+      }
+      return spec.path.split(".").reduce((item, key) => item?.[key], state);
     } catch { return undefined; }
   };
   const tick = () => {
@@ -86,11 +115,14 @@
     for (const [id, level] of Object.entries(levels())) active.audio_peak[id] = Math.max(active.audio_peak[id] || 0, level);
     frame = requestAnimationFrame(tick);
   };
+  const control = event => event.target instanceof Element ?
+    event.target.closest("[data-rj-touch],button,[role=button],input,canvas") : null;
   for (const type of ["keydown", "pointerdown", "touchstart"]) {
     addEventListener(type, event => {
       if (event.isTrusted && active && active.started === null) {
         active.started = performance.now();
-        const target = event.target instanceof Element ? event.target.closest("[data-rj-touch],button,[role=button],input,canvas") : null;
+        const target = control(event);
+        if (event.pointerType === "touch") active.touchPointer = event.pointerId;
         if (target) {
           const {x, y, width, height} = target.getBoundingClientRect();
           active.target = {id: target.id, x, y, width, height};
@@ -98,6 +130,12 @@
       }
     }, {capture: true, passive: true});
   }
+  addEventListener("click", event => {
+    if (!event.isTrusted || !active?.target?.id || event.pointerType !== "touch" ||
+        event.pointerId !== active.touchPointer) return;
+    const clicked = control(event)?.id;
+    if (clicked && clicked !== active.target.id) active.touchClick = clicked.slice(0, 64);
+  }, {capture: true, passive: true});
   Object.defineProperty(window, "__rjProductionProbe", {value: Object.freeze({
     audio(id, node) {
       if ((id === "music" || id === "sfx") && node instanceof AnalyserNode)
@@ -119,6 +157,7 @@
     result() {
       cancelAnimationFrame(frame);
       const result = active && {response_ms: active.response_ms, target: active.target, audio_peak: active.audio_peak};
+      if (active?.touchClick) result.touch_click = active.touchClick;
       active = null;
       return result;
     },

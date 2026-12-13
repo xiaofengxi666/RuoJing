@@ -61,6 +61,93 @@ def test_dsl_playtester_keeps_a_place_in_a_full_catalog_and_receives_the_playtes
     assert method['id'] not in context_prompt(snapshot, 'dsl_engineer')
 
 
+def test_project_groups_reserve_catalog_space_without_duplicating_shared_methods(tmp_path, monkeypatch):
+    library = Library(tmp_path)
+    original = library.skills()
+    extra = [fixture_skill(index, name='孤立的目录测试') for index in range(MAX_CATALOG_SKILLS + 10)]
+    monkeypatch.setattr(library, 'skills', lambda: copy.deepcopy([*extra, *original]))
+    project = dict(id='preset-project', engine='web')
+    workspace = dict(project_id=project['id'], version=1, legacy=False, policy={'shared_skills': True}, skills=[],
+                     skill_presets=['web-threejs', 'controls', 'interface'])
+    snapshot = library.snapshot(project, '孤立的目录测试', {}, role='web_engineer', workspace=workspace)
+    by_id = {item['id']: item for item in snapshot['skill_catalog']}
+    assert len(by_id) == len(snapshot['skill_catalog']) == MAX_CATALOG_SKILLS
+    assert 'gamedev-threejs-gltf-loading' in by_id
+    assert by_id['gamedev-input-systems']['project_presets'] == ['controls', 'interface']
+    assert all('web_engineer' in item['roles'] for item in by_id.values())
+    workspace['skill_presets'] = ['interface']
+    updated = library.snapshot(project, '孤立的目录测试', {}, role='web_engineer', workspace=workspace)
+    assert 'gamedev-threejs-gltf-loading' not in {item['id'] for item in updated['skill_catalog']}
+    assert next(item for item in updated['skill_catalog'] if item['id'] == 'gamedev-input-systems')['project_presets'] == ['interface']
+    assert by_id['gamedev-input-systems']['project_presets'] == ['controls', 'interface']
+
+
+@pytest.mark.parametrize('bound', [False, True])
+def test_explicit_specialist_method_requires_a_matching_task_even_with_auto_direct_web(services, bound):
+    from ruojing.capabilities import TeamInput
+
+    def respond(messages, tools):
+        tasks = [dict(id='build', title='实现', role='web_engineer', instructions='实现界面')]
+        if results := tool_results(messages):
+            assert '没有接手任务' in results[-1] and 'artist' in results[-1]
+            tasks.insert(0, dict(id='art', title='原画', role='artist', instructions='确定场景色板', skill_ids=['game-art']))
+            tasks[-1]['depends_on'] = ['art']
+        return reply('', call('submit_plan', summary='界面制作', tasks=tasks))
+
+    svc = services(respond)
+    svc.settings.update({'agent': {'auto_direct_web': True}})
+    project = svc.storage.create_project('指定美术岗位', 'web', '2d')
+    options = dict(expert_roles=['artist', 'web_engineer'])
+    if bound:
+        profile = svc.library.save('teams', TeamInput(name='美术小组', description='制作场景', skill_ids=['game-art'],
+                                   members=[dict(role=role) for role in ['producer', 'artist', 'web_engineer', 'qa']]))
+        options = dict(team_id=profile['id'])
+
+    async def plan():
+        team = Team(svc)
+        async def hold(run):
+            await asyncio.Event().wait()
+        team._execute = hold
+        run = team.start(project['id'], '调整背景颜色', mode='auto', production_route='auto', skill_ids=['game-art'], **options)
+        try:
+            return await team._plan(run, project)
+        finally:
+            await team.cancel(run['id'])
+
+    result = asyncio.run(plan())
+    assert [task['role'] for task in result['tasks']] == ['artist', 'web_engineer']
+    assert len(svc.model.requests) == 2
+
+
+def test_explicit_review_skills_reach_automatic_checks_without_duplicate_tasks(services):
+    def respond(messages, tools):
+        return reply('', call('submit_plan', summary='调整交互', tasks=[
+            dict(id='build', title='实现', role='web_engineer', instructions='调整交互')]))
+
+    svc = services(respond)
+    project = svc.storage.create_project('自动验收', 'web', '2d')
+    methods = {role: svc.library.save('skills', SkillInput(name=role, description='独立验收方法',
+                    instructions='检查重开', roles=[role]))['id'] for role in ['qa', 'playtester']}
+
+    async def exercise():
+        team = Team(svc)
+        async def hold(run):
+            await asyncio.Event().wait()
+        team._execute = hold
+        run = team.start(project['id'], '调整交互', skill_ids=list(methods.values()))
+        try:
+            team._adopt_plan(run, project, await team._plan(run, project))
+            for role, identity in methods.items():
+                checks = [task for task in run['tasks'] if task['role'] == role]
+                assert len(checks) == 1
+                assert identity in context_prompt(run['context'], role, skill_ids=checks[0].get('skill_ids'))
+        finally:
+            await team.cancel(run['id'])
+
+    asyncio.run(exercise())
+    assert len(svc.model.requests) == 1
+
+
 def test_compact_catalog_keeps_every_id_available_and_prioritizes_current_task():
     items = [fixture_skill(index, description=('通用制作说明，描述原型的实现方式。' * 20)[:300]) for index in range(60)]
     items[-1].update(name='交付检查', description='核对交付文件与发布验收证据。')

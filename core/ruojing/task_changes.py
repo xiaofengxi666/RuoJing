@@ -187,3 +187,163 @@ def record_change(ctx, pid, path, before, after):
     except (OSError, ValueError) as error:
         # A diff recording failure must never invite replaying a completed write.
         ctx.emit("log", {"level": "warning", "message": f"文件修改已执行，但任务差异未能保存：{type(error).__name__}"})
+
+
+_HUNK_HEADER = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+def parse_diff_hunks(diff_text: str) -> list[dict]:
+    """Parse a unified diff into structured hunks with 1-based line ranges and changed lines."""
+    hunks: list[dict] = []
+    current: dict | None = None
+    for raw in (diff_text or "").splitlines():
+        match = _HUNK_HEADER.match(raw)
+        if match:
+            if current is not None:
+                hunks.append(current)
+            current = {
+                "old_start": int(match.group(1)),
+                "old_count": int(match.group(2)) if match.group(2) is not None else 1,
+                "new_start": int(match.group(3)),
+                "new_count": int(match.group(4)) if match.group(4) is not None else 1,
+                "added": [],
+                "removed": [],
+            }
+            continue
+        if current is None or raw.startswith(("--- ", "+++ ", "\\ ")):
+            continue
+        if raw.startswith("+"):
+            current["added"].append(raw[1:])
+        elif raw.startswith("-"):
+            current["removed"].append(raw[1:])
+    if current is not None:
+        hunks.append(current)
+    return hunks
+
+
+def _record_fingerprints(task_records: list[dict]) -> list[tuple[dict, set[str], set[str]]]:
+    indexed: list[tuple[dict, set[str], set[str]]] = []
+    for record in task_records:
+        added_lines: set[str] = set()
+        removed_lines: set[str] = set()
+        for hunk in parse_diff_hunks(record.get("diff") or ""):
+            added_lines.update(line.strip() for line in hunk["added"] if line.strip())
+            removed_lines.update(line.strip() for line in hunk["removed"] if line.strip())
+        if added_lines or removed_lines:
+            indexed.append((record, added_lines, removed_lines))
+    return indexed
+
+
+def attribute_file_hunks(baseline: str, current: str, task_records: list[dict] | None = None) -> list[dict]:
+    """Compute baseline->current hunks and attribute each hunk to agent vs external edits."""
+    records = list(task_records or ())
+    old_lines = baseline.splitlines()
+    new_lines = current.splitlines()
+    if old_lines == new_lines:
+        return []
+    indexed = _record_fingerprints(records)
+    matcher = difflib.SequenceMatcher(None, old_lines, new_lines)
+    attributed: list[dict] = []
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            continue
+        removed = old_lines[i1:i2]
+        added = new_lines[j1:j2]
+        added_sig = {line.strip() for line in added if line.strip()}
+        removed_sig = {line.strip() for line in removed if line.strip()}
+        matched_record = None
+        for record, rec_added, rec_removed in reversed(indexed):
+            if (added_sig and added_sig <= rec_added) or (not added_sig and removed_sig and removed_sig <= rec_removed):
+                matched_record = record
+                break
+        if matched_record is not None:
+            source = "agent"
+        elif records:
+            source = "external_on_agent_file"
+        else:
+            source = "external"
+        entry = {
+            "op": tag,
+            "old_start": i1 + 1,
+            "old_count": i2 - i1,
+            "new_start": j1 + 1,
+            "new_count": j2 - j1,
+            "added": added,
+            "removed": removed,
+            "source": source,
+        }
+        if matched_record is not None:
+            entry["task_id"] = matched_record.get("task_id")
+            entry["role"] = matched_record.get("role")
+            entry["tool"] = matched_record.get("tool")
+            entry["change_index"] = matched_record.get("index")
+        attributed.append(entry)
+    return attributed
+
+
+def summarize_hunk_attribution(hunks: list[dict]) -> dict:
+    """Aggregate agent vs external hunk and line counts."""
+    agent_hunks = external_hunks = agent_added = external_added = 0
+    by_role: dict[str, int] = {}
+    for hunk in hunks:
+        added_count = len(hunk.get("added") or ())
+        if hunk.get("source") == "agent":
+            agent_hunks += 1
+            agent_added += added_count
+            role = hunk.get("role") or "unknown"
+            by_role[role] = by_role.get(role, 0) + 1
+        else:
+            external_hunks += 1
+            external_added += added_count
+    return {
+        "total_hunks": len(hunks),
+        "agent_hunks": agent_hunks,
+        "external_hunks": external_hunks,
+        "agent_lines_added": agent_added,
+        "external_lines_added": external_added,
+        "by_role": by_role,
+    }
+
+
+def summarize_task_hunks(records: dict, *, storage=None, pid: str | None = None) -> dict:
+    """Summarize hunk counts, role attribution, and post-task external edits for a task's change log."""
+    hunks: list[dict] = []
+    last_revisions: dict[str, str | None] = {}
+    for row in records.get("changes") or ():
+        path = row.get("path")
+        if isinstance(path, str) and path:
+            last_revisions[path] = row.get("after_revision")
+        if row.get("binary") or not row.get("diff"):
+            continue
+        for parsed in parse_diff_hunks(row["diff"]):
+            hunks.append({
+                "source": "agent",
+                "role": row.get("role") or "unknown",
+                "task_id": row.get("task_id"),
+                "path": path,
+                "added": parsed["added"],
+                "removed": parsed["removed"],
+            })
+    externally_modified: list[str] = []
+    if storage is not None and pid:
+        try:
+            live_root = filesystem_path(storage.game_dir(pid))
+        except (KeyError, OSError, ValueError):
+            live_root = None
+        if live_root is not None:
+            from .storage import safe_join
+            for path, expected_rev in sorted(last_revisions.items()):
+                try:
+                    target = filesystem_path(safe_join(live_root, path))
+                    current_rev = digest(target.read_bytes()) if target.is_file() else None
+                except (OSError, ValueError):
+                    continue
+                if current_rev != expected_rev:
+                    externally_modified.append(path)
+    summary = summarize_hunk_attribution(hunks)
+    return {
+        **summary,
+        "files_touched": len(last_revisions),
+        "externally_modified_paths": externally_modified,
+    }
+

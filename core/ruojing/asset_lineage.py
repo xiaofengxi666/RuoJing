@@ -71,6 +71,22 @@ def import_model(storage, pid, asset, relative, data, files):
                                  error_code="IMPORT_STATE_UNKNOWN", uncertain=True) from error
 
 
+def replace_model_version(storage, pid, asset, target, data, expected_revision, *, label):
+    """Publish a validated slot and its version together, retaining the previous binding on failure."""
+    with storage._lock:
+        previous_data, previous_hash = storage.read_game_bytes_snapshot(pid, target)
+        if previous_hash != expected_revision:
+            raise FileConflictError("换装前模型已改变，请重新复验")
+        previous_imports = _read(storage, pid)
+        import_model(storage, pid, asset, target, data, [(target, data, expected_revision)])
+        try:
+            return storage.history.capture(pid, kind="godot_slot", label=label)
+        except Exception:
+            storage.write_game_files(pid, [(target, previous_data, content_revision(data))], allow_identical=True)
+            _write(storage, pid, previous_imports)
+            raise
+
+
 def _digest(path):
     with filesystem_path(path).open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()

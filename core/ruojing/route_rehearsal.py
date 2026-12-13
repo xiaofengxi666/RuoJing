@@ -141,7 +141,7 @@ def judge(steps, inputs: InputMap, rows: list) -> list:
         if expect is None:
             result = None
         elif expect.source != "state":
-            result = dict(status="unmodeled", reason="文本断言需要真实页面")
+            result = dict(status="unmodeled", reason="已确认事件需要真实试玩" if expect.source == "event" else "文本断言需要真实页面")
         else:
             path = inputs.state_paths.get(expect.path, expect.path)
             cell = values.get(path)

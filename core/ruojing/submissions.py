@@ -5,11 +5,13 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .capabilities import MAX_SELECTED_EXPERTS
 from .library import MAX_SELECTED_SKILLS, LibraryConflict
 from .skill_parameters import SkillFormInput
 from .quality import Quality
 from .iteration import CreationStage, ValidationBrief
 from .runtime.adapters import RuntimeId
+from .runtime.computer_use import computer_use_request, computer_use_route
 from .runtime.production_routes import ProductionRoute
 from .runtime.creation_policy import GenerationOptions, validate_runtime_limits, validate_runtime_mode
 
@@ -28,7 +30,7 @@ class RunInput(BaseModel):
     queue_after_run_id: str | None = Field(None, pattern=r"^run_[a-f0-9]{12,32}$")
     mode: Literal["agent", "auto", "team", "expert"] = "team"
     runtime: RuntimeId = "native"
-    expert_roles: list[str] | None = Field(None, min_length=1, max_length=12)
+    expert_roles: list[str] | None = Field(None, min_length=1, max_length=MAX_SELECTED_EXPERTS)
     generation_options: GenerationOptions | None = None
     tool_profile: Literal["dsl_repair"] | None = None
     role: str | None = None
@@ -77,6 +79,7 @@ class RunInput(BaseModel):
 
 
 class Submission(RunInput):
+    expected_game_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     expected_canvas_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     request_id: str | None = Field(None, min_length=1, max_length=120, pattern=r"^[A-Za-z0-9_.:-]+$")
     channel: Literal["web", "cli", "im", "mcp"] = "web"
@@ -128,11 +131,19 @@ class TaskGateway:
                                                "game_wiki_enabled", "game_wiki_revision"} and value is None)}
         if fingerprint_payload.get("runtime") == "native":
             fingerprint_payload.pop("runtime")  # Older clients omitted the native runtime selector.
+        if revision := getattr(body, "expected_game_revision", None):
+            fingerprint_payload["expected_game_revision"] = revision
+            payload["persist_project_settings"] = False
         fingerprint_payload["attachments"] = [{k: v for k, v in item.items() if v is not None}
                                               for item in payload["attachments"]]
         def start(metadata, identity):
             if before_start:
                 before_start()
+            request = computer_use_request(payload["prompt"])
+            if request is not None:
+                route = computer_use_route(request, self.services.library, payload["permission_mode"], payload["runtime"])
+                payload.update(prompt=request["task"], team_id=None, expert_roles=None, workflow="auto",
+                               workflow_steps=[], persist_project_settings=False, **route)
             return self.team.start(pid, **payload, submission=metadata, identity=identity)
         return self.start_once(pid, fingerprint_payload, channel=channel, request_id=request_id, start=start)
 

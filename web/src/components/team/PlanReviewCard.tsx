@@ -3,6 +3,9 @@ import { Check, ClipboardList, LoaderCircle, PenLine, Target, X } from 'lucide-r
 import { api, errMsg } from '../../api'
 import { roleName, useMeta } from '../../meta'
 import type { PlanProposal, Run } from '../../types'
+import { ruleSummary } from '../../acceptance'
+import { buildBlueprintFromPlan } from '../../canvas-blueprint'
+import BlueprintPreview from '../canvas/BlueprintPreview'
 import { ComposerChip, type PlusEntry } from './ComposerPlusMenu'
 import './plan-review.css'
 
@@ -69,6 +72,7 @@ export default function PlanReviewCard({ run, proposal, initialFeedback = '', on
   useEffect(() => { setAnswers(recommended); setError('') }, [recommended])
   useEffect(() => { if (initialFeedback) setFeedback(initialFeedback) }, [initialFeedback])
 
+  const blueprint = useMemo(() => buildBlueprintFromPlan(run.prompt.slice(0, 24) || '当前方案', proposal), [run.prompt, proposal])
   const changed = proposal.questions.some((q) => answers[q.id] !== q.recommended)
   const revising = changed || !!feedback.trim()
   const canRevise = proposal.round < proposal.max_rounds
@@ -96,6 +100,12 @@ export default function PlanReviewCard({ run, proposal, initialFeedback = '', on
         <span className="plan-round">第 {proposal.round} 版{canRevise ? '' : ' · 已达修改上限'}</span>
       </header>
       <p className="plan-summary">{proposal.summary}</p>
+      <details className="plan-acceptance">
+        <summary>蓝图预演 · 主循环与关键界面草图（生成代码前先对齐结构）</summary>
+        <div style={{ marginTop: 10 }}>
+          <BlueprintPreview compact blueprint={blueprint} />
+        </div>
+      </details>
 
       <ol className="plan-tasks">
         {proposal.tasks.map((task) => (
@@ -113,7 +123,8 @@ export default function PlanReviewCard({ run, proposal, initialFeedback = '', on
         <details className="plan-acceptance">
           <summary>验收清单 · {proposal.acceptance.criteria.length} 项</summary>
           <p>{proposal.acceptance.goal}</p>
-          <ul>{proposal.acceptance.criteria.map((c) => <li key={c.id}>{c.description}</li>)}</ul>
+          <ul>{proposal.acceptance.criteria.map((c) => <li key={c.id}>{c.description}
+            {(c.path || c.expect) && <p>{c.required ? '必需' : '参考项'} · {ruleSummary(c)}</p>}</li>)}</ul>
         </details>
       )}
 

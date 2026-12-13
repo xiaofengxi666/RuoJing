@@ -10,7 +10,7 @@ test('drag-to-create respects the selected graph semantics, including parameter 
   const source = createNode('rule', 0, 0)
   assert.deepEqual(connectionNodeTypes([source], [], source.id, 'influence'), ['effect', 'game', 'rule'])
   // 白膜场景、组件与页面和特效一样会编译进游戏任务，可作为任务依赖目标；影响连线只接收各自的参考输入。
-  assert.deepEqual(connectionNodeTypes([source], [], source.id, 'dependency'), ['effect', 'params', 'entity', 'level', 'rule', 'blockout', 'component', 'page'])
+  assert.deepEqual(connectionNodeTypes([source], [], source.id, 'dependency'), ['effect', 'input', 'animation', 'params', 'entity', 'level', 'rule', 'blockout', 'component', 'page'])
   const image = createNode('image', 0, 0)
   for (const type of ['entity', 'level'] as const) assert.ok(connectionNodeTypes([image], [], image.id, 'influence').includes(type))
   const game = createNode('game', 0, 0)

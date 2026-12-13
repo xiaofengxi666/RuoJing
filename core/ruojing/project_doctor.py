@@ -3,7 +3,7 @@ import asyncio
 from typing import Literal
 
 from .capability_status import model_capability
-from .capabilities import engineer_for
+from .capabilities import BROWSER_ENGINES, engineer_for
 from .model_policy import CANVAS_MODEL_TIERS, connection_config, select_model
 from .modeling.blender_rt import BlenderRT, BlenderRTError
 
@@ -16,16 +16,11 @@ def _fit_role(services, project, role):
     spec = services.roles.get(role)
     if spec is None or role in {"producer", "agent"}:
         raise ValueError(f"未知的专家：{role}")
-    if spec.engines and project["engine"] not in spec.engines:
-        if role not in {"godot_engineer", "web_engineer", "engine_engineer"}:
-            raise ValueError(f"{spec.name} 暂不支持当前项目引擎")
-        return engineer_for(project["engine"])
-    return role
+    return spec.id_for_engine(project["engine"])
 
 
 def _team_roles(services, project, route, team_id):
     """The members a team run would actually staff (Team.start: profile/expert_roles + assignable_experts)."""
-    from .capabilities import BROWSER_ENGINES
     from .runtime.creation_policy import assignable_experts
     profile, expert_roles = None, None
     if team_id:
@@ -48,7 +43,7 @@ async def project_doctor(services, project, task: DoctorTask, scope: DoctorScope
         raise ValueError("自定义专家团仅用于专家团检查")
     requested = dict(role=role, team_id=team_id)
     engine = services.engine_for(project)
-    browser_project = project["engine"] in {"web", "dsl"}
+    browser_project = project["engine"] in BROWSER_ENGINES
     if task == "auto":
         if project.get("production_route") == "blender":
             task = "blender"
@@ -129,13 +124,13 @@ async def project_doctor(services, project, task: DoctorTask, scope: DoctorScope
         add("blender", "Blender 可执行文件", "ok" if executable else "fail",
             executable or "请在引擎设置中选择 Blender。", "engines")
         if not services.library.blender_rt()["enabled"]:
-            add("bridge", "实时建模通道", "warn", "本机建模可使用后台模式。实时编辑需在扩展中心开启通道。", "extensions")
+            add("bridge", "实时建模通道", "warn", "本机建模可使用后台模式。实时编辑需在「我的扩展 → 内置扩展」开启通道。", "extensions")
         else:
             try:
                 addon = await asyncio.wait_for(BlenderRT().doctor(), timeout=4)
                 add("bridge", "实时建模通道", "ok", str(addon.get("protocol_label") or "已连接"), "extensions")
             except (BlenderRTError, TimeoutError):
-                add("bridge", "实时建模通道", "warn", "实时连接待恢复，可在扩展中心测试或连接 Blender。", "extensions")
+                add("bridge", "实时建模通道", "warn", "实时连接待恢复，可在「我的扩展 → 内置扩展」测试或连接 Blender。", "extensions")
     else:
         available, detail = await asyncio.to_thread(engine.availability)
         add("engine", engine.name, "ok" if available else "fail", detail, "engines")

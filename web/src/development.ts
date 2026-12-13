@@ -140,15 +140,7 @@ export function trialEngines(kind: DevelopmentKind, artifact: DevelopmentArtifac
   return all.filter(engine => skills.some(skill => skill.enabled && (!skill.engines.length || skill.engines.includes(engine))))
 }
 
-export function changeExpertEngine(artifact: TeamFields, engine: EngineId): TeamFields {
-  const engineer = engine === 'web' ? 'web_engineer' : engine === 'godot' ? 'godot_engineer' : 'engine_engineer'
-  const engineering = ['web_engineer', 'godot_engineer', 'engine_engineer']
-  const members = artifact.members.filter(member => !engineering.includes(member.role) && (engine === 'web' || member.role !== 'playtester'))
-  const previous = artifact.members.find(member => engineering.includes(member.role))
-  members.push({ role: engineer, instructions: previous?.instructions ?? '' })
-  if (engine === 'web' && !members.some(member => member.role === 'playtester')) members.push({ role: 'playtester', instructions: '' })
-  return { ...artifact, engine, members, skill_ids: [] }
-}
+export { changeExpertEngine } from './team-roster.ts'
 
 export function renamePluginSkill(artifact: DevelopmentPlugin, index: number, skill: SkillFields): DevelopmentPlugin {
   const oldName = artifact.skills[index].name

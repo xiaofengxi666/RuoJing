@@ -1,0 +1,268 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000"
+     xml:lang="zh-CN" role="document" aria-labelledby="diagram-title diagram-description">
+  <title id="diagram-title">若境 RuoJing 平台架构</title>
+  <desc id="diagram-description">桌面端与浏览器共用 React 工作台，通过 REST 和 WebSocket 连接本机 FastAPI 服务。
+    若境支持单智能体、单专家、专家团与自动安排。制作人按任务依赖组织专家，使用可切换的 Agent 运行时、
+    游戏工程适配器与试玩工具。右侧为生态资源和创作工作台，底部为模型、工具链与本机存储。
+    在仓库中单独打开 SVG，可点击模块查看相应源码或文档。</desc>
+  <defs>
+    <style>
+      text {
+        font-family: "Inter", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+        fill: #1d244d;
+      }
+      .heading { font-size: 43px; font-weight: 700; fill: #191e53; }
+      .client { font-size: 20px; fill: #485175; }
+      .frame { fill: #2b2b6b; }
+      .band { fill: #dcdef2; }
+      .rail-band { fill: #d1d4ef; }
+      .base { fill: #c8cdeb; }
+      .section { text-anchor: middle; font-size: 24px; font-weight: 700; fill: #242659; }
+      .card { fill: #fff; }
+      .name { font-size: 21px; font-weight: 700; }
+      .detail { font-size: 18px; fill: #434d6e; }
+      .term { font-size: 17px; font-weight: 700; fill: #535887; }
+      .divider { stroke: #d6daea; stroke-width: 1.5; }
+      .center { text-anchor: middle; }
+      .icon-tile { fill: #eeeefa; }
+      .icon { fill: none; stroke: #4a4d9c; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+      a:hover > .card, a:focus-visible > .card { fill: #f4f5ff; }
+    </style>
+    <symbol id="chat" viewBox="0 0 24 24">
+      <path d="M4.5 18V6.5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-9l-5 4z"/>
+      <path d="M8 8.5h9M8 12h6"/>
+    </symbol>
+    <symbol id="nodes" viewBox="0 0 24 24">
+      <path d="M8 12h3.5V6h4.5M11.5 12v6H16"/>
+      <rect x="2.5" y="9" width="6" height="6" rx="1.4"/>
+      <rect x="16" y="3" width="5.5" height="5.5" rx="1.3"/>
+      <rect x="16" y="15.5" width="5.5" height="5.5" rx="1.3"/>
+    </symbol>
+    <symbol id="gamepad" viewBox="0 0 24 24">
+      <path d="M7.3 6.5h9.4c2 0 3.1 1.6 3.6 3.8l1.1 5.6c.5 2.7-1.6 4.1-3.3 2.4L15 15.5H9l-3.1 2.8c-1.7 1.7-3.8.3-3.3-2.4l1.1-5.6c.5-2.2 1.6-3.8 3.6-3.8z"/>
+      <path d="M6 11h4M8 9v4M15.5 11.8h.2M18 9.8h.2"/>
+    </symbol>
+    <symbol id="package" viewBox="0 0 24 24">
+      <path d="m12 2.8 8.4 4.6v9.1L12 21.2l-8.4-4.7V7.4zM3.8 7.5 12 12l8.2-4.5M12 12v9M8 5l8.3 4.6"/>
+    </symbol>
+  </defs>
+
+  <rect width="1600" height="1000" fill="#edf2fb"/>
+  <text class="heading" x="40" y="61">若境 RuoJing 平台架构</text>
+  <a href="../development.md">
+    <title>客户端、后端与桌面壳的项目结构</title>
+    <text class="client" x="1558" y="55" text-anchor="end">Tauri 2 桌面端与浏览器共用 React 工作台</text>
+  </a>
+  <rect class="frame" x="40" y="87" width="1520" height="873" rx="17"/>
+
+  <g id="applications" transform="translate(48 95)">
+    <rect class="rail-band" width="1504" height="117" rx="10"/>
+    <text class="section" x="752" y="32">游戏创作应用</text>
+    <a href="../creation-modes.md" transform="translate(16 44)">
+      <rect class="card" width="362" height="60" rx="8"/>
+      <rect class="icon-tile" x="10" y="9" width="42" height="42" rx="9"/>
+      <use class="icon" href="#chat" x="16" y="15" width="30" height="30"/>
+      <text class="name" x="66" y="25">对话与模板创作</text>
+      <text class="detail" x="66" y="48">新建游戏 · 迭代已有项目</text>
+    </a>
+    <a href="../canvas-creation.md" transform="translate(386 44)">
+      <rect class="card" width="362" height="60" rx="8"/>
+      <rect class="icon-tile" x="10" y="9" width="42" height="42" rx="9"/>
+      <use class="icon" href="#nodes" x="16" y="15" width="30" height="30"/>
+      <text class="name" x="66" y="25">玩法与资产设计</text>
+      <text class="detail" x="66" y="48">规则编排 · 角色与场景制作</text>
+    </a>
+    <a href="../visual-review.md" transform="translate(756 44)">
+      <rect class="card" width="362" height="60" rx="8"/>
+      <rect class="icon-tile" x="10" y="9" width="42" height="42" rx="9"/>
+      <use class="icon" href="#gamepad" x="16" y="15" width="30" height="30"/>
+      <text class="name" x="66" y="25">试玩与质量验收</text>
+      <text class="detail" x="66" y="48">玩法断言 · 关键截图对照</text>
+    </a>
+    <a href="../creation-delivery.md" transform="translate(1126 44)">
+      <rect class="card" width="362" height="60" rx="8"/>
+      <rect class="icon-tile" x="10" y="9" width="42" height="42" rx="9"/>
+      <use class="icon" href="#package" x="16" y="15" width="30" height="30"/>
+      <text class="name" x="66" y="25">作品交付与变现</text>
+      <text class="detail" x="66" y="48">工程导出 · Vibe Pay 独立商店</text>
+    </a>
+  </g>
+
+  <g id="orchestration" transform="translate(48 220)">
+    <rect class="band" width="1110" height="112" rx="10"/>
+    <text class="section" x="555" y="32">Agent 制作编排</text>
+    <g transform="translate(14 44)">
+      <rect class="card" width="1082" height="54" rx="8"/>
+      <a href="../../core/ruojing/runtime/team.py">
+        <text class="name" x="16" y="34">创作模式</text>
+        <text class="detail" x="122" y="34">单智能体 / 单专家 / 专家团 / 自动安排</text>
+      </a>
+      <path class="divider" d="M474 12v30"/>
+      <a href="../../core/ruojing/runtime/scheduler.py">
+        <text class="name" x="494" y="34">专家团流程</text>
+        <text class="detail" x="623" y="34">制作人拆解任务 → 专家按依赖执行 → 交接复核</text>
+      </a>
+    </g>
+  </g>
+
+  <g id="framework" transform="translate(48 340)">
+    <rect class="band" width="1110" height="252" rx="10"/>
+    <text class="section" x="555" y="32">Agent 核心框架</text>
+    <a href="../../core/ruojing/app.py" transform="translate(14 44)">
+      <rect class="card" width="1082" height="46" rx="8"/>
+      <text class="name" x="16" y="30">本地服务入口</text>
+      <path class="divider" d="M176 10v26"/>
+      <text class="detail" x="198" y="30">FastAPI · 项目与画布 REST API · WebSocket 实时事件 · 本机配对鉴权</text>
+    </a>
+    <a href="../../core/ruojing/runtime/adapters.py" transform="translate(14 100)">
+      <rect class="card" width="604" height="138" rx="8"/>
+      <text class="name" x="16" y="29">智能体运行时</text>
+      <text class="term" x="16" y="60">内置</text>
+      <text class="detail" x="150" y="60">若境 Agent</text>
+      <text class="term" x="16" y="90">可选 CLI</text>
+      <text class="detail" x="150" y="90">Codex CLI · Claude Code CLI</text>
+      <text class="term" x="16" y="120">仅单智能体可选</text>
+      <text class="detail" x="150" y="120">JiuwenSwarm ACP · DeepSeek Harness</text>
+    </a>
+    <g transform="translate(628 100)">
+      <rect class="card" width="468" height="138" rx="8"/>
+      <text class="name" x="16" y="29">上下文与项目记忆</text>
+      <a href="../../core/ruojing/runtime/context.py">
+        <text class="term" x="16" y="60">会话上下文</text>
+        <text class="detail" x="148" y="60">历史压缩与续接</text>
+      </a>
+      <a href="../../core/ruojing/skill_context.py">
+        <text class="term" x="16" y="90">技能加载</text>
+        <text class="detail" x="148" y="90">按任务选取 Skill</text>
+      </a>
+      <a href="../../core/ruojing/project_memory.py">
+        <text class="term" x="16" y="120">项目知识</text>
+        <text class="detail" x="148" y="120">决策记忆 · 来源检索</text>
+      </a>
+    </g>
+  </g>
+
+  <g id="game-execution" transform="translate(48 600)">
+    <rect class="band" width="1110" height="126" rx="10"/>
+    <text class="section" x="555" y="32">游戏工程执行与验证</text>
+    <g class="center">
+      <a href="../../core/ruojing/engines/__init__.py" transform="translate(14 44)">
+        <rect class="card" width="263" height="68" rx="8"/>
+        <text class="name" x="131.5" y="29">工程适配器</text>
+        <text class="detail" x="131.5" y="54">校验 · 运行 · 构建导出</text>
+      </a>
+      <a href="../../dsl/src/api.ts" transform="translate(287 44)">
+        <rect class="card" width="263" height="68" rx="8"/>
+        <text class="name" x="131.5" y="29">游戏 DSL 编译</text>
+        <text class="detail" x="131.5" y="54">.rj / .rj.ts → 引擎工程</text>
+      </a>
+      <a href="../../core/ruojing/engines/aot.py" transform="translate(560 44)">
+        <rect class="card" width="263" height="68" rx="8"/>
+        <text class="name" x="131.5" y="29">Rust AOT</text>
+        <text class="detail" x="131.5" y="54">共享核心 → Web / Windows</text>
+      </a>
+      <a href="../../core/ruojing/playtesting.py" transform="translate(833 44)">
+        <rect class="card" width="263" height="68" rx="8"/>
+        <text class="name" x="131.5" y="29">Web 自动试玩</text>
+        <text class="detail" x="131.5" y="54">Chromium 回放 · 截图比对</text>
+      </a>
+    </g>
+  </g>
+
+  <g id="system-services" transform="translate(48 734)">
+    <rect class="band" width="1110" height="122" rx="10"/>
+    <text class="section" x="555" y="32">本地系统服务</text>
+    <g class="center">
+      <a href="../../core/ruojing/runtime/permissions.py" transform="translate(14 44)">
+        <rect class="card" width="263" height="64" rx="8"/>
+        <text class="name" x="131.5" y="27">权限与沙箱</text>
+        <text class="detail" x="131.5" y="51">工具审批 · 命令隔离</text>
+      </a>
+      <a href="../../core/ruojing/runtime/harness.py" transform="translate(287 44)">
+        <rect class="card" width="263" height="64" rx="8"/>
+        <text class="name" x="131.5" y="27">Harness 配置</text>
+        <text class="detail" x="131.5" y="51">角色提示词 · 工具指南</text>
+      </a>
+      <a href="../team-fusion.md" transform="translate(560 44)">
+        <rect class="card" width="263" height="64" rx="8"/>
+        <text class="name" x="131.5" y="27">模型路由与预算</text>
+        <text class="detail" x="131.5" y="51">混合模型 · Token 额度</text>
+      </a>
+      <a href="../../core/ruojing/runtime/rollout.py" transform="translate(833 44)">
+        <rect class="card" width="263" height="64" rx="8"/>
+        <text class="name" x="131.5" y="27">历史与恢复</text>
+        <text class="detail" x="131.5" y="51">工程快照 · 运行检查点</text>
+      </a>
+    </g>
+  </g>
+
+  <g id="ecosystem" transform="translate(1166 220)">
+    <rect class="rail-band" width="386" height="284" rx="10"/>
+    <text class="section" x="193" y="32">生态资源与扩展</text>
+    <g class="center">
+      <a href="../../core/ruojing/capabilities.py" transform="translate(14 44)">
+        <rect class="card" width="358" height="70" rx="8"/>
+        <text class="name" x="179" y="30">专家中心</text>
+        <text class="detail" x="179" y="55">专家角色预设 · 团队模板</text>
+      </a>
+      <a href="../skill-market.md" transform="translate(14 122)">
+        <rect class="card" width="358" height="70" rx="8"/>
+        <text class="name" x="179" y="30">技能广场</text>
+        <text class="detail" x="179" y="55">本地 Skill · Agentic Hub 在线市场</text>
+      </a>
+      <a href="../../web/src/components/ecosystem/ExtensionsPage.tsx" transform="translate(14 200)">
+        <rect class="card" width="358" height="70" rx="8"/>
+        <text class="name" x="179" y="30">扩展中心</text>
+        <text class="detail" x="179" y="55">MCP 工具连接 · 技能插件包</text>
+      </a>
+    </g>
+  </g>
+
+  <g id="studio" transform="translate(1166 512)">
+    <rect class="rail-band" width="386" height="344" rx="10"/>
+    <text class="section" x="193" y="32">创作工作台</text>
+    <g class="center">
+      <a href="../../web/src/components/canvas/CanvasPage.tsx" transform="translate(14 42)">
+        <rect class="card" width="358" height="66" rx="8"/>
+        <text class="name" x="179" y="28">规则画布</text>
+        <text class="detail" x="179" y="52">玩法节点 · 工程参数双向同步</text>
+      </a>
+      <a href="../../web/src/components/project/AssetsPanel.tsx" transform="translate(14 116)">
+        <rect class="card" width="358" height="66" rx="8"/>
+        <text class="name" x="179" y="28">资产与特效</text>
+        <text class="detail" x="179" y="52">角色模型 · 动画 · 声音与特效</text>
+      </a>
+      <a href="../workspace-runtime.md" transform="translate(14 190)">
+        <rect class="card" width="358" height="66" rx="8"/>
+        <text class="name" x="179" y="28">项目工作空间</text>
+        <text class="detail" x="179" y="52">文件差异 · 版本历史 · 运行回放</text>
+      </a>
+      <a href="../ecosystem-development.md" transform="translate(14 264)">
+        <rect class="card" width="358" height="66" rx="8"/>
+        <text class="name" x="179" y="28">生态开发工作台</text>
+        <text class="detail" x="179" y="52">创建与试运行 Skill、专家预设和插件</text>
+      </a>
+    </g>
+  </g>
+
+  <g id="foundation" class="center" transform="translate(48 864)">
+    <a href="../../core/ruojing/model_protocols.py">
+      <rect class="base" width="496" height="88" rx="10"/>
+      <text class="name" x="248" y="28">模型与生成服务</text>
+      <text class="detail" x="248" y="53">OpenAI / Anthropic / Gemini 协议</text>
+      <text class="detail" x="248" y="76">图像 · 音频 · 视频 · 3D 生成</text>
+    </a>
+    <a href="../local-toolchains.md" transform="translate(504 0)">
+      <rect class="base" width="496" height="88" rx="10"/>
+      <text class="name" x="248" y="28">引擎与本机工具</text>
+      <text class="detail" x="248" y="53">Web · Godot · Cocos · Unity · Unreal</text>
+      <text class="detail" x="248" y="76">微信开发者工具 · Android 工具链 · Blender</text>
+    </a>
+    <a href="../../core/ruojing/run_index.py" transform="translate(1008 0)">
+      <rect class="base" width="496" height="88" rx="10"/>
+      <text class="name" x="248" y="28">本机运行与存储</text>
+      <text class="detail" x="248" y="53">Windows 桌面 · Python / Node.js</text>
+      <text class="detail" x="248" y="76">项目文件 · JSONL 日志 · SQLite 索引</text>
+    </a>
+  </g>
+</svg>

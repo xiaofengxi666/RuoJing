@@ -156,7 +156,7 @@ try {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile })
     await evaluate(`document.querySelector('.play-panel').scrollIntoView({block:'start'})`); await sleep(250)
     assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'), true)
-    await writeFile(path.join(root, 'docs/evidence', `creator-security-${dev ? 'dev-' : ''}${name}.png`), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
+    await writeFile(path.join(dir, `${name}.png`), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
   }
   // CSP bypass must be set before a top-level document load. Merely setting it
   // on an already-loaded iframe does not prove that requests reached the server.
@@ -180,7 +180,8 @@ try {
     uiExceptions: errors.filter(e => !String(e.text).includes('SecurityError')).map(e => e.text),
     forbiddenRequests: (serverLog.match(/403/g) || []).length }
   assert.deepEqual(result.uiExceptions, [])
-  await writeFile(path.join(root, `docs/evidence/creator-security-${dev ? 'dev-' : ''}browser-result.json`), JSON.stringify(result, null, 2))
+  await writeFile(path.join(dir, 'browser-result.json'), JSON.stringify(result, null, 2))
+  console.log(`截图与结果：${dir}`)
   console.log('PASS: pairing, origin isolation, unprivileged game, CSP bypass defense, WS, files, key binding, desktop/mobile')
 } finally {
   if (socket?.readyState === WebSocket.OPEN) { try { await send('Browser.close') } catch {} }

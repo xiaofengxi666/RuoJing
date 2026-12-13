@@ -1,6 +1,7 @@
 """Isolated creation-node tests; provider adapters are fixtures and never call paid services."""
 import asyncio
 import base64
+import json
 import time
 
 import httpx
@@ -8,7 +9,8 @@ import pytest
 
 from conftest import FakeModel, creator_client, reply
 from ruojing.canvas_generation import generation_input
-from ruojing.providers import video
+from ruojing.operations import OperationError
+from ruojing.providers import task_receipts, video
 
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC")
 
@@ -54,6 +56,91 @@ def test_four_node_types_and_workbench_settings_roundtrip(creator):
     assert [n["type"] for n in doc["nodes"]] == ["text", "image", "video", "model3d"]
     assert doc["nodes"][3]["data"]["workbench"] == dict(wireframe=True, grid=True, view="front", exposure=1.3, auto_rotate=False)
     assert all(n["data"]["candidates"] == [] and n["data"]["job_id"] is None for n in doc["nodes"])
+
+
+def test_audio_generation_flows_from_text_through_rule_and_into_the_design_package(creator, monkeypatch):
+    import io
+    import json
+    import wave
+    import zipfile
+
+    svc = creator.app.state.services
+    svc.settings.update({"game_audio": {"sfx": {"provider": "custom", "base_url": "https://audio.invalid/generate"}}})
+    audio_bytes = io.BytesIO()
+    with wave.open(audio_bytes, "wb") as output:
+        output.setnchannels(1)
+        output.setsampwidth(2)
+        output.setframerate(8000)
+        output.writeframes(b"\0\0" * 800)
+    generated = []
+
+    async def generate_audio(pid, body):
+        generated.append(body)
+        path = svc.storage.new_asset_path(pid, "audio", ".wav", "coin_chime")
+        path.write_bytes(audio_bytes.getvalue())
+        return svc.storage.add_asset(pid, "audio", path, name="金币音效", source="game_audio",
+                                     prompt=body.prompt, meta={"kind": body.kind})
+
+    monkeypatch.setattr(svc, "generate_game_audio", generate_audio)
+    nodes = [
+        node("brief", "text", output_text="清脆短促的金币拾取提示音。"),
+        node("audio", "audio", prompt="高频、愉悦、不过分刺耳", audio_kind="sfx", seconds=0.75),
+        node("rule", "rule", when="玩家拾取金币", then="分数加一并播放金币音效"),
+        node("game", "game", summary="收集金币", goal="达到 10 分后获胜"),
+    ]
+    edges = [
+        {"id": "brief_audio", "from": "brief", "to": "audio", "kind": "influence"},
+        {"id": "audio_rule", "from": "audio", "to": "rule", "kind": "influence"},
+        {"id": "rule_game", "from": "rule", "to": "game", "kind": "influence"},
+    ]
+    pid, revision = project(creator, nodes, edges)
+
+    submitted = submit(creator, pid, revision, nid="audio")
+    assert submitted.status_code == 202, submitted.text
+    job = wait_job(creator, pid, submitted.json()["id"])
+    assert job["status"] == "completed"
+    assert job["input"]["type"] == "audio"
+    assert job["input"]["audio_kind"] == "sfx"
+    assert job["input"]["seconds"] == 0.75
+    assert job["input"]["prompt"] == "清脆短促的金币拾取提示音。\n\n高频、愉悦、不过分刺耳"
+    assert generated[0].prompt == job["input"]["prompt"]
+    assert generated[0].kind == "sfx" and generated[0].seconds == 0.75
+
+    doc_url = f"/api/projects/{pid}/canvas"
+    saved = creator.get(doc_url).json()
+    saved["doc"]["nodes"][1]["data"].update(asset_id=job["assets"][0]["id"], candidates=[job["assets"][0]["id"]])
+    updated = creator.put(doc_url, json={"doc": saved["doc"], "expected_revision": revision})
+    assert updated.status_code == 200, updated.text
+    packaged = creator.post(doc_url + "/design-package", json={
+        "game_id": "game", "expected_revision": updated.json()["revision"],
+        "node_ids": [item["id"] for item in nodes], "prompt": "制作金币收集玩法并接入音效",
+    })
+    assert packaged.status_code == 200, packaged.text
+    with zipfile.ZipFile(io.BytesIO(packaged.content)) as archive:
+        manifest = json.loads(archive.read("design.json"))
+        audio_node = next(item for item in manifest["nodes"] if item["type"] == "audio")
+        assert audio_node["data"] == {"asset_id": job["assets"][0]["id"], "audio_kind": "sfx"}
+        assert any(edge["from"] == "audio" and edge["to"] == "rule" for edge in manifest["edges"])
+        assert len(manifest["assets"]) == 1
+        member = manifest["assets"][0]["file"]
+        assert archive.read(member) == audio_bytes.getvalue()
+
+
+def test_audio_input_only_uses_completed_text_outputs(creator):
+    import base64
+
+    from fastapi import HTTPException
+
+    pid, _ = project(creator, [node("image", "image"), node("audio", "audio", prompt="一声清晰的叮咚")])
+    doc = creator.get(f"/api/projects/{pid}/canvas").json()["doc"]
+    uploaded = creator.post(f"/api/projects/{pid}/uploads", json={
+        "name": "fixture.png", "data": base64.b64encode(PNG).decode(),
+    })
+    assert uploaded.status_code == 200, uploaded.text
+    doc["nodes"][0]["data"]["asset_id"] = uploaded.json()["id"]
+    doc["edges"] = [{"id": "image_audio", "from": "image", "to": "audio", "kind": "influence"}]
+    with pytest.raises(HTTPException, match="音频生成接收文本"):
+        generation_input(creator.app.state.services.storage, pid, doc, doc["nodes"][1])
 
 
 def test_text_generation_uses_upstream_output_and_records_usage_without_changing_design(creator):
@@ -233,3 +320,40 @@ def test_video_adapter_submits_polls_and_downloads_without_live_network(monkeypa
     content, suffix, task_id = asyncio.run(video.generate({"base_url": "https://fixture.invalid/v1", "api_key": "fixture-only", "model": "fixture-video-model"}, "Fixture video", size="1280x720", seconds=8, image=image if with_reference else None))
     assert content == fixture_bytes and suffix == ".mp4" and task_id == "video_fixture"
     assert [r.method for r in calls] == ["POST", "GET", "GET"]
+
+
+def test_pixverse_recovers_https_first_frame_after_session_renewal(monkeypatch):
+    config = {"base_url": "https://gateway.invalid/v1/media", "api_key": "first-session",
+              "account": "fixture-account", "model": "v6"}
+    options = {"size": "1280x720", "seconds": 4, "provider": "pixverse",
+               "reference_url": "https://images.invalid/frame.jpg"}
+    calls, records = [], []
+    mp4 = bytes(4) + b"ftypmp42"
+
+    def respond(request):
+        calls.append(request.method)
+        if request.url.host == "cdn.invalid":
+            assert "authorization" not in request.headers
+            return httpx.Response(200, content=mp4)
+        assert request.headers["authorization"] == "Bearer " + config["api_key"]
+        if request.method == "POST":
+            body = json.loads(request.content)
+            assert (body["model"], body["image"]) == ("pixverse/pixverse-v6-it2v", options["reference_url"])
+            return httpx.Response(200, json={"task_id": "fixture-task"})
+        assert request.url.path.endswith("/generations/fixture-task")
+        if len(calls) == 2:
+            raise asyncio.CancelledError
+        return httpx.Response(200, json={"status": "succeeded", "url": "https://cdn.invalid/file.mp4"})
+
+    original = httpx.AsyncClient
+    monkeypatch.setattr(video.httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(respond), **kw))
+    with task_receipts.observe(records.append), pytest.raises(asyncio.CancelledError):
+        asyncio.run(video.generate(config, "fixture", **options))
+    assert task_receipts.reconnectable(records, kind="video") and records[0]["mode"] == "image"
+    config["api_key"] = "renewed-session"
+    with task_receipts.observe(records.append, history=records, reconnect=True):
+        with pytest.raises(OperationError, match="不一致"):
+            asyncio.run(video.generate(config, "fixture", **{**options, "reference_url": "https://images.invalid/changed.jpg"}))
+        result = asyncio.run(video.generate(config, "fixture", **options))
+    assert calls == ["POST", "GET", "GET", "GET"]
+    assert result == (mp4, ".mp4", "fixture-task")

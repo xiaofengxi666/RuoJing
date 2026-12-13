@@ -1,11 +1,23 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { previousVisualEvidence, previousVisualFrame, visualIssues, matchingPixelComparison, RECHECK_VERDICT_LABEL, unreferencedAssets, drawingFactsSummary, lpipsSummary, formatRange, temporalFlags, temporalStrip } from '../src/visual-review.ts'
+import { previousVisualEvidence, previousVisualFrame, regressionLabel, visualIssues, matchingPixelComparison, RECHECK_VERDICT_LABEL, unreferencedAssets, drawingFactsSummary, lpipsSummary, formatRange, temporalFlags, temporalStrip } from '../src/visual-review.ts'
 import type { PlaytestEvidence } from '../src/types.ts'
 
 const entry = (id: string, revision: string, seed = 1): PlaytestEvidence => ({
   id, revision, device: 'desktop', name: '开始', ok: true, report_url: '/report', screenshots: [], checks: [], errors: [],
   scenario: { name: '开始', device: 'desktop', steps: [{ action: 'click', label: '开始' }], seed },
+})
+
+test('regression labels use only actual receipts bound to this evidence', () => {
+  const receipts = {
+    previous: { source: 'previous_task', reason: '' }, current: { source: 'current_task', reason: '' },
+    replayed: { source: 'fresh', reason: '工程版本已变' },
+  } as const
+  assert.equal(regressionLabel(undefined, 'previous'), '')
+  assert.equal(regressionLabel(receipts, 'unrelated'), '')
+  assert.equal(regressionLabel(receipts, 'previous'), ' · 复用先前任务的记录')
+  assert.equal(regressionLabel(receipts, 'current'), ' · 复用本任务的记录')
+  assert.equal(regressionLabel(receipts, 'replayed'), ' · 自动重跑（工程版本已变）')
 })
 
 test('before/after comparisons require the same scenario, device, seed and a different revision', () => {

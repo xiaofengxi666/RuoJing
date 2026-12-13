@@ -6,18 +6,19 @@ import sys
 from pathlib import Path
 
 from .runtime.context import estimate_text_tokens, estimate_tokens
-from .runtime.harness import ENGINE_ROLES, export_default, load_harness
+from .runtime.harness import ENGINE_ROLES, export_default, load_harness, role_guide
 from .runtime.production_routes import route_allows_tool
 
 # These tools are added by Agent according to the run's frozen catalog and phase.
 # A static prose mention is not evidence of an authorization error.
 CONTEXT_TOOLS = frozenset({"ask_user", "view_image", "read_tool_output", "read_notes", "post_note", "use_skill",
-                           "search_knowledge", "read_knowledge", "mcp_list_tools", "mcp_call_tool", "delegate_task"})
+                           "history_search", "history_read", "task_note", "inspect_run_status",
+                           "search_knowledge", "read_knowledge", "read_canvas", "mcp_list_tools", "mcp_call_tool", "delegate_task"})
 SCRIPT_REFERENCE = re.compile(r"\bpython(?:3)?\s+((?:\./)?scripts/[A-Za-z0-9_./-]+\.py)\b")
 
 
 def validate(snapshot, *, directory=None, route="auto"):
-    from .tools import builtin, knowledge, playtest  # noqa: F401 — register definitions, execute nothing
+    from .tools import builtin, canvas, knowledge, playtest  # noqa: F401 — register definitions, execute nothing
     from .runtime.tools import registry
     from .engines import ENGINE_TYPES
 
@@ -59,7 +60,7 @@ def validate(snapshot, *, directory=None, route="auto"):
             for dimension in engine_type.dimensions:
                 parts = [snapshot.shared_md, f"# 你的角色：{role.title}\n{role.prompt}"]
                 if identity in ENGINE_ROLES:
-                    parts.append(snapshot.guide(engine, dimension))
+                    parts.append(role_guide(snapshot.guide(engine, dimension), engine, dimension, identity))
                 body = "\n\n".join(p for p in parts if p)
                 names = sorted(n for n in (set(role.tools) | CONTEXT_TOOLS) & registered if route_allows_tool(route, n))
                 if content.get("peer_review", {}).get("enabled") and any(

@@ -1,0 +1,8 @@
+{
+  "projectname": "点亮三盏灯",
+  "appid": "touristappid",
+  "compileType": "game",
+  "gameRoot": "./",
+  "setting": { "es6": true },
+  "packOptions": { "ignore": [{ "type": "folder", "value": "build" }] }
+}

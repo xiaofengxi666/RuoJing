@@ -33,11 +33,12 @@ export type MarketPublish = {
   asset_id: string; visibility: 'public' | 'private'; version_desc: string
 }
 export const MARKET_EXPERTS = [['agent-template', '专家'], ['agent-group', '专家团']] as const
-export const MARKET_PLUGINS = [['agent-plugin', '智能体插件'], ['system-plugin', '系统插件']] as const
-export const MARKET_TYPES = [
-  ['', '全部类型'], ['skill', 'Skill'], ['swarmskill', '团队技能'],
-  ...MARKET_EXPERTS, ...MARKET_PLUGINS, ['agent-mcp', 'MCP 连接器'], ['agent-connector', '连接器'],
+export const MARKET_SKILLS = [['skill', 'Skill'], ['swarmskill', '团队技能']] as const
+export const MARKET_PLUGINS = [
+  ['agent-plugin', '智能体插件'], ['system-plugin', '系统插件'],
+  ['agent-mcp', 'MCP 连接器'], ['agent-connector', '连接器'],
 ] as const
+const MARKET_TYPES = [...MARKET_SKILLS, ...MARKET_EXPERTS, ...MARKET_PLUGINS] as const
 
 export function marketTypeLabel(type?: string | null): string {
   if (type === 'agent-expert') return '专家'

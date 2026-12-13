@@ -1,8 +1,28 @@
 import { ResourceImage, ResourceLink } from '../shared/Resource'
 import type { ExperienceReport, PlaytestEvidence, SteeringInput, StrategyComparison } from '../../types'
-import { previousVisualEvidence } from '../../visual-review'
+import { previousVisualEvidence, regressionLabel } from '../../visual-review'
 import VisualReviewPanel from './VisualReviewPanel'
 import './experience.css'
+
+const framingLabels = { safe: '安全区内', edge: '靠近边缘', clipped: '部分越界', outside: '视锥外', unknown: '无法判断' }
+
+function FramingDetails({ screenshots }: Pick<PlaytestEvidence, 'screenshots'>) {
+  const frames = screenshots.flatMap(({ file, url, label, framing }) => framing ? [{ file, url, label, ...framing }] : [])
+  if (!frames.length) return null
+  const targets = frames.flatMap(frame => frame.targets)
+  const pending = targets.filter(target => target.status !== 'safe').length
+  return <details>
+    <summary>镜头取景 · {pending ? `${pending} 项需核对` : '投影均在安全区内'}</summary>
+    <p className="muted small">按视口四边各留 5% 检查游戏提供的投影点。实际绘制和遮挡请对照截图，取景不计入操作断言。</p>
+    {frames.map(frame => <div key={frame.file}>
+      <ResourceLink href={frame.url} target="_blank" rel="noreferrer">{frame.label} · {frame.width} × {frame.height}</ResourceLink>
+      <ul>{frame.targets.map(target => <li key={target.id}>
+        {target.id}：{framingLabels[target.status]}{target.reason && `（${target.reason}）`}
+        {target.bounds_px && <span className="muted"> · 左上 ({target.bounds_px[0]}, {target.bounds_px[1]}) 至右下 ({target.bounds_px[2]}, {target.bounds_px[3]}) px</span>}
+      </li>)}</ul>
+    </div>)}
+  </details>
+}
 
 export default function ExperienceDetails({ report, attempts, comparisons = [], earlier = [], runId, feedbackEnabled, decisions }: {
   report?: ExperienceReport; attempts?: PlaytestEvidence[]; earlier?: PlaytestEvidence[]; runId?: string; feedbackEnabled?: boolean
@@ -38,11 +58,12 @@ export default function ExperienceDetails({ report, attempts, comparisons = [], 
       </div>)}</div>
     </details>)}
     {evidence.map(item => <details key={item.id} className="playtest-record">
-      <summary>{item.device === 'mobile' ? '手机' : '桌面'} · {item.name} · {item.ok ? '检查完成' : '存在失败项'}</summary>
+      <summary>{item.device === 'mobile' ? '手机' : '桌面'} · {item.name} · {item.ok ? '检查完成' : '存在失败项'}{regressionLabel(report?.regression_receipts, item.id)}</summary>
       {item.scenario?.visual_setup && <p className="muted small">预设视觉场景 · {item.scenario.visual_setup.scene} / {item.scenario.visual_setup.state} · 镜头 {item.scenario.visual_setup.camera} · {item.scenario.visual_setup.time_ms} ms。用于画面对照，真实操作另行验收。</p>}
       <p>{item.checks.filter(check => check.passed).length} / {item.checks.length} 项{item.scenario?.visual_setup ? '预设状态检查' : '操作断言'}通过</p>
       {item.checks.some(check => !check.passed) && <ul>{item.checks.filter(check => !check.passed).map((check, index) => <li key={index}>{check.label}：实际值 {JSON.stringify(check.actual)}</li>)}</ul>}
       {item.errors.length > 0 && <ul>{item.errors.map((error, index) => <li key={index}>{error}</li>)}</ul>}
+      <FramingDetails screenshots={item.screenshots}/>
       <div className="playtest-shots">{item.screenshots.map(frame => <ResourceLink href={frame.url} key={frame.file} target="_blank" rel="noreferrer"><ResourceImage src={frame.url} alt={frame.label} loading="lazy"/><span>{frame.label}</span></ResourceLink>)}</div>
       <VisualReviewPanel evidence={item} previous={previousVisualEvidence(item, earlier)} runId={runId} feedbackEnabled={feedbackEnabled} decisions={decisions}/>
       <ResourceLink href={item.report_url + '?download=true'} target="_blank" rel="noreferrer">下载完整操作记录</ResourceLink>

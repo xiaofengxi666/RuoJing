@@ -29,6 +29,10 @@ STAGES = {
 }
 GENERATION_KINDS = {"dashscope": "image", "comfyui": "image", "kling": "image", "video.openai": "video", "video.kling": "video",
                     "tripo": "model3d", "meshy": "model3d"}
+for _provider in ("video.vidu", "video.pixverse"):
+    GENERATION_KINDS[_provider] = "video"
+    for _mode in ("text", "image"):
+        STAGES[_provider, _mode] = {_mode: "video/generations"}
 
 
 def fingerprint(value):
@@ -145,10 +149,10 @@ def guard(records=None):
 
 
 class Generation:
-    def __init__(self, provider, base, config, recipe, *, prompt, image, images=None):
+    def __init__(self, provider, base, config, recipe, *, prompt, image, images=None, reference_url=None):
         self.provider = provider
         self.recipe = recipe
-        self.mode = "multiview" if images else "image" if image is not None else "text"
+        self.mode = "multiview" if images else "image" if image is not None or reference_url else "text"
         inputs = {"provider": provider, "base": base, "config": config, "recipe": recipe,
             "mode": self.mode, "prompt": prompt,
             "image": hashlib.sha256(image.read_bytes()).hexdigest() if image is not None else None,
@@ -156,6 +160,8 @@ class Generation:
         if images:
             inputs["images"] = [{"sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "suffix": path.suffix.lower()}
                                 for path in images]
+        if reference_url:
+            inputs["reference_url"] = reference_url
         self.fingerprint = fingerprint(inputs)
         self.scope = _observer.get()
         self.records = self.scope["records"] if self.scope else []

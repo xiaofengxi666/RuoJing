@@ -12,14 +12,27 @@ import tempfile
 from .paths import filesystem_path
 from .run_status import ACTIVE
 from .runtime.inbox import steering_text
+from .steering_memory import project_steering_text
 
-VERSION = 7
+VERSION = 8
 COMPLETION_TIME = "COALESCE(NULLIF(json_extract(summary, '$.finished_at'), ''), created)"
 
 
-def active_corrections(run: dict) -> list[str]:
-    return [steering_text(item) for item in run.get("steering", [])
-            if item.get("status") != "withdrawn" and (item.get("text") or item.get("attachments"))]
+def active_corrections(run: dict, *, project_only=False) -> list[str]:
+    corrections = []
+    for item in run.get("steering", []):
+        if item.get("status") == "withdrawn" or not (item.get("text") or item.get("attachments")):
+            continue
+        if project_only:
+            text = project_steering_text(item)
+            if text is None:
+                continue
+            if text != item.get("text", ""):
+                # Mixed-scope message: the attachments cannot be assigned to a specific clause.
+                corrections.append(text)
+                continue
+        corrections.append(steering_text(item))
+    return corrections
 
 
 def search_fields(run, corrections):
@@ -35,7 +48,7 @@ def search_fields(run, corrections):
 
 def summary(run: dict) -> dict:
     fields = ("id", "project_id", "status", "created_at", "finished_at", "mode", "runtime", "role", "requested_mode",
-              "production_route", "expert_roles", "generation_options", "creation_stage", "validation_brief", "feedback_id", "runtime_version", "pause_reason",
+              "production_route", "computer_use", "computer_use_app", "expert_roles", "generation_options", "creation_stage", "validation_brief", "feedback_id", "runtime_version", "pause_reason",
               "conversation_id", "conversation_sequence", "queue_after_run_id", "purpose", "verification", "delivery_revision", "version_id", "admission_sequence")
     result = {key: run[key] for key in fields if key in run}
     for key in ("prompt", "plan_summary", "summary", "error", "recovery_error"):
@@ -141,7 +154,7 @@ class RunIndex:
         db.execute("INSERT OR REPLACE INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                    (run["project_id"], run["id"], run.get("created_at", ""), run.get("status"),
                     run.get("runtime_version"), json.dumps(summary(run), ensure_ascii=False),
-                    json.dumps(meta_stat), json.dumps(log_stat), seq, corrections,
+                    json.dumps(meta_stat), json.dumps(log_stat), seq, "\n".join(active_corrections(run, project_only=True)),
                     json.dumps(search_fields(run, corrections), ensure_ascii=False), ordered))
 
     def reconcile(self, db):

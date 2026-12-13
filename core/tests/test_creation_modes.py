@@ -232,6 +232,20 @@ def test_unselected_roles_and_disabled_capabilities_cannot_enter_plan(services):
         assert "plan" not in ctx.state
 
 
+def test_plan_binds_skills_to_the_engineer_who_will_receive_the_task(services):
+    svc = services(lambda *_: pytest.fail("提交计划不应调用模型"))
+    project = svc.storage.create_project("跨引擎分派", "dsl", "2d")
+    ctx = ToolContext(svc, project["id"], state={"allowed_roles": ["dsl_engineer"],
+                      "skill_catalog": [{"id": "dsl-method", "roles": ["dsl_engineer"]}]})
+    task = dict(id="build", role="godot_engineer", title="实现玩法", instructions="交付可试玩项目", skill_ids=["dsl-method"])
+    ok, output = asyncio.run(registry.call(ctx, "submit_plan", dict(summary="DSL 实现", tasks=[task]), ["submit_plan"]))
+    assert ok, output.text
+    planned = ctx.state["plan"]["tasks"][0]
+    assert planned["role"] == "godot_engineer"
+    assigned = Team(svc)._planned_task(planned, project)
+    assert assigned["role"] == "dsl_engineer" and assigned["skill_ids"] == ["dsl-method"]
+
+
 @pytest.mark.parametrize("fields", [
     {"mode": "agent", "role": "artist"}, {"mode": "agent", "expert_roles": ["artist"]},
     {"mode": "team", "expert_roles": ["artist", "artist"]}, {"generation_options": {"image": "false"}},
@@ -239,6 +253,24 @@ def test_unselected_roles_and_disabled_capabilities_cannot_enter_plan(services):
 def test_submission_rejects_conflicting_or_invalid_choices(fields):
     with pytest.raises(ValidationError):
         RunInput(prompt="制作一个游戏", **fields)
+
+
+def test_all_assignable_experts_can_be_previewed_and_submitted(tmp_path, monkeypatch):
+    from ruojing.runtime.creation_policy import assignable_experts
+    from test_api import client
+
+    with client(tmp_path, monkeypatch) as http:
+        svc = http.app.state.services
+        http.app.state.team._execute = hold
+        project = svc.storage.create_project("完整阵容", "web", "2d")
+        crew = [role.id for role in assignable_experts(svc.roles, "web", "engine")]
+        assert len(crew) > 12
+        selection = dict(expert_roles=crew, production_route="engine", mode="team")
+        preview = http.post("/api/capabilities/creation", json=dict(engine="web", **selection))
+        assert preview.status_code == 200, preview.text
+        run = http.post(f"/api/projects/{project['id']}/runs", json=dict(prompt="全员制作网页游戏", **selection))
+        assert run.status_code == 200, run.text
+        assert run.json()["expert_roles"] == crew
 
 
 def test_cli_preserves_mode_engine_experts_and_generation_choices():

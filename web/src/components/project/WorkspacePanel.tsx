@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   CheckCircle2,
+  Clock,
   ChevronDown,
   Code2,
   ChevronRight,
@@ -23,6 +24,7 @@ import { TERMINAL_RUN_STATUSES, TERMINAL_TASK_STATUSES, type BuildAction, type B
 import FileEditor from './FileEditor'
 import type { SourceLocation } from '../canvas/RuntimeEntityTrace'
 import BuildDiagnostics from './BuildDiagnostics'
+import WechatDeviceReview from './WechatDeviceReview'
 import { exportTargets, isLocalToolchain, verificationLabel } from '../../toolchains'
 
 type Props = { project: Project; subscribe: Subscribe; onBuilt: () => void; onPlay: () => void; source?: SourceLocation }
@@ -53,6 +55,8 @@ export default function WorkspacePanel({ project, subscribe, onBuilt, onPlay, so
   const [building, setBuilding] = useState<BuildAction | null>(null)
   const [result, setResult] = useState<BuildResult | null>(null)
   const [buildError, setBuildError] = useState<string | null>(null)
+  const [reviewVersion, setReviewVersion] = useState(0)
+  const awaitingDevice = result?.error_code === 'DEVICE_REVIEW_REQUIRED'
   const targets = exportTargets(project.engine)
   const localToolchain = isLocalToolchain(project.engine)
   const actions = [...(localToolchain ? [
@@ -79,6 +83,9 @@ export default function WorkspacePanel({ project, subscribe, onBuilt, onPlay, so
 
   // Agents write files during runs; refresh when a task or run finishes.
   useEvents(subscribe, (ev) => {
+    if (project.engine === 'wechat' && ['wechat.preview.updated', 'connection.restored', 'file.updated', 'project.version'].includes(ev.type)) {
+      setReviewVersion(n => n + 1)
+    }
     if (ev.type === 'connection.restored' || ev.type === 'file.updated') loadTree()
     if ((ev.type === 'task.status' && TERMINAL_TASK_STATUSES.includes(ev.data.status))
       || (ev.type === 'run.status' && TERMINAL_RUN_STATUSES.includes(ev.data.status))) loadTree()
@@ -176,12 +183,12 @@ export default function WorkspacePanel({ project, subscribe, onBuilt, onPlay, so
       </div>
 
       {(result || buildError) && (
-        <div className={'build-result ' + (result?.ok ? 'ok' : 'bad')}>
+        <div className={'build-result ' + (awaitingDevice ? 'pending' : result?.ok ? 'ok' : 'bad')}>
           <div className="build-result-head">
-            {result?.ok ? <CheckCircle2 size={15} /> : <XCircle size={15} />}
+            {awaitingDevice ? <Clock size={15} /> : result?.ok ? <CheckCircle2 size={15} /> : <XCircle size={15} />}
             <span>
-              {result ? `${actions.find((a) => a.id === result.action)?.label ?? result.action}${result.ok ? '成功' : '失败'}` : '构建请求失败'}
-              {result?.details?.verification && ` · ${verificationLabel(result.details.verification)}`}
+              {awaitingDevice ? '等待真机验收' : result ? `${actions.find((a) => a.id === result.action)?.label ?? result.action}${result.ok ? '成功' : '失败'}` : '构建请求失败'}
+              {!awaitingDevice && result?.details?.verification && ` · ${verificationLabel(result.details.verification)}`}
               {result?.target && ` · ${result.target === 'all' ? 'Web + Windows' : result.target}`}
             </span>
             {result?.url && (
@@ -210,6 +217,7 @@ export default function WorkspacePanel({ project, subscribe, onBuilt, onPlay, so
         </div>
       )}
 
+      {project.engine === 'wechat' && <WechatDeviceReview key={project.id} pid={project.id} refresh={reviewVersion} result={result} />}
       <div className="workspace-body">
         <div className="file-tree">
           <div className="panel-head">

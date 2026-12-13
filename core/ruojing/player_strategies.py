@@ -7,8 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from .playtesting import Expectation, PlayStep, check_expectation
 
 
-FIRST_SCREEN = """(() => {
-  const lines = [], buttons = [], seen = new Set();
+SCREEN_READER = """((grouped) => {
+  const lines = [], buttons = [], seen = new Map();
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let count = 0, node; count < 4000 && lines.length < 64 && (node = walker.nextNode()); count++) {
     const el = node.parentElement, text = node.textContent.trim();
@@ -23,13 +23,22 @@ FIRST_SCREEN = """(() => {
           document.elementFromPoint(rect.x + frac * rect.width, rect.y + rect.height / 2) === el))) continue;
     lines.push(text);
     const button = el.closest('button,[role=button]');
-    if (!button || seen.has(button) || button.matches(':disabled,[aria-disabled=true]') || button.closest('[inert]')) continue;
+    if (!button || button.matches(':disabled,[aria-disabled=true]') || button.closest('[inert]')) continue;
+    if (seen.has(button)) {
+      if (grouped) seen.get(button).parts.push(text);
+      continue;
+    }
     const rect = button.getBoundingClientRect(), x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
-    if (!button.contains(document.elementFromPoint(x,y)) || button.innerText.trim() !== text) continue;
-    seen.add(button); buttons.push({text, x, y});
+    if (!button.contains(document.elementFromPoint(x,y)) || (!grouped && button.innerText.trim() !== text)) continue;
+    seen.set(button, grouped ? {text, x, y, parts:[text]} : {text, x, y});
+  }
+  for (const [button, item] of seen) {
+    if (grouped && button.innerText.replace(/\\s/g,'') !== item.parts.join('').replace(/\\s/g,'')) continue;
+    buttons.push(item);
   }
   return {lines, buttons};
-})()"""
+})"""
+FIRST_SCREEN = SCREEN_READER + "(false)"
 
 
 KEY_NAMES = {"空格": "Space", "回车": "Enter", "向左": "ArrowLeft", "向右": "ArrowRight", "向上": "ArrowUp", "向下": "ArrowDown",
@@ -40,10 +49,11 @@ KEY_HINT = re.compile(r"(?:按(?:下|住)?\s*|\b(?:press|hold)\s+)[「“\[]?(" 
 MAX_INPUTS = 6
 
 
-async def read_first_screen(cdp):
+async def read_first_screen(cdp, *, grouped_buttons=False):
     tree = await cdp.send("Page.getFrameTree")
     world = await cdp.send("Page.createIsolatedWorld", {"frameId": tree["frameTree"]["frame"]["id"], "worldName": "ruojing-hints"})
-    response = await cdp.send("Runtime.evaluate", {"expression": FIRST_SCREEN, "contextId": world["executionContextId"], "returnByValue": True})
+    expression = SCREEN_READER + "(true)" if grouped_buttons else FIRST_SCREEN
+    response = await cdp.send("Runtime.evaluate", {"expression": expression, "contextId": world["executionContextId"], "returnByValue": True})
     screen = response.get("result", {}).get("value")
     if not isinstance(screen, dict) or not all(isinstance(screen.get(key), list) for key in ("lines", "buttons")):
         raise ValueError("无法读取首屏可见提示")

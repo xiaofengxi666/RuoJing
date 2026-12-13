@@ -158,6 +158,6 @@ node core/scripts/verify_creation_delivery_ui.mjs '<Edge/Chrome 可执行文件>
 node core/scripts/verify_promo_ui.mjs '<Edge/Chrome 可执行文件>'
 ```
 
-`test_promo.py` 的真实浏览器用例在找不到 Edge/Chrome 时跳过。`verify_promo_ui.mjs` 用隔离数据目录启动 Core，在真实界面中拍摄首屏、生成竖版海报、下载带封面的部署包；随后关闭 Core，检查落地页封面、点击开始和 390px 布局。证据见 [promo-covers-20261120.md](evidence/promo-covers-20261120.md)。
+`test_promo.py` 的真实浏览器用例在找不到 Edge/Chrome 时跳过。`verify_promo_ui.mjs` 用隔离数据目录启动 Core，在真实界面中拍摄首屏、生成竖版海报、下载带封面的部署包；随后关闭 Core，检查落地页封面、点击开始和 390px 布局。
 
 浏览器脚本使用隔离工程和真实生产界面，任务停在队列，不调用模型或支付网关；另外解压单作品包和界面实际下载的画廊包，关闭创作后台后检查画廊搜索、键盘导航、子目录部署、返回画廊和手机开始游戏。Windows 如遇默认 pytest 临时目录权限问题，可用 `--basetemp` 指定工作区内新的临时目录。封面重拍：`node core/scripts/capture_example_covers.mjs '<Edge/Chrome 可执行文件>'`，之后重新构建前端。

@@ -9,6 +9,7 @@ import pytest
 from conftest import call, reply, tool_results
 from ruojing.capabilities import SPECIALIST_SPECS, TeamInput
 from ruojing.harness_check import main, validate
+from ruojing.llm import SYSTEM_CACHE_SPLIT
 from ruojing.runtime.harness import HarnessSnapshot, canonical, export_default, load_harness
 from ruojing.runtime.jobs import BACKGROUND_GUIDANCE
 from ruojing.runtime.subagents import DELEGATION_GUIDANCE
@@ -57,6 +58,26 @@ def test_default_system_prompts_unchanged_for_every_applicable_role(services):
             for role in svc.roles.values():
                 if not role.engines or engine_id in role.engines:
                     assert team._system(role, project, frozen) == team._system(role, project, {})
+
+
+def test_web_playtester_budget_matches_frozen_role_without_rendering_recipes(services):
+    svc = services(lambda *_: reply("unused"))
+    team = Team(svc)
+    snapshot = svc.load_harness()
+    report = validate(snapshot)
+    assert report["ok"], report["issues"]
+    for dimension in ("2d", "3d"):
+        project = dict(name="试玩预算", engine="web", dimension=dimension)
+        frozen = dict(harness=snapshot.to_dict())
+        prompt = team._system(svc.roles["playtester"], project, frozen)
+        engineer = team._system(svc.roles["web_engineer"], project, frozen)
+        assert "## 实际试玩与只读观测" in prompt and "## 通用要求" in prompt
+        for target, section in (("2d", "## 2D（Canvas 2D）"), ("3d", "## 3D（three.js）")):
+            assert section not in prompt and (section in engineer) == (target == dimension)
+        assert "## 实际试玩与只读观测" in engineer and "## 通用要求" in engineer
+        budget = next(row for row in report["budgets"] if row["engine"] == "web"
+                      and row["dimension"] == dimension and row["role"] == "playtester")
+        assert len(prompt.partition(SYSTEM_CACHE_SPLIT)[0]) == budget["static_chars"]
 
 
 def test_engine_guide_is_frozen_with_the_role(services, monkeypatch):

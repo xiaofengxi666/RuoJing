@@ -74,8 +74,16 @@ _EPISODE = """
     throw Error('playtests/bots.js must provide chooseAction and outcome functions');
   const {parse, stringify} = JSON;
   const multiply = Math.imul;
-  return (seed, config, profile, maxSteps) => {
+  return (seed, config, profile, maxSteps, fixed, allowed, trace) => {
+    const pattern = fixed ? parse(fixed) : null;
+    const actions = allowed ? parse(allowed) : null;
+    const history = trace ? [] : undefined;
     let rng = seed ^ 0x9e3779b9;
+    if (fixed !== undefined) {
+      rng = multiply(rng ^ (rng >>> 16), 0x21f0aaad);
+      rng = multiply(rng ^ (rng >>> 15), 0x735a2d97);
+      rng ^= rng >>> 15;
+    }
     function random() {
       rng = (multiply(rng, 1664525) + 1013904223) >>> 0;
       return rng / 4294967296;
@@ -83,13 +91,15 @@ _EPISODE = """
     let state = create(seed, parse(config));
     for (let steps = 0; ; steps++) {
       const raw = snapshot(state);
+      if (history) history.push(raw);
       const view = parse(raw);
-      const status = outcome(view, profile);
+      const status = fixed === undefined ? outcome(view, profile) : outcome(view);
       if (status === 'win' || status === 'lose')
-        return stringify({outcome: status, steps, state: raw});
+        return stringify({outcome: status, steps, state: raw, history});
       if (status !== null) throw Error("outcome must return 'win', 'lose' or null");
       if (steps === maxSteps) return stringify({outcome: 'unfinished', steps, state: raw});
-      const action = chooseAction(view, profile, random);
+      const action = pattern ? pattern[steps % pattern.length] : chooseAction(view, profile, random);
+      if (actions && !actions.includes(action)) throw Error('Action not in difficulty.actions');
       state = step(state, typeof action === 'string' ? action : parse(snapshot(action)));
     }
   };
@@ -397,34 +407,74 @@ def simulate(payload):
 
 def batch(payload):
     cases = []
+    study = "patterns" in payload
+    paired = study or payload.get("paired", False)
+    allowed = json.dumps(payload["allowed_actions"]) if payload.get("allowed_actions") else None
+    requested = {(item["seed"], tuple(item["route"])): index for index, item in enumerate(payload.get("trace_routes", []))}
+    policies = {name: None for name in payload["profiles"]}
+    policies.update({f"fixed:{index}": pattern for index, pattern in enumerate(payload.get("patterns", []))})
     for changes in payload["candidates"]:
-        run = load_rules(payload["source"], payload["bots"])
+        run = None
         config = payload["config"]
         if changes:
             config = {**config, **changes}
         encoded = json.dumps(config, allow_nan=False)
         digest = hashlib.sha256()
         profiles = {}
-        for profile in payload["profiles"]:
+        traces = {}
+        failure = None
+        for profile, pattern in policies.items():
+            if run is None or paired:
+                run = load_rules(payload["source"], payload["bots"])
+            options = (json.dumps(pattern) if pattern else None, allowed) if paired else ()
+            scores = []
             counts = dict(win=0, lose=0, unfinished=0)
             steps = 0
             for index in range(payload["seeds"]):
                 seed = (payload["seed"] + index) & 0xffffffff
                 try:
-                    result = json.loads(run(seed, encoded, profile, payload["max_steps"]))
+                    trace = requested.get((seed, tuple(pattern))) if requested and pattern else None
+                    args = (*options, True) if trace is not None else options
+                    result = json.loads(run(seed, encoded, profile, payload["max_steps"], *args))
                     state = result["state"].encode("utf-8")
                     if len(state) > 262144:
                         raise ValueError("Rule state exceeds 256 KiB")
+                    if study:
+                        if not result["steps"]:
+                            raise ValueError("难度对照不能在首次操作前结算")
+                        won = result["outcome"] == "win"
+                        score = 0
+                        if won and (key := payload.get("score_key")):
+                            final = json.loads(state)
+                            score = final.get(key) if isinstance(final, dict) else None
+                            if type(score) not in (int, float) or not math.isfinite(score):
+                                raise ValueError(f"通关状态缺少数值收益 {key}")
+                        scores.append(score if won else None)
+                        if trace is not None and result.get("history"):
+                            hashes = [hashlib.sha256(json.dumps(json.loads(raw), sort_keys=True, allow_nan=False).encode()).hexdigest()
+                                      for raw in result["history"]]
+                            traces[trace] = dict(seed=seed, route=pattern[:result["steps"]], outcome=result["outcome"],
+                                                 score=scores[-1] if payload.get("score_key") else None, states=hashes)
                 except (ValueError, TypeError, quickjs.JSException) as error:
+                    if allowed and changes:
+                        failure = dict(changes=changes, error=f"{profile}, seed {seed}: {error}"[:300],
+                                       attempted=len(profiles) * payload["seeds"] + index + 1)
+                        break
                     raise ValueError(f"{profile}, seed {seed}, changes {changes}: {error}") from error
                 status = result["outcome"]
                 counts[status] += 1
                 steps += result["steps"]
                 state_hash = hashlib.sha256(state).hexdigest()
                 digest.update(json.dumps([profile, seed, status, result["steps"], state_hash]).encode() + b"\n")
+            if failure:
+                break
             runs = payload["seeds"]
             profiles[profile] = dict(runs=runs, **counts, win_rate=counts["win"] / runs, mean_steps=steps / runs)
-        cases.append(dict(changes=changes, profiles=profiles, result_sha256=digest.hexdigest()))
+            if study:
+                profiles[profile]["scores"] = scores
+        cases.append(failure or dict(changes=changes, profiles=profiles, result_sha256=digest.hexdigest()))
+        if traces and not failure:
+            cases[-1]["traces"] = [traces[index] for index in sorted(traces)]
     return cases
 
 

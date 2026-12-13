@@ -1,4 +1,5 @@
 @echo off
+setlocal
 chcp 65001 >nul
 cd /d "%~dp0"
 
@@ -17,6 +18,13 @@ rem ---- Frontend: install deps if missing ----
 if not exist "web\node_modules" (
   echo [RuoJing] Installing frontend deps...
   call npm --prefix web ci || (echo [RuoJing] npm ci failed & pause & exit /b 1)
+)
+
+rem ---- Optional local MaaS gateway. Only its process loads the provider key. ----
+if not defined RUOJING_CLOUD_URL if exist ".env.maas.local" (
+  set "RUOJING_CLOUD_URL=http://127.0.0.1:8082"
+  powershell -NoProfile -Command "try { if ((Invoke-RestMethod 'http://127.0.0.1:8082/health' -TimeoutSec 2).ok) { exit 0 } } catch {}; exit 1"
+  if errorlevel 1 start "RuoJing MaaS :8082" /min /D "%~dp0core" "%~dp0.venv\Scripts\python.exe" -m uvicorn ruojing.cloud_model.gateway:from_env --factory --host 127.0.0.1 --port 8082 --env-file "..\.env.maas.local"
 )
 
 rem ---- Start backend (8765, hot reload) and frontend (Vite 5173) in separate windows ----

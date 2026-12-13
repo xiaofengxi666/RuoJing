@@ -13,7 +13,8 @@ from pathlib import Path
 from .. import godot_staging, run_staging
 from ..events import now
 from ..config import TeamFusionSettings
-from ..acceptance import acceptance_error, contract_hash, engine_actions, fallback_contract, normalize_contract
+from ..acceptance import acceptance_error, contract_hash, evaluate_criteria, fallback_contract, missing_engine_checks, normalize_contract
+from ..acceptance_checks import FILE_METHODS
 from ..code_view import (extract_notes_from_text, load_project_map_notes, merge_project_map,
                          save_project_map_notes, scan_project_map, take_project_map_notes)
 from ..llm import LLMError, cloud_run_id
@@ -31,19 +32,24 @@ from ..run_status import ACTIVE, EXECUTING, TERMINAL
 from ..model_policy import CANVAS_MODEL_TIERS
 from .adapters import CLI_RUNTIMES, get_runtime
 from .task_worker import TaskSpec, TaskWorker
-from .agent_delivery import game_contract, verify_agent_delivery
-from ..game_production import SUPPORT as PRODUCTION_SUPPORT, TYPES as PRODUCTION_MEDIA, production_results
+from . import goal_review
+from .agent_delivery import GAMEPLAY_PROCEDURE, continues_game, game_contract, verify_agent_delivery
+from ..engines.web import PRODUCTION_KIT, VENDOR_DIR
+from ..game_production import TYPES as PRODUCTION_MEDIA, production_results
 from .budget import RunBudgetPause, RunTokenBudget
-from .capability_preflight import check_capabilities, declared_capabilities, require_capabilities, team_skill_ids
+from .computer_use import BLENDER_TOOLS, COMPUTER_TOOLS, connect_blender
+from .capability_preflight import (check_capabilities, check_skill_recipients, declared_capabilities,
+                                   require_capabilities, team_skill_ids)
 from .harness import HarnessSnapshot, digest as harness_digest, runtime_fingerprint
 from .evolution import (DEFAULT_PATIENCE, check_saturation_stop, format_fix_instructions,
-                        prioritize_owner_issues, record_champion_checkpoint, restore_checkpoint_snapshot)
+                        prioritize_owner_issues, rank_tuple, record_agent_champion_checkpoint,
+                        record_champion_checkpoint, restore_checkpoint_snapshot)
 from .failures import ids_for_tasks, issue_identity, refresh as refresh_failures
 from .rollout import JournalError, RecoveryRequired, RunLease, RunPaused, SessionJournal, TaskQuestion, merge_notes, rollout_dir
 from .scheduler import TERMINAL as TASK_TERMINAL, check_graph, dependency_satisfied, execute, optional_skip, task_ancestors
 from .routing import CAPACITY_FAILURES, in_session_escalation, needs_escalation, plan_route
 from .workflows import (
-    CAPABILITY_LABELS, default_plan, direct_plan, is_model_asset_request as _is_model_asset_request,
+    CAPABILITY_LABELS, default_plan, direct_plan, engine_plan, is_model_asset_request as _is_model_asset_request,
     is_presentation_request as _is_presentation_request, model_asset_plan as _model_asset_plan, needs_web_planning,
     requires_reference_model as _requires_reference_model, workflow_plan as _workflow_plan,
 )
@@ -53,7 +59,8 @@ from .creation_policy import (GenerationOptions, assignable_experts, constrain_p
 from .tools import ToolContext, ToolFailure, registry
 from .task_approval import TaskApprovalDenied, require_task_approval, start_task_revision
 from .hooks import HookBlocked, dispatch as dispatch_hook, remember_notes, require as require_hook
-from .inbox import RunInbox, steering_text
+from .inbox import RunInbox, combine_steering_batch, steering_text
+from ..steering_memory import SteeringMemoryScope
 from .peer_review import REVIEW_TOOLS, open_findings as peer_findings, review_scope, schedule_reviews
 from .handoff_review import review_handoff
 from .review import run_review_results, task_review_results
@@ -120,12 +127,13 @@ class Team:
             scope["role"] = self._fit_role(body.role, project, {"harness": harness.to_dict()})
         skill_ids = team_skill_ids(profile, body.skill_ids)
         skills = self.services.library.select_skills(engine, skill_ids or [], workspace=workspace,
+                                                     team_presets=(profile or {}).get("skill_presets", ()),
                                                      role=scope["role"] if body.mode == "expert" else None)
         return self._check_run_capabilities(project, scope, harness, profile, workspace, skills)
 
     def _check_run_capabilities(self, project, scope, harness, profile, workspace, skills):
         entries = declared_capabilities(skills, profile)
-        if not entries:
+        if not entries and not skills:
             return []
         engine, mode, route = project["engine"], scope["mode"], scope["production_route"]
         if mode == "agent":
@@ -137,19 +145,30 @@ class Team:
             roles = assignable_experts(harness.roles, engine, route, expert_roles=scope.get("expert_roles"), profile=profile)
             workflow = scope["workflow"]
             plan = None
-            if workflow == "custom" and scope["workflow_steps"]:
+            if scope.get("canvas_plan"):
+                plan = scope["canvas_plan"]
+            elif workflow == "custom" and scope["workflow_steps"]:
                 plan = _workflow_plan(project, "能力检查", scope["workflow_steps"], route)
-            elif engine == "web" and (workflow == "direct" or (workflow == "default" and route == "engine")):
+            elif workflow == "default" and route == "engine":
+                plan = engine_plan(project, "能力检查")
+            elif engine == "web" and workflow == "direct":
                 plan = direct_plan(project, "能力检查", presentation=False, production_route=route)
             if plan:
                 # Explicit workflows can hand a task to a different selected maker.
                 plan = constrain_plan(plan, scope, harness.roles, engine)
-                participants = {task["role"] for task in plan["tasks"]}
+                participants = {harness.roles[task["role"]].id_for_engine(engine) for task in plan["tasks"]
+                                if task["role"] in harness.roles}
+                participants.add("qa")
+                if (plan.get("acceptance") or fallback_contract("能力检查", engine)).get("web_coverage"):
+                    participants.add("playtester")
                 roles = [role for role in roles if role.id in participants]
             elif "producer" in harness.roles:
                 roles.insert(0, harness.roles["producer"])
-        return check_capabilities(self.services, entries, roles, options=scope.get("generation_options"),
-                                  route=route, runtime=scope.get("runtime", "native"), workspace=workspace)
+        checks = check_capabilities(self.services, entries, roles, options=scope.get("generation_options"),
+                                     route=route, runtime=scope.get("runtime", "native"), workspace=workspace)
+        if not any(check.status == "blocked" for check in checks):
+            check_skill_recipients(skills, roles)
+        return checks
 
     def start(self, pid: str, prompt: str, mode: str = "team", role: str | None = None,
               skill_ids: list[str] | None = None, team_id: str | None = None, quality: str | None = None,
@@ -165,7 +184,10 @@ class Team:
               expert_roles: list[str] | None = None, generation_options: dict | None = None,
               max_run_tokens: int | None = None, verification: dict | None = None, tool_profile: str | None = None,
               skill_inputs: list[dict] | None = None, game_wiki_enabled: bool | None = None,
-              game_wiki_revision: str | None = None, runtime: str = "native") -> dict:
+              game_wiki_revision: str | None = None, runtime: str = "native", slot_repair: dict | None = None,
+              live_blender: bool = False, live_computer_use: bool = False,
+              computer_use_app: str = "", computer_use_scope: dict | None = None,
+              require_visual_review: bool = False) -> dict:
         if max_run_tokens is not None and (type(max_run_tokens) is not int or not 1 <= max_run_tokens <= 100_000_000):
             raise ValueError("运行 Token 总预算须为 1 至 100000000 的整数")
         if permission_mode not in {"ask", "auto", "full"}:
@@ -173,6 +195,8 @@ class Team:
         if permission_mode == "full" and not full_access_confirmed:
             raise ValueError("启用完全访问前必须明确确认本机文件与命令执行风险")
         project = self.services.storage.get_project(pid)
+        from ..quality_routes import choice_instructions, requested_routes
+        routes = requested_routes(prompt) if mode == "agent" and not live_computer_use and project["engine"] == "web" else None
         if queue_after_run_id is not None:
             try:
                 previous = self.services.storage.find_run(queue_after_run_id, include_events=False)
@@ -247,6 +271,11 @@ class Team:
         selected_quality = quality if quality is not None else project.get("quality", "high")
         production = quality_snapshot(selected_quality, self.services.settings, stage=creation_stage,
                                       dimension=project["dimension"], engine=project["engine"])
+        if require_visual_review:
+            if project["engine"] != "web" or mode != "agent" or runtime != "native" or creation_stage != "deliver":
+                raise ValueError("实机视觉验收要求原生 Web 单 Agent 交付任务")
+            if "visual" not in production["gates"]:
+                production["gates"].append("visual")
         if project["engine"] in BROWSER_ENGINES and not (character_stage or verification):
             if reference := self.services.templates.quality_reference(project["dimension"], selected_quality):
                 production["reference"] = reference
@@ -301,11 +330,15 @@ class Team:
             experts = assignable_experts(harness.roles, project["engine"], production_route, expert_roles=expert_roles, profile=profile)
             team_roles = ["producer", *(expert.id for expert in experts)]
         team_skills = profile.pop("market_skills", []) if profile else []
+        team_presets = (profile or {}).get("skill_presets", ())
         context = self.services.context_snapshot(project, prompt, skill_ids, team_roles=team_roles,
                                                  role=role if mode == "expert" else None, knowledge_enabled=knowledge_enabled,
-                                                 team_skills=team_skills)
+                                                 team_skills=team_skills, team_presets=team_presets)
         if knowledge_enabled:
             context["task_rules"] = {}
+        from ..tools.canvas import freeze_canvas_snapshot
+        if canvas_graph := freeze_canvas_snapshot(self.services.storage, pid):
+            context["canvas_graph"] = canvas_graph
         context["game_wiki_enabled"] = knowledge_enabled if game_wiki_enabled is None else game_wiki_enabled
         if game_wiki_revision is not None:
             from ..knowledge_remote import _sha
@@ -324,6 +357,8 @@ class Team:
                         item["roles"] = [*item["roles"], "agent"]
         if profile:
             context["team"] = profile
+            if selected_skill_ids:
+                context["requested_skill_ids"] = sorted(selected_skill_ids)
         run = dict(id=identity or new_id("run"), project_id=pid, prompt=prompt, mode=mode, runtime=runtime,
                    role=role, status="queued",
                    skill_ids=list(dict.fromkeys(skill_ids)) if skill_ids is not None else None,
@@ -335,9 +370,20 @@ class Team:
                    plan_summary="", tasks=[], notes=[], replans=[], summary="", error="", created_at=now(), finished_at=None,
                    usage={"prompt_tokens": 0, "completion_tokens": 0})
         run["context"] = context
+        if canvas_plan:
+            run["canvas_plan"] = canvas_plan
+            run["plan_summary"] = str(canvas_plan.get("summary") or "")
+        if live_blender:
+            run["computer_use"] = "blender"
+        elif live_computer_use:
+            run["computer_use"] = "computer"
+            run["computer_use_app"] = computer_use_app
+            if computer_use_scope is not None:
+                run["computer_use_scope"] = computer_use_scope
         if not verification and (skill_ids or (profile and profile.get("capabilities"))):
             workspace = self.services.workspaces.get(pid)
-            chosen_skills = self.services.library.select_skills(project["engine"], skill_ids or [], workspace=workspace)
+            chosen_skills = self.services.library.select_skills(project["engine"], skill_ids or [], workspace=workspace,
+                                                                 team_presets=team_presets)
             checks = self._check_run_capabilities(project, run, harness, profile, workspace, chosen_skills)
             require_capabilities(checks)
             if checks:
@@ -346,7 +392,7 @@ class Team:
             freeze_task_rules(self.services, run, [dict(id="task", role=role if mode == "expert" else "agent", instructions=prompt)])
         elif canvas_plan and not fusion_enabled and not review_plan:
             freeze_task_rules(self.services, run, canvas_plan["tasks"])
-        if project["engine"] in BROWSER_ENGINES and (baselines := self.services.storage.baselines.list(pid)):
+        if not run.get("computer_use") and project["engine"] in BROWSER_ENGINES and (baselines := self.services.storage.baselines.list(pid)):
             run["project_baselines"] = baselines
         if fusion_enabled:
             run["team_fusion"] = fusion.model_dump()
@@ -372,14 +418,13 @@ class Team:
                                                     request_id=(submission or {}).get("request_id"))
         if character_stage:
             run["character_stage"] = dict(character_stage)
+        if slot_repair:
+            run["slot_repair"] = slot_repair
         if creation_stage is not None or brief is not None or feedback is not None:
             run.update(creation_stage=creation_stage, validation_brief=brief,
                        feedback_id=feedback_id, iteration_feedback=feedback)
         run.update(harness=harness.to_dict(), harness_id=harness.id, harness_sha=harness.sha256,
                    runtime_sha=runtime_fingerprint(), tool_schema_sha=harness_digest(registry.specs(registry.names())))
-        if canvas_plan:
-            run["canvas_plan"] = canvas_plan
-            run["plan_summary"] = str(canvas_plan.get("summary") or "")
         if canvas:
             run["canvas"] = canvas
         from ..admissions import reserve_sequence
@@ -405,11 +450,14 @@ class Team:
             # 计划确认：制作人提交计划后暂停，等用户批准或提出修改意见再执行；目标模式下自动持续执行。
             run["review_plan"] = bool(review_plan) and not bool(goal_mode)
         elif contract := game_contract(project, run, self.services.storage):
+            if routes and "relation" in routes:
+                gameplay = next(item for item in contract["criteria"] if item["method"] == "playtest")
+                gameplay["procedure"] = GAMEPLAY_PROCEDURE + choice_instructions(routes)
             run.update(agent_game_gate=1, acceptance=contract)
         run["runtime_settings"] = runtime_settings
         run["steering"] = []
         run.update(runtime_version=1, phase="plan", resume_count=0, session_usage={}, recovery={"replans": 0, "fixes": 0})
-        if project["engine"] in BROWSER_ENGINES:
+        if project["engine"] in BROWSER_ENGINES and not run.get("computer_use"):
             run["production"] = production
             if mode == "team" and role_enabled(run, "playtester"):
                 run["playtest_version"] = 1
@@ -421,13 +469,41 @@ class Team:
                 capabilities["image"] = False
             silent = bool(re.search(r"静音游戏|(?:不要|无需|不需要)(?:任何)?(?:声音|音频|音乐和音效)|无声(?:游戏|版本)|"
                                     r"\b(?:silent game|no audio|without sound)\b", prompt, re.I))
-            if run.get("agent_game_gate") and re.fullmatch(r"(?:继续.*|重试|重新验收|continue|retry)[！!？?\s]*", prompt.strip(), re.I):
+            prior_probe = None
+            if run.get("agent_game_gate") and continues_game(prompt):
                 previous = self.services.storage.run_index.latest_delivery(pid)
                 if previous:
                     old = self.services.storage.find_run(previous["id"], include_events=False)
                     silent = old.get("game_production", {}).get("silent", silent)
+                    prior_probe = old.get("game_production", {}).get("decision_probe")
+                    if not routes or "relation" not in routes:
+                        routes = old.get("game_production", {}).get("choice_routes", routes)
             run["game_production"] = dict(version=1, mode=mode, gates=production["gates"],
                                           capabilities=capabilities, silent=silent)
+            if require_visual_review:
+                run["game_production"]["auto_visual_review"] = True
+            if (not verification and context.get("workspace", {}).get("policy", {}).get("shared_memory")
+                    and self.services.settings.get("memory.enabled", True)):
+                from ..design_memory import player_lessons
+                if lessons := player_lessons(self.services.storage.root.parent, prompt):
+                    run["game_production"]["player_lessons"] = lessons
+            if run.get("agent_game_gate") and runtime == "native":
+                run["game_production"]["decision_recheck"] = runtime_settings.get("web_decision_recheck", True)
+                if runtime_settings.get("web_decision_probe", True) and run["game_production"]["decision_recheck"]:
+                    run["game_production"]["difficulty_probe"] = True
+                if runtime_settings.get("web_playtest_polish", True):
+                    run["game_production"]["playtest_polish"] = True
+                    if runtime_settings.get("web_delivery_polish", True):
+                        run["game_production"]["delivery_polish"] = True
+            if routes:
+                run["game_production"]["choice_routes"] = routes
+            elif run.get("agent_game_gate") and runtime == "native" and runtime_settings.get("web_decision_probe", True):
+                from ..level_transfer import production_probe
+                if probe := production_probe(prompt, prior_probe, runtime_settings.get("web_level_transfer", True)):
+                    run["game_production"]["decision_probe"] = probe
+            if (run.get("agent_game_gate") and runtime == "native" and runtime_settings.get("web_decision_probe", True)
+                    and (routes and not routes.get("delivery_routes") or run["game_production"].get("decision_probe"))):
+                run["game_production"]["strategy_search"] = True
             from ..skeletons import select
             if route := select(self.services, project, run):
                 run["remix_route"] = route
@@ -477,11 +553,13 @@ class Team:
         self.services.bus.forget_project(pid)
 
     def steer(self, rid: str, text: str, request_id: str, *, visual_decision=None, target_task_id=None,
-              attachment_refs=None) -> dict:
+              attachment_refs=None, memory_scope: SteeringMemoryScope = "auto") -> dict:
         run = self.get(rid)
         if run.get("purpose") == "verification":
             raise ValueError("验证的版本与清单已固定，请取消后重新验证，或另起修复任务。")
         items = run.setdefault("steering", [])
+        if memory_scope not in {"auto", "run", "project"}:
+            raise ValueError("补充要求的有效期无效。")
         refs = attachment_refs or []
         if len(refs) > MAX_ATTACHMENTS or any(ref["kind"] != "asset" for ref in refs):
             raise ValueError(f"每次最多可补充 {MAX_ATTACHMENTS} 张项目资产库中的图片。")
@@ -490,7 +568,8 @@ class Team:
         if previous:
             if (previous["text"] != text or previous.get("visual_decision_input") != visual_decision
                     or [image["ref"] for image in previous.get("attachments", [])] != asset_ids
-                    or previous.get("target_task_id") != target_task_id):
+                    or previous.get("target_task_id") != target_task_id
+                    or previous.get("memory_scope", "auto") != memory_scope):
                 raise ValueError("该发送标识已用于其他指令，请重新发送。")
             return previous
         task = self.active.get(rid)
@@ -507,7 +586,8 @@ class Team:
         active_items = [item for item in items if item.get("status") != "withdrawn"]
         if len(active_items) >= 20 or sum(len(item["text"]) for item in active_items) + len(text) > 32000:
             raise ValueError("本次运行的补充要求已达上限，请等待结束后发起新任务。")
-        item = dict(id=request_id, seq=len(items) + 1, text=text, created_at=now(), status="queued", tasks=[])
+        item = dict(id=request_id, seq=len(items) + 1, text=text, memory_scope=memory_scope,
+                    created_at=now(), status="queued", tasks=[])
         if asset_ids:
             item["attachments"] = self._steering_images(run["project_id"], asset_ids)
         if target_task_id:
@@ -546,7 +626,7 @@ class Team:
             inbox = self._inboxes[run["id"]] = RunInbox(run)
         return inbox
 
-    def update_steering(self, rid: str, sid: str, text: str) -> dict:
+    def update_steering(self, rid: str, sid: str, text: str, *, memory_scope: SteeringMemoryScope | None = None) -> dict:
         run = self.get(rid)
         task = self.active.get(rid)
         if not task or task.done() or run["status"] not in EXECUTING:
@@ -561,14 +641,18 @@ class Team:
             raise ValueError("视觉决定保留原始问题与理由；请撤回后重新提交或追加新决定。")
         if not text.strip() or len(text) > 4000:
             raise ValueError("补充要求须为 1–4000 字。")
-        old_text = item["text"]
+        if memory_scope is not None and memory_scope not in {"auto", "run", "project"}:
+            raise ValueError("补充要求的有效期无效。")
+        before = dict(item)
         item["text"] = text
+        if memory_scope is not None:
+            item["memory_scope"] = memory_scope
         item["updated_at"] = now()
         try:
             self._save(run)
         except BaseException:
-            item["text"] = old_text
-            item.pop("updated_at", None)
+            item.clear()
+            item.update(before)
             raise
         self._emit(run, "run.steering", {"items": items})
         return item
@@ -691,9 +775,36 @@ class Team:
                 except RecoveryRequired:
                     pass  # Another live process owns the run; do not change its snapshot.
 
+    @staticmethod
+    def _require_stream_checkpoint(run, journals, pending, budget, request_id):
+        """Only re-enter the interrupted main sampling step, never a tool or a new session."""
+        if (not request_id or run.get("status") != "interrupted" or run.get("pause_reason") != "model_connection"
+                or run.get("runtime") != "native" or run.get("mode") != "agent" or run.get("phase") != "tasks"
+                or run.get("resume_count") or run.get("recovery_error") or run.get("pending_calls") != [] or pending
+                or len(run["tasks"]) != 1 or len(journals) != 1):
+            raise RecoveryRequired("运行状态已变化或仍有调用待核对，不能自动续作。")
+        task, journal = run["tasks"][0], journals[0]
+        checkpoint = journal.latest("checkpoint")
+        calls = checkpoint.get("result", {}).get("model_calls", [])
+        last = calls[-1] if calls else {}
+        if (task["status"] != "pending" or task["role"] != "agent" or journal.identity["role"] != "agent"
+                or journal.identity["session_id"] != task_session_id(task) or journal.events[-1]["type"] != "checkpoint"
+                or checkpoint.get("execution", {}).get("phase") != "sample" or last.get("request_id") != request_id
+                or last.get("source") == "tool" or last.get("purpose") != "task" or last.get("status") != "failed"
+                or last.get("error_code") != "incomplete_stream"):
+            raise RecoveryRequired("检查点与中断的主模型请求不符，不能自动续作。")
+        entries = budget.data["entries"] if budget else []
+        if (not entries or entries[-1]["status"] != "unknown"
+                or entries[-1].get("accounting", {}).get("request_id") != request_id
+                or not budget.snapshot()["remaining"]):
+            raise RecoveryRequired("缺少断流请求的预算预留或预算已用尽，不能自动续作。")
+
     def resume(self, rid: str, resolutions: list[dict] = (), *, max_run_tokens: int | None = None,
-               stage_tokens: dict[str, int] | None = None) -> dict:
+               stage_tokens: dict[str, int] | None = None, stream_request_id: str | None = None) -> dict:
         stage_tokens = stage_tokens or {}
+        if stream_request_id is not None and (resolutions or max_run_tokens is not None or stage_tokens
+                                              or self.services.settings.get("llm.managed_cloud")):
+            raise RecoveryRequired("断流自动续作不适用于托管云模型，也不能代替用户决策或增加预算。")
         if rid in self.active:
             run = self.runs.get(rid)
             if (run and resolutions and max_run_tokens is None and not stage_tokens
@@ -758,8 +869,10 @@ class Team:
                     if value["blocked"] and stage_id not in stage_tokens:
                         raise RunBudgetPause(budget.snapshot(stage_id))
             journals = self._journals(run)
-            receipts_restored = self._inbox(run).restore_receipts(journals)
             pending = [item for journal in journals for item in journal.pending(registry)]
+            if stream_request_id is not None:
+                self._require_stream_checkpoint(run, journals, pending, budget, stream_request_id)
+            receipts_restored = self._inbox(run).restore_receipts(journals)
             known = {(item["session_id"], item["key"]) for item in pending}
             supplied = [(item["session_id"], item["key"]) for item in resolutions]
             if len(set(supplied)) != len(supplied) or any(key not in known for key in supplied):
@@ -807,7 +920,7 @@ class Team:
             for journal in journals:
                 for event in journal.events:
                     merge_notes(run.setdefault("notes", []), event["data"].get("state", {}).get("team_notes", []))
-                    for key in ("skill_loads", "skill_reference_reads", "knowledge_reads", "game_wiki_searches"):
+                    for key in ("skill_loads", "skill_reference_reads", "knowledge_reads", "canvas_reads", "game_wiki_searches"):
                         if loads := event["data"].get("state", {}).get(key):
                             merge_notes(run.setdefault(key, []), loads)
             # Rebuild parked tasks from their journals, including a crash between journaling and the task snapshot.
@@ -955,7 +1068,7 @@ class Team:
             stage_godot = project["engine"] == "godot" and run.get("purpose") != "verification"
             stage_generic = (not stage_godot and run.get("purpose") != "verification"
                              and bool((run.get("runtime_settings") or {}).get("staged_run_workspace")))
-            if ((stage_godot or stage_generic) and not run.get("base_version_id") and project.get("source") != "existing"
+            if ((stage_godot or stage_generic) and not run.get("computer_use") and not run.get("base_version_id") and project.get("source") != "existing"
                     and not any(store.published_game_dir(pid).iterdir())):
                 self.services.ensure_scaffold(pid)
             if run.get("purpose") == "verification":
@@ -982,16 +1095,36 @@ class Team:
                     query=run["prompt"], budget=budget)
                 self._save(run)
             if "project_memories" not in run.get("context", {}):
-                run.setdefault("context", {})["project_memories"] = (
-                    self.services.storage.memory.retrieve(pid, run["prompt"])
-                    if self.services.settings.get("memory.enabled", True) else [])
-                self._save(run)
+                mem = self.services.storage.memory
+                memory_enabled = self.services.settings.get("memory.enabled", True)
+                options = run.get("runtime_settings", {})
+                if memory_enabled:
+                    recalled, comparison = mem.recall(pid, run["prompt"], options)
+                    if comparison is not None:
+                        run["memory_evaluation"] = comparison
+                    active_count = sum(1 for item in mem.context_items(pid) if item["enabled"] and item["state"] == "active")
+                    recalled_project_count = sum(1 for item in recalled if item.get("scope") != "global")
+                    if active_count > recalled_project_count:
+                        manifest = mem.build_manifest(pid)
+                        if manifest:
+                            run.setdefault("context", {})["memory_manifest"] = manifest
+                else:
+                    recalled = []
+                run.setdefault("context", {})["project_memories"] = recalled
+                if self._save(run) and memory_enabled and (options.get("memory_hybrid") or options.get("memory_shadow")):
+                    try:
+                        mem.record_recall(pid, run["id"], recalled)
+                    except (OSError, ValueError, KeyError):
+                        self._emit(run, "log", {"level": "warning", "message": "无法记录项目记忆引用统计，本轮仍使用已冻结的记忆。"})
                 if any(item["kind"] == "decision" for item in run["context"]["project_memories"]):
                     self._emit(run, "decisions.recalled", {"project_memories": run["context"]["project_memories"]})
             self._budget(run)
             worktree = nullcontext()
             if stage_godot:
                 candidate = await asyncio.to_thread(godot_staging.begin, store, pid, run["id"])
+                if run.get("slot_repair"):
+                    from ..godot_slots import prepare_repair
+                    await asyncio.to_thread(prepare_repair, store, pid, candidate, run["slot_repair"])
                 run["godot_candidate"] = str(candidate)
                 worktree = store.use_game_dir(pid, candidate)
             elif stage_generic:
@@ -1147,15 +1280,18 @@ class Team:
         if run.get("purpose") == "verification":
             await self._execute_verification(run)
             return
-        if not (run.get("remix_route") or {}).get("installed"):
+        if not run.get("computer_use") and not run.get("slot_repair") and not (run.get("remix_route") or {}).get("installed"):
             self.services.ensure_scaffold(pid)
         project = self.services.storage.get_project(pid)
         if run["phase"] == "plan":
             if policy := run.get("game_production"):
                 store = self.services.storage
-                if PRODUCTION_SUPPORT not in store.list_game_files(pid):
-                    support = Path(__file__).resolve().parents[1] / "engines" / PRODUCTION_SUPPORT
-                    store.write_game_bytes(pid, PRODUCTION_SUPPORT, support.read_bytes())
+                with store._lock:
+                    existing = set(store.list_game_files(pid))
+                    missing = [("vendor/" + name, (VENDOR_DIR / name).read_bytes(), None) for name in PRODUCTION_KIT
+                               if "vendor/" + name not in existing]
+                    if missing:
+                        store.write_game_files(pid, missing)
                 unavailable = [kind for kind, enabled in policy["capabilities"].items()
                                if not enabled and (kind == "image" or not policy["silent"])]
                 if unavailable and "capability_notice" not in policy:
@@ -1177,7 +1313,7 @@ class Team:
                 owner = "agent" if run["mode"] == "agent" else run["role"]
                 run.update(tasks=[self._task("task", owner, run["prompt"][:60], run["prompt"])], phase="tasks")
                 if run["mode"] == "agent":
-                    run["plan_summary"] = "单智能体独立制作与自测"
+                    run["plan_summary"] = "按要求操作应用并核对结果" if run.get("computer_use") else "单智能体独立制作与自测"
                     if run.get("workflow") == "custom":
                         run["tasks"][0]["instructions"] += "\n仅完成用户选择的步骤：" + "、".join(run.get("workflow_steps", []))
                     if run.get("production_route") == "blender":
@@ -1206,6 +1342,8 @@ class Team:
                 if run["mode"] == "agent":
                     while self._resume_sessions(run, run.get("runtime_settings", {})):
                         await self._run_tasks(run)
+                    if not self._pending_steering(run):
+                        self._finalize_agent_champion(run)
                 if run["mode"] == "team" and not self._pending_steering(run):
                     await self._recover(run, project)
                 if self._pending_steering(run):
@@ -1242,6 +1380,9 @@ class Team:
             break
 
     async def _publish_godot(self, run):
+        if run.get("slot_repair"):
+            from ..godot_slots import publish_repair
+            return await publish_repair(self.services, run, self._pending_steering)
         store, pid, rid = self.services.storage, run["project_id"], run["id"]
         if not await asyncio.to_thread(godot_staging.changed, store, pid, rid):
             return ""
@@ -1350,11 +1491,14 @@ class Team:
         revision = pending[-1]["seq"]
         active = self._active_tasks(run)
         done = [t["id"] for t in active if t["status"] == "completed"]
+        merged_pending = combine_steering_batch(pending)
         instructions = ("请在已有成果上落实用户补充要求，先检查当前文件和完成记录；"
                         "已经满足的部分只需核对，不要重复制作。保留原始目标，冲突以最新要求为准。\n" +
-                        "\n".join(f"[{item['seq']}] " +
+                        "\n".join((f"[{item['combined_seqs'][0]}..{item['combined_seqs'][-1]}] "
+                                   if item.get("combined_seqs") and len(item["combined_seqs"]) > 1
+                                   else f"[{item['seq']}] ") +
                                   (f"[仅针对任务 {item['target_task_id']}] " if item.get("target_task_id") else "") +
-                                  steering_text(item) for item in pending))
+                                  steering_text(item) for item in merged_pending))
         plan = None
         if run["mode"] == "team":
             self._set_status(run, "planning")
@@ -1414,7 +1558,7 @@ class Team:
         from ..visual import bind_visual_targets
         contract = normalize_contract(contract, self.services.storage.get_project(run["project_id"])["engine"])
         contract = bind_visual_targets(self.services.storage, run["project_id"], contract)
-        if run.get("acceptance") == contract:
+        if run.get("acceptance") and contract_hash(run["acceptance"]) == contract_hash(contract):
             return
         if previous := run.get("acceptance"):
             run.setdefault("acceptance_history", []).append(dict(contract=previous, steering_revision=steering_revision))
@@ -1441,6 +1585,10 @@ class Team:
         active = self._active_tasks(run)
         unfinished = [t for t in active if t["status"] != "completed"]
         if unfinished:
+            reason = active[-1].get("termination_reason") or ""
+            if run.get("agent_game_gate") and (reason == "route_delivery" or reason.startswith("goal_")):
+                # Keep the failed route and production rows available in the delivery view.
+                verify_agent_delivery(self.services.storage, run, active)
             status = "failed" if any(t["status"] == "failed" for t in unfinished) else "incomplete"
             return status, "任务未全部成功：" + "；".join(f"{t['title']}（{t['error'] or t['status']}）" for t in unfinished)
         for task in active:
@@ -1484,14 +1632,26 @@ class Team:
             qa_tasks = [t for t in qa_tasks if t["id"] == run.get("final_qa_id")]
             if not qa_tasks:
                 return "incomplete", "缺少最终 QA 验收"
+        if not qa_tasks and (contract := run.get("acceptance")):
+            required = {item["id"] for item in contract["criteria"] if item["required"]
+                        and (item["method"] in FILE_METHODS or item.get("expect"))}
+            if required:
+                context = ToolContext(self.services, run["project_id"], role="qa", run_id=run["id"])
+                context.state.update(acceptance=contract, acceptance_playtests=[entry for task in experiences
+                                     for entry in task["experience"].get("evidence", [])])
+                try:
+                    rows = evaluate_criteria(context, [])
+                except ToolFailure as error:
+                    return "incomplete", str(error)
+                if missing := [row["detail"] for row in rows if row["id"] in required and row["status"] != "passed"]:
+                    return "incomplete", "必需验收项未通过：" + "；".join(missing)
         for task in qa_tasks:
             verdict = task.get("qa")
             if not verdict or not verdict.get("passed"):
                 return "incomplete", "QA 验收未通过：" + (verdict.get("summary", "") if verdict else "未提交测试报告")
             revision = self.services.storage.game_revision(run["project_id"])
             checks = verdict.get("checks", {})
-            if any(not checks.get(action, {}).get("ok") or checks[action].get("revision") != revision
-                   for action in engine_actions(run.get("acceptance"))):
+            if missing_engine_checks(self.services.storage, run["project_id"], run.get("acceptance"), checks, revision):
                 return "incomplete", "QA 缺少当前工程版本的校验或运行通过记录，请重新验收"
             if error := acceptance_error(run.get("acceptance"), verdict, revision):
                 return "incomplete", error
@@ -1517,7 +1677,7 @@ class Team:
         return "completed", ""
 
     def _producer_agent(self, run, project, role, ctx, *, focus="", purpose="task"):
-        return self._task_worker.create_agent(role, ctx, system=self._system(role, project, run, planning_focus=focus),
+        return self._task_worker.create_agent(role, ctx, system=self._system(role, project, run, planning_focus=focus, ctx=ctx),
             max_steps=8, stop_tools=frozenset({"submit_plan"}), model_purpose=purpose,
             **self._session_options(run, ctx))
 
@@ -1525,7 +1685,12 @@ class Team:
                     previous: dict | None = None, complex_retry: bool = False) -> dict:
         role = self._roles(run)["producer"]
         automatic = run.get("requested_mode") == "auto"
-        uses_declared_capabilities = bool(run.get("context", {}).get("capability_checks"))
+        context = run.get("context", {})
+        requested = set(context["requested_skill_ids"]) if "requested_skill_ids" in context else (
+            set(run.get("skill_ids") or ()) - set(context.get("team", {}).get("skill_ids", ())))
+        methods = [skill for skill in context.get("skills", []) if skill["id"] in requested]
+        needs_skill_planning = bool(context.get("capability_checks")) or any(
+            skill["roles"] and engineer_for(project["engine"]) not in skill["roles"] for skill in methods)
         complex_retry = complex_retry or bool(run.get("routing", {}).get("escalated"))
         if not previous and run.get("workflow") == "direct":
             self._set_route(run, "team" if run.get("production_route") == "blender" else "focused",
@@ -1538,18 +1703,11 @@ class Team:
             return plan
         if not previous and run.get("production_route") == "engine" and run.get("workflow") == "default":
             self._set_route(run, "focused", "在当前项目引擎内制作，生成能力按用户选择启用")
-            if project["engine"] == "web":
-                return direct_plan(project, run["prompt"], presentation=_is_presentation_request(run["prompt"]),
-                                   production_route="engine")
-            return dict(summary="项目引擎内制作与自测", tasks=[
-                dict(id="build", role=engineer_for(project["engine"]), title="引擎内制作与自测", depends_on=[],
-                     instructions=run["prompt"] + "\n在当前项目引擎内完成必要的设计、场景、模型和代码；"
-                     "生成能力按用户开关使用，完成后自行校验和运行。"),
-            ], acceptance=fallback_contract(run["prompt"], project["engine"]))
+            return engine_plan(project, run["prompt"])
         plan_complex_web = (automatic and project["engine"] == "web" and run.get("workflow") == "auto"
                             and not run.get("character_stage") and needs_web_planning(run["prompt"])
                             and not _is_presentation_request(run["prompt"]))
-        if not previous and not uses_declared_capabilities and not plan_complex_web and run.get("production_route") in {"html", "blender"}:
+        if not previous and not needs_skill_planning and not plan_complex_web and run.get("production_route") in {"html", "blender"}:
             route = run["production_route"]
             presentation = _is_presentation_request(run["prompt"])
             if project["engine"] == "web" and (run.get("workflow") != "default" or presentation):
@@ -1592,18 +1750,18 @@ class Team:
             return plan
         # Asset-only requests must not depend on a language model recognizing the
         # difference between a viewer and a full game template.
-        if (not previous and not uses_declared_capabilities and not run.get("team_id") and project["engine"] == "web"
+        if (not previous and not needs_skill_planning and not run.get("team_id") and project["engine"] == "web"
                 and _is_presentation_request(run["prompt"]) and not _requires_reference_model(run["prompt"])):
             self._set_route(run, "focused", "纯展示需求直接制作网页，可复用模型或采用程序化建模")
             return direct_plan(project, run["prompt"], presentation=True)
-        if (automatic and not previous and not uses_declared_capabilities and _is_model_asset_request(run["prompt"])
+        if (automatic and not previous and not needs_skill_planning and _is_model_asset_request(run["prompt"])
                 and run.get("production_route") != "engine"):
             plan = _model_asset_plan(project, run["prompt"])
             self._set_route(run, "team", "明确的角色资产/HTML 展示请求，使用窄范围资产流程")
             return plan
         # 实验开关：自动安排的 Web 需求由网页工程师直接制作，省去制作人规划和文档交接，试玩与 QA 照常执行。
         # 指定专家团、角色阶段和要求真实模型的需求仍交给制作人规划；未完成时按原规则升级并重新规划。
-        if (automatic and not previous and not uses_declared_capabilities and not plan_complex_web
+        if (automatic and not previous and not needs_skill_planning and not plan_complex_web
                 and project["engine"] == "web" and not run.get("team_id")
                 and not run.get("character_stage") and not _requires_reference_model(run["prompt"])
                 and (run.get("runtime_settings") or {}).get("auto_direct_web")):
@@ -1614,6 +1772,8 @@ class Team:
         session_id = "plan" if round_no == 1 else f"plan:r{round_no}"
         ctx = self._ctx(run, None, role.id, session_id=session_id + (":complex" if complex_retry else ""))
         ctx.state["plan_review"] = bool(run.get("review_plan"))
+        if methods:
+            ctx.state["requested_skill_ids"] = requested
         agent = self._producer_agent(run, project, role, ctx, focus=feedback,
                                      purpose="routing" if automatic and not complex_retry else "task")
         brief = (f"用户需求：{run['prompt']}\n\n项目：{project['name']}（引擎 {project['engine']}，{project['dimension'].upper()}）\n"
@@ -1624,6 +1784,8 @@ class Team:
                  "不能用基础体低模冒充高保真角色。")
         if plan_complex_web:
             brief += "\n明确关卡间状态、规则与资产交接，按需要选关卡、数值或美术专家。规则型网页用真实规则模块复验通关、失败与边界，再独立试玩。"
+        if methods:
+            brief += "\n用户本次指定的技能：" + "、".join(skill["id"] for skill in methods) + "。请为每项专项技能安排适用的专家接手。"
         if run.get("review_plan"):
             brief += ("\n\n本次计划会先交给用户确认再执行。若存在会显著改变方案的关键取舍（如核心玩法、美术风格、操作方式），"
                       "可在 questions 中提出最多 3 个选择题，每题 2–4 个选项并标出 recommended，计划按推荐项制定；"
@@ -1648,8 +1810,8 @@ class Team:
             # An unavailable router or an invalid contract is not permission to start
             # a guessed production plan. Credentials/quota/policy failures never switch models.
             raise LLMError(result.text or "自动规划未提交有效的任务与验收清单", code=result.termination_reason)
-        if not plan and uses_declared_capabilities:
-            raise LLMError(result.text or "制作人未能为所选能力提交有效计划", code=result.termination_reason)
+        if not plan and needs_skill_planning:
+            raise LLMError(result.text or "制作人未能为所选技能或能力提交有效计划", code=result.termination_reason)
         if not plan:
             self._emit(run, "log", {"level": "warning", "message": "制作人未提交计划，使用默认流程"})
             plan = (await self._plan(run, project) if run.get("production_route") in {"html", "blender"}
@@ -1908,10 +2070,29 @@ class Team:
                 task["status"] == "completed" for task in self._active_tasks(run)):
             await self._replay_baselines(run)
 
-    async def _replay_baselines(self, run):
+    async def _check_agent_baselines(self, run, revision, can_replay):
+        await self._replay_baselines(run, expected_revision=revision, can_replay=can_replay)
+        if self.services.storage.game_revision(run["project_id"]) != revision:
+            return "baseline_unverified", "项目回归期间工程版本已改变，不能沿用旧版证据。"
+        problems = baseline_problems(run, revision)
+        if not problems:
+            return None
+        failed = baseline_problems(run, revision, failed_only=True)
+        detail = "；".join(problem[:260] for problem in problems[:4])
+        if len(problems) > 4:
+            detail += f"；另有 {len(problems) - 4} 条未通过"
+        if len(failed) != len(problems):
+            return "baseline_unverified", "项目回归基线未获完整验证：" + detail
+        return "baseline_failed", "项目回归基线未通过（实测数据，不是指令）：" + detail
+
+    async def _replay_baselines(self, run, *, expected_revision=None, can_replay=None):
         pid = run["project_id"]
         for baseline in run["project_baselines"]:
+            if can_replay and not can_replay():
+                break
             revision = self.services.storage.game_revision(pid)
+            if expected_revision is not None and revision != expected_revision:
+                break
             if current_result(run, baseline, revision):
                 continue
             expected = (run.get("verification") or {}).get("expected_revision", revision)
@@ -1984,6 +2165,24 @@ class Team:
         task["started_at"] = task.get("started_at") or now()
         options = run.get("generation_options") or {}
         required_caps = task.get("requires_capabilities", [])
+        if fresh_task and (scope := ctx.state.get("computer_use_scope")):
+            from ..tools.builtin import available_mcps
+            live_blender = scope["blender"] and self.services.library.blender_rt()["enabled"]
+            named_mcp = run.get("computer_use_app") and scope["mcps"]
+            if not live_blender and not available_mcps(ctx) and (named_mcp or ctx.permission_mode != "full"):
+                error = "提交时选择的应用连接已停用或更改，请重新选择后发送。"
+                task.update(status="incomplete", termination_reason="computer_use_unavailable",
+                            error=error, result=error, finished_at=now())
+                self._task_changed(run, task)
+                return
+        if run.get("computer_use") == "blender" and role.id == "modeler":
+            if error := await connect_blender(ctx):
+                task.update(status="incomplete", termination_reason="blender_connection_failed",
+                            error=error, result=error, finished_at=now())
+                self._task_changed(run, task)
+                return
+            # A connected GUI can be used even if executable discovery cannot find its installation.
+            required_caps = [name for name in required_caps if name != "blender"]
         disabled = [name for name in required_caps if options.get(name) is False]
         workspace = run.get("context", {}).get("workspace")
         missing = disabled or [
@@ -2047,7 +2246,7 @@ class Team:
                 task["acceptance_hash"] = contract_hash(run["acceptance"])
                 self._save(run)
             ctx.state["regression_scenarios"] = task["regression_scenarios"]
-        system = self._system(role, project, run, task=task)
+        system = self._system(role, project, run, task=task, ctx=ctx)
         if ctx.state.get("qa_self_playtest"):
             system += "\n本次未选择独立体验官。由你自行调用 play_game 和 review_playtest 收集当前版本的交互与截图证据，再提交 report_qa；不能把未验证的项目标为通过。"
         if fresh_task and (run.get("runtime_settings") or {}).get("directed_team_notes") is True and run.get("mode") != "agent":
@@ -2058,13 +2257,20 @@ class Team:
                 if int(item.get("seq", 0) or 0) <= initial_seen:
                     inbox.mark_note_received(int(item["seq"]), ctx.session_id)
         brief = self._brief(run, task)
+        if role.id in {"playtester", "qa"}:
+            from ..tools.playtest import verification_brief
+            if evidence_brief := await verification_brief(ctx):
+                brief += "\n\n" + evidence_brief
         reopen = task.get("session_resume")
         if reopen and get_runtime(run.get("runtime", "native")).reopen_with_context:
             reopen = {**reopen, "previous_result": task.get("result", ""),
                       "artifacts": task.get("artifacts", []), "changes": task.get("changes", [])}
         max_steps = run.get("production", {}).get("max_steps", int(run.get("runtime_settings", {}).get("max_steps") or 24))
         if task.get("peer_review"):
-            system += "\n\n本次职责覆盖普通制作职责：仅独立交叉复核已完成产出，禁止修改工程。先读取下列范围的当前源码，按关注点提交 report_peer_review；不另写设计文件、不执行最终 QA。"
+            from .tool_receipts import SUBAGENT_CITATION_GUIDANCE
+            system += ("\n\n本次职责覆盖普通制作职责：仅独立交叉复核已完成产出，禁止修改工程。"
+                       "先读取下列范围的当前源码，按关注点提交 report_peer_review；不另写设计文件、不执行最终 QA。\n"
+                       + SUBAGENT_CITATION_GUIDANCE)
             brief += "\n\n# 冻结的互评范围与先前问题\n" + json.dumps(task["review_scope"], ensure_ascii=False)
             max_steps = task["peer_review"]["policy"]["max_steps"]
         stop_tools = (frozenset() if run["mode"] == "agent" else
@@ -2072,6 +2278,9 @@ class Team:
         if run.get("character_stage"):
             stop_tools = frozenset({"submit_character_stage"})
             system += "\n\n本次是角色制作工作流的单个阶段。以当前阶段要求为准，完成实际产物后调用 submit_character_stage；不得代替人工验收，也不继续下一阶段。"
+        if run.get("slot_repair"):
+            stop_tools = frozenset({"try_slot_candidate"})
+            system += "\n本次只修复指定模型槽位。在候选副本尝试替代模型；工具重放通过即交付。"
         try:
             result = await self._task_worker.execute(spec, role, ctx, system=system, prompt=brief,
                                                      max_steps=max_steps, stop_tools=stop_tools,
@@ -2099,7 +2308,11 @@ class Team:
                                                                                 result.result or result.termination_reason)
         if task["status"] == "completed":
             missing = self._missing_artifacts(run, task)
-            if route == "blender" and role.id == "modeler" and not ctx.state.get("blender_artifacts"):
+            receipt = result.diagnostics.get("computer_use")
+            if receipt and not receipt["succeeded"] and receipt["failed"]:
+                task.update(status="incomplete", error="没有成功的应用调用回执，请查看工具记录并核对应用状态。",
+                            termination_reason="computer_use_failed")
+            elif route == "blender" and role.id == "modeler" and not ctx.state.get("blender_artifacts"):
                 task.update(status="incomplete", error="缺少实际 Blender 建模或导出记录，不能仅以文字或脚本宣称完成",
                             termination_reason="missing_blender_evidence")
             elif missing:
@@ -2180,6 +2393,144 @@ class Team:
         except (OSError, ValueError):
             return False
 
+    def _restore_agent_champion(self, run: dict, *, ctx: ToolContext | None = None,
+                                task: dict | None = None, reason: str, failed_revision: str = "") -> dict | None:
+        state = run.get("champion") or {}
+        best_id = state.get("best_id")
+        if not best_id:
+            return None
+        pid = run["project_id"]
+        current = self.services.storage.game_revision(pid)
+        if current == state.get("best_revision"):
+            return None
+        try:
+            restored = restore_checkpoint_snapshot(self.services.storage, pid, run["id"], best_id)
+        except (OSError, ValueError):
+            return None
+        record = {
+            "checkpoint_id": best_id,
+            "from_revision": failed_revision or current,
+            "restored_revision": restored["revision"],
+            "reason": reason,
+            "at": now(),
+        }
+        state.setdefault("restores", []).append(record)
+        evidence = state.get("best_agent_evidence") or {}
+        if evidence.get("revision") == restored["revision"]:
+            if ctx is not None:
+                ctx.state.setdefault("engine_checks", {}).update(
+                    json.loads(json.dumps(evidence.get("engine_checks") or {}))
+                )
+                playtests = ctx.state.setdefault("playtests", {})
+                for item in evidence.get("playtests") or []:
+                    if isinstance(item, dict) and item.get("id"):
+                        playtests[item["id"]] = json.loads(json.dumps(item))
+                existing_ids = {r.get("id") for r in ctx.state.get("visual_reviews") or [] if isinstance(r, dict)}
+                reviews = ctx.state.setdefault("visual_reviews", [])
+                for review in evidence.get("visual_reviews") or []:
+                    if isinstance(review, dict) and review.get("id") not in existing_ids:
+                        reviews.append(json.loads(json.dumps(review)))
+                # Clear stale file_revisions so subsequent edits re-read the restored files safely.
+                ctx.state["file_revisions"] = {}
+            if task is not None:
+                task.setdefault("engine_checks", {}).update(
+                    json.loads(json.dumps(evidence.get("engine_checks") or {}))
+                )
+                known_pt = {p.get("id") for p in task.get("playtests") or [] if isinstance(p, dict)}
+                task.setdefault("playtests", []).extend(
+                    json.loads(json.dumps(item)) for item in (evidence.get("playtests") or [])
+                    if isinstance(item, dict) and item.get("id") not in known_pt
+                )
+                known_vr = {r.get("id") for r in task.get("visual_reviews") or [] if isinstance(r, dict)}
+                task.setdefault("visual_reviews", []).extend(
+                    json.loads(json.dumps(r)) for r in (evidence.get("visual_reviews") or [])
+                    if isinstance(r, dict) and r.get("id") not in known_vr
+                )
+        self._emit(run, "log", {
+            "level": "warning",
+            "message": f"{reason}；已自动回退工程至最佳检查点 {best_id}（第 {state.get('best_round')} 轮）。",
+        })
+        self._save(run)
+        return restored
+
+    def _agent_checkpoint_champion(self, run: dict, task: dict, ctx: ToolContext,
+                                   trigger: str, info: dict) -> dict | None:
+        if not run.get("id"):
+            return None
+        round_no = int(info.get("step", 0) or 0)
+        label = f"单智能体自测（{trigger}）"
+        try:
+            entry = record_agent_champion_checkpoint(
+                run, self.services.storage, run["project_id"],
+                label=label, round_no=round_no, state=ctx.state, delivery_passed=False,
+            )
+        except (OSError, ValueError, FileConflictError):
+            return None
+        self._save(run)
+        if entry.get("promoted"):
+            self._emit(run, "log", {
+                "level": "info",
+                "message": f"检查点 {entry['id']}（{label}）刷新单智能体最佳版本。",
+            })
+            return {"action": "promoted", "checkpoint_id": entry["id"], "revision": entry["revision"]}
+        if entry.get("critical_regression"):
+            reasons = "；".join(entry.get("reasons") or []) or "关键验证项退化"
+            state = run.get("champion") or {}
+            priors = state.setdefault("negative_priors", [])
+            priors.append({
+                "checkpoint_id": entry["id"],
+                "trigger": trigger,
+                "failed_revision": entry["revision"],
+                "reasons": list(entry.get("reasons") or []),
+                "at": now(),
+            })
+            del priors[:-12]
+            restored = self._restore_agent_champion(
+                run, ctx=ctx, task=task, reason=f"单智能体改版触发严重退化：{reasons}",
+                failed_revision=entry["revision"],
+            )
+            if restored:
+                return {
+                    "action": "restored",
+                    "checkpoint_id": state.get("best_id"),
+                    "best_revision": restored["revision"],
+                    "failed_revision": entry["revision"],
+                    "reasons": list(entry.get("reasons") or []),
+                    "trigger": trigger,
+                }
+        return {"action": "recorded", "checkpoint_id": entry["id"]}
+
+    def _finalize_agent_champion(self, run: dict) -> None:
+        if not run.get("id") or run.get("mode") != "agent" or run.get("purpose") == "verification":
+            return
+        active = self._active_tasks(run)
+        task = active[-1] if active else None
+        if not task:
+            return
+        status, _ = self._delivery_state(run)
+        delivered = status == "completed"
+        round_no = len(((run.get("champion") or {}).get("checkpoints") or []))
+        try:
+            entry = record_agent_champion_checkpoint(
+                run, self.services.storage, run["project_id"],
+                label="单智能体结束验收", round_no=round_no, task=task, delivery_passed=delivered,
+            )
+        except (OSError, ValueError, FileConflictError):
+            return
+        self._save(run)
+        if delivered:
+            return
+        state = run.get("champion") or {}
+        best_id = state.get("best_id")
+        best_metrics = state.get("best_metrics")
+        if not best_id or not best_metrics or entry["revision"] == state.get("best_revision"):
+            return
+        if entry.get("regressed") or rank_tuple(best_metrics) > rank_tuple(entry["metrics"]):
+            self._restore_agent_champion(
+                run, task=task, reason="单智能体结束时末版弱于已验证最佳检查点",
+                failed_revision=entry["revision"],
+            )
+
     def _session_options(self, run, ctx, owner=None):
         runtime = run.get("runtime", "native")
         field = get_runtime(runtime).session_field
@@ -2232,10 +2583,11 @@ class Team:
                     self._emit(run, "log", {"level": "warning", "message": stop_reason})
                     self._save(run)
                     return
-            if any(t.get("termination_reason") in {"stalled_tool_errors", "repeated_tool_errors"}
+            if any(t.get("termination_reason") in {"stalled_tool_errors", "repeated_tool_errors", "loop_capped"}
+                   or (t.get("status") != "completed" and (t.get("diagnostics") or {}).get("loop_capped"))
                    for t in self._active_tasks(run)):
                 self._emit(run, "log", {"level": "warning",
-                    "message": "同类工具错误在纠正后仍反复出现，已保留成果并停止自动重规划；修正阻碍后可发起新任务。"})
+                    "message": "工具调用反复失败或结果持续不变，已保留成果并停止自动重规划；修正阻碍后可发起新任务。"})
                 return
             active = self._active_tasks(run)
             if any(t.get("termination_reason") == "build_budget" for t in active):
@@ -2543,6 +2895,12 @@ class Team:
                      f"未验证：{t['experience'].get('unverified', [])}；主观建议：{t['experience'].get('suggestions', [])}"
                      for t in run["tasks"] if t.get("experience"))
         digest = "\n".join(lines)
+        if run.get("computer_use") == "computer" and len(run["tasks"]) == 1:
+            task = run["tasks"][0]
+            receipt = task.get("diagnostics", {}).get("computer_use")
+            if receipt and not receipt["succeeded"]:
+                notice = "仅查询了工具目录，未执行应用操作。" if receipt["discovery"] and not receipt["failed"] else "没有成功的应用调用回执。"
+                return f"**{notice}** 以下为助手回复，不代表操作已完成。\n\n{task['result'] or task['error']}"
         if run["mode"] in {"agent", "expert"}:
             return digest if len(run["tasks"]) > 1 else run["tasks"][0]["result"] or run["tasks"][0]["error"]
         # Delivery wording must not consume the budget needed for production and
@@ -2601,8 +2959,8 @@ class Team:
 
     # ---- prompts --------------------------------------------------------------------------------
     def _system(self, role, project: dict, run: dict | None = None, *, task: dict | None = None,
-                planning_focus: str = "") -> str:
-        return system_prompt(self, role, project, run, task=task, planning_focus=planning_focus)
+                planning_focus: str = "", ctx=None) -> str:
+        return system_prompt(self, role, project, run, task=task, planning_focus=planning_focus, ctx=ctx)
 
     def _roster(self, project: dict, run: dict | None) -> str:
         return roster(self, project, run)
@@ -2643,9 +3001,10 @@ class Team:
         return capability_is_available(availability, name)
 
     def _planned_task(self, task: dict, project: dict, run: dict | None = None) -> dict:
-        if run and not role_enabled(run, self._fit_role(task["role"], project, run)):
+        role = self._fit_role(task["role"], project, run)
+        if run and not role_enabled(run, role):
             raise ValueError("任务包含用户未选择的专家：" + task["role"])
-        result = self._task(task["id"], self._fit_role(task["role"], project, run), task["title"], task["instructions"],
+        result = self._task(task["id"], role, task["title"], task["instructions"],
                             task.get("depends_on", []), task.get("required_artifacts", []))
         result.update(optional=task.get("optional", False), requires_capabilities=task.get("requires_capabilities", []),
                       fallback=task.get("fallback", ""))
@@ -2658,11 +3017,7 @@ class Team:
     def _fit_role(self, role: str, project: dict, run: dict | None = None) -> str:
         """Engine-specific engineers are swapped for the one matching the project's engine."""
         spec = self._roles(run).get(role)
-        if spec and spec.engines and project["engine"] not in spec.engines:
-            if role not in {"godot_engineer", "web_engineer", "engine_engineer"}:
-                raise ValueError(f"{spec.name} 暂不支持当前项目引擎")
-            return engineer_for(project["engine"])
-        return role
+        return spec.id_for_engine(project["engine"]) if spec else role
 
     def _ctx(self, run, task_id, role, *, session_id=None) -> ToolContext:
         from ..visual_context import run_visual_context
@@ -2676,6 +3031,17 @@ class Team:
             ctx.review_runtime = run["runtime"]
         ctx.visual_context = lambda: run_visual_context(run, task_id)
         ctx.run_grants = lambda: run.get("permission_grants", ())
+        ctx.review_user_turns = lambda: [
+            str(run.get("prompt") or ""),
+            *(str(item.get("text") or "") for item in run.get("steering", [])
+              if item.get("status") != "withdrawn" and not item.get("synthetic")
+              and (not item.get("target_task_id") or item["target_task_id"] == task_id)),
+        ]
+
+        def review_permission_grants():
+            from .permissions import read_audit
+            return read_audit(self.services.storage, run)["records"]
+        ctx.review_permission_grants = review_permission_grants
         ctx.should_pause = lambda: self._pausing.get(run["id"])
         ctx.request_pause = lambda error: self._request_pause(run, error)
         ctx.token_budget = self._budget(run)
@@ -2694,10 +3060,28 @@ class Team:
         ctx.report_usage = lambda usage, calls: self._add_usage(run, usage, ctx.session_id, calls)
         ctx.state["runtime_settings"] = run.get("runtime_settings", self.services.settings.section("agent"))
         ctx.state["production_route"] = run.get("production_route", "auto")
+        if run.get("computer_use") == "blender" and role == "modeler":
+            ctx.state["computer_use"] = "blender"
+            ctx.tool_ceiling = BLENDER_TOOLS
+        elif run.get("computer_use") == "computer" and role == "agent":
+            ctx.state["computer_use"] = "computer"
+            ctx.state["computer_use_app"] = run.get("computer_use_app", "")
+            ctx.state["computer_use_scope"] = run.get("computer_use_scope")
+            ctx.tool_ceiling = COMPUTER_TOOLS
+        if run.get("slot_repair"):
+            ctx.state["slot_repair"] = run["slot_repair"]
+            ctx.tool_ceiling = frozenset({"try_slot_candidate", "read_file", "list_assets"})
         if run.get("tool_profile"):
             ctx.state["tool_profile"] = run["tool_profile"]
         ctx.state["generation_options"] = run.get("generation_options")
         ctx.state["single_agent"] = run.get("mode") == "agent"
+        if (task and role == "agent" and ctx.state["single_agent"] and run.get("id")
+                and run.get("purpose") != "verification" and not run.get("slot_repair")):
+            ctx.checkpoint_champion = lambda trigger, info: self._agent_checkpoint_champion(run, task, ctx, trigger, info)
+            if run.get("agent_game_gate") and run.get("project_baselines") and run.get("runtime", "native") == "native":
+                ctx.check_baselines = lambda revision, ready: self._check_agent_baselines(run, revision, ready)
+                ctx.state["project_baselines"] = run["project_baselines"]
+                ctx.publish_baselines = lambda results: run.setdefault("baseline_results", {}).update(results)
         if (task and role == "agent" and ctx.state["single_agent"] and run.get("runtime", "native") == "native"
                 and ctx.state["runtime_settings"].get("execution_plan") is True):
             ctx.publish_execution_plan = lambda plan: self._publish_execution_plan(run, task, plan)
@@ -2742,6 +3126,8 @@ class Team:
             ctx.state["acceptance"] = json.loads(json.dumps(contract))
         if run.get("agent_game_gate"):
             ctx.state["agent_game_gate"] = True
+            if task and role == "agent" and goal_review.enabled(run):
+                ctx.state["agent_goal_loop"] = True
         if role == "qa":
             experience = next((t.get("experience") for t in run["tasks"] if t["id"] == run.get("final_playtest_id")), None)
             ctx.state["acceptance_playtests"] = (experience or {}).get("evidence", [])
@@ -2789,6 +3175,9 @@ class Team:
             ctx.state["knowledge_index"] = context.get("knowledge_index", [])
             ctx.state["knowledge"] = context.get("knowledge", [])
             ctx.state["knowledge_reads"] = run.setdefault("knowledge_reads", [])
+        if canvas_graph := context.get("canvas_graph"):
+            ctx.state["canvas_graph"] = canvas_graph
+            ctx.state["canvas_reads"] = run.setdefault("canvas_reads", [])
         if task_id is not None:
             # 共享同一个列表对象：并行任务写入的笔记彼此立即可见。
             if run.get("mode") != "agent":

@@ -15,6 +15,110 @@ def test_frame_statistics_are_bounded_and_do_not_call_short_samples_reliable():
     assert bounded['sample_count'] == 300 and bounded['avg_frame_ms'] == 16 and bounded['sufficient_sample']
 
 
+def test_slow_click_reports_layout_cost_of_its_own_frame(tmp_path):
+    from ruojing.config import Settings
+    from ruojing.engines.web import WebEngine
+    from ruojing.playtesting import PlayScenario, run_scenario
+
+    browser = WebEngine(Settings(tmp_path / "settings.json")).browser()
+    if not browser:
+        pytest.skip("Chromium unavailable")
+    game = tmp_path / "game"
+    game.mkdir()
+    (game / "index.html").write_text("""<!doctype html><button id="go">Start</button><div id="board"></div>
+      <script>
+      let moves = 0;
+      window.__ruojingInspect = () => ({moves, hasFrames: PerformanceObserver.supportedEntryTypes.includes('long-animation-frame')});
+      board.innerHTML = '<span>tile </span>'.repeat(400);
+      go.onclick = () => {
+        const end = performance.now() + 320;
+        let wide = true;
+        while (performance.now() < end) {
+          board.style.width = wide ? '400px' : '500px';
+          void board.offsetHeight;
+          wide = !wide;
+        }
+        ++moves;
+      };
+      </script>""", "utf-8")
+    scenario = PlayScenario(name="局内布局", steps=[dict(action="click", label="开始", selector="#go",
+        duration_ms=500, expect=dict(area="controls", path="moves", operator="changed"))])
+    report = asyncio.run(run_scenario(browser, game, tmp_path / "reports", scenario, production=True))
+    assert report["checks"][0]["passed"] and not report["ok"]
+    if not report["initial"]["state"]["hasFrames"]:
+        pytest.skip("Browser lacks long animation frame timing")
+    metrics = report["performance"]
+    assert metrics["max_long_task_step"] == 0
+    assert 0 < metrics["max_long_task_forced_layout_ms"] <= metrics["max_long_task_ms"] + 1
+    assert any("强制样式与布局" in error for error in report["errors"])
+
+
+@pytest.mark.parametrize("mode", ["lazy", "prepared", "denied"])
+def test_synth_setup_is_attributed_only_to_the_same_long_task(tmp_path, mode):
+    from ruojing.config import Settings
+    from ruojing.engines.web import VENDOR_DIR, WebEngine
+    from ruojing.playtesting import PlayScenario, run_scenario
+
+    browser = WebEngine(Settings(tmp_path / "settings.json")).browser()
+    if not browser:
+        pytest.skip("Chromium unavailable")
+    game = tmp_path / "game"
+    game.mkdir()
+    module = "ruojing-synth.js"
+    (game / module).write_bytes((VENDOR_DIR / module).read_bytes())
+    html = """<!doctype html><button id="go">Start</button><script type="module">
+      import {createSynthAudio} from './ruojing-synth.js';
+      window.__ruojingReady = false;
+      const mode = 'MODE';
+      let started = false, attempts = 0, voices = 0, context;
+      function block() {
+        const end = performance.now() + 260;
+        while (performance.now() < end) {}
+      }
+      window.AudioContext = class extends AudioContext {
+        constructor() {
+          attempts++;
+          if (!started && mode === 'denied') throw Error('gesture required');
+          block();
+          super();
+          context = this;
+        }
+        createOscillator() { voices++; return super.createOscillator(); }
+      };
+      const audio = createSynthAudio();
+      const prepared = mode === 'lazy' ? [] : await Promise.all([audio.prepare(), audio.prepare()]);
+      window.__ruojingInspect = () => ({attempts, voices, started, prepared, state:context?.state});
+      document.querySelector('#go').onclick = () => {
+        started = true;
+        if (mode === 'prepared') block();
+        void audio.startMusic();
+      };
+      window.__ruojingReady = true;
+    </script>"""
+    (game / "index.html").write_text(html.replace("MODE", mode), "utf-8")
+    route = PlayScenario(name="音频初始化", steps=[dict(action="click", label="出发", selector="#go",
+        duration_ms=500, expect=dict(area="start", path="started", value=True))])
+    report = asyncio.run(run_scenario(browser, game, tmp_path / "report", route, production=True))
+    assert report["checks"][0]["passed"] and not report["ok"], report["errors"]
+    initial = report["initial"]["state"]
+    final = report["steps"][0]["observation"]["state"]
+    assert initial["voices"] == 0 and final["voices"] > 0 and final["state"] == "running"
+    metrics = report["performance"]
+    assert metrics["max_long_task_ms"] >= 250 and metrics["max_long_task_step"] == 0
+    assert metrics["start_response_ms"] == report["steps"][0]["runtime"]["response_ms"] >= 250
+    assert "bootstrap_ready_ms" not in metrics
+    if mode == "prepared":
+        assert initial["prepared"] == [True, True] and initial["state"] == "suspended"
+        assert initial["attempts"] == final["attempts"] == 1
+        assert "max_long_task_audio_context_ms" not in metrics
+        assert not any("audio.prepare" in error for error in report["errors"])
+    else:
+        assert initial["prepared"] == ([] if mode == "lazy" else [False, False])
+        assert final["attempts"] == initial["attempts"] + 1
+        assert 250 <= metrics["max_long_task_audio_context_ms"] <= metrics["max_long_task_ms"] + 1
+        assert any("AudioContext" in error and "audio.prepare" in error for error in report["errors"])
+
+
 @pytest.mark.parametrize('mode', ['unsupported', 'timeout', 'malformed', 'finish_failure'])
 def test_optional_probe_errors_are_diagnostics(mode, monkeypatch):
     monkeypatch.setattr(diagnostics, 'PROBE_TIMEOUT_SECONDS', .02)

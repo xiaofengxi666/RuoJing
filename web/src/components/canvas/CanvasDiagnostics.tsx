@@ -11,7 +11,7 @@ type Props = {
   locate: (id: string, field?: string) => void
   locateEdge: (id: string) => void
   retry: (ids: string[]) => void
-  openRun: () => void
+  openRun: (runId?: string) => void
   checkRequest?: number
   onChecking?: (busy: boolean) => void
 }
@@ -94,7 +94,7 @@ export default function CanvasDiagnostics(p: Props) {
         </button>) : <p className="cv-hint">{result?.complete && !stale ? '本轮检查未发现问题；试玩验收请查看节点详情中的证据。' : '未发现本地规则问题。点击「检查画布」核对任务编译和源码绑定。'}</p>
           : !p.runs.length ? <p className="cv-hint">同步后在这里查看实际任务状态。历史文件差异与试玩证据可在节点详情查看。</p>
             : p.runs.map(run => <div className="cv-execution-run" key={run.id}>
-              <div className="cv-execution-title"><strong>运行记录 · {RUN_STATUS_LABEL[run.status]}</strong><button onClick={p.openRun}>打开制作记录</button></div>
+              <div className="cv-execution-title"><strong>运行记录 · {RUN_STATUS_LABEL[run.status]}</strong><button onClick={() => p.openRun(run.id)}>打开制作记录</button></div>
               {currentCanvasTasks(run, p.doc).map(task => {
                 const ids = task.canvas_node_ids?.filter(id => p.doc.nodes.some(n => n.id === id)) ?? []
                 const elapsed = task.started_at && task.finished_at ? Math.max(0, Math.round((Date.parse(task.finished_at) - Date.parse(task.started_at)) / 1000)) : null

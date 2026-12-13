@@ -17,10 +17,22 @@ from .roles import ROLES_DIR, Role, load_roles, shared_prompt
 from .tool_guides import ToolGuide, read_book
 from .hooks import HookRule, hooks
 from .peer_review import PeerReviewConfig
+from .permissions import PermissionRule
 
 HARNESS_ID = r"^[a-z][a-z0-9_-]{0,63}$"
 ENGINE_ROLES = frozenset({"godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer", "architect", "sound_designer",
                           "vfx_engineer", "motion_designer", "qa", "playtester"})
+
+
+def role_guide(text: str, engine: str, dimension: str, role: str) -> str:
+    """Keep shared contracts, omitting only known rendering recipes irrelevant to this role."""
+    if engine != "web" or role not in {"playtester", "web_engineer"}:
+        return text
+    sections = re.split(r"(?m)(?=^#{1,2} )", text)
+    recipes = {"## 2D（Canvas 2D）": "2d", "## 3D（three.js）": "3d"}
+    return "".join(section for section in sections
+                   if not (target := recipes.get(section.partition("\n")[0].rstrip()))
+                   or (role == "web_engineer" and target == dimension))
 
 
 def digest(value) -> str:
@@ -65,13 +77,14 @@ class HarnessContent(BaseModel):
     caps: HarnessCaps = Field(default_factory=HarnessCaps)
     tool_guides: dict[str, ToolGuide] = Field(default_factory=dict)
     hooks: list[HookRule] = Field(default_factory=list, max_length=32)
+    permission_rules: list[PermissionRule] = Field(default_factory=list, max_length=128)
     peer_review: PeerReviewConfig = Field(default_factory=PeerReviewConfig)
     stage_budget: StageBudgetRatios | None = None
     web_route: Literal["auto", "engine", "html"] | None = None
 
     @model_validator(mode="after")
     def complete(self):
-        if self.version == 1 and (self.tool_guides or self.hooks or self.stage_budget or self.web_route
+        if self.version == 1 and (self.tool_guides or self.hooks or self.permission_rules or self.stage_budget or self.web_route
                                   or self.peer_review != PeerReviewConfig()):
             raise ValueError("工具指南、Hook 和互评配置需要 Harness v2")
         hooks.validate([rule.model_dump() for rule in self.hooks])
@@ -95,6 +108,7 @@ class LifecycleConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version: Literal[1] = 1
     hooks: list[HookRule] = Field(default_factory=list, max_length=32)
+    permission_rules: list[PermissionRule] = Field(default_factory=list, max_length=128)
     peer_review: PeerReviewConfig = Field(default_factory=PeerReviewConfig)
 
 
@@ -112,6 +126,8 @@ class HarnessSnapshot:
         for key in ("stage_budget", "web_route"):
             if value[key] is None:
                 value.pop(key)
+        if not value["permission_rules"]:
+            value.pop("permission_rules")
         if value["version"] == 1:
             # Preserve the canonical v1 bytes and checksum for historical runs.
             for key in ("tool_guides", "hooks", "peer_review"):
@@ -187,7 +203,8 @@ def load_harness(identity=None, *, directory: Path | None = None, roles=None, en
         root = directory if directory is not None else ROLES_DIR.parent
         lifecycle = LifecycleConfig.model_validate_json((root / "lifecycle.json").read_text("utf-8-sig"))
         extra = dict(tool_guides=read_book(root / "tool-guides.json").model_dump()["guides"],
-                     hooks=[rule.model_dump() for rule in lifecycle.hooks], peer_review=lifecycle.peer_review.model_dump())
+                     hooks=[rule.model_dump() for rule in lifecycle.hooks], peer_review=lifecycle.peer_review.model_dump(),
+                     permission_rules=[rule.model_dump() for rule in lifecycle.permission_rules])
     return HarnessSnapshot.create(manifest.id, dict(version=manifest.version, shared_md=shared,
         roles={k: asdict(v) for k, v in role_map.items()}, guides=guides, caps=manifest.caps.model_dump(), **extra))
 

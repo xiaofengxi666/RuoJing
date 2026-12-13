@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { inSkillCategory, skillGalleryCategories, visibleSkillPacks } from '../src/skill-packs.ts'
+import { filterPresets, inSkillCategory, presetMethods, skillGalleryCategories, visibleSkillPacks } from '../src/skill-packs.ts'
 import type { Skill, SkillPack } from '../src/types.ts'
 
 // Isolated catalog fixtures: categories deliberately overlap between publishers.
@@ -28,6 +28,18 @@ test('publisher and category filters do not mix equal category names across pack
   assert.deepEqual(items.filter(item => inSkillCategory(item, 'plugin')).map(item => item.id), ['plugin-a'])
 })
 
+test('the library separates individual installations, local creations and skills belonging to a specific plugin', () => {
+  const marketplace = { market_url: 'fixture', asset_id: 'a', version: '1', installed_at: '', sha256: '', locally_modified: false }
+  const library = [...items, skill('custom', undefined, { builtin: false }), skill('single', undefined, { builtin: false, marketplace }),
+    skill('plugin-b', undefined, { plugin_id: 'second', marketplace })]
+  const matches = (source: string) => library.filter(item => inSkillCategory(item, source)).map(item => item.id)
+  assert.deepEqual(matches('custom'), ['custom'])
+  assert.deepEqual(matches('installed'), ['single'])
+  assert.deepEqual(matches('plugin'), ['plugin-a', 'plugin-b'])
+  assert.deepEqual(matches('plugin:second'), ['plugin-b'])
+  assert.deepEqual(matches('plugin:missing'), [])
+})
+
 test('each banner keeps its own total and restricts bulk actions to visible skills of that pack', () => {
   const groups = visibleSkillPacks(items, [items[2], items[3], items[5]])
   assert.deepEqual(groups.map(group => ({ pack: group.pack.id, total: group.total, ids: group.shown.map(item => item.id) })), [
@@ -37,4 +49,21 @@ test('each banner keeps its own total and restricts bulk actions to visible skil
   assert.deepEqual(groups[1].shown.filter(item => !item.enabled).map(item => item.id), ['studio-a'])
   assert.deepEqual(visibleSkillPacks(items, []), [])
   assert.deepEqual(visibleSkillPacks(items, [items[0], items[5]]), [])
+})
+
+test('project presets count distinct active methods and intersect the query with the selected role', () => {
+  const audio = { id: 'audio-core', name: '事件混音', roles: ['sound_designer'] }
+  const effects = { id: 'shader', name: '着色器', roles: ['vfx_engineer'] }
+  const options = [
+    { id: 'mix', title: '声画同步', group: '专项', available: true, skills: [audio, effects] },
+    { id: 'feedback', title: '动作打磨', group: '玩法', available: true, skills: [audio] },
+    { id: 'legacy', title: '旧组合', group: '不适用', available: false, skills: [] },
+  ]
+  const selected = ['mix', 'legacy']
+  assert.deepEqual([...presetMethods(options, [...selected, 'feedback'])], ['audio-core', 'shader'])
+  assert.deepEqual([...presetMethods(options, ['feedback'])], ['audio-core'])
+  assert.deepEqual(filterPresets(options, selected, 'selected', '', ''), [options[0], options[2]])
+  assert.deepEqual(filterPresets(options, selected, '专项', 'sound_designer', '  AUDIO '), [options[0]])
+  assert.deepEqual(filterPresets(options, selected, '', 'vfx_engineer', '混音'), [])
+  assert.deepEqual(filterPresets(options, selected, '', 'sound_designer', '动作'), [options[1]])
 })

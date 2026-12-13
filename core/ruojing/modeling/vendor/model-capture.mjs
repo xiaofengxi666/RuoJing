@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from './vendor/three/addons/loaders/GLTFLoader.js';
+import { createMotionProbe } from './motion-metrics.mjs';
 
 const vector = (values) => new THREE.Vector3(...values);
 const round = (value, digits) => Number(value.toFixed(digits));
 const looping = new Set(['idle', 'walk', 'run', 'fall']);
-const views = { front: [0, 0, 1], side: [1, 0, 0], top: [0, 1, 0], perspective: [.85, .75, 1.15] };
+const views = { front: [0, 0, 1], back: [0, 0, -1], side: [1, 0, 0], left: [-1, 0, 0],
+  top: [0, 1, 0], perspective: [.85, .75, 1.15] };
 const spriteViews = { front: [0, 0, 1], side: [-1, 0, 0], three_quarter: [-1, .8, 1] };
 
 function cameraInfo(camera) {
@@ -60,7 +62,7 @@ async function spriteCapture(job, gltf, meshes, manifest) {
   const right = new THREE.Vector3().crossVectors(model.up, direction).normalize();
   const up = new THREE.Vector3().crossVectors(direction, right);
   const camera = new THREE.OrthographicCamera();
-  const follow = new THREE.Vector3(), vertex = new THREE.Vector3();
+  const follow = new THREE.Vector3();
   let playing;
   function pose(item, seconds) {
     if (playing !== item.action) {
@@ -76,7 +78,13 @@ async function spriteCapture(job, gltf, meshes, manifest) {
   }
   const bounds = new THREE.Box3(), projected = new THREE.Vector3();
   let floor = Infinity;
-  const samples = [], clips = [];
+  const probe = createMotionProbe(meshes, sampleCount);
+  const samples = [], clips = [], motion_checks = [];
+  function expandBounds(vertex) {
+    vertex.sub(follow);
+    floor = Math.min(floor, vertex.y);
+    bounds.expandByPoint(projected.set(vertex.dot(right), vertex.dot(up), vertex.dot(direction)));
+  }
   for (const [row, item] of timeline.entries()) {
     pose(item, 0);
     const start = follow.clone();
@@ -87,15 +95,10 @@ async function spriteCapture(job, gltf, meshes, manifest) {
     for (const [column, seconds] of item.times.entries()) {
       if (!(samples.length % 8)) await new Promise(resolve => setTimeout(resolve, 0));
       pose(item, seconds);
-      for (const mesh of meshes) {
-        for (let index = 0; index < mesh.geometry.attributes.position.count; index++) {
-          mesh.getVertexPosition(index, vertex).applyMatrix4(mesh.matrixWorld).sub(follow);
-          floor = Math.min(floor, vertex.y);
-          bounds.expandByPoint(projected.set(vertex.dot(right), vertex.dot(up), vertex.dot(direction)));
-        }
-      }
+      probe.sample(column, seconds, expandBounds);
       samples.push({ clip: item.name, row, column, time_seconds: seconds });
     }
+    motion_checks.push({ row, ...probe.finishClip() });
   }
   const size = bounds.getSize(new THREE.Vector3()), center = bounds.getCenter(new THREE.Vector3());
   const pad = .04 * Math.max(size.x, size.y);
@@ -121,7 +124,7 @@ async function spriteCapture(job, gltf, meshes, manifest) {
   };
   for (const clip of clips) clip.advance_px = round(clip.advance_px * ppm, 1);
   Object.assign(manifest, { view: job.view, style: job.style, sample_fps: job.fps, resolution: [width, height],
-    camera: cameraInfo(cameraAt(0)), frames: samples });
+    camera: cameraInfo(cameraAt(0)), frames: samples, motion_checks });
   return { width, height, cameraAt, result: { frame_width: width, frame_height: height, columns,
     anchor: [round(width / 2 - center.x * ppm, 2), round(height / 2 - (floor * up.y - center.y) * ppm, 2)],
     pixels_per_meter: round(ppm, 3), clips, render_manifest: manifest } };

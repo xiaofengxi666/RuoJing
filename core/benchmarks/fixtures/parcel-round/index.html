@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>码头交货</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./src/main.js"></script>
+</head>
+<body>
+  <main>
+    <h1>码头交货</h1>
+    <p id="help">装满一车再交货。键盘用空格装箱、D 交货、R 重开。</p>
+    <p aria-live="polite" id="status"></p>
+    <dl>
+      <dt>已装箱</dt><dd id="count">0</dd>
+      <dt>本轮得分</dt><dd id="score">0</dd>
+    </dl>
+    <div class="actions">
+      <button id="start">开始</button><button id="collect">装箱</button>
+      <button id="deliver">交货</button><button id="restart">重开</button>
+      <button id="toggle" aria-pressed="false">静音</button>
+    </div>
+  </main>
+</body>
+</html>

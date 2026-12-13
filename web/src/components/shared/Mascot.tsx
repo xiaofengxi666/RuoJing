@@ -33,20 +33,9 @@ const READY_LINES = [
 ]
 const BUSY_LINE = '别急别急，专家们正在集合～'
 const DIZZY_LINE = '晕、晕了……别再戳啦～'
-const LISTEN_LINE = '嗯嗯，我在听～'
-const READY_LINE = '可以出发啦！按 Ctrl + Enter 或点发送～'
 const LAUNCH_LINE = '收到！正在召集专家团……'
 const FAILED_LINE = '哎呀，没能出发……看看上面的提示？'
 const SPARKS = ['✦', '✧', '★', '⋆', '✦', '✧', '♥', '✦']
-
-function greeting() {
-  const h = new Date().getHours()
-  if (h < 6) return '夜深了，做完这个就休息吧～'
-  if (h < 11) return '早上好！今天也来造个世界吧～'
-  if (h < 14) return '中午好，吃饱了才有灵感哦～'
-  if (h < 18) return '下午好！灵感正在发光 ✦'
-  return '晚上好，月亮出来陪你啦～'
-}
 
 type Burst = { id: number; sparks: { x: number; y: number; r: number; d: number; ch: string }[] }
 
@@ -75,29 +64,18 @@ export default function Mascot({ pick, draft, ready, launching }: Props) {
   const lineIndex = useRef(Math.floor(Math.random() * LINES.length))
   const seq = useRef(0)
   const timers = useRef<number[]>([])
-  const spokeAt = useRef(0)
   const listenTimer = useRef(0)
-  const said = useRef({ listenAt: -1e9, ready: false })
   const prev = useRef({ pick: pick?.key, draft, ready, launching })
 
   const later = (fn: () => void, ms: number) => { timers.current.push(window.setTimeout(fn, ms)) }
 
   const speak = (text: string, ms = 4000) => {
     const id = ++seq.current
-    spokeAt.current = Date.now()
     setSay({ id, text })
     later(() => setSay((cur) => (cur?.id === id ? null : cur)), ms)
   }
-  /** 状态带出的顺口一句：刚说过话（如选模板时自动填入示例）就不插嘴；返回是否说出口 */
-  const remark = (text: string) => {
-    if (Date.now() - spokeAt.current < 3000) return false
-    speak(text, 3200)
-    return true
-  }
 
-  // 打招呼一次，并在卸载时清理所有计时器
   useEffect(() => {
-    later(() => { if (!spokeAt.current) speak(greeting()) }, 700)
     const pending = timers.current
     return () => { pending.forEach(clearTimeout); clearTimeout(listenTimer.current) }
   }, [])
@@ -122,21 +100,15 @@ export default function Mascot({ pick, draft, ready, launching }: Props) {
     if (pick && pick.key !== before.pick) {
       scene.current?.nod()
       scene.current?.smile(1000)
-      speak(pick.line, 3600)
+      speak(pick.line, 2200)
     }
     if (draft !== before.draft) {
       // 输入时看向输入框，停下 2.5 秒后回到平时的样子
       setListening(true)
       clearTimeout(listenTimer.current)
       listenTimer.current = window.setTimeout(() => setListening(false), 2500)
-      if (!draft.trim()) said.current.ready = false
-      else if (!before.draft.trim() && Date.now() - said.current.listenAt > 20000 && remark(LISTEN_LINE)) said.current.listenAt = Date.now()
     }
-    // 写到可以发送时提醒一次（清空后重新计）；刚说过话就等下一次输入再说
-    if (ready && !said.current.ready && draft.trim().length >= 8 && remark(READY_LINE)) {
-      said.current.ready = true
-      scene.current?.smile(800)
-    }
+    if (ready && !before.ready) scene.current?.smile(800)
   }, [pick?.key, draft, ready, launching])
 
   // 神态交给场景；场景晚于状态就绪时（mode 变成 gl）补发一次

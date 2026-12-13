@@ -2,6 +2,7 @@
 import { reduceFeed, RUN_STATUS_LABEL, TASK_STATUS_LABEL, type FeedItem } from './feed.ts'
 import { decodeRuoEvent } from './ruo-events.ts'
 import { applyExecutionPlan, readExecutionPlan } from './execution-plan.ts'
+import { readReceiptVerdict } from './subagent-evidence.ts'
 import type { ReplayMetadata, RuoEvent, RunStatus, Subagent, Task, TaskStatus } from './types.ts'
 
 export const REPLAY_SPEEDS = [0.5, 1, 2, 4, 8, 16] as const
@@ -129,8 +130,12 @@ export function replayTime(milliseconds: number): string {
 }
 
 function replaySubagent(raw: unknown): Subagent {
-  const d = object(raw), usage = object(d.usage)
+  const d = object(raw), usage = object(d.usage), info = object(d.snapshot_info)
   return { id: text(d.id), parent_task_id: text(d.parent_task_id), session_id: text(d.session_id),
+    context_mode: d.context_mode === 'snapshot' ? 'snapshot' : 'isolated',
+    snapshot_info: d.context_mode === 'snapshot' && typeof info.message_count === 'number' && typeof info.truncated === 'boolean'
+      ? { message_count: info.message_count, truncated: info.truncated } : undefined,
+    receipt_verdict: readReceiptVerdict(d.receipt_verdict),
     title: text(d.title), instructions: text(d.instructions), role: text(d.role), status: taskStatus(d.status),
     result: text(d.result), termination_reason: text(d.termination_reason), steps: number(d.steps),
     usage: { prompt_tokens: number(usage.prompt_tokens), completion_tokens: number(usage.completion_tokens) },

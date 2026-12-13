@@ -1,5 +1,5 @@
 import type { DraftAttachment } from './components/team/ComposerAttachments'
-import type { IterationFeedbackInput, SkillInputValues } from './types'
+import type { IterationFeedbackInput, SkillInputValues, SteeringMemoryScope } from './types'
 
 export type DraftRecord<T = unknown> = { version: 1; id: string; value: T }
 export type DraftState = { record: DraftRecord | null; ready: boolean; status: 'loading' | 'saving' | 'saved' | 'memory' }
@@ -16,7 +16,7 @@ export function draftKey(server: string, projectId: string, kind: 'chat' | 'play
 
 export type ChatDraft = { prompt: string; attachments: DraftAttachment[]; feedbackId?: string; skill?: SkillInputValues }
 export const blankChatDraft = (): ChatDraft => ({ prompt: '', attachments: [] })
-export type SteeringDraft = { text: string; target: string; attachments?: DraftAttachment[] }
+export type SteeringDraft = { text: string; target: string; attachments?: DraftAttachment[]; memoryScope?: SteeringMemoryScope }
 export const blankSteeringDraft = (): SteeringDraft => ({ text: '', target: '' })
 export type PlaytestDraft = Omit<IterationFeedbackInput, 'request_id' | 'expected_revision' | 'confirmed'>
 export const blankPlaytestDraft = (): PlaytestDraft => ({ reviewer: '', player: 'self', understanding: 'unknown', replay: 'unknown',
@@ -54,6 +54,7 @@ export function isPlaytestDraft(value: unknown): value is PlaytestDraft {
 }
 export function isSteeringDraft(value: unknown): value is SteeringDraft {
   return object(value) && text(value.text, 4000) && text(value.target, 200)
+    && (value.memoryScope === undefined || value.memoryScope === 'auto' || value.memoryScope === 'run' || value.memoryScope === 'project')
     && (value.attachments === undefined || validAttachments(value.attachments) && value.attachments.every(item =>
       item.kind === 'upload' ? /\.(?:png|jpe?g|webp|gif)$/i.test(item.file.name) : item.kind === 'asset' && item.assetKind === 'image'))
 }

@@ -41,7 +41,7 @@ flowchart TD
 | `scaffold()` + 文件工具 | 小程序入口、页面、配置 | Gradle 工程、Java Activity、资源和 Manifest |
 | `open` | CLI open | 启动 Android Studio |
 | `validate` | 入口、JSON、JS 语法检查 | `:app:assembleDebug` 和 APK 检查 |
-| `run` | CLI auto → 页面重启、异常、截图 | 构建 → 选择/启动设备 → 安装 → Activity、进程、前台画面、日志、截图 |
+| `run` | 小程序用 CLI auto 检查页面重启、异常及截图。小游戏读取当前版本和本次预览的创作者真机记录 | 构建 → 选择/启动设备 → 安装 → Activity、进程、前台画面、日志、截图 |
 | `export` | 默认源码；`preview` 调用平台编译生成二维码 | 默认调试 APK；`source` 打包工程 |
 
 `BuildResult` 沿用 `ok/action/log/artifacts/target/error_code/usage`，新增 `details`。`details.verification` 区分 `environment_detected`、`source_checked`、`source_exported`、`compiled`、`open_requested`、`runtime_observed` 与 `unverified`。`open_requested` 仅表示启动请求成功，不能用于运行验收。运行检查验证启动和异常，不代替完整交互或真机兼容性测试。
@@ -57,7 +57,9 @@ flowchart TD
 - Android：`android_sdk_path`、`android_java_path`、`android_gradle_path`、`android_studio_path`。支持 SDK 环境变量、JDK/Gradle 环境变量、PATH 与常见安装位置；已有工程优先使用自己的 Gradle Wrapper。
 - 设备：`android_serial` 指定 ADB 序列号；留空选择唯一已授权设备。没有连接设备时，`android_avd` 指定虚拟设备名称；仅有一个 AVD 时可自动选择。
 
-新 Android 模板固定 Gradle 9.2.1 / AGP 9.0.1 / API 36，JDK 至少 17。仅支持 app 模块输出一个通用 debug APK；release 签名、商店上传与发布不在本次接口内。小游戏可导入、打开和编译预览，小程序页面自动化不支持小游戏。
+新 Android 模板固定 Gradle 9.2.1 / AGP 9.0.1 / API 36，JDK 至少 17。仅支持 app 模块输出一个通用 debug APK；release 签名、商店上传与发布不在本次接口内。
+
+微信小游戏使用 `compileType=game`。创作者从工程面板扫码，在手机上按验收要求操作，填写机型和实测结果。再次运行时，`details.verification` 返回 `device_review_passed` 或 `device_review_failed`。缺少本次预览的真机记录时返回 `DEVICE_REVIEW_REQUIRED`。小游戏的这条流程只需要 Node.js 和微信开发者工具。
 
 ## API 与专家工具
 
@@ -67,5 +69,3 @@ flowchart TD
 - 所有接口继续使用创建者认证；执行工具保留现有本机工程调用权限机制，环境配置与本次执行状态分别呈现。
 
 官方文档：[微信 CLI](https://developers.weixin.qq.com/miniprogram/dev/devtools/cli.html) · [小程序自动化](https://developers.weixin.qq.com/miniprogram/dev/devtools/auto/quick-start.html) · [Android Studio](https://developer.android.com/studio)
-
-本次检查范围及真实构建记录见 [工具链验证记录](evidence/local-toolchains-validation.md)。

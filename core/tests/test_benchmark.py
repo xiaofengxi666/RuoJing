@@ -10,18 +10,43 @@ from ruojing.llm import ChatResult, LLMError
 from ruojing.services import Services
 
 
+def test_runtime_measurements_count_task_steps_and_nonempty_shadow_samples():
+    from ruojing.benchmark import run_observations
+    from ruojing.harness.memory import compare
+    memory = dict(id="example", kind="correction")
+    run = dict(created_at="2026-11-25T00:00:00", tasks=[dict(steps=3), dict(steps=5), dict(status="skipped")],
+               memory_evaluation=compare([], [memory], applied="classic"))
+    row = run_observations(run, [dict(type="tool.started", data=dict(tool="inspect_run_status"))])
+    assert (row["task_steps"], row["status_queries"], row["memory_shadow_runs"], row["memory_selection_changes"]) == (8, 1, 1, 1)
+    for missing in ([], [{}], [dict(steps=True)], [dict(steps=3), dict(steps=-1)]):
+        row = run_observations(dict(run, tasks=missing, memory_evaluation=compare([], [], applied="classic")), [])
+        assert row["task_steps"] is None and row["memory_shadow_runs"] == 0
+
+
 def test_stage_usage_and_regression_reuses_reflect_actual_events():
     from ruojing.benchmark import run_observations
     call = dict(role="qa", prompt_tokens=10, completion_tokens=3)
     run = dict(created_at="2026-11-25T00:00:00", tasks=[], session_model_calls={
-        "task:review": [call, call], "task:recheck": [{**call, "completion_tokens": None}]})
+        "task:review": [call, {**call, "mcp_discovery_round": True}], "task:recheck": [{**call, "completion_tokens": None}]})
     events = [dict(type=kind, data=data) for kind, data in [
         ("tool.started", {"tool": "play_game"}), ("playtest.executed", {}), ("playtest.executed", {}),
+        ("tool.output_saved", {"synopsis": True}), ("tool.output_saved", {"synopsis": False}),
+        ("tool.started", {"tool": "read_tool_output"}), ("tool.completed", {"tool": "read_tool_output"}),
+        ("agent.compacted", {"history_sources": 7}), ("agent.compacted", {"history_error": "OSError"}),
+        ("tool.started", {"tool": "history_search"}), ("tool.completed", {"tool": "history_search"}),
+        ("tool.started", {"tool": "history_read"}), ("tool.started", {"tool": "task_note"}),
+        ("tool.completed", {"tool": "mcp_list_tools", "model_output_chars": 9214}),
+        ("tool.completed", {"tool": "mcp_list_tools", "replayed": True}),
+        ("tool.started", {"tool": "mcp_call_tool"}), ("tool.completed", {"tool": "mcp_call_tool", "ok": False}),
         ("playtest.regression", {"source": "previous_task"}), ("playtest.regression", {"source": "current_task"}),
         ("playtest.regression", {"source": "fresh"}), ("agent.budget", {"kind": "web_wrap_up"})]]
     row = run_observations(run, events)
     assert row["stage_usage"]["qa"] == dict(sessions=2, requests=3, prompt_tokens=30, completion_tokens=None)
     assert (row["play_game_calls"], row["playtest_executions"], row["regression_reuses"], row["wrap_up_reminders"]) == (1, 2, 1, 1)
+    assert (row["tool_outputs_saved"], row["tool_output_synopses"], row["read_tool_output_calls"]) == (2, 1, 1)
+    assert (row["history_search_calls"], row["history_read_calls"], row["task_note_calls"]) == (1, 1, 1)
+    assert (row["history_sources"], row["history_index_errors"]) == (7, 1)
+    assert (row["mcp_discovery_rounds"], row["mcp_list_output_chars"], row["mcp_call_attempts"], row["mcp_call_errors"]) == (1, 9214, 1, 1)
 
 
 def test_suite_fixed_tasks_and_seed_fault(tmp_path):

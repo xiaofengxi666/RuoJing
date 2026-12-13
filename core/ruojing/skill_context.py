@@ -12,7 +12,15 @@ def skill_section(item: dict) -> str:
     return f"## Skill：{item['name']}（{item['id']} v{item['version']}）\n{item['instructions']}"
 
 
-def _describe_capability(cid: str, mcp_capabilities: dict[str, dict] | None = None) -> tuple[str, str, str, dict | None]:
+def mcp_load_hint(server_id: str, tool: str | None) -> str:
+    query = f'"{tool}"' if tool else "用途关键词"
+    target = f'"{tool}"' if tool else "已载入的工具名"
+    return (f'先用 mcp_list_tools(server_id="{server_id}", query={query}) 载入参数，'
+            f'下一轮用 mcp_call_tool(server_id="{server_id}", name={target}) 调用')
+
+
+def _describe_capability(cid: str, mcp_capabilities: dict[str, dict] | None = None, *,
+                         deferred_mcp_tools: bool = False) -> tuple[str, str, str, dict | None]:
     """Return (label, tools_text, default_fallback, mcp_meta_or_None) for built-in or MCP capability."""
     if spec := CAPABILITY_SPEC_MAP.get(cid):
         return spec["label"], "、".join(spec["tools"]), spec["fallback"], None
@@ -22,6 +30,8 @@ def _describe_capability(cid: str, mcp_capabilities: dict[str, dict] | None = No
         meta = (mcp_capabilities or {}).get(f"mcp:{server_id}")
         server_name = meta["name"] if meta else server_id
         label = f"MCP · {server_name}/{tool}" if tool else f"MCP · {server_name}"
+        if deferred_mcp_tools:
+            return label, mcp_load_hint(server_id, tool), "改用内置工具或已有素材", meta
         tools = (
             f'mcp_list_tools(server_id="{server_id}") 与 mcp_call_tool(server_id="{server_id}", name="{tool}")'
             if tool else f'mcp_list_tools(server_id="{server_id}") 与 mcp_call_tool(server_id="{server_id}", ...)'
@@ -63,7 +73,8 @@ def skill_capability_summary(item: dict, capabilities: dict[str, bool] | None = 
 
 def skill_prompt_block(item: dict, capabilities: dict[str, bool] | None = None,
                        generation_options: dict | None = None,
-                       mcp_capabilities: dict[str, dict] | None = None, checks: list[dict] | tuple = ()) -> str:
+                       mcp_capabilities: dict[str, dict] | None = None, checks: list[dict] | tuple = (), *,
+                       deferred_mcp_tools: bool = False) -> str:
     """Render full skill instructions plus live API capability guidance without altering skill_section."""
     base = skill_section(item)
     declared = item.get("capabilities") or []
@@ -74,7 +85,7 @@ def skill_prompt_block(item: dict, capabilities: dict[str, bool] | None = None,
     lines = ["### 融合外部 API 能力与降级指引"]
     for entry in declared:
         cid = entry["id"]
-        label, tools, default_fallback, mcp_meta = _describe_capability(cid, mcp_capabilities)
+        label, tools, default_fallback, mcp_meta = _describe_capability(cid, mcp_capabilities, deferred_mcp_tools=deferred_mcp_tools)
         fallback = (entry.get("fallback") or "").strip() or default_fallback
         requirement = "必需" if entry.get("required") else "可选"
         check = by_id.get(cid)
@@ -88,7 +99,7 @@ def skill_prompt_block(item: dict, capabilities: dict[str, bool] | None = None,
             lines.append(f"- {label}（{requirement}·已配置）：按任务需要使用对应工具（{tools}）产出真实结果。调用失败时报告原因并按工具错误处理。")
         elif mcp_meta and mcp_meta.get("enabled") and not mcp_meta.get("workspace_enabled"):
             action = "需用户在项目工作空间设置开启共享 MCP，当前不得假装已调用" if entry.get("required") else f"请按降级方案执行：{fallback}"
-            lines.append(f"- {label}（{requirement}·项目未共享 MCP）：该 MCP 已在扩展中心启用，但当前项目未开启共享 MCP；{action}。")
+            lines.append(f"- {label}（{requirement}·项目未共享 MCP）：该 MCP 已在「我的扩展」启用，但当前项目未开启共享 MCP；{action}。")
         else:
             action = "缺少必需 API，须明确报告缺口，不得假装已生成" if entry.get("required") else f"请按降级方案执行：{fallback}"
             lines.append(f"- {label}（{requirement}·未配置）：相关服务未配置或未启用（工具：{tools}）；{action}。")
@@ -136,7 +147,8 @@ def request_skill_inputs(snapshot: dict, role: str, messages: list[dict]) -> lis
 
 def ranked_skills(items: list[dict], query: str, *, matches_only: bool = False) -> list[dict]:
     scores = rank(query, [f"{item['id']} {item['name']} {item['description']}" for item in items])
-    return [items[index] for index in sorted(range(len(items)), key=lambda index: -scores[index])
+    names = rank(query, [item["name"] for item in items])
+    return [items[index] for index in sorted(range(len(items)), key=lambda index: -(scores[index] + names[index]))
             if not matches_only or scores[index] > 0]
 
 
@@ -144,9 +156,12 @@ def select_catalog(items: list[dict], query: str, roles: list[str], limit: int) 
     """Share the fixed run budget across disciplines before one discipline fills it."""
     if len(items) <= limit:
         return items
+    preferred = [item for item in items if item.get("project_presets") or item.get("team_presets")]
+    if len(preferred) >= limit:
+        items = preferred
     ranked = ranked_skills(items, query)
     queues = [iter([item for item in ranked if not item['roles'] or role in item['roles']]) for role in roles]
-    selected = set()
+    selected = {item["id"] for item in preferred} if len(preferred) < limit else set()
     while len(selected) < limit:
         added = False
         for queue in queues:

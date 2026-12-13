@@ -12,10 +12,15 @@ const route = [
 const columns = 4;
 const directions = {left: -1, ahead: 0, right: 1};
 const integrity = s => Math.max(0, tuning.wing_strength - s.hits);
+let eventSeq = 0;
+const events = [];
 
 mount({
   production,
-  create: () => ({lane: 1, leg: 0, lift: 0, hits: 0}),
+  create() {
+    events.length = 0;
+    return {lane: 1, leg: 0, lift: 0, hits: 0};
+  },
   keys: {ArrowLeft: 'left', ArrowUp: 'ahead', ArrowRight: 'right'},
   step(state, id) {
     if (!Object.hasOwn(directions, id)) return state;
@@ -27,6 +32,9 @@ mount({
     const leg = state.leg + 1;
     const finished = leg >= tuning.route_length;
     const phase = hits >= tuning.wing_strength || (finished && lift < tuning.lift_goal) ? 'lost' : finished ? 'won' : 'playing';
+    const event = hits > state.hits ? 'tree_hit' : lift > state.lift ? 'updraft_caught' : 'clear_pass';
+    events.push({seq: ++eventSeq, event, leg, lane});
+    if (events.length > 32) events.shift();
     return {lane, leg, lift, hits, phase};
   },
   hud: s => [['航段', s.leg + ' / ' + tuning.route_length], ['气流', s.lift + ' / ' + tuning.lift_goal], ['机翼', integrity(s)]],
@@ -69,5 +77,5 @@ mount({
   ],
   status: (s, mode) => ({menu: `穿越林道，获得至少 ${tuning.lift_goal} 点气流。`, lost: integrity(s) ? '气流不足，纸翼落在林边。' : '机翼撞坏，滑翔结束。',
     won: '纸翼飞出了林道。'})[mode] ?? '下一航段',
-  inspect: s => ({lane: s.lane, leg: s.leg, lift: s.lift, integrity: integrity(s)}),
+  inspect: s => ({lane: s.lane, leg: s.leg, lift: s.lift, integrity: integrity(s), event_seq: eventSeq, events: events.slice()}),
 });

@@ -2,7 +2,7 @@
   "id": "ruojing-craft",
   "name": "若境实战方法",
   "label": "若境实战",
-  "version": 5,
+  "version": 7,
   "license": "Apache-2.0",
   "homepage": "https://atomgit.com/xiaofengxi/RuoJing",
   "copyright": "Copyright 2026 若境 RuoJing contributors",
@@ -19,7 +19,8 @@
     "interaction": "游戏交互",
     "visuals": "美术与特效",
     "audio": "游戏声音",
-    "quality": "工程与验证"
+    "quality": "工程与验证",
+    "polish": "体验打磨"
   },
   "category_notes": {
     "combat": "数值是调参起点。手感、观感与趣味需要人工试玩确认，工具证据只说明规则已经生效。"
@@ -35,10 +36,12 @@
         "systems_designer",
         "motion_designer",
         "vfx_engineer",
+        "sound_designer",
         "godot_engineer",
         "web_engineer",
         "engine_engineer",
-        "playtester"
+        "playtester",
+        "qa"
       ]
     },
     {
@@ -57,25 +60,41 @@
       "path": "skills/levels/puzzle-clues",
       "name": "谜题线索与顿悟",
       "description": "从希望玩家推出来的一条规则反推线索、合理错解和无惩罚重试。区分解开谜题与碰巧试中答案。",
-      "roles": ["designer", "level_designer", "artist", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "playtester", "qa"]
+      "roles": ["designer", "level_designer", "narrative_designer", "artist", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "playtester", "qa"]
     },
     {
       "path": "skills/narrative/choice-payoff",
       "name": "叙事选择与回响",
       "description": "写首用引导、角色口吻与环境线索，让玩家从可见物件理解选择。用节点账本交接选择前的代价、即时反应、返场与合流后的回响。",
-      "roles": ["producer", "designer", "narrative_designer", "architect", "artist", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "playtester", "qa"]
+      "roles": ["producer", "designer", "narrative_designer", "ux_designer", "architect", "artist", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "playtester", "qa"]
     },
     {
       "path": "skills/preproduction/core-loop-probe", "name": "核心循环立项实验",
       "description": "把玩法立项争议改成同一小段内可区分的两种决定，设反证和保留、调校或停止条件。用于还不清楚哪项机制值得做深时。",
-      "roles": ["producer", "designer", "systems_designer", "level_designer", "playtester"]
+      "roles": ["producer", "designer", "systems_designer", "level_designer", "narrative_designer", "playtester"]
     },
     {
       "path": "skills/platforms/wechat-mini-game",
       "name": "微信小游戏开发",
-      "description": "面向微信小游戏的立项、首局与关卡、美术素材、平台适配和上线调优，提供微信开发者工具预览、激励视频与留存口径参考。",
-      "roles": ["producer", "designer", "systems_designer", "level_designer", "ux_designer", "artist", "web_engineer", "engine_engineer", "playtester", "qa"],
+      "description": "开发微信小游戏的首局、关卡与美术，移植 Cocos、Unity 或 H5 工程。提供原生触控示例、开发者工具预览、真机验收、激励视频与社交排行接口、隐私合规及留存分析方法。",
+      "roles": ["producer", "designer", "systems_designer", "level_designer", "ux_designer", "architect", "artist", "web_engineer", "engine_engineer", "playtester", "qa"],
       "engines": ["wechat", "cocos", "unity", "web"]
+    },
+    {
+      "path": "skills/platforms/douyin-mini-game",
+      "name": "抖音小游戏开发",
+      "description": "开发抖音小游戏首局，迁移 H5 或微信小游戏，核对 Cocos Creator 与 Unity 的抖音构建，接入激励视频、录屏分享与侧边栏复访，并在抖音真机预览、准备提审。",
+      "roles": ["producer", "designer", "systems_designer", "level_designer", "ux_designer", "architect", "artist", "web_engineer", "engine_engineer", "playtester", "qa"],
+      "engines": ["wechat", "cocos", "unity", "web"],
+      "note": "若境内的 Web 和微信预览可验证源工程。抖音真机验收使用原生小游戏工程或引擎的抖音构建产物和官方工具。若在若境上传、提审或发布，制作人按 minigame-release 的流程逐项说明目标与影响，取得创作者对该项操作的确认。"
+    },
+    {
+      "path": "skills/platforms/kuaishou-mini-game",
+      "name": "快手小游戏开发",
+      "description": "开发快手小游戏首局，迁移 H5、微信或抖音小游戏，核对 Cocos Creator 与 Unity 的快手构建，接入激励视频、录屏与短视频分享及复访入口，并在快手真机预览、准备提审。",
+      "roles": ["producer", "designer", "systems_designer", "level_designer", "ux_designer", "architect", "artist", "web_engineer", "engine_engineer", "playtester", "qa"],
+      "engines": ["wechat", "cocos", "unity", "web"],
+      "note": "若境内的 Web 和微信预览可验证源工程。快手真机验收使用原生小游戏工程或引擎的快手构建产物和官方工具。若在若境上传、提审或发布，制作人按 minigame-release 的流程逐项说明目标与影响，取得创作者对该项操作的确认。"
     },
     {
       "path": "skills/platforms/short-video-mini-game-analysis",
@@ -102,22 +121,27 @@
     {
       "path": "skills/visuals/keyframe-readability", "name": "游戏镜头美术样板",
       "description": "按目标镜头制作成套精灵、图标与 UI 组件，统一调色板、明度、显示尺寸和锚点。在两种背景上检查透明边缘、剪影与裁切偏移。",
-      "roles": ["artist", "modeler", "level_designer", "ux_designer", "vfx_engineer", "playtester"]
+      "roles": ["producer", "designer", "artist", "modeler", "level_designer", "ux_designer", "vfx_engineer", "playtester", "qa"]
+    },
+    {
+      "path": "skills/visuals/anime-stylized-art", "name": "二游风格化美术与资产制作",
+      "description": "面向二次元游戏的风格立项、场景架构选型与角色/模型资产交付：确立高度简化、清晰线条与高识别度剪影原则，在奇幻自然、科幻潮酷、萌系潮玩、废土水墨间定标，并按箱庭复用或开放世界光照适配规划制作管线。附角色交付清单模板。",
+      "roles": ["producer", "designer", "level_designer", "architect", "artist", "modeler", "motion_designer", "vfx_engineer", "ux_designer", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "playtester", "qa"]
     },
     {
       "path": "skills/visuals/low-poly-prop", "name": "低模道具制作与实测交付",
       "description": "用一件低多边形道具定同组轮廓、材质和三角面预算。附可构建的港口系缆桩和交付清单，实测 GLB 的三轴尺寸、落地原点与碰撞代理，再交接游戏内检查。",
-      "roles": ["modeler", "web_engineer", "godot_engineer", "engine_engineer", "qa"]
+      "roles": ["artist", "level_designer", "modeler", "web_engineer", "godot_engineer", "engine_engineer", "qa"]
     },
     {
       "path": "skills/visuals/event-vfx", "name": "玩法特效时序与降级",
       "description": "把预警、确认、余韵分配给真实事件，给重复效果定覆盖顺序、同屏上限和减少动态效果模式，避免结算前闪出成功或强光遮挡目标。",
-      "roles": ["vfx_engineer", "motion_designer", "artist", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "playtester"]
+      "roles": ["designer", "vfx_engineer", "motion_designer", "artist", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "playtester", "qa"]
     },
     {
       "path": "skills/audio/event-mix", "name": "声音事件与混音优先级",
       "description": "为背景音乐循环、状态切换和一套 UI 音色排出时序。用声音事件表处理危险预警、拾取与结算的优先级、并发抢占、暂停恢复与静音替代。",
-      "roles": ["sound_designer", "ux_designer", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "qa"]
+      "roles": ["designer", "sound_designer", "ux_designer", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "playtester", "qa"]
     },
     {
       "path": "skills/quality/frame-budget", "name": "帧耗预算与瓶颈对照",
@@ -128,6 +152,36 @@
       "path": "skills/quality/regression-route", "name": "规则回归与反证路线",
       "description": "把偶现的重复结算、输入穿透或重开残留化为一组有正向对照的输入断言，按真实工程版本复验。附可用于内置记忆翻牌示例的试玩场景。",
       "roles": ["qa", "playtester", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer"]
+    },
+    {
+      "path": "skills/polish/fun-diagnosis", "name": "游戏趣味性诊断",
+      "description": "已有游戏被评价为无聊、重复或不想再玩时，定位第一次失去选择的时刻。用同局分叉和中性访谈区分没看懂、不会做和做了也没差，给出可证伪的单变量改动。",
+      "roles": ["producer", "designer", "systems_designer", "level_designer", "ux_designer", "playtester", "qa"]
+    },
+    {
+      "path": "skills/polish/first-minute", "name": "首局黄金 60 秒",
+      "description": "首屏看不懂、开局卡住或首局流失时，分开测加载、首次有效操作、首次选择和结果识别。用无提示观察记录与一条错路复验首分钟，避免把自动点击当作玩家理解。",
+      "roles": ["producer", "designer", "level_designer", "narrative_designer", "ux_designer", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "playtester", "qa"]
+    },
+    {
+      "path": "skills/polish/style-audit", "name": "美术风格一致性",
+      "description": "混用素材、换皮或新增关卡后，从同一可玩镜头抽取锚点，区分资源本身、渲染链与状态差异，逐项复核轮廓、光向、材质、界面语义与例外。",
+      "roles": ["producer", "artist", "modeler", "motion_designer", "ux_designer", "level_designer", "vfx_engineer", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "playtester", "qa"]
+    },
+    {
+      "path": "skills/polish/finish-pass", "name": "游戏完成度打磨",
+      "description": "原型准备交付或版本收尾时，沿开始、暂停、失败、重开与回访交界处查漏；按后果和可恢复性排修复顺序，为每一项指定复验与回退条件，不用总分掩盖阻断。",
+      "roles": ["producer", "designer", "architect", "ux_designer", "artist", "sound_designer", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "playtester", "qa"]
+    },
+    {
+      "path": "skills/polish/adaptive-balance", "name": "动态难度与数值平衡",
+      "description": "连败过多、难度忽高忽低或新老玩家差距大时，先排除操作与提示问题，再对照固定难度和有上限的可选辅助，演算触发、退出、冷却及存读档边界。",
+      "roles": ["producer", "designer", "systems_designer", "level_designer", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "playtester", "qa"]
+    },
+    {
+      "path": "skills/polish/visual-staging", "name": "游戏视觉演出",
+      "description": "过场、奖励揭晓或关卡转场打断操控时，按玩法状态编排视线、镜头和交互交还。对照正常播放、跳过、打断与减少动态效果路径，验证结果只提交一次。",
+      "roles": ["producer", "designer", "narrative_designer", "artist", "motion_designer", "vfx_engineer", "sound_designer", "ux_designer", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "playtester", "qa"]
     }
   ]
 }

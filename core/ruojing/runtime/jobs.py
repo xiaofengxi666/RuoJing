@@ -11,6 +11,7 @@ import json
 from ..llm import ToolCall
 from ..providers.task_receipts import observe
 from .rollout import RunPaused
+from .subagent_snapshot import capture_snapshot
 from .tools import ToolOutput
 
 FOREGROUND_SECONDS = 5.0
@@ -72,6 +73,15 @@ class SessionJobs:
             identity = f"{self.agent.ctx.run_id}:{self.agent.ctx.session_id or self.agent.ctx.task_id}:{key}"
             self.entries[key] = {"id": "job_" + hashlib.sha256(identity.encode()).hexdigest()[:20],
                                  "call": {"id": call.id, "name": call.name, "arguments": call.arguments}}
+            if call.name == "delegate_task":
+                try:
+                    arguments = json.loads(call.arguments)
+                except (TypeError, ValueError):
+                    arguments = None
+                if isinstance(arguments, dict) and arguments.get("context_mode") == "snapshot":
+                    self.entries[key]["delegation_snapshot"] = capture_snapshot(
+                        self.agent._history, self.agent.context.checkpoint,
+                        self.agent.ctx.services.redact, self.agent.context.budget)
             self.agent._checkpoint()
         task = self._task(key)
         done, _ = await asyncio.wait([task], timeout=FOREGROUND_SECONDS)
@@ -123,7 +133,8 @@ class SessionJobs:
                 continue
             ok, output = task.result()  # Recovery, budget and journal errors propagate.
             call = ToolCall(**entry["call"])
-            message = f"后台工具结果（{entry['id']}，{call.name}，{'成功' if ok else '失败'}）：\n{output.text}"
+            rendered = output.model_text if output.model_text is not None else output.text
+            message = f"后台工具结果（{entry['id']}，{call.name}，{'成功' if ok else '失败'}）：\n{rendered}"
             self.agent.append_tool_result({"role": "user", "content": message}, call, ok, output)
             result = self.agent.result
             for name in ("prompt_tokens", "completion_tokens"):

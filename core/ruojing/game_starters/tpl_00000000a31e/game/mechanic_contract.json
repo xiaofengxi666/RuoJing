@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "commands": { "raise_shield": { "node": ".", "method": "raise_shield", "key": "H" } },
+  "state": { "node": "Player", "properties": ["event_seq", "last_event", "events", "reduced_motion"] },
+  "events": {
+    "shield_hit": "A stationary shield intercepts the surf at the south pier.",
+    "shield_missed": "A shield was raised away from the surf or while moving.",
+    "wave_blocked": "A fresh movement input reached the edge of the pier."
+  },
+  "history": { "capacity": 32, "fields": ["seq", "event", "cell"], "order": "oldest_first" }
+}

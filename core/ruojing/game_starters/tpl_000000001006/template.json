@@ -3,8 +3,8 @@
   "id": "tpl_000000001006",
   "created_at": "2026-11-30T00:00:00+08:00",
   "name": "盐丘推箱",
-  "description": "在海盐仓中把两只木箱推到标记货位，小心卡在墙角。",
-  "instructions": "yard 是 ASCII 地图。箱子只能推，目标外的墙角会判定死局。",
+  "description": "在海盐仓中把两只木箱推到标记货位，给工人留出回身的空间。",
+  "instructions": "yard 是四周封闭的双箱 ASCII 小地图。箱子只能推，不能拉。默认在两只箱子无法全部送达时判定死局。",
   "tags": [
     "益智"
   ],
@@ -17,17 +17,17 @@
     "project_name": "若境内置游戏模板",
     "version_id": "tpl_000000001006",
     "run_id": null,
-    "revision": "e7f6f0347f8263cbce2ce70dcb7b044812af7cace62c9e63af4cc3bbc420262e",
+    "revision": "d0f6c1485f6fd78d22af8eaf310d4ccf41a8607778de43733d2091a011764ccd",
     "accepted": false
   },
   "files": {
     "DESIGN.md": {
-      "hash": "742ee8933c69b95a1eae7f44d6631fb19837f42a19c24300407dfbc71fb331f3",
-      "size": 479
+      "hash": "42de39692468a8a0c4da2e0e31b5f3421a52782c318ba88f7e84c55b62df4bad",
+      "size": 799
     },
     "PLAN.md": {
-      "hash": "4bd83efa994988abb0c1c6d018d13d7c18313084729365dc70d8ae7bf8736ab4",
-      "size": 531
+      "hash": "4b114e0bda771863f2af7c784320acbed692cdf343fe7384717019f781c0870c",
+      "size": 555
     },
     "STYLE.md": {
       "hash": "bc30250c6ecea682fb8133e5a6b5a6626a7ea0bc62b657c617bda1985b4e0f4d",
@@ -42,40 +42,40 @@
       "size": 478
     },
     "game-design.json": {
-      "hash": "013913a2fe3f816fb8437a463762fb002b086ff0e3bcee85248b6a7275092cff",
-      "size": 942
+      "hash": "dbac2e8b74f579cc36541a5c5e09a8d057179bc319b216cc87f02f705d281612",
+      "size": 975
     },
     "index.html": {
       "hash": "97254897cf40b7c190ef87b3c8290096fb1941cfc2dd67a69eddb03e26326603",
       "size": 693
     },
     "playtests/strategies.json": {
-      "hash": "7d61c5bdc66bc30364e0b9540a15023152d5cbab898baf85bc872cca14dd466d",
-      "size": 2178
+      "hash": "46c27759ef21b58bce5bb313d436d689f300f1684ec78e839a1cee9c961f1e7e",
+      "size": 1052
     },
     "src/main.js": {
-      "hash": "1853c00df6212227ae62667683ca69394f9f0c786d8c7c640143f4eda99d6800",
-      "size": 3547
+      "hash": "f4c48169bb42d594df09ff4ae6c20494b9a087ca31a66ad6635701212ce42e85",
+      "size": 4883
     },
     "style.css": {
-      "hash": "9511df921a321e8ac568b348047314d5a44d30a132ed215e89b51723d4a2b479",
-      "size": 885
+      "hash": "0a8190b1c4219839115b37e035b5c361383d0a2f894354f065d3d64505e25546",
+      "size": 1083
     },
     "tuning.json": {
-      "hash": "e6648199b98fe2eacb26ad4a96029ce672c6e7c646ecab5de53862e3d64c7f39",
-      "size": 678
+      "hash": "94fca4e34111a43fd6235500e1deccd29ff0e6f97b86e5d8137ee169739b1d09",
+      "size": 672
     },
     "vendor/ruojing-production.js": {
       "hash": "01cbbb9146b3a8175954e507664e047d086b0ccc1e2c584ab178e682f2cd4dff",
       "size": 4880
     },
     "vendor/ruojing-starters/game.css": {
-      "hash": "709663d15476fc1c355d172bceaed95a270e69f4b657b6c57febaf7efe44c772",
-      "size": 3902
+      "hash": "9acb354a63765e9d5a41ba5b8c5ba88b9c9c778b71c386ea1e8a1694069e2a44",
+      "size": 4253
     },
     "vendor/ruojing-starters/game.js": {
-      "hash": "034da3de52a47046e298e079243239231edec2ca6784e9f7c5e0ff6f9f59105e",
-      "size": 5453
+      "hash": "73ecf25674bf93867e8b86433e534f99b446ee69ce9d95d5af4ac24db1c81011",
+      "size": 7464
     }
   },
   "skills": [],

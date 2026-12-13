@@ -129,7 +129,7 @@ async def run(args, out: Path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", required=True, help="全新的证据目录，例如 docs/evidence/character-animation")
+    parser.add_argument("--output", required=True, help="全新的证据目录，例如 .validation/character-animation")
     parser.add_argument("--settings", help=f"设置文件，默认 {home() / 'settings.json'}")
     parser.add_argument("--generate-with", default="tripo", choices=["tripo", "meshy"])
     parser.add_argument("--rig-with", nargs="+", default=["tripo", "meshy"], choices=["tripo", "meshy"])

@@ -87,6 +87,49 @@
     },
     {
       "action": "touch",
+      "label": "向右转动视角，让营地石灯离开左侧画面",
+      "x": 230,
+      "y": 398,
+      "end_x": 330,
+      "end_y": 398,
+      "duration_ms": 650,
+      "expect": {
+        "area": "controls",
+        "path": "camera.yaw",
+        "operator": "less_than",
+        "value": -0.8
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "自动瞄准回到出生点右前方，不再吸附左侧画外石灯",
+      "capture": true,
+      "framing": ["reticle"],
+      "expect": {
+        "area": "controls",
+        "path": "aim.x",
+        "operator": "greater_than",
+        "value": 0.25
+      }
+    },
+    {
+      "action": "touch",
+      "label": "转回营地后重新瞄准第一盏石灯",
+      "capture": true,
+      "framing": ["camp_crystal", "reticle"],
+      "x": 330,
+      "y": 398,
+      "end_x": 230,
+      "end_y": 398,
+      "duration_ms": 650,
+      "expect": {
+        "area": "controls",
+        "path": "aim.x",
+        "value": -0.35
+      }
+    },
+    {
+      "action": "touch",
       "label": "点亮营地符文台的石灯",
       "selector": "#btn-cast",
       "duration_ms": 380,
@@ -115,7 +158,6 @@
       "action": "touch",
       "label": "再来一次时施法次数归零",
       "selector": "#screen[data-menu=result] [data-action=restart]",
-      "capture": true,
       "expect": {
         "area": "restart",
         "path": "casts",

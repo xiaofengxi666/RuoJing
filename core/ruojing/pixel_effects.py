@@ -20,6 +20,16 @@ class EffectOptions(BaseModel):
     seed: int = Field(default=4, ge=0, le=2147483647)
 
 
+class ShieldFeedback(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    version: Literal[1] = 1
+    event: Literal["shield_hit", "wave_blocked"]
+    attachment: Literal["Chest", "ShieldHand"]
+    sound: Literal["crystal", "metal", "silent"]
+    volume_db: float = Field(ge=-40, le=0)
+    camera_shake: float = Field(ge=0, le=0.25)
+
+
 class PixelEffectSheet(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     format: Literal["pixelfx-spritesheet"] = "pixelfx-spritesheet"
@@ -40,6 +50,7 @@ class PixelEffectSheet(BaseModel):
     origin: tuple[int, int]
     options: EffectOptions = Field(default_factory=EffectOptions)
     composition: EffectComposition | None = None
+    feedback: ShieldFeedback | None = None
     reference_effect_id: str | None = Field(None, pattern=r"^[a-z-]+/[a-z-]+$", max_length=80)
 
     @property
@@ -49,6 +60,9 @@ class PixelEffectSheet(BaseModel):
 
     @model_validator(mode="after")
     def layout(self):
+        if self.feedback and (self.effect_id != "ruojing/shield-hit" or self.loop
+                              or self.style != "smooth" or self.dimension != "2d"):
+            raise ValueError("护盾反馈绑定需要单次播放的 2D 护盾受击图集")
         if self.preview_frame is not None and self.preview_frame >= self.frames:
             raise ValueError("特效预览帧超出图集范围")
         if (self.effect_id == CUSTOM_EFFECT_ID) != (self.composition is not None):

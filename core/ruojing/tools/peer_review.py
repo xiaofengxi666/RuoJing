@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..runtime.tool_receipts import verify_receipt_citations
 from ..runtime.tools import ToolContext, ToolFailure, registry
 from ..storage import TEXT_SUFFIXES
 
@@ -49,9 +50,17 @@ async def report_peer_review(ctx: ToolContext, args: ReviewReport):
         if issue.line is not None and issue.line > line_counts[issue.path]:
             raise ToolFailure("问题行号超出当前文件：" + issue.path)
     issues = [{**issue.model_dump(), "owner": target["author_role"]} for issue in args.issues]
+    citation_text = "\n".join([
+        args.summary,
+        *(issue.detail for issue in args.issues),
+        *args.limitations,
+    ])
+    receipts = list(ctx.state.get("tool_receipts_snapshot") or ())
+    receipt_verdict = verify_receipt_citations(citation_text, receipts)
     report = dict(passed=not any(issue["severity"] in {"major", "blocker"} for issue in issues),
         summary=args.summary, issues=issues, files=files, limitations=args.limitations,
-        author_task_id=target["author_task_id"], reviewer_role=ctx.role, focus=target["focus"])
+        author_task_id=target["author_task_id"], reviewer_role=ctx.role, focus=target["focus"],
+        receipt_verdict=receipt_verdict)
     ctx.state["peer_review_report"] = report
     ctx.emit("peer_review.report", report)
     return report

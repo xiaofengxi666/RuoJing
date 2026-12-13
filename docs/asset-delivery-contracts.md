@@ -2,7 +2,7 @@
 
 在已有动作契约、导入来源和 Blender 场景追踪之上，若境增加了可选的工程文件 `MODEL_DELIVERY.json`。它描述模型进入游戏时应满足的规格。清单、模型字节、来源版本或游戏源码改变后，旧检查不能用于当前交付。没有清单的旧工程保留原有流程。
 
-本阶段覆盖 **单场景 GLB → Web / three.js**。为避免 Blender 把其他场景或游离节点一起计入尺寸，测量前要求 GLB 仅有一个场景、所有节点均接入该场景；否则标为 `unknown` 并要求调整导出范围。其他引擎可使用几何检查，但尚无原生引擎的运行引用采集器；需显式设置 `require_runtime: false`，并在原有验收清单中安排对应引擎的运行验证，不能据此宣称运行引用已检查。
+几何检查针对单场景 GLB。所有节点都须接入该场景，多场景或游离节点会记为 `unknown`。Web / three.js 可用浏览器采集实际绘制记录。Godot 4 可用原生试玩路线采集模型实例和骨骼动作。其他引擎仍可使用几何检查，并在原有验收清单中安排原生运行验证。
 
 ## 清单
 
@@ -32,21 +32,24 @@
 }
 ```
 
-`target` 是规范化的工程相对 `.glb` 路径，不是资产库 id。每个目标只能出现一次，清单最多 32 项。未知字段会报错，避免拼错字段后静默忽略。只要求 `target`，其余按需填写；`require_runtime` 默认 `true`。尺寸顺序始终为 **glTF 的 X/Y/Z**，因此 Y 是高度。尺寸可含零厚度，但至少一轴大于零；不能用 Blender 的 X/Y/Z 顺序直接填写。
+每项都要填写 `target`，值为 `.glb` 文件相对工程根目录的规范化路径。每个目标只能出现一次，清单最多 32 项。`role` 为 `character`、`vehicle` 或 `weapon` 时还要填写 `forward_axis`。`require_runtime` 默认 `true`。未知字段会报错。尺寸按 **glTF 的 X/Y/Z** 填写，Y 为高度。允许零厚度，但至少一轴必须大于零。
 
 | 字段 | 实际检查范围 |
 | --- | --- |
+| `role` | 角色 `character`、载具 `vehicle`、武器 `weapon` 必须声明 `forward_axis`。普通道具和布景可用 `prop`、`scenery`，兼容历史清单省略角色字段。 |
 | `unit / up_axis` | 当前只接受 glTF 2.0 的米 / +Y 坐标约定；物体实际尺度由尺寸要求核对 |
 | `dimensions_m / tolerance_m` | Blender 重新导入后第 0 帧的实际网格顶点世界轴包围盒；保留导出原点与缩放，不自动归一化 |
 | `ground_origin` | 网格最低点是否在 Y=0 的容差内；不校验原点是否位于水平中心 |
-| `forward_axis / forward_marker` | 从导出原点指向指定节点的位置向量是否与目标轴对齐（夹角余弦至少 0.999）；只有轴、没有标记时为 `unknown` |
+| `forward_axis / forward_marker` | 指定标记时测量从原点到标记的向量，夹角余弦至少 0.999。省略标记时核对绑定当前 GLB 摘要的四视图评审或内置审查记录，缺少证据时为 `unknown`。 |
 | `required_materials / max_materials` | 导入场景中网格面实际使用的材质名称和数量；不证明纹理外观或着色正确 |
 | `max_triangles` | 导入场景中各网格实例的三角形总数，包含碰撞代理 |
 | `collision_nodes` | 命名节点存在且具有非空三角形网格；不证明已接入物理引擎或碰撞形状合适 |
 | `animations` | 指定名称的剪辑导入为可用动作并有非零时长；不证明游戏已播放、循环设置或变形质量 |
-| `require_runtime` | 真实浏览器试玩期间至少一次采样确认同一 GLB 字节、场景树关联和实际绘制回调 |
+| `require_runtime` | Web 核验加载字节、场景树与绘制回调。Godot 核验槽位的 GLB 来源路径、文件 SHA-256、已实例化的可见网格，以及试玩步骤声明的骨骼动作 |
 
 正面标记的语义需作者确认，工具不会从网格推断“脸朝哪边”。动画模型的尺寸是指定初始帧的测量，不是整个动画的包络。GLB 容器、外部依赖和扩展检查复用已有结构报告；有外部 URI 或未验证扩展时不会按完整单文件交付通过，也不会为检查下载依赖。
+
+Godot 试玩还可在向前行走的步骤核验模型的实际朝向。在画布选择「模型换装与复验」后，步骤报告会显示被测实例的正面轴、移动帧数和最小点积。正面轴按 GLB 文件哈希匹配视觉评审或人工登记的结果；文件内容变化后，原哈希的结论失效。[路线声明与公差](../core/ruojing/engines/guides/godot.md) · [内置骑士与法师的四向实拍](../core/ruojing/game_assets/kaykit-orientation.png)
 
 ## 使用流程
 
@@ -78,6 +81,8 @@ window.__ruojingReady = true;
 
 ## 证据与失效
 
+Godot 项目在 `ruojing-playtest.json` 中声明与交付清单目标对应的模型槽位，在输入步骤通过 `model_slot` 引用。执行「工程 → 校验」或在画布复验槽位可取得当前工程的原生运行记录。几何测量仍通过 `check_model_delivery` 完成。勾选画布的实机帧选项会打开本机 Godot 渲染窗口，便于检查朝向、遮挡和材质。无头运行只采集节点、来源和动作状态。[Godot 试玩路线](../core/ruojing/engines/guides/godot.md)
+
 `read_project.creation_state.model_delivery` 显示当前清单、每项检查和缺失原因。`check_model_delivery` 返回独立报告 URL。项目的 `runtime/model_delivery/` 保存带 UUID 的历史报告和 `static.json` / `runtime.json` 最新记录；报告不写进游戏目录，避免报告本身改变工程版本。
 
 几何报告绑定工程版本、实际检查的 GLB SHA-256、测量数据及 Blender 版本。运行报告绑定工程版本、试玩 id、浏览器场景是否成功，以及通过采样的索引。逐次运行观测保存在原试玩 `report.json` 的 `model_observations` 中。最终交付同时需要当前版本的几何与运行证据；只修改清单放宽要求同样会使旧证据过期，不能沿用旧通过结论。
@@ -94,5 +99,3 @@ python scripts/verify_model_delivery.py --output ../.validation/model-delivery -
 ```
 
 第一条的 worker 和浏览器事实明确使用隔离合成夹具。第二条实际启动 Blender 后台和隔离浏览器，创建测试 GLB、检查尺寸/材质/标记/代理/动画，验证点击、加载未入场景的失败、恢复及错误尺寸定位，不调用模型或付费服务。`--blender` 替换为本机路径，也可省略使用现有路径发现。
-
-本轮结果与截图见[交付契约验证记录](evidence/asset-delivery-20261103.md)。

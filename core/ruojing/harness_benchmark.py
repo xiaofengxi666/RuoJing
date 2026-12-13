@@ -5,6 +5,7 @@ import math
 from collections import Counter
 from pathlib import Path
 
+from .benchmark_data import GRID_MEMORIES, valid_grid_selection
 from .benchmark_effects import (arm_result, assertion_effect, assertion_markdown, budget_stop, delivery_effect,
                                 delivery_pair, effect_markdown)
 from .config import DEFAULTS
@@ -19,6 +20,8 @@ MODEL_FIELDS = ("model", "temperature", "max_tokens", "reasoning_effort", "expli
 def conditions(config, args):
     """Comparable settings without credentials or provider error text."""
     model = {key: copy.deepcopy(config.get(key)) for key in MODEL_FIELDS}
+    if config.get("use_environment_proxy") is False:
+        model["use_environment_proxy"] = False
     model["truncation_max_tokens"] = config.get("truncation_max_tokens", DEFAULTS["llm"]["truncation_max_tokens"])
     return dict(model=model,
                 endpoint_sha=digest(config.get("base_url", "")),
@@ -28,6 +31,7 @@ def conditions(config, args):
                 generation_options=copy.deepcopy(getattr(args, "generation_options", None)),
                 production_route=getattr(args, "production_route", None) or "auto",
                 agent_settings_comparison=dict(getattr(args, "compare_agent_settings", None) or {}),
+                memory_fixture_sha=digest(GRID_MEMORIES) if getattr(args, "memory_fixture", None) == "grid-v1" else None,
                 max_steps=20, max_requests=args.max_requests, timeout=args.timeout,
                 max_run_tokens=getattr(args, "max_run_tokens", 0),
                 pricing=dict(input=args.input_price, output=args.output_price,
@@ -185,6 +189,9 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
     problems, usable, pairs = [], set(), []
     behavior_observed, delivery_observed, delivery_pairs = set(), set(), []
 
+    def feature(arm, name):
+        return (settings_arms or {}).get(arm, {}).get(name, DEFAULTS["agent"][name])
+
     def valid_outcome(row):
         checks = (row.get("after") or {}).get("checks")
         return (isinstance(checks, dict) and bool(checks) and all(type(value) is bool for value in checks.values())
@@ -225,6 +232,12 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
             reasons.append("模型、预算或评测条件不匹配")
         if row.get("knowledge_mode") != expected_row["knowledge_mode"]:
             reasons.append("知识条件不匹配")
+        if row.get("memory_fixture_sha") != expected_row.get("memory_fixture_sha"):
+            reasons.append("项目记忆样本与计划不一致")
+        elif expected_row.get("memory_fixture_sha") and not valid_grid_selection(row):
+            reasons.append("项目记忆样本未实际召回或入选编号无效")
+        elif expected_row.get("memory_fixture_sha") and row.get("memory_shadow_runs") != int(feature(arm, "memory_shadow")):
+            reasons.append("记忆影子评测未按计划执行")
         if any(field in expected_row and (field not in row or row[field] != expected_row[field])
                for field in ("game_wiki_enabled", "game_wiki_revision")):
             reasons.append("云端 Wiki 条件与计划不匹配")
@@ -262,6 +275,10 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
         matched = all(k in behavior_observed for k in keys)
         if base.get("before_revision") != candidate.get("before_revision"):
             problems.append(dict(trial=[case, repetition], reasons=["两组初始工程内容不同"]))
+            matched = False
+        if (base.get("memory_fixture_sha") and feature("baseline", "memory_hybrid") == feature("candidate", "memory_hybrid")
+                and base.get("memory_fixture_selection") != candidate.get("memory_fixture_selection")):
+            problems.append(dict(trial=[case, repetition], reasons=["排序策略相同但实际入选记忆或顺序不同"]))
             matched = False
         if any(base.get(field) != candidate.get(field) for field in
                ("model", "execution_mode", "task_models", "knowledge_mode", "currency", "production_route",
@@ -306,7 +323,12 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
                    "cached_prompt_tokens", "uncached_prompt_tokens", "elapsed_seconds", "estimated_cost",
                    "repair_rounds", "replans", "repeated_failures", "session_resumes", "session_model_switches",
                    "directed_notes_sent", "directed_notes_delivered", "agent_sessions",
+                   "task_steps", "status_queries", "memory_shadow_runs", "memory_selection_changes",
                    "play_game_calls", "review_playtest_calls", "playtest_executions", "regression_reuses",
+                   "goal_review_eligible", "goal_review_calls", "goal_repairs", "goal_no_progress_stops",
+                   "tool_outputs_saved", "tool_output_synopses", "read_tool_output_calls",
+                   "mcp_discovery_rounds", "mcp_list_output_chars", "mcp_call_attempts", "mcp_call_errors",
+                   "history_search_calls", "history_read_calls", "task_note_calls", "history_sources", "history_index_errors",
                    "wrap_up_reminders", "first_input_tokens", "discovery_rounds", "segments_passed",
                    "playtest_rework", "playtest_pending_retests", "execution_plan_adjustments"):
         a, b = (by_arm[arm].get(metric) for arm in ARMS)
@@ -342,6 +364,8 @@ def markdown(result, label="Harness"):
              f"固定计划 {result['expected_trials']} 次，已记录 {result['recorded_trials']} 次；完整可比较：{result['complete']}。",
              "", "| 指标 | baseline | candidate | candidate − baseline |", "| --- | ---: | ---: | ---: |"]
     labels = dict(success_rate="交付成功率", regression_rate="修改退化率", model_requests="模型请求数", total_tokens="总 Token",
+                  task_steps="任务步数", status_queries="按需自省次数", memory_shadow_runs="记忆影子有效样本数",
+                  memory_selection_changes="记忆入选集合变化次数",
                   uncached_prompt_tokens="未缓存输入 Token", cached_prompt_tokens="缓存命中输入 Token",
                   completion_tokens="输出 Token", elapsed_seconds="总耗时（秒）", estimated_cost="估算费用",
                   agent_sessions="模型会话数", repair_rounds="修复轮数", replans="重新规划轮数",
@@ -349,6 +373,14 @@ def markdown(result, label="Harness"):
                   directed_notes_sent="定向团队笔记发送数", directed_notes_delivered="定向团队笔记实时送达数",
                   repeated_failures="跨轮重复问题计数",
                   play_game_calls="试玩调用次数", review_playtest_calls="截图评审调用次数",
+                  goal_review_eligible="适用目标验收的运行数", goal_review_calls="独立目标评审请求数",
+                  goal_repairs="目标修复轮数", goal_no_progress_stops="目标无进展停止次数",
+                  tool_outputs_saved="工具超限归档次数", tool_output_synopses="超限归档结构摘要次数",
+                  read_tool_output_calls="归档回读调用次数",
+                  mcp_discovery_rounds="MCP 发现轮数", mcp_list_output_chars="MCP 目录返回模型的字符数",
+                  mcp_call_attempts="MCP 调用尝试次数", mcp_call_errors="MCP 调用失败次数",
+                  history_search_calls="任务历史搜索次数", history_read_calls="历史原文回读次数", task_note_calls="工作便签调用次数",
+                  history_sources="压缩时索引的历史条数", history_index_errors="历史索引写入失败次数",
                   playtest_executions="运行内浏览器试玩次数", regression_reuses="跨任务回归复用次数",
                   wrap_up_reminders="收尾提醒次数", playtest_rework="试玩失败后修改并复验次数",
                   playtest_pending_retests="待复验的失败断言数", execution_plan_adjustments="执行计划调整次数",

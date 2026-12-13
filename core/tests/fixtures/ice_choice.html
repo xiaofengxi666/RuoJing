@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>冰湖取物 · 回放对照</title>
+<style>
+  body { background: #133c4c; color: white; font: 18px sans-serif; }
+  #lake { display: grid; grid-template-columns: repeat(5, 56px); gap: 3px; }
+  [data-rj-tile] { height: 56px; display: grid; place-items: center; background: #aeecfa; color: #15405c; }
+  [data-rj-player] { background: #d33538; border-radius: 50%; width: 36px; height: 36px; }
+  button { height: 48px; min-width: 56px; margin-top: 12px; }
+</style>
+<main>
+  <p data-rj-hud></p>
+  <div id="lake"></div>
+  <button id="start">开始</button><button id="wait">等候</button>
+  <button id="right">向右</button><button id="down">向下</button><button id="restart">重开</button>
+</main>
+<script>
+  const variant = 'VARIANT';
+  const bonusRun = 1;
+  const initial = () => ({mapId: 'lake', tileId: localStorage.south ? 5 : 0, turn: 0, slides: 0,
+    phase: 'playing', sliding: false, frozen: false, waited: false, ...(variant === 'momentum' ? {score: 0} : {})});
+  let state = {...initial(), phase: 'menu'};
+  function draw() {
+    const lake = document.querySelector('#lake');
+    lake.replaceChildren();
+    for (let index = 0; index < 15; ++index) {
+      const tile = document.createElement('div');
+      tile.dataset.rjTile = index;
+      if (index === 10) tile.style.background = '#305970';
+      if (index === 14) tile.textContent = '宝石';
+      if (index === 2 && state.frozen) tile.textContent = '碎冰';
+      if (variant === 'momentum' && index === 4 && !state.score) tile.textContent = '金鱼';
+      if (index === state.tileId) {
+        const player = document.createElement('span');
+        player.dataset.rjPlayer = '';
+        tile.replaceChildren(player);
+      }
+      lake.append(tile);
+    }
+    document.querySelector('[data-rj-hud]').textContent = `回合 ${state.turn} · ${state.phase}`;
+  }
+  function act(action) {
+    if (action === 'start' || action === 'restart') state = initial();
+    else if (state.phase !== 'playing' || state.sliding) return;
+    else if (action === 'wait') {
+      if (variant !== 'static') state.turn++;
+      state.waited = true;
+      state.frozen = variant === 'changing';
+    } else if (action === 'right' || action === 'down') {
+      const origin = state.tileId;
+      const stride = action === 'right' ? 1 : 5;
+      state.turn++;
+      state.slides++;
+      while (state.tileId + stride < 15 && state.tileId + stride !== 10 &&
+             (stride === 5 || state.tileId % 5 !== 4)) {
+        state.tileId += stride;
+        if (state.tileId === 2 && state.frozen) break;
+        if (variant === 'momentum' && state.tileId === 2 && state.turn === 1) break;
+        if (variant === 'momentum' && state.tileId === 4 && state.tileId - origin >= bonusRun) state.score = 300;
+        if (state.tileId === 2 && state.waited && variant === 'inflight') {
+          state.sliding = true;
+          setTimeout(() => { state.tileId = 4; state.sliding = false; draw(); }, 850);
+          break;
+        }
+      }
+      state.frozen = false;
+      if (state.tileId === 14) state.phase = 'won';
+    }
+    draw();
+  }
+  document.querySelector('main').onclick = event => act(event.target.id);
+  addEventListener('keydown', event => {
+    const action = {ArrowRight: 'right', ArrowDown: 'down', KeyW: 'wait'}[event.code];
+    if (action) { event.preventDefault(); act(action); }
+  });
+  window.__ruojingInspect = () => ({...state,
+    tileId: variant === 'spoof' && state.waited && state.tileId === 4 ? 2 : state.tileId});
+  draw();
+</script>
+</html>

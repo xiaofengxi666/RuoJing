@@ -15,27 +15,60 @@ const directions = {left: -1, right: 1, up: -width, down: width};
 const parked = state => state.crates.filter(index => docks.has(index)).length;
 const effort = s => (s.steps - s.pushes) * tuning.move_cost + s.pushes * tuning.push_cost;
 
-function deadlockedCrate(index) {
-  if (docks.has(index)) return false;
-  const wall = offset => tiles[index + offset] === '#';
-  return (wall(-1) || wall(1)) && (wall(-width) || wall(width));
+const offsets = Object.values(directions);
+const floor = index => index >= 0 && index < tiles.length && tiles[index] !== '#';
+const solvable = new Map();
+const stateKey = (position, crates) => `${position}:${[...crates].sort((left, right) => left - right)}`;
+
+function canFinish(position, crates) {
+  const start = stateKey(position, crates);
+  if (solvable.has(start)) return solvable.get(start);
+  const queue = [{position, crates}];
+  const visited = new Set([start]);
+  for (const current of queue) {
+    if (parked(current) === docks.size) {
+      solvable.set(start, true);
+      return true;
+    }
+    const free = index => floor(index) && !current.crates.includes(index);
+    const reachable = new Set([current.position]);
+    for (const square of reachable) {
+      for (const offset of offsets) {
+        if (free(square + offset)) reachable.add(square + offset);
+      }
+    }
+    for (const box of current.crates) {
+      for (const offset of offsets) {
+        if (!reachable.has(box - offset) || !free(box + offset)) continue;
+        const moved = current.crates.map(index => index === box ? box + offset : index);
+        const key = stateKey(box, moved);
+        if (visited.has(key) || solvable.get(key) === false) continue;
+        if (visited.size >= 4096) return true;
+        visited.add(key);
+        queue.push({position: box, crates: moved});
+      }
+    }
+  }
+  for (const key of visited) solvable.set(key, false);
+  return false;
 }
 
 mount({
   production,
   create: () => ({position: tiles.indexOf('@'), crates: initialCrates, steps: 0, pushes: 0}),
   keys: {ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', KeyR: 'reset-yard'},
+  hit: (next, before) => next.pushes > before.pushes,
   step(s, id) {
     if (id === 'reset-yard') return {position: tiles.indexOf('@'), crates: initialCrates, steps: 0, pushes: 0};
     const offset = directions[id];
-    if (!offset || tiles[s.position + offset] === '#') return s;
+    if (!offset || !floor(s.position + offset)) return s;
     const position = s.position + offset;
     const pushing = s.crates.includes(position);
     const destination = position + offset;
-    if (pushing && (tiles[destination] === '#' || s.crates.includes(destination))) return s;
+    if (pushing && (!floor(destination) || s.crates.includes(destination))) return s;
     const crates = pushing ? s.crates.map(index => index === position ? destination : index) : s.crates;
     const next = {position, crates, steps: s.steps + 1, pushes: s.pushes + Number(pushing)};
-    const stuck = tuning.strict_corners && crates.some(deadlockedCrate);
+    const stuck = tuning.strict_corners && pushing && !canFinish(position, crates);
     const phase = parked(next) === docks.size ? 'won' : stuck || effort(next) >= tuning.effort_limit ? 'lost' : 'playing';
     return {...next, phase};
   },
@@ -61,7 +94,7 @@ mount({
     action('reset-yard', '重置'),
   ],
   status: (s, mode) => ({menu: '把两箱盐推到白环货位。', playing: '盐仓', won: '两箱盐均已入位。',
-    lost: effort(s) >= tuning.effort_limit ? '体力已用尽。' : '木箱卡在墙角。'})[mode],
+    lost: effort(s) >= tuning.effort_limit ? '体力已用尽。' : '盐箱卡死，无法全部推到货位。'})[mode],
   inspect: s => ({steps: s.steps, pushes: s.pushes, parked: parked(s), position: s.position,
     energy: Math.max(0, tuning.effort_limit - effort(s))}),
 });

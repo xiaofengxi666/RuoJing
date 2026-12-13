@@ -18,6 +18,18 @@ export interface paths {
             };
         };
     };
+    "/api/assets": {
+        get: {
+            parameters: { query?: {
+                kind?: ("image" | "model" | "video" | "audio" | "file") | null;
+                project_id?: string | null;
+            }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": unknown; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
     "/api/capabilities/creation": {
         post: {
             requestBody: { content: { "application/json": components["schemas"]["CreationCapabilityInput"]; }; };
@@ -550,6 +562,46 @@ export interface paths {
         post: {
             responses: {
                 200: { headers: { [name: string]: unknown; }; content: { "application/json": unknown; }; };
+            };
+        };
+    };
+    "/api/extensions/catalog": {
+        get: {
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": unknown; }; };
+            };
+        };
+    };
+    "/api/extensions/catalog/{slug}/install": {
+        post: {
+            parameters: { query?: {
+                expected_version?: number | null;
+                skill?: string | null;
+            }; path: {
+                slug: string;
+            }; };
+            responses: {
+                201: { headers: { [name: string]: unknown; }; content: { "application/json": unknown; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
+    "/api/extensions/catalog/{slug}/mcp/{key}": {
+        post: {
+            parameters: { path: {
+                key: string;
+                slug: string;
+            }; };
+            responses: {
+                201: { headers: { [name: string]: unknown; }; content: { "application/json": unknown; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
+    "/api/extensions/computer-use": {
+        get: {
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["ComputerUseCatalog"]; }; };
             };
         };
     };
@@ -1389,7 +1441,9 @@ export interface paths {
     };
     "/api/projects/{pid}/canvas/compile": {
         post: {
-            parameters: { path: {
+            parameters: { query?: {
+                team_id?: string | null;
+            }; path: {
                 pid: string;
             }; };
             requestBody?: { content: { "application/json": components["schemas"]["CompileIn"] | null; }; };
@@ -1603,6 +1657,29 @@ export interface paths {
             };
         };
     };
+    "/api/projects/{pid}/canvas/playtests/{node_id}": {
+        get: {
+            parameters: { path: {
+                node_id: string;
+                pid: string;
+            }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": unknown; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+        post: {
+            parameters: { path: {
+                node_id: string;
+                pid: string;
+            }; };
+            requestBody: { content: { "application/json": components["schemas"]["CanvasPlaytestIn"]; }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": unknown; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
     "/api/projects/{pid}/canvas/production": {
         post: {
             parameters: { path: {
@@ -1621,6 +1698,18 @@ export interface paths {
                 pid: string;
             }; };
             requestBody?: { content: { "application/json": components["schemas"]["CanvasRunIn"] | null; }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": unknown; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
+    "/api/projects/{pid}/canvas/runtime/export": {
+        post: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            requestBody: { content: { "application/json": components["schemas"]["RuntimeExportIn"]; }; };
             responses: {
                 200: { headers: { [name: string]: unknown; }; content: { "application/json": unknown; }; };
                 422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
@@ -2028,6 +2117,17 @@ export interface paths {
             };
         };
     };
+    "/api/projects/{pid}/game-health": {
+        get: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["GameHealthReport"]; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
     "/api/projects/{pid}/game-tuning": {
         get: {
             parameters: { path: {
@@ -2055,6 +2155,60 @@ export interface paths {
                 pid: string;
             }; };
             requestBody: { content: { "application/json": components["schemas"]["TuningRevision"]; }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": unknown; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
+    "/api/projects/{pid}/godot-feedback": {
+        get: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": unknown; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+        post: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            requestBody: { content: { "application/json": components["schemas"]["ApplyShield"]; }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": unknown; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
+    "/api/projects/{pid}/godot-slots": {
+        get: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": unknown; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+        post: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            requestBody: { content: { "application/json": components["schemas"]["TrySlot"]; }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": unknown; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
+    "/api/projects/{pid}/godot-slots/repair": {
+        post: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            requestBody: { content: { "application/json": components["schemas"]["RepairSlot"]; }; };
             responses: {
                 200: { headers: { [name: string]: unknown; }; content: { "application/json": unknown; }; };
                 422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
@@ -2730,6 +2884,29 @@ export interface paths {
             };
         };
     };
+    "/api/projects/{pid}/wechat-preview": {
+        get: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["WechatPreview"] | null; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
+    "/api/projects/{pid}/wechat-preview/review": {
+        post: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            requestBody: { content: { "application/json": components["schemas"]["DeviceReview"]; }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["WechatPreview"]; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
     "/api/projects/{pid}/workspace": {
         get: {
             parameters: { path: {
@@ -3059,6 +3236,19 @@ export interface paths {
             };
         };
     };
+    "/api/runs/{rid}/permissions/{identity}": {
+        post: {
+            parameters: { path: {
+                identity: string;
+                rid: string;
+            }; };
+            requestBody: { content: { "application/json": components["schemas"]["LivePermissionDecision"]; }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": unknown; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
     "/api/runs/{rid}/plan": {
         post: {
             parameters: { path: {
@@ -3369,6 +3559,7 @@ export interface paths {
         get: {
             parameters: { query?: {
                 project_id?: string | null;
+                team_id?: string | null;
             }; };
             responses: {
                 200: { headers: { [name: string]: unknown; }; content: { "application/json": unknown; }; };
@@ -3439,6 +3630,17 @@ export interface paths {
         get: {
             parameters: { path: {
                 item_id: string;
+            }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": unknown; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
+    "/api/skills/presets": {
+        get: {
+            parameters: { query: {
+                engine: string;
             }; };
             responses: {
                 200: { headers: { [name: string]: unknown; }; content: { "application/json": unknown; }; };
@@ -3982,7 +4184,7 @@ export interface components {
         /** ApplyIn */
         ApplyIn: {
             /** Changes */
-            changes: (components["schemas"]["ruojing__canvas_api__ChangeIn"] | components["schemas"]["DslChangeIn"])[];
+            changes: (components["schemas"]["ruojing__canvas_api__ChangeIn"] | components["schemas"]["DslChangeIn"] | components["schemas"]["TuningChange"])[];
             /** Expected Revision */
             expected_revision?: string | null;
             /**
@@ -3990,6 +4192,13 @@ export interface components {
              * @default 画布数值同步
              */
             label?: string;
+        };
+        /** ApplyShield */
+        ApplyShield: {
+            /** Asset Id */
+            asset_id: string;
+            /** Expected Revision */
+            expected_revision: string;
         };
         /** ApproveIn */
         ApproveIn: {
@@ -4071,6 +4280,24 @@ export interface components {
             kind: "asset" | "file";
             /** Ref */
             ref: string;
+        };
+        /** AudioCheck */
+        AudioCheck: {
+            /**
+             * Core Step Index
+             * @description 主路线中有玩法断言的核心输入，从 0 开始
+             */
+            core_step_index?: number | null;
+            /**
+             * Mute Selector
+             * @default [data-rj-mute], :root:not(:has([data-rj-mute])) #mute
+             */
+            mute_selector?: string;
+            /**
+             * Rearm Steps
+             * @description 静音动作后，用正常输入回到可再次执行同一动作的局面，如滑回西岸
+             */
+            rearm_steps?: components["schemas"]["PlayStep"][];
         };
         /** AvatarMeta */
         AvatarMeta: {
@@ -4247,7 +4474,7 @@ export interface components {
         /** BindingIn */
         BindingIn: {
             /** Binding */
-            binding: components["schemas"]["Binding"] | components["schemas"]["DslBindingQuery"];
+            binding: components["schemas"]["Binding"] | components["schemas"]["DslBindingQuery"] | components["schemas"]["TuningBindingQuery"];
             /**
              * Kind
              * @enum {string}
@@ -4257,9 +4484,76 @@ export interface components {
         /** BindingResult */
         BindingResult: {
             /** Binding */
-            binding: components["schemas"]["Binding"] | components["schemas"]["DslBinding"];
+            binding: components["schemas"]["Binding"] | components["schemas"]["DslBinding"] | components["schemas"]["TuningBinding"];
             /** Value */
             value: boolean | number;
+        };
+        /** BlockoutScene */
+        BlockoutScene: {
+            /**
+             * Name
+             * @default
+             */
+            name?: string;
+            /** Slots */
+            slots?: components["schemas"]["BlockoutSlot"][];
+            /**
+             * Version
+             * @default 1
+             * @constant
+             */
+            version?: 1;
+        };
+        /**
+         * BlockoutSlot
+         * @description 白膜场景里的一个灰盒：带语义标签的世界包围盒（米，Y 轴向上）。
+         */
+        BlockoutSlot: {
+            /**
+             * Anchor
+             * @default floor
+             * @enum {string}
+             */
+            anchor?: "floor" | "wall" | "ceiling" | "free";
+            /** Bbox */
+            bbox: [
+                [
+                    number,
+                    number,
+                    number
+                ],
+                [
+                    number,
+                    number,
+                    number
+                ]
+            ];
+            /** Check Id */
+            check_id?: string | null;
+            /** Fittedassetid */
+            fittedAssetId?: string | null;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Replacedwith */
+            replacedWith?: string | null;
+            /**
+             * Role
+             * @default scenery
+             * @enum {string}
+             */
+            role?: "scenery" | "player" | "goal" | "hazard" | "interactive";
+            /**
+             * Rotationy
+             * @default 0
+             */
+            rotationY?: number;
+            /**
+             * Tag
+             * @default
+             */
+            tag?: string;
         };
         /** BuildIn */
         BuildIn: {
@@ -4369,6 +4663,19 @@ export interface components {
             /** Source Revision */
             source_revision: string;
         };
+        /** CanvasPlaytestIn */
+        CanvasPlaytestIn: {
+            /**
+             * Action
+             * @default replay
+             * @enum {string}
+             */
+            action?: "replay" | "rules";
+            /** Expected Revision */
+            expected_revision: string;
+            /** Game Revision */
+            game_revision: string;
+        };
         /**
          * CanvasPreset
          * @description 插件提供的画布节点模板；只声明能力与默认数据，不执行插件代码。
@@ -4449,7 +4756,8 @@ export interface components {
         CanvasWriteResult: {
             /** Anchor */
             anchor?: string | null;
-            binding?: components["schemas"]["DslBinding"] | null;
+            /** Binding */
+            binding?: components["schemas"]["DslBinding"] | components["schemas"]["TuningBinding"] | null;
             /** Error */
             error?: string | null;
             /** Id */
@@ -4654,6 +4962,22 @@ export interface components {
             model_policy?: ("fast" | "balanced" | "quality") | null;
             /** Prompt */
             prompt: string;
+        };
+        /** ComputerUseCatalog */
+        ComputerUseCatalog: {
+            /** Blender Enabled */
+            blender_enabled: boolean;
+            /** Servers */
+            servers: components["schemas"]["ComputerUseServer"][];
+        };
+        /** ComputerUseServer */
+        ComputerUseServer: {
+            /** Description */
+            description: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
         };
         /** ConnectionReady */
         ConnectionReady: {
@@ -4887,13 +5211,30 @@ export interface components {
         Criterion: {
             /** Description */
             description: string;
+            /** @description 仅 playtest 可选；固定各设备 play_game 的 expect，criterion_id 取本项 id */
+            expect?: components["schemas"]["PlayAssertion"] | null;
+            /**
+             * Field
+             * @description asset_refs_valid 的资源路径字段，如 slots.*.path，* 展开非空数组或对象；资源相对工程根目录
+             */
+            field?: string | null;
             /** Id */
             id: string;
+            /**
+             * Keys
+             * @description json_keys 必需的顶层键
+             */
+            keys?: string[] | null;
             /**
              * Method
              * @enum {string}
              */
-            method: "engine_validate" | "engine_run" | "simulate" | "playtest" | "visual_review" | "source_review" | "human_review";
+            method: "engine_validate" | "engine_run" | "simulate" | "playtest" | "visual_review" | "source_review" | "human_review" | "json_valid" | "json_keys" | "asset_refs_valid";
+            /**
+             * Path
+             * @description 三种 JSON 文件检查的工程相对路径，用 / 分隔
+             */
+            path?: string | null;
             /**
              * Procedure
              * @description 具体检查步骤和可观察的预期结果
@@ -4952,6 +5293,19 @@ export interface components {
             node_ids: string[];
             /** Prompt */
             prompt: string;
+        };
+        /** DeviceReview */
+        DeviceReview: {
+            /** Device */
+            device: string;
+            /** Passed */
+            passed: boolean;
+            /** Preview Id */
+            preview_id: string;
+            /** Revision */
+            revision: string;
+            /** Steps */
+            steps: string;
         };
         /** DistillInput */
         DistillInput: {
@@ -5523,7 +5877,7 @@ export interface components {
             operator?: "equals" | "not_equals" | "greater_than" | "less_than" | "contains" | "changed" | "unchanged";
             /**
              * Path
-             * @description state 的点分隔字段，如 phase、player.x；text 忽略此字段
+             * @description state 的点分隔字段，或 event 的已确认事件名；text 忽略此字段
              * @default phase
              */
             path?: string;
@@ -5532,7 +5886,7 @@ export interface components {
              * @default state
              * @enum {string}
              */
-            source?: "state" | "text";
+            source?: "state" | "text" | "event";
             /** Value */
             value?: string | number | boolean | null;
         };
@@ -5880,6 +6234,8 @@ export interface components {
                     number
                 ]
             ];
+            /** Check Id */
+            check_id?: string | null;
             /** Id */
             id: string;
             /**
@@ -6022,6 +6378,26 @@ export interface components {
              */
             version?: 1;
         };
+        /** GameHealthReport */
+        GameHealthReport: {
+            /** Checked Revision */
+            checked_revision: string | null;
+            /** Checks */
+            checks: components["schemas"]["HealthCheck"][];
+            /** Current Revision */
+            current_revision: string;
+            /** Goal */
+            goal: string | null;
+            /** Reason */
+            reason: string;
+            /** Run Id */
+            run_id: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "unverified" | "checking" | "passed" | "failed" | "incomplete" | "stale";
+        };
         /** GenerateIn */
         GenerateIn: {
             /** Acknowledge Job Id */
@@ -6053,6 +6429,24 @@ export interface components {
             tts?: boolean | null;
             /** Video */
             video?: boolean | null;
+        };
+        /** HealthCheck */
+        HealthCheck: {
+            /** Detail */
+            detail: string;
+            /** Id */
+            id: string;
+            /** Next Step */
+            next_step: string;
+            /** Source */
+            source: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "passed" | "failed" | "unverified" | "stale" | "not_applicable";
+            /** Title */
+            title: string;
         };
         /** HealthStatus */
         HealthStatus: {
@@ -6162,6 +6556,11 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** LivePermissionDecision */
+        LivePermissionDecision: {
+            /** Option */
+            option: string;
+        };
         /** LocalModelIn */
         LocalModelIn: {
             /** Path */
@@ -6246,6 +6645,9 @@ export interface components {
             expected_revision?: number | null;
             /** Restore Revision */
             restore_revision?: number | null;
+            rule_change?: components["schemas"]["RuleChangeIn"] | null;
+            /** Rule Key */
+            rule_key?: string | null;
             /** State */
             state?: ("active" | "resolved" | "superseded") | null;
             /** Text */
@@ -6490,7 +6892,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "game" | "params" | "entity" | "level" | "rule" | "note" | "text" | "image" | "video" | "model3d" | "effect" | "blockout" | "component" | "page";
+            type: "game" | "params" | "entity" | "level" | "rule" | "note" | "text" | "image" | "video" | "model3d" | "effect" | "blockout" | "component" | "page" | "audio" | "playtest" | "input" | "animation";
             /** X */
             x: number;
             /** Y */
@@ -6688,6 +7090,7 @@ export interface components {
             dimension?: "2d" | "3d";
             /** Effect Id */
             effect_id: string;
+            feedback?: components["schemas"]["ShieldFeedback"] | null;
             /**
              * Format
              * @default pixelfx-spritesheet
@@ -6754,11 +7157,42 @@ export interface components {
         PlanIn: {
             /** Model Policy */
             model_policy?: ("fast" | "balanced" | "quality") | null;
+            previous?: components["schemas"]["BlockoutScene"] | null;
             /** Prompt */
             prompt: string;
         };
+        /** PlayAssertion */
+        PlayAssertion: {
+            /**
+             * Area
+             * @enum {string}
+             */
+            area: "start" | "controls" | "progress" | "ending" | "restart" | "layout" | "feedback";
+            /**
+             * Operator
+             * @default equals
+             * @enum {string}
+             */
+            operator?: "equals" | "not_equals" | "greater_than" | "less_than" | "contains" | "changed" | "unchanged";
+            /**
+             * Path
+             * @description state 的点分隔字段，或 event 的已确认事件名；text 忽略此字段
+             * @default phase
+             */
+            path?: string;
+            /**
+             * Source
+             * @default state
+             * @enum {string}
+             */
+            source?: "state" | "text" | "event";
+            /** Value */
+            value?: string | number | boolean | null;
+        };
         /** PlayScenario */
         PlayScenario: {
+            /** @description 在独立页面复测音乐与事件音的统一静音和恢复 */
+            audio_check?: components["schemas"]["AudioCheck"] | null;
             /**
              * Device
              * @default desktop
@@ -6842,6 +7276,11 @@ export interface components {
             /** End Y */
             end_y?: number | null;
             expect?: components["schemas"]["Expectation"] | null;
+            /**
+             * Framing
+             * @description 仅 capture=true：检查此刻需要入镜的目标 ID。读取 __ruojingFraming(id) 投影点，仅供对照截图，不判遮挡或玩法成败
+             */
+            framing?: string[];
             /**
              * Hold
              * @description key/click/wait 期间同时按住的键，键名同 key；先按下约 0.1 秒再执行本步，结束后松开。用于边移动边闪避、按住格挡时移动、Shift 冲刺
@@ -7103,6 +7542,11 @@ export interface components {
         ProductionIn: {
             /** Known Revision */
             known_revision?: string | null;
+            /**
+             * Parameters Only
+             * @default false
+             */
+            parameters_only?: boolean;
         };
         /** ProjectDetails */
         ProjectDetails: {
@@ -7385,6 +7829,17 @@ export interface components {
             /** Width */
             width?: number | null;
         };
+        /** RecordedDeviceReview */
+        RecordedDeviceReview: {
+            /** Device */
+            device: string;
+            /** Passed */
+            passed: boolean;
+            /** Recorded At */
+            recorded_at: string;
+            /** Steps */
+            steps: string;
+        };
         /** RecordedEvent */
         RecordedEvent: {
             /**
@@ -7513,7 +7968,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "game" | "params" | "entity" | "level" | "rule" | "note" | "text" | "image" | "video" | "model3d" | "effect" | "blockout" | "component" | "page";
+            type: "game" | "params" | "entity" | "level" | "rule" | "note" | "text" | "image" | "video" | "model3d" | "effect" | "blockout" | "component" | "page" | "audio" | "playtest" | "input" | "animation";
         };
         /** RenderRowIn */
         RenderRowIn: {
@@ -7587,6 +8042,13 @@ export interface components {
             tool?: ("blender" | "web" | "tripo" | "meshy" | "ue" | "unity" | "other") | null;
             /** Version Id */
             version_id: string;
+        };
+        /** RepairSlot */
+        RepairSlot: {
+            /** Expected Revision */
+            expected_revision: string;
+            /** Report Id */
+            report_id: string;
         };
         /** ResolveInput */
         ResolveInput: {
@@ -7672,6 +8134,20 @@ export interface components {
             x: number;
             /** Y */
             y: number;
+        };
+        /** RuleChangeIn */
+        RuleChangeIn: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "replace" | "withdraw" | "ignore";
+            /** Proposal Id */
+            proposal_id: string;
+            /** Replacement */
+            replacement?: string | null;
+            /** Source Quote */
+            source_quote?: string | null;
         };
         /** RuleRoute */
         RuleRoute: {
@@ -7829,6 +8305,18 @@ export interface components {
             permissions: ("ask" | "auto" | "full")[];
             /** Run Budget */
             run_budget: boolean;
+        };
+        /** RuntimeExportIn */
+        RuntimeExportIn: {
+            /**
+             * Existing Only
+             * @default false
+             */
+            existing_only?: boolean;
+            /** Expected Revision */
+            expected_revision: string;
+            /** Game Id */
+            game_id: string;
         };
         /** ChangeIn */
         ruojing__canvas_api__ChangeIn: {
@@ -8003,6 +8491,34 @@ export interface components {
             asset_id: string;
             /** Version */
             version: string;
+        };
+        /** ShieldFeedback */
+        ShieldFeedback: {
+            /**
+             * Attachment
+             * @enum {string}
+             */
+            attachment: "Chest" | "ShieldHand";
+            /** Camera Shake */
+            camera_shake: number;
+            /**
+             * Event
+             * @enum {string}
+             */
+            event: "shield_hit" | "wave_blocked";
+            /**
+             * Sound
+             * @enum {string}
+             */
+            sound: "crystal" | "metal" | "silent";
+            /**
+             * Version
+             * @default 1
+             * @constant
+             */
+            version?: 1;
+            /** Volume Db */
+            volume_db: number;
         };
         /**
          * SkillCapability
@@ -8284,6 +8800,12 @@ export interface components {
         SteeringIn: {
             /** Attachment Refs */
             attachment_refs?: components["schemas"]["AttachmentIn"][];
+            /**
+             * Memory Scope
+             * @default auto
+             * @enum {string}
+             */
+            memory_scope?: "auto" | "run" | "project";
             /** Request Id */
             request_id: string;
             /** Target Task Id */
@@ -8297,6 +8819,8 @@ export interface components {
         };
         /** SteeringUpdateIn */
         SteeringUpdateIn: {
+            /** Memory Scope */
+            memory_scope?: ("auto" | "run" | "project") | null;
             /** Text */
             text: string;
         };
@@ -8329,6 +8853,8 @@ export interface components {
             creation_stage?: ("prototype" | "refine" | "deliver") | null;
             /** Expected Canvas Revision */
             expected_canvas_revision?: string | null;
+            /** Expected Game Revision */
+            expected_game_revision?: string | null;
             /** Expert Roles */
             expert_roles?: string[] | null;
             /** Feedback Id */
@@ -8448,6 +8974,8 @@ export interface components {
             name: string;
             /** Skill Ids */
             skill_ids?: string[];
+            /** Skill Presets */
+            skill_presets?: string[];
         };
         /** TeamMember */
         TeamMember: {
@@ -8570,6 +9098,68 @@ export interface components {
             evidence_id: string;
             /** Expected Revision */
             expected_revision: string;
+        };
+        /** TrySlot */
+        TrySlot: {
+            /** Asset Id */
+            asset_id?: string | null;
+            /**
+             * Capture
+             * @default false
+             */
+            capture?: boolean;
+            /** Expected Revision */
+            expected_revision: string;
+            /**
+             * Record
+             * @default false
+             */
+            record?: boolean;
+            /** Slot */
+            slot?: string | null;
+        };
+        /** TuningBinding */
+        TuningBinding: {
+            /** Expected */
+            expected: number;
+            /**
+             * File
+             * @constant
+             */
+            file: "tuning.json";
+            /** Parameter */
+            parameter: string;
+        };
+        /** TuningBindingQuery */
+        TuningBindingQuery: {
+            /**
+             * File
+             * @constant
+             */
+            file: "tuning.json";
+            /** Parameter */
+            parameter: string;
+        };
+        /** TuningChange */
+        TuningChange: {
+            /** Expected */
+            expected: number;
+            /**
+             * File
+             * @constant
+             */
+            file: "tuning.json";
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "number";
+            /** Parameter */
+            parameter: string;
+            /** Value */
+            value: number;
         };
         /** TuningRevision */
         TuningRevision: {
@@ -8842,6 +9432,11 @@ export interface components {
             label?: string;
             /** Max Output Tokens */
             max_output_tokens: number;
+            /**
+             * Media Enabled
+             * @default false
+             */
+            media_enabled?: boolean;
             /** Model */
             model: string;
             /** Offers */
@@ -8874,6 +9469,16 @@ export interface components {
             areas?: ("start" | "controls" | "progress" | "ending" | "restart" | "layout" | "feedback")[];
             /** Devices */
             devices?: ("desktop" | "mobile")[];
+        };
+        /** WechatPreview */
+        WechatPreview: {
+            /** Preview Id */
+            preview_id: string;
+            /** Qr Url */
+            qr_url: string;
+            review: components["schemas"]["RecordedDeviceReview"] | null;
+            /** Revision */
+            revision: string;
         };
         /** WorkspaceSkillInput */
         WorkspaceSkillInput: {

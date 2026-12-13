@@ -4,6 +4,7 @@ import json
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .events import now
+from .memory_rules import project_turn
 from .paths import filesystem_path
 from .retrieval import rank
 from .run_index import active_corrections
@@ -56,7 +57,7 @@ def excerpt(text: str, budget: int) -> str:
 def turn_text(run: dict, *, budget=None) -> str:
     parts = [f"### 运行 {run['id']} · {STATUS_LABELS.get(run['status'], run['status'])}",
              "用户需求：\n" + run.get("prompt", "")]
-    corrections = active_corrections(run)
+    corrections = active_corrections(run, project_only=True)
     if corrections:
         parts.append("用户补充与修正：\n" + "\n".join(corrections))
     if run.get("attachments"):
@@ -163,7 +164,7 @@ class ProjectConversations:
                 source = self._chat(state, source_id)
                 snapshot = self.snapshot(pid, source_id, budget=6000)
                 if snapshot["text"]:
-                    handoff = Handoff(source_id=source.id, source_title=source.title,
+                    handoff = Handoff(source_id=source.id, source_title=snapshot["title"],
                                       captured_at=snapshot["captured_at"],
                                       source_run_ids=snapshot["source_run_ids"], text=snapshot["text"])
             chat = ChatRecord(id=new_id("chat"), title="新聊天", created_at=now(), handoff=handoff)
@@ -214,6 +215,12 @@ class ProjectConversations:
                 if scores[index] > 0 and len(chosen) < 4:
                     chosen[older[index]["id"]] = older[index]
             selected = [*sorted(chosen.values(), key=self._order), *recent]
+            changes = {}
+            title = chat.title
+            if selected:
+                for item in self.storage.memory.list(pid):
+                    for change in item.get("rule_proposals", []):
+                        changes.setdefault(change["run_id"], []).append((item["id"], change))
             parts, source_ids = [], []
             truncated = False
             remaining = budget
@@ -231,6 +238,10 @@ class ProjectConversations:
                 run = self.storage._load_run_file(path, include_events=False)
                 if run.get("project_id") != pid or run.get("id") != row["id"]:
                     raise ValueError("聊天中的运行记录关联不匹配，请检查项目数据")
+                original = run.get("prompt")
+                run = project_turn(run, changes.get(run["id"]))
+                if row is rows[0] and original != run.get("prompt"):
+                    title = "项目聊天"
                 full = turn_text(run)
                 allowance = (old_budget // len(chosen) if row["id"] in chosen
                              else new_budget // max(1, len(recent))) - 2
@@ -238,7 +249,7 @@ class ProjectConversations:
                 parts.append(text)
                 source_ids.append(run["id"])
                 truncated |= len(text) < len(full)
-            return dict(version=1, conversation_id=cid, title=chat.title, captured_at=now(),
+            return dict(version=1, conversation_id=cid, title=title, captured_at=now(),
                         inherited_from=chat.handoff.source_title if chat.handoff else None,
                         source_run_ids=source_ids, total_turns=len(rows), omitted_turns=len(rows) - len(selected),
                         truncated=truncated, text="\n\n".join(parts))
@@ -260,13 +271,12 @@ class ProjectConversations:
             cid = anchor.get("conversation_id") or state.default_id
             if cid not in {item.id for item in state.items}:
                 return None
-            chat = self._chat(state, cid)
             note = (f"试做起点：「{project_name}」的版本「{version['label']}」（文件修订 {version['revision'][:12]}）。"
                     "以下只包含该版本及之前的聊天；父项目之后的修改不在本项目中，修改前核对文件。\n\n")
             snapshot = self.snapshot(pid, cid, until=self._order(anchor), budget=max(0, budget - len(note)))
             if not snapshot["text"]:
                 return None
-            return Handoff(source_id=cid, source_title=f"{project_name} · {chat.title}"[:200],
+            return Handoff(source_id=cid, source_title=f"{project_name} · {snapshot['title']}"[:200],
                            captured_at=snapshot["captured_at"], source_run_ids=snapshot["source_run_ids"],
                            text=note + snapshot["text"], source_project_id=pid, source_version_id=version["id"])
 

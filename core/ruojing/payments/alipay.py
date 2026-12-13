@@ -284,7 +284,7 @@ class Alipay:
             self.verify(raw.encode("utf-8"), values.get("sign", ""))
             result = values[key]
             if result.get("code") != "10000":
-                if result.get("sub_code") == "ACQ.TRADE_NOT_EXIST":
+                if method in ("alipay.trade.query", "alipay.trade.close") and result.get("sub_code") == "ACQ.TRADE_NOT_EXIST":
                     return {"trade_status": "NOT_CREATED"}
                 raise PaymentError("支付宝暂未确认本次操作，请稍后查询；当前不会重复扣款、退款或发放权限",
                                    code=str(result.get("sub_code") or ""))

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>潮灯渡 · 守桥</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100svh;background:radial-gradient(ellipse at 50% 0,#234457,#091923 75%);color:#f9f4df;font:15px/1.45 'Microsoft YaHei',sans-serif;display:grid;place-items:center}
+main{width:min(100%,520px);padding:18px 16px 24px}
+header,.stats,.lanes,.actions,.forecast{display:flex;justify-content:space-between;align-items:center;gap:9px}
+header{margin-bottom:14px}h1{margin:0;letter-spacing:4px;font:700 30px/1.2 'STKaiti','KaiTi',serif}small{display:block;color:#a9c9cb;font-size:13px}
+button{font:inherit;font-weight:700;cursor:pointer;color:#122d39;border:0;border-radius:14px;background:#ffcf76;min-height:56px;touch-action:manipulation;box-shadow:inset 0 -4px #26190728}
+button:hover{filter:brightness(1.07)}button:active{transform:translateY(2px)}button:focus-visible{outline:3px solid white;outline-offset:4px}
+#restart{background:none;color:#c4dcd9;border:1px solid #54707b;min-height:36px;padding:4px 14px;font-size:14px;box-shadow:none}
+.stats{background:#0d2431;border-radius:15px;padding:12px 18px 8px;text-align:center;border:1px solid #527483}
+.stats b{font-size:21px;line-height:1.5;font-variant-numeric:tabular-nums}.gold,#score{color:#ffd77d}
+svg{width:100%;display:block;margin-top:12px;border-radius:17px 17px 0 0}
+.lanes{font-size:14px;padding:10px 16px;border-radius:0 0 16px 16px;background:#123342;color:#8af0dc}
+.forecast{margin:13px 0}.wave{flex:1;padding:8px 0;border-radius:11px;text-align:center;background:#ffffff09;border:1px solid #ffffff20}
+.wave.active{border-color:#f4c678;background:#f5bb6316}.wave.active small{color:#ffda90}.wave b{font-size:16px;letter-spacing:1px}
+.actions button{flex:1;font-size:16px;padding:9px}button small{color:inherit;font-size:12px;font-weight:400}#build{background:#83e4cf}#start{width:100%;font-size:17px}
+[hidden]{display:none!important}#message{min-height:52px;font-size:15px;margin:12px 0 6px}footer{text-align:center;color:#a2c3c9;font-size:12px;margin-top:14px}
+@media(max-height:690px){main{padding-top:8px}svg{max-height:150px;background:#214b59}header,.forecast{margin-bottom:7px}#message{margin-top:5px}footer{margin-top:6px}}
+</style>
+<main>
+  <header><h1>潮灯渡</h1><small>三潮守桥</small><button id="restart">重新布防</button></header>
+  <div class="stats"><div><small>已守</small><b id="turn"></b></div><div><small>灯芯</small><b id="energy"></b></div><div><small>桥身</small><b id="lives"></b></div><div><small>已引流</small><b id="score"></b></div></div>
+  <svg viewBox="0 0 480 224" role="img" aria-label="双河道与石桥，左侧为主河，右侧为支流">
+    <defs>
+      <linearGradient id="dusk" x2="0" y2="1"><stop stop-color="#295771"/><stop offset="1" stop-color="#e5a377"/></linearGradient>
+      <linearGradient id="water" x2="0" y2="1"><stop stop-color="#307384"/><stop offset="1" stop-color="#123745"/></linearGradient>
+      <g id="tower"><path d="M-16 0L-10-33H10L16 0Z" fill="#95543b"/><path d="M-10-15H10M-13-6H13" stroke="#d09a63" stroke-width="3"/><rect x="-10" y="-47" width="20" height="19" fill="#ffe692"/><path d="M-22-44Q-9-49 0-61Q9-49 22-44L15-40H-15Z" fill="#193443" stroke="#e1ae70" stroke-width="2"/><circle cy="-39" r="19" fill="#ffdf7c" opacity=".16"/></g>
+    </defs>
+    <path fill="url(#dusk)" d="M0 0H480V99H0Z"/><circle cx="331" cy="50" r="30" fill="#ffe5a4"/>
+    <path fill="#365666" d="M0 34L35 51L87 30L149 71L230 39L281 75L312 64L371 80L422 33L480 45V105H0Z"/>
+    <path fill="#1b4050" d="M0 42L92 72L143 58L220 94L316 82L371 69L415 75L480 53V112H0Z"/>
+    <path fill="url(#water)" d="M0 88H480V224H0Z"/><path d="M0 95H480M70 106H141M294 109H360M342 98H440M18 213H115M260 205H463" stroke="#83bac0" stroke-width="2" opacity=".5"/>
+    <path d="M0 164H480V199H435Q364 142 293 199H189Q119 142 49 199H0Z" fill="#142e3c" stroke="#9b7961" stroke-width="4"/>
+    <path d="M0 161H480M0 149H480" stroke="#db9663" stroke-width="4"/><path d="M0 156H480" stroke-dasharray="4 15" stroke="#bc6d49" stroke-width="13"/>
+    <g id="mainTower"></g><g id="branchTower"></g><g id="incoming"></g>
+  </svg>
+  <div class="lanes"><b id="mainFlow" class="gold"></b><b id="sideFlow"></b></div>
+  <div id="forecast" class="forecast"></div>
+  <small>潮量预告 · 左为主河，右为支流。两岸不能互相分流。</small>
+  <p id="message" aria-live="polite"></p>
+  <button id="start">开始守桥</button>
+  <div class="actions" id="actions" hidden><button id="build">建支塔<small></small></button><button id="upgrade">升主塔<small></small></button></div>
+  <footer>每潮投入一枚灯芯，效果永久。每漏一股潮水，桥身 −1。</footer>
+</main>
+<script>
+function startTide(tuning) {
+const byId = id => document.getElementById(id);
+const {main_base:mainBase,upgrade_gain:upgradeGain,branch_gain:branchGain,integrity} = tuning;
+const waves = [[2,1],[5,0],[6,0]];
+let state;
+function reset(phase) {
+  state = {phase,turn:0,score:0,energy:3,lives:integrity,main:mainBase,branch:0,upgrades:0,builds:0,breaches:0};
+  render('守住三潮，尽量多引流。先看下一潮从哪条河来，再决定把灯芯用在哪一岸。');
+}
+function invest(action) {
+  if (state.phase !== 'playing') return;
+  if (action === 'build') { state.branch += branchGain; state.builds++; }
+  else { state.main += upgradeGain; state.upgrades++; }
+  const [main,branch] = waves[state.turn];
+  const saved = Math.min(main,state.main) + Math.min(branch,state.branch);
+  const loss = main + branch - saved;
+  state.score += saved; state.lives -= loss; state.breaches += loss; state.energy--; state.turn++;
+  if (state.lives <= 0) state.phase = 'lost';
+  else if (state.turn === waves.length) state.phase = 'won';
+  const summary = `本潮引流 ${saved} 股，${loss ? `漏过 ${loss} 股` : '全数守住'}。`;
+  render(state.phase === 'playing' ? summary + '下一潮的来向已标亮。' : summary + (state.phase === 'won' ? `石桥安然，总计引流 ${state.score} 股。` : '桥身受损，再试一次。'));
+}
+function render(message) {
+  for (const key of ['energy','score','lives']) byId(key).textContent = state[key];
+  byId('turn').textContent = `${state.turn} / 3`;
+  byId('mainFlow').textContent = `主河 · 容量 ${state.main}`;
+  byId('sideFlow').textContent = `支流 · 容量 ${state.branch}`;
+  byId('message').textContent = message;
+  byId('mainTower').innerHTML = `<use href="#tower" transform="translate(103 146) scale(${1+state.upgrades*.18})"/>`;
+  byId('branchTower').innerHTML = Array.from({length:state.builds},(_,index)=>`<use href="#tower" x="${326+index*41}" y="146"/>`).join('');
+  byId('forecast').innerHTML = waves.map(([main,side],index)=>`<div class="wave ${index===state.turn?'active':''}"><small>第 ${index+1} 潮</small><b>${main} / ${side}</b></div>`).join('');
+  byId('incoming').innerHTML = (waves[state.turn] || []).map((amount,lane)=>Array.from({length:amount},(_,index)=>`<circle cx="${123+lane*240+(index-(amount-1)/2)*13}" cy="205" r="4.5" fill="${lane?'#8ceacf':'#ffcf76'}"/>`).join('')).join('');
+  byId('actions').hidden = state.phase !== 'playing';
+  byId('start').hidden = state.phase === 'playing';
+  byId('start').textContent = state.phase === 'menu' ? '开始守桥' : '再守一次';
+}
+for (const [action,gain] of [['build',branchGain],['upgrade',upgradeGain]]) {
+  byId(action).querySelector('small').textContent = `${action==='build'?'支流':'主河'}容量 +${gain}`;
+  byId(action).onclick = () => invest(action);
+}
+byId('start').onclick = byId('restart').onclick = () => reset('playing');
+window.__ruojingInspect = () => ({...state});
+reset('menu');
+}
+</script>
+<script src="src/main.js"></script>
+</html>

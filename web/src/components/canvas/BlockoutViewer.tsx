@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import type { BlockoutScene, BlockoutSlot, CatalogAsset, Vec3 } from '../../canvas-blockout-scene'
-import { slotSize, slotCenter, fitTransform } from '../../canvas-blockout-scene'
+import { slotSize, slotCenter, fitTransform, roleColors } from '../../canvas-blockout-scene'
 
 type Props = {
   scene: BlockoutScene
@@ -17,7 +17,7 @@ type Props = {
   onSelect?: (slotId: string | null) => void
 }
 
-const GREY = 0x8a93a6, PICKED = 0xffd27a
+const PICKED = 0xffd27a
 
 function disposeObject(root: THREE.Object3D) {
   root.traverse(object => {
@@ -38,13 +38,14 @@ function boxEdges(lo: THREE.Vector3, hi: THREE.Vector3, color: number, opacity: 
 
 function greyBox(slot: BlockoutSlot) {
   const size = slotSize(slot)
+  const color = roleColors[slot.role ?? 'scenery']
   const box = new THREE.Mesh(new THREE.BoxGeometry(Math.max(size[0], 0.02), Math.max(size[1], 0.02), Math.max(size[2], 0.02)),
-    new THREE.MeshStandardMaterial({ color: GREY, roughness: 0.9, transparent: true, opacity: 0.45, depthWrite: false }))
+    new THREE.MeshStandardMaterial({ color, roughness: 0.9, transparent: true, opacity: 0.45, depthWrite: false }))
   box.position.set(...slotCenter(slot))
-  box.userData.grey = true
+  box.userData.baseColor = color
   const [lo, hi] = slot.bbox
-  const edges = boxEdges(new THREE.Vector3(...lo), new THREE.Vector3(...hi), GREY, 0.9)
-  edges.position.set(0, 0, 0); edges.userData.grey = true
+  const edges = boxEdges(new THREE.Vector3(...lo), new THREE.Vector3(...hi), color, 0.9)
+  edges.position.set(0, 0, 0); edges.userData.baseColor = color
   box.add(edges)
   return box
 }
@@ -127,9 +128,9 @@ export default function BlockoutViewer({ scene, catalog, libraryBase, fittedUrls
     const highlight = () => {
       const { scene: current, selected: id } = latest.current
       for (const [slotId, { group }] of holders) group.traverse(o => {
-        if (!o.userData.grey) return
+        if (o.userData.baseColor === undefined) return
         const material = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | THREE.LineBasicMaterial
-        material.color.setHex(slotId === id ? PICKED : GREY)
+        material.color.setHex(slotId === id ? PICKED : o.userData.baseColor)
       })
       if (picked) { three.remove(picked); disposeObject(picked); picked = null }
       const slot = current.slots.find(s => s.id === id)
@@ -141,7 +142,7 @@ export default function BlockoutViewer({ scene, catalog, libraryBase, fittedUrls
       const seen = new Set<string>()
       for (const slot of current.slots) {
         seen.add(slot.id)
-        const signature = JSON.stringify([slot.bbox, slot.anchor, slot.rotationY, slot.replacedWith ?? '', slot.fittedAssetId ?? '', fitted[slot.id] ? 1 : 0])
+        const signature = JSON.stringify([slot.bbox, slot.role, slot.anchor, slot.rotationY, slot.replacedWith ?? '', slot.fittedAssetId ?? '', fitted[slot.id] ? 1 : 0])
         const existing = holders.get(slot.id)
         if (existing?.signature === signature) continue
         if (existing) { world.remove(existing.group); disposeObject(existing.group) }

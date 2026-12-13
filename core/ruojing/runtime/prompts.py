@@ -5,7 +5,8 @@ import json
 from ..acceptance import contract_hash, contract_prompt
 from ..capabilities import CAPABILITY_SPEC_MAP, CAPABILITY_SPECS, parse_mcp_capability
 from ..capability_status import capability_is_available
-from ..code_view import load_project_map_notes, merge_project_map, render_project_map, scan_project_map
+from ..code_view import (load_project_map_notes, merge_project_map, render_project_map,
+                         render_symbol_navigation, scan_project_map)
 from ..conversations import conversation_prompt
 from ..iteration import iteration_prompt
 from ..library import context_prompt, planning_skill_prompt
@@ -13,14 +14,16 @@ from ..llm import SYSTEM_CACHE_SPLIT
 from ..project_memory import memory_prompt
 from ..project_rules import task_context
 from ..quality import quality_prompt
+from ..skill_context import mcp_load_hint
 from ..tools.builtin import format_notes
 from .agent_delivery import game_contract
 from .failures import brief as failure_brief
 from .handoff import task_handoff
 from .handoff_review import handoff_advice
 from .inbox import note_targets_task, steering_text
-from .harness import ENGINE_ROLES
+from .harness import ENGINE_ROLES, role_guide
 from .production_routes import route_allows_tool, route_prompt
+from .computer_use import BLENDER_INSTRUCTIONS, COMPUTER_INSTRUCTIONS, computer_use_instructions
 from .creation_policy import assignable_experts, generation_allows_tool, generation_prompt, selected_roles
 from .roles import shared_prompt
 from .routing import AUTO_PLANNING
@@ -34,20 +37,55 @@ CODE_MAP_ROLES = frozenset({"web_engineer", "godot_engineer", "engine_engineer",
                             "vfx_engineer", "motion_designer", "agent"})
 
 
+def _baseline_line(item):
+    scenario = item["scenario"]
+    title = f'- {scenario["name"]}（{scenario["device"]}）'
+    steps = scenario.get("steps", [])
+    if item.get("source") != "template":
+        return title
+    areas = [(step.get("expect") or {}).get("area") for step in steps]
+    heading = "关键操作与部分状态断言"
+    if "controls" not in areas:
+        if "ending" not in areas:
+            return title
+        last = {area: index for index, area in enumerate(areas) if area in {"progress", "ending", "restart"}}
+        steps = [steps[index] for index in sorted(last.values())]
+        heading = "末段操作与状态断言"
+    route = []
+    for step in steps:
+        action = step["action"]
+        target = step.get("key") if action == "key" else step.get("selector")
+        token = "+".join([*step.get("hold", []), target or action])
+        if step.get("duration_ms"):
+            token += f'/{step["duration_ms"]}ms'
+        expected = step.get("expect") or {}
+        if expected.get("source") == "state" and expected.get("operator") == "equals":
+            value = json.dumps(expected.get("value"), ensure_ascii=False)
+            token += f'[{expected["path"]}={value}]'
+        if len("→".join([*route, token])) > 240:
+            route.append("…")
+            break
+        route.append(token)
+    return f"{title} {heading}：" + "→".join(route)
+
+
 def system_prompt(team, role, project: dict, run: dict | None = None, *, task: dict | None = None,
-                  planning_focus: str = "") -> str:
+                  planning_focus: str = "", ctx=None) -> str:
     # 稳定前缀：通用规范、角色定义与引擎指南放最前，便于跨任务/跨步命中 Prompt Cache。
     harness = team._harness(run)
     if harness is not None and role.id != "agent":
         role = harness.roles[role.id]
     stable = ([role.prompt] if role.id == "agent" else
               [harness.shared_md if harness is not None else shared_prompt(), f"# 你的角色：{role.title}\n{role.prompt}"])
-    if role.id in ENGINE_ROLES or role.id == "agent":
-        stable.append(harness.guide(project["engine"], project["dimension"]) if harness is not None
-                      else team.services.engine_for(project).guide(project["dimension"]))
+    if (run or {}).get("computer_use") == "computer" and role.id == "agent":
+        stable = [COMPUTER_INSTRUCTIONS]
+    elif role.id in ENGINE_ROLES or role.id == "agent":
+        guide = (harness.guide(project["engine"], project["dimension"]) if harness is not None
+                 else team.services.engine_for(project).guide(project["dimension"]))
+        stable.append(role_guide(guide, project["engine"], project["dimension"], role.id))
     dynamic = [f"# 当前项目\n名称：{project['name']}\n引擎：{project['engine']}\n维度：{project['dimension'].upper()}\n"
                f"描述：{project.get('description') or '无'}"]
-    if components := game_components_prompt(project):
+    if not (run or {}).get("computer_use") and (components := game_components_prompt(project)):
         dynamic.append(components)
     query = f"{task['title']}\n{task['instructions']}" if task else (run or {}).get("prompt", "")
     if role.id == "producer":
@@ -84,11 +122,17 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
             dynamic.append("# 专家团混合模式\n领导模型负责规划与独立验收，执行模型负责具体制作和自测。"
                            "任务说明须明确文件范围、接口、产出和验收方法，尽量复用现有成果。"
                            "验收须读取当前源码和实际检查证据，不以执行者的文字总结代替验证。")
-        route_text = route_prompt(run.get("production_route", "auto"))
+        if run.get("computer_use") == "blender":
+            route_text = BLENDER_INSTRUCTIONS
+        elif run.get("computer_use") == "computer":
+            route_text = computer_use_instructions(run)
+        else:
+            route_text = route_prompt(run.get("production_route", "auto"))
         if role.id == "agent":
             route_text = route_text.replace("modeler 建模专家", "你").replace("网页工程师", "你").replace("建模师", "智能体")
         dynamic.append(route_text)
-        dynamic.append(generation_prompt(run.get("generation_options")))
+        if not run.get("computer_use"):
+            dynamic.append(generation_prompt(run.get("generation_options")))
         if role.id == "producer" and selected_roles(run) is not None:
             dynamic.append("# 本次专家选择\n仅使用用户勾选的专家，不追加未选择的制作或验收角色。"
                            "未选 QA 或体验官时，由制作角色自行检查并说明未进行独立验收。")
@@ -100,7 +144,7 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
         dynamic.append(contract_prompt(run.get("acceptance")))
         if baselines := run.get("project_baselines"):
             dynamic.append("# 项目回归基线\n本轮交付前由系统重放，创作者可在版本历史中更换。\n" + "\n".join(
-                f'- {item["scenario"]["name"]}（{item["scenario"]["device"]}）' for item in baselines))
+                _baseline_line(item) for item in baselines))
         if (remix := run.get("remix_route", {})).get("installed"):
             dynamic.append(f"# 已复制的玩法骨架\n「{remix['name']}」已在当前工程。先读取并运行游戏。"
                            "用原本的输入、状态与布局接口原地改造。按题材重做标题、配色和局内主体素材，"
@@ -117,12 +161,24 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
             if full_game and (policy := run.get("game_production")):
                 from ..game_production import production_prompt
                 dynamic.append(production_prompt(policy))
-        if not run.get("character_stage"):
+        if not run.get("character_stage") and not run.get("computer_use"):
             dynamic.append(iteration_prompt(run))
+        deferred_mcp = (run.get("runtime_settings") or {}).get("deferred_mcp_tools") is True
         dynamic.append(context_prompt(task_context(run, (task or {}).get("id")), role.id, query=query,
                                       skill_ids=(task or {}).get("skill_ids") or None,
-                                      generation_options=run.get("generation_options")))
+                                      generation_options=run.get("generation_options"), deferred_mcp_tools=deferred_mcp))
+        if canvas_graph := run.get("context", {}).get("canvas_graph"):
+            from ..tools.canvas import canvas_catalog_prompt
+            scope = task or {}
+            node_ids = scope.get("canvas_node_ids") or ()
+            if role.id == "producer" and not planning_focus and run.get("canvas_plan"):
+                node_ids = (run.get("canvas") or {}).get("node_ids") or ()
+            canvas_query = "\n".join([query, *scope.get("owned_files", []), *scope.get("required_artifacts", [])])
+            dynamic.append(canvas_catalog_prompt(canvas_graph, role=role.id, query=canvas_query,
+                                                 fallback=run.get("prompt", ""), node_ids=node_ids, ctx=ctx))
         dynamic.append(memory_prompt(run.get("context", {}).get("project_memories", [])))
+        if manifest := run.get("context", {}).get("memory_manifest"):
+            dynamic.append(manifest)
         if role.id == "producer" and any(m["kind"] == "decision" for m in run.get("context", {}).get("project_memories", [])):
             dynamic.append("用户要改动历史决定时，核对引用它的任务、文件和验收项。在计划中说明为何涉及这些岗位、"
                            "哪些原试玩场景应在当前版本重跑，并在相应任务填写 decision_ids，使用当前决定编号。"
@@ -158,12 +214,14 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
                             f'先用 mcp_list_tools(server_id="{server_id}") 查看参数，再调用 mcp_call_tool(server_id="{server_id}", name="{tool}")'
                             if tool else f'用 mcp_list_tools(server_id="{server_id}") 与 mcp_call_tool(server_id="{server_id}", ...) 调用'
                         )
+                        if deferred_mcp:
+                            call_hint = mcp_load_hint(server_id, tool)
                         if capability_is_available(cap_state, cid):
                             state = f"已配置且本项目可用，可由授权专家（{owners}）{call_hint}"
                         elif meta and meta.get("enabled") and not meta.get("workspace_enabled"):
-                            state = "已在扩展中心启用，但当前项目工作空间未开启共享 MCP，请说明缺口或采用内置降级方案"
+                            state = "已在「我的扩展」启用，但当前项目工作空间未开启共享 MCP，请说明缺口或采用内置降级方案"
                         else:
-                            state = "未在扩展中心配置或未启用，请说明缺口或采用内置降级方案"
+                            state = "未在「我的扩展 → MCP 服务」配置或未启用，请说明缺口或采用内置降级方案"
                         cap_lines.append(f"- {label}（{cid}）：{state}。")
                 dynamic.append("\n".join(cap_lines))
             member = next((member for member in profile["members"] if member["role"] == role.id), None)
@@ -255,16 +313,15 @@ def task_brief(team, run: dict, task: dict) -> str:
                 saved = load_project_map_notes(team.services.storage, run["project_id"], run["id"]) if run.get("id") else {}
                 if code_map := render_project_map(merge_project_map(skeleton, saved)):
                     text.append(code_map)
+                nav_query = "\n".join(filter(None, [task.get("instructions") or "", evidence if task.get("failure_ids") else ""]))
+                if sym_nav := render_symbol_navigation(root, nav_query, project_map=skeleton):
+                    text.append(sym_nav)
         except (OSError, ValueError):
             pass
     if task.get("required_artifacts"):
         text.append("# 必须存在的产出文件\n" + "\n".join(task["required_artifacts"]))
     if task.get("owned_files"):
         text.append("# 本任务负责修改的文件\n" + "\n".join(task["owned_files"]))
-    if task.get("regression_scenarios"):
-        text.append("# 自动回归\n提交通过前，系统会按原步骤重新运行以下历史试玩；仍计入每任务 12 次试玩预算。"
-                    "可直接重跑同一场景并评审截图，系统复用本任务当前版本结果。\n" +
-                    "\n".join(f"- {s['device']}：{s['name']}" for s in task["regression_scenarios"]))
     if task.get("visual_obligations"):
         text.append("# 视觉问题逐项复验\n历史问题不会因新报告未提及而消失。重跑下列原场景，"
                     "review_playtest 会按相同设备、场景和截图标签逐项确认修复；修改验收清单也不会自动清除问题。\n"

@@ -271,3 +271,41 @@ def test_web_team_run_default_off_writes_directly_without_staging(services):
     assert "staged_publication" not in run
     assert (live / "direct.js").is_file()
     assert not (svc.storage.project_dir(pid) / "runtime" / "run-staging").exists()
+
+
+def test_large_binary_assets_are_hardlinked_cow_and_isolated_on_atomic_replace(web_project, monkeypatch):
+    import os
+
+    store, pid, live = web_project
+    big_asset = b"\x89PNG\r\n\x1a\n" + (b"A" * (stage.HARDLINK_MIN_BYTES + 1024))
+    small_asset = b"\x89PNG\r\n\x1a\n" + b"small"
+    store.write_game_bytes(pid, "assets/hero.png", big_asset)
+    store.write_game_bytes(pid, "assets/icon.png", small_asset)
+
+    candidate = stage.begin(store, pid, "run_cow")
+    assert os.path.samefile(live / "assets/hero.png", candidate / "assets/hero.png")
+    assert not os.path.samefile(live / "assets/icon.png", candidate / "assets/icon.png")
+    assert not os.path.samefile(live / "main.js", candidate / "main.js")
+
+    # Replacing via Storage's atomic write breaks the hardlink without mutating live.
+    new_asset = b"\x89PNG\r\n\x1a\n" + (b"B" * (stage.HARDLINK_MIN_BYTES + 1024))
+    with store.use_game_dir(pid, candidate):
+        store.write_game_bytes(pid, "assets/hero.png", new_asset)
+    assert (live / "assets/hero.png").read_bytes() == big_asset
+    assert (candidate / "assets/hero.png").read_bytes() == new_asset
+    assert not os.path.samefile(live / "assets/hero.png", candidate / "assets/hero.png")
+
+    # Cross-volume or unsupported hardlink falls back cleanly to copy.
+    def fail_link(src, dst):
+        raise OSError("cross-device link")
+
+    monkeypatch.setattr(stage.os, "link", fail_link)
+    fallback_candidate = stage.begin(store, pid, "run_fallback")
+    assert (fallback_candidate / "assets/hero.png").read_bytes() == big_asset
+    assert not os.path.samefile(live / "assets/hero.png", fallback_candidate / "assets/hero.png")
+
+    # Publishing the replaced asset updates live atomically.
+    rev = stage.revision(store, pid, "run_cow")
+    assert stage.publish(store, pid, "run_cow", expected_revision=rev) == ["assets/hero.png"]
+    assert (live / "assets/hero.png").read_bytes() == new_asset
+

@@ -13,7 +13,7 @@ generate_3d_model ─→ review_model ─→ rig_and_animate ─┬─→ review
 
 制作人的可用专家名单里有一节「角色动画管线」，由 `Services.animation_pipeline_status()` 按当前设置生成：
 
-- 绑骨需要在设置里配置 Tripo 或 Meshy；
+- 云端绑骨需要配置 Tripo 或 Meshy。站姿四足模型也可通过本地 Blender 制作原地步行。
 - 精灵图渲染和动画评审还需要 Blender。
 
 不可用时，制作人不安排这些任务，改用静态资产加代码动画，并在方案说明里告知用户，避免执行到一半才失败、白花 credits。策划在 GDD 资产清单里用标准动作名列出每个角色的动作；2D 角色还要写视角、单帧高度和风格。
@@ -25,12 +25,14 @@ generate_3d_model ─→ review_model ─→ rig_and_animate ─┬─→ review
 服务商绑骨并套用标准动作，产出新的模型资产，原模型不变。
 
 - **标准动作名**：`idle walk run jump fall attack shoot hurt death`。各服务商在内部映射到自己的动作库；没有的动作跳过，并列在 `unsupported_motions` 里，不用相近动作冒充。
-- **服务商选择**：优先用生成该模型的服务商；人形其次 Meshy，其他骨架（四足、六足等）只有 Tripo。
+- **服务商选择**：云端优先用生成该模型的服务商。人形可用 Meshy 或 Tripo，其他云端骨架交给 Tripo。
   - 同一服务商生成、且本地 glb 与生成时的 sha256 一致，才凭任务 id 引用；否则上传 glb。任务 id 被拒（如过期）时改走上传重试一次。
 - **Tripo v3**：`rig-check`（免费）→ `rig`（人形 `v1.0-20240301`，其他骨架 `v2.5-20260210`）→ `retarget`（每批最多 5 个预设）。约 25 + 10/动作 credits。
 - **Meshy**：`rigging` → `animations`（`action_ids` 一次最多 10 个，单文件多剪辑）。约 5 + 3/动作 credits，只支持有贴图的人形。动作 id 运行时按名称搜索动作库并缓存；动作库查询失败直接报错，不当成"没有这个动作"。
 - **剪辑命名**：剪辑统一改成标准动作名（`modeling/gltf.py`，纯 Python 改写 glb）。服务商按动作分文件返回时，由 Blender 合成一个 glb，每个动作一条 NLA 轨道（`blender_worker.merge_clips`）。
 - **验收**：没有蒙皮、缺少请求的动作、动作时长为 0，任一情况都不入库。资产 meta 记录父资产、骨架类型、骨骼数、剪辑、跳过的动作、服务商任务 id、实际消耗和 `rig_input`（`task_id` 或 `upload`）。
+
+本地四足步态接受无骨架、无底座、四脚分开站立的 GLB。例：`rig_and_animate(asset_id=…, provider="blender", rig_type="quadruped", motions=["walk"], walk_settings={"forward_axis":"+Z","cycle_seconds":1.2,"stride_degrees":20})`。正面轴使用源 GLB 的坐标。工具为原网格绑定躯干和四组上下腿骨，导出后重新载入并测量四条腿的蒙皮位移。结果资产记录源文件指纹、步态参数和四脚位移，消耗 0 个服务商 credits。
 
 ### `render_sprites`
 

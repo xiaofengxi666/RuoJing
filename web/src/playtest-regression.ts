@@ -19,6 +19,19 @@ export function regressionRepair(info: PlaytestRegression) {
   if (regressionIsStale(info)) return ''
   const failed = info.report?.results.filter(result => result.status === 'failed')
   if (!failed?.length) return ''
-  return ['请复现并修复以下玩法回归失败，保留其他玩法，修复后重跑这些场景。',
-    '工程版本 ' + info.current_revision, ...failed.map(result => result.name + '（' + (result.device === 'mobile' ? '手机' : '桌面') + '） ' + result.detail)].join('\n')
+  const instructions = failed.flatMap(result => {
+    const details = [result.name + '（' + (result.device === 'mobile' ? '手机' : '桌面') + '） ' + result.detail]
+    for (const check of result.evidence?.checks.filter(item => !item.passed) ?? []) {
+      for (const binding of check.input_bindings ?? []) {
+        const position = (location: typeof binding.registration) =>
+          `${location.path}:${location.definition_line ?? location.line}`
+        const callers = binding.callers.slice(0, 2).map(position)
+        details.push(`失败按键 ${binding.event} · ${binding.key} 注册于 ${position(binding.registration)}`
+          + (callers.length ? `，调用方 ${callers.join(' → ')}` : ''))
+      }
+    }
+    return details
+  })
+  return ['请修复以下玩法回归失败，保留其他玩法，并重跑这些场景。',
+    '工程版本 ' + info.current_revision, ...instructions].join('\n')
 }

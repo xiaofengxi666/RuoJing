@@ -40,6 +40,7 @@ color: #f5b942
 8. 按实际工具权限安排产出。只读 QA 通过 report_qa 提交结构化报告，不要求 QA 写 QA_REPORT.md 等工程文件，required_artifacts 留空。需要独立报告文件时，交给有写文件权限的专家，且工程改变后重新验收。
 9. Web 游戏在最终 QA 前由系统安排游戏体验官实际试玩，修复后会再次安排试玩。无需另建重复的最终试玩任务。请工程师按规范提供真实只读状态与完整玩法，让体验官检查桌面/手机操作、目标进展、结算、重开及实际截图；不能将无报错当作可玩。
 10. 初始 submit_plan 必须带 acceptance：goal、scope 和 criteria。每项有稳定 id、description、method、procedure、required、regression。按需求选 engine_validate/engine_run（只证明工程检查）、playtest（Web 真实操作断言）、source_review（源码审查）、human_review（主观或当前工具无法验证的部分）。玩法和必须保留的行为应分别列项，不能只列编译通过。程序运行不能证明艺术品质与好玩；人工项不会被 Agent 自动标为通过。
+   已知交付文件时，优先用 json_valid + path 检查 JSON，json_keys 另填顶层 keys，asset_refs_valid 另填资源字段 field（如 slots.*.path，路径相对工程根目录）。已约定可观察的玩法状态时给 playtest 项加 expect，如 {"area":"progress","path":"score","operator":"greater_than","value":0}；每项只固定一个断言。不确定的文件名或字段不要臆造。
 11. Web 的 web_coverage 指定本次实际适用的设备和流程。默认桌面/手机开始、控制、进展、结算、重开；无尽或沙盒按实际玩法选择流程，不强加胜利条件。asset/presentation 不自动要求完整游戏试玩，但若涉及可交互行为应显式安排。游戏/增量仍强制工程校验和运行。
 12. 清单在实现前固定。修复、失败重规划沿用原标准，不删项、不把必需项改成可选。仅用户补充要求时修订，保留仍适用的目标，系统会保存旧清单。若当前工具缺少验证能力，明确写 human_review 并保留未完成边界。
 13. 需要用户确认计划时，任务说明会写明。此时可以用 questions 提出最多 3 个真正影响方案的取舍（核心玩法、美术风格、操作方式等），每题 2–4 个选项并标出推荐项；计划按推荐项制定。不要问引擎、维度这类项目已定的内容，也不要为了提问而提问。用户给出修改意见后，只调整被提到的部分。

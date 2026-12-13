@@ -2,7 +2,7 @@
   "id": "awesome-gamedev",
   "name": "awesome-gamedev-agent-skills",
   "label": "游戏开发精选",
-  "version": 2,
+  "version": 5,
   "license": "Apache-2.0",
   "homepage": "https://github.com/gamedev-skills/awesome-gamedev-agent-skills",
   "copyright": "Copyright 2026 Abhishek Barali and the awesome-gamedev-agent-skills contributors",
@@ -13,41 +13,43 @@
     "godot": "Godot",
     "unity": "Unity",
     "unreal": "Unreal",
-    "web-engines": "网页 three.js",
+    "web-engines": "网页引擎",
+    "other-engines": "外部引擎迁移",
     "workflows": "制作流程"
   },
   "category_notes": {
     "godot": "输入动作按若境 Godot 规范在入口脚本中用代码注册，不要手写 project.godot 的 [input] 段；渲染器为 GL Compatibility。",
     "unity": "若境 Unity 项目用代码搭建：不要手写 .unity 场景、.meta、.prefab 或 .asset 文件，正文中的编辑器操作改为在 GameMain 或 MonoBehaviour 中用代码创建；输入使用旧输入系统（Input.GetAxis / Input.GetKeyDown）；保留 Assets/Editor/RuoJingBuild.cs。",
     "unreal": "若境 Unreal 项目只写 C++ 与 ini：蓝图、.umap、.uasset 是二进制文件，不能由文本生成；正文中的编辑器操作和资产创建改为 C++ 实现（如在 GameMode::BeginPlay 中生成 Actor），用 engine_validate 编译检查。",
-    "web-engines": "若境网页项目使用原生 ES Module，three.js 已本地化并在 importmap 中配置为 'three' 与 'three/addons/'。本地化的是 r180 版本（正文按 r186 编写，Clock 与 Timer 都可用），扩展有 GLTFLoader、OrbitControls、BufferGeometryUtils、SkeletonUtils、RoomEnvironment 和 postprocessing/、shaders/ 下的后处理链（EffectComposer、UnrealBloomPass、OutputPass、FXAAPass 等）；不要改用 CDN、npm 或构建工具，不要访问外部网络。"
+    "web-engines": "若境标准 2D 网页项目使用 Canvas 2D，3D 项目使用原生 ES Module 和本地 three.js r180。importmap 提供 'three' 与 'three/addons/'，包含 GLTFLoader、OrbitControls、BufferGeometryUtils、SkeletonUtils、RoomEnvironment 和 postprocessing/、shaders/。沿用现有离线入口和工程实际提供的依赖。",
+    "other-engines": "此技能用于把来源工程的玩法移植到条目所列的若境目标引擎。确认来源、目标和一条可重放的玩家操作，用目标工程的实际运行结果交付。来源宿主中的验证单独记录。"
   },
   "skills": [
-    {"path": "skills/disciplines/ai-behavior-trees-utility-ai", "name": "行为树与效用 AI", "description": "搭建可复用的行为树（黑板、条件与动作节点、顺序/选择/并行、装饰器）和效用 AI（响应曲线评分），用于比状态机更复杂的敌人与 NPC 决策。", "roles": ["godot_engineer", "web_engineer", "engine_engineer"]},
-    {"path": "skills/disciplines/audio-design", "name": "游戏音频设计", "description": "总线与混音、分贝增益、闪避压低（ducking）、分层与重排的自适应音乐、音效随机变化和节拍同步，适用于各引擎。", "roles": ["sound_designer", "godot_engineer", "web_engineer", "engine_engineer"]},
-    {"path": "skills/disciplines/camera-systems", "name": "游戏镜头系统", "description": "2D 跟随的死区、前瞻、平滑与关卡边界限制，3D 第三人称环绕与防穿墙、第一人称视角，多目标取景与震屏接口。", "roles": ["motion_designer", "godot_engineer", "web_engineer", "engine_engineer"], "note": "不要引入 Cinemachine、PhantomCamera 等需要额外安装的插件，用引擎自带的相机实现。"},
-    {"path": "skills/disciplines/create-game-assets", "name": "游戏美术资产制作", "description": "先确定美术方向与资产清单，再成套生成、规范化并在游戏中验证精灵、图块、背景、UI 与图标，记录来源与授权。", "roles": ["artist", "modeler"], "adapted": true},
-    {"path": "skills/disciplines/dialogue-systems", "name": "分支对话系统", "description": "用节点与选项图表达带条件、变量和本地化钩子的分支对话，并在 Ink、Yarn Spinner 与自研数据驱动方案之间取舍。", "roles": ["designer", "narrative_designer", "godot_engineer", "web_engineer", "engine_engineer"], "note": "若境项目无法安装 Ink、Yarn Spinner 的运行库，默认采用正文中的自研数据驱动方案（数据文件加小型运行器）。"},
-    {"path": "skills/disciplines/game-ai", "name": "敌人与 NPC 智能", "description": "用有限状态机、行为树、转向行为与 A* 寻路设计敌人和 NPC 的决策，并与引擎自带的导航功能配合。", "roles": ["designer", "godot_engineer", "web_engineer", "engine_engineer"]},
-    {"path": "skills/disciplines/game-feel", "name": "打击感与手感打磨", "description": "震屏、命中停顿、缓动、挤压拉伸、击退和层叠的音画反馈，让跳跃、命中、拾取与死亡更有手感。", "roles": ["designer", "motion_designer", "vfx_engineer", "godot_engineer", "web_engineer", "engine_engineer"], "note": "正文的命中停顿改的是全局时间缩放，只适用于单个目标或很少同时命中的场面；多角色同屏近战命中频繁，要改为给攻击方与受击方各自的定格计时器、其余角色照常行动，全局慢动作只留给处决、极限闪避等少见时刻（完整做法见若境实战技能包的动作战斗循环）。"},
-    {"path": "skills/disciplines/game-ui-ux", "name": "游戏界面与交互", "description": "HUD、菜单与浮层的锚点式响应布局、分辨率与安全区适配、键盘与手柄焦点导航、界面状态栈和事件驱动的 HUD 更新。", "roles": ["designer", "ux_designer", "artist", "godot_engineer", "web_engineer", "engine_engineer"]},
-    {"path": "skills/disciplines/input-systems", "name": "输入系统设计", "description": "把按键抽象为动作，支持改键与冲突检测、键盘/手柄/触屏多设备、摇杆死区、输入缓冲、土狼时间与无障碍控制。", "roles": ["designer", "motion_designer", "godot_engineer", "web_engineer", "engine_engineer"], "note": "按当前引擎规范实现输入：Godot 在入口脚本中用代码注册 InputMap，Unity 使用旧输入系统，网页游戏同时支持键盘与触屏。"},
-    {"path": "skills/disciplines/level-design", "name": "关卡设计", "description": "从白盒到可玩的关卡流程：玩家尺度与网格、节奏与心流、关卡门槛与关键路径、遭遇设计。", "roles": ["designer", "level_designer", "godot_engineer", "web_engineer", "engine_engineer"]},
-    {"path": "skills/disciplines/performance-optimization", "name": "性能优化", "description": "先测量再优化：帧时间预算、定位 CPU 或 GPU 瓶颈，再用对象池、合批、减少内存分配与 GC 峰值、控制资源预算。", "roles": ["qa", "godot_engineer", "web_engineer", "engine_engineer"], "note": "若境专家无法打开引擎分析器；用可用的运行、试玩工具和运行时报错定位问题，并在总结中说明哪些结论需要创作者用分析器复核。"},
-    {"path": "skills/disciplines/physics-tuning", "name": "物理手感调校", "description": "固定与可变时间步、渲染插值、质量重力与阻尼、连续碰撞检测防穿透、修复抖动，以及碰撞层与掩码。", "roles": ["motion_designer", "godot_engineer", "web_engineer", "engine_engineer"]},
-    {"path": "skills/disciplines/procedural-gen", "name": "程序化生成", "description": "可复现的种子随机数、Perlin/Simplex 噪声地形、房间走廊/BSP/随机游走地牢生成，以及加权掉落表。", "roles": ["designer", "godot_engineer", "web_engineer", "engine_engineer"]},
-    {"path": "skills/disciplines/save-systems", "name": "存档系统", "description": "决定存什么、选文件格式、存档槽、防崩溃的原子写入、存档版本迁移与自动存档。", "roles": ["godot_engineer", "web_engineer", "engine_engineer"], "note": "网页游戏用 localStorage 或 IndexedDB 存档；若境试玩每次都从空存储开始，首次进入必须能正常游玩。"},
-    {"path": "skills/disciplines/shader-programming", "name": "着色器与常见特效", "description": "顶点到片元管线、坐标空间与 UV 运算，以及着色、UV 滚动、溶解、描边、菲涅尔边缘光、暗角等 GLSL/HLSL 特效。", "roles": ["vfx_engineer", "godot_engineer", "web_engineer", "engine_engineer"], "note": "Godot 项目用 Godot 着色语言并兼容 GL Compatibility 渲染器；网页项目在 three.js 的 ShaderMaterial 中实现。"},
+    {"path": "skills/disciplines/ai-behavior-trees-utility-ai", "name": "行为树与效用 AI", "description": "搭建可复用的行为树（黑板、条件与动作节点、顺序/选择/并行、装饰器）和效用 AI（响应曲线评分），用于比状态机更复杂的敌人与 NPC 决策。", "roles": ["designer", "architect", "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer"]},
+    {"path": "skills/disciplines/audio-design", "name": "游戏音频设计", "description": "总线与混音、分贝增益、闪避压低（ducking）、分层与重排的自适应音乐、音效随机变化和节拍同步，适用于各引擎。", "roles": ["sound_designer", "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer"]},
+    {"path": "skills/disciplines/camera-systems", "name": "游戏镜头系统", "description": "2D 跟随的死区、前瞻、平滑与关卡边界限制，3D 第三人称环绕与防穿墙、第一人称视角，多目标取景与震屏接口。", "roles": ["designer", "level_designer", "motion_designer", "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer"], "note": "不要引入 Cinemachine、PhantomCamera 等需要额外安装的插件，用引擎自带的相机实现。"},
+    {"path": "skills/disciplines/create-game-assets", "name": "游戏美术资产制作", "description": "先确定美术方向与资产清单，再成套生成、规范化并在游戏中验证精灵、图块、背景、UI 与图标，记录来源与授权。", "roles": ["artist", "modeler", "ux_designer", "vfx_engineer"], "adapted": true, "adapted_files": ["SKILL.md", "assets/asset-manifest.json"]},
+    {"path": "skills/disciplines/dialogue-systems", "name": "分支对话系统", "description": "用节点与选项图表达带条件、变量和本地化钩子的分支对话，并在 Ink、Yarn Spinner 与自研数据驱动方案之间取舍。", "roles": ["designer", "narrative_designer", "ux_designer", "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer"], "note": "若境项目无法安装 Ink、Yarn Spinner 的运行库，默认采用正文中的自研数据驱动方案（数据文件加小型运行器）。"},
+    {"path": "skills/disciplines/game-ai", "name": "敌人与 NPC 智能", "description": "用有限状态机、行为树、转向行为与 A* 寻路设计敌人和 NPC 的决策，并与引擎自带的导航功能配合。", "roles": ["designer", "architect", "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer"]},
+    {"path": "skills/disciplines/game-feel", "name": "打击感与手感打磨", "description": "震屏、命中停顿、缓动、挤压拉伸、击退和层叠的音画反馈，让跳跃、命中、拾取与死亡更有手感。", "roles": ["designer", "motion_designer", "vfx_engineer", "sound_designer", "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer", "playtester"], "note": "正文的命中停顿改的是全局时间缩放，只适用于单个目标或很少同时命中的场面；多角色同屏近战命中频繁，要改为给攻击方与受击方各自的定格计时器、其余角色照常行动，全局慢动作只留给处决、极限闪避等少见时刻（完整做法见若境实战技能包的动作战斗循环）。"},
+    {"path": "skills/disciplines/game-ui-ux", "name": "游戏界面与交互", "description": "HUD、菜单与浮层的锚点式响应布局、分辨率与安全区适配、键盘与手柄焦点导航、界面状态栈和事件驱动的 HUD 更新。", "roles": ["designer", "ux_designer", "artist", "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer", "playtester"], "note": "体验官复走菜单打开、取消与恢复操作，记录视口、遮挡和焦点归属，通过 report_experience 交接。"},
+    {"path": "skills/disciplines/input-systems", "name": "输入系统设计", "description": "把按键抽象为动作，支持改键与冲突检测、键盘/手柄/触屏多设备、摇杆死区、输入缓冲、土狼时间与无障碍控制。", "roles": ["designer", "ux_designer", "motion_designer", "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer", "playtester"], "note": "按当前引擎规范实现输入：Godot 在入口脚本中用代码注册 InputMap，Unity 使用旧输入系统，网页游戏同时支持键盘与触屏。"},
+    {"path": "skills/disciplines/level-design", "name": "关卡设计", "description": "从白盒到可玩的关卡流程：玩家尺度与网格、节奏与心流、关卡门槛与关键路径、遭遇设计。", "roles": ["designer", "level_designer", "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer", "playtester"]},
+    {"path": "skills/disciplines/performance-optimization", "name": "性能优化", "description": "先测量再优化：帧时间预算、定位 CPU 或 GPU 瓶颈，再用对象池、合批、减少内存分配与 GC 峰值、控制资源预算。", "roles": ["architect", "vfx_engineer", "qa", "playtester", "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer"], "note": "若境专家无法打开引擎分析器；用可用的运行、试玩工具和运行时报错定位问题，并在总结中说明哪些结论需要创作者用分析器复核。"},
+    {"path": "skills/disciplines/physics-tuning", "name": "物理手感调校", "description": "固定与可变时间步、渲染插值、质量重力与阻尼、连续碰撞检测防穿透、修复抖动，以及碰撞层与掩码。", "roles": ["motion_designer", "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer"]},
+    {"path": "skills/disciplines/procedural-gen", "name": "程序化生成", "description": "可复现的种子随机数、Perlin/Simplex 噪声地形、房间走廊/BSP/随机游走地牢生成，以及加权掉落表。", "roles": ["designer", "systems_designer", "level_designer", "architect", "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer"]},
+    {"path": "skills/disciplines/save-systems", "name": "存档系统", "description": "决定存什么、选文件格式、存档槽、防崩溃的原子写入、存档版本迁移与自动存档。", "roles": ["architect", "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer", "qa"], "note": "网页游戏用 localStorage 或 IndexedDB 存档；若境试玩每次都从空存储开始，首次进入必须能正常游玩。"},
+    {"path": "skills/disciplines/shader-programming", "name": "着色器与常见特效", "description": "顶点到片元管线、坐标空间与 UV 运算，以及着色、UV 滚动、溶解、描边、菲涅尔边缘光、暗角等 GLSL/HLSL 特效。", "roles": ["artist", "vfx_engineer", "godot_engineer", "web_engineer", "engine_engineer"], "note": "Godot 项目用 Godot 着色语言并兼容 GL Compatibility 渲染器；网页项目在 three.js 的 ShaderMaterial 中实现。"},
 
-    {"path": "skills/genres/card-game", "name": "卡牌游戏", "description": "卡牌数据、牌库/手牌/弃牌区、抽牌与洗牌、回合结构、费用与效果结算，适用于卡组构筑、集换式卡牌与肉鸽卡牌。", "roles": ["producer", "designer", "systems_designer", "godot_engineer", "web_engineer", "engine_engineer"]},
-    {"path": "skills/genres/fps-shooter", "name": "第一人称射击", "description": "移动与鼠标视角、即时命中或弹道射击、武器、生命值和敌人 AI，并调校瞄准手感、击杀时间、后坐力与散布。", "roles": ["producer", "designer", "godot_engineer", "web_engineer", "engine_engineer"]},
-    {"path": "skills/genres/platformer", "name": "横版平台跳跃", "description": "跑跳控制（土狼时间、跳跃缓冲、可变跳跃高度）、图块关卡与陷阱，适用于马里奥、蔚蓝类平台游戏和跳跃手感调校。", "roles": ["producer", "designer", "godot_engineer", "web_engineer", "engine_engineer"]},
-    {"path": "skills/genres/puzzle", "name": "益智解谜", "description": "网格棋盘状态、移动输入、规则结算（三消连锁、推箱子、图块逻辑）、计分与撤销。", "roles": ["producer", "designer", "godot_engineer", "web_engineer", "engine_engineer"]},
-    {"path": "skills/genres/roguelike", "name": "Roguelike 地牢", "description": "回合制网格移动、程序化地牢、永久死亡、视野计算与掉落表，适用于肉鸽与回合制地牢探索。", "roles": ["producer", "designer", "godot_engineer", "web_engineer", "engine_engineer"]},
-    {"path": "skills/genres/rpg", "name": "角色扮演（RPG）", "description": "属性与升级、背包与装备、任务、分支对话、存读档和战斗系统。", "roles": ["producer", "designer", "systems_designer", "narrative_designer", "godot_engineer", "web_engineer", "engine_engineer"]},
-    {"path": "skills/genres/survival-crafting", "name": "生存建造", "description": "资源采集、背包、合成与科技树、饥饿/口渴/体温等需求和基地建造。", "roles": ["producer", "designer", "godot_engineer", "web_engineer", "engine_engineer"]},
-    {"path": "skills/genres/tower-defense", "name": "塔防", "description": "设计敌人路线、波次预告与防御塔索敌。推演守桥时建新塔或升级旧塔的代价，检查炮台射程、漏怪与基地生命。", "roles": ["producer", "designer", "systems_designer", "level_designer", "godot_engineer", "web_engineer", "engine_engineer"]},
-    {"path": "skills/genres/visual-novel", "name": "视觉小说", "description": "分支剧本、角色与背景显示、带选项的文本框、存读档、回看记录以及快进与自动播放。", "roles": ["producer", "designer", "narrative_designer", "godot_engineer", "web_engineer", "engine_engineer"]},
+    {"path": "skills/genres/card-game", "name": "卡牌游戏", "description": "卡牌数据、牌库/手牌/弃牌区、抽牌与洗牌、回合结构、费用与效果结算，适用于卡组构筑、集换式卡牌与肉鸽卡牌。", "roles": ["producer", "designer", "systems_designer", "ux_designer", "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer", "playtester"]},
+    {"path": "skills/genres/fps-shooter", "name": "第一人称射击", "description": "移动与鼠标视角、即时命中或弹道射击、武器、生命值和敌人 AI，并调校瞄准手感、击杀时间、后坐力与散布。", "roles": ["producer", "designer", "level_designer", "motion_designer", "vfx_engineer", "sound_designer", "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer", "playtester"]},
+    {"path": "skills/genres/platformer", "name": "横版平台跳跃", "description": "跑跳控制（土狼时间、跳跃缓冲、可变跳跃高度）、图块关卡与陷阱，适用于马里奥、蔚蓝类平台游戏和跳跃手感调校。", "roles": ["producer", "designer", "level_designer", "motion_designer", "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer", "playtester"]},
+    {"path": "skills/genres/puzzle", "name": "益智解谜", "description": "网格棋盘状态、移动输入、规则结算（三消连锁、推箱子、图块逻辑）、计分与撤销。", "roles": ["producer", "designer", "level_designer", "ux_designer", "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer", "playtester"]},
+    {"path": "skills/genres/roguelike", "name": "Roguelike 地牢", "description": "回合制网格移动、程序化地牢、永久死亡、视野计算与掉落表，适用于肉鸽与回合制地牢探索。", "roles": ["producer", "designer", "systems_designer", "level_designer", "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer", "playtester"]},
+    {"path": "skills/genres/rpg", "name": "角色扮演（RPG）", "description": "属性与升级、背包与装备、任务、分支对话、存读档和战斗系统。", "roles": ["producer", "designer", "systems_designer", "level_designer", "narrative_designer", "ux_designer", "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer", "playtester"]},
+    {"path": "skills/genres/survival-crafting", "name": "生存建造", "description": "资源采集、背包、合成与科技树、饥饿/口渴/体温等需求和基地建造。", "roles": ["producer", "designer", "systems_designer", "level_designer", "ux_designer", "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer", "playtester"]},
+    {"path": "skills/genres/tower-defense", "name": "塔防", "description": "设计敌人路线、波次预告与防御塔索敌。推演守桥时建新塔或升级旧塔的代价，检查炮台射程、漏怪与基地生命。", "roles": ["producer", "designer", "systems_designer", "level_designer", "ux_designer", "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer", "playtester"]},
+    {"path": "skills/genres/visual-novel", "name": "视觉小说", "description": "分支剧本、角色与背景显示、带选项的文本框、存读档、回看记录以及快进与自动播放。", "roles": ["producer", "designer", "narrative_designer", "artist", "ux_designer", "sound_designer", "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer", "playtester"]},
 
     {"path": "skills/godot/godot-2d-movement", "name": "Godot 2D 角色移动", "description": "用 CharacterBody2D 与 move_and_slide() 实现平台跳跃、俯视角八方向移动、斜坡处理与碰撞读取。", "roles": ["godot_engineer"], "engines": ["godot"]},
     {"path": "skills/godot/godot-3d-essentials", "name": "Godot 3D 场景基础", "description": "Node3D 变换、Camera3D、方向光与点光源、WorldEnvironment 天空与后处理、材质以及 GridMap 3D 关卡。", "roles": ["godot_engineer"], "engines": ["godot"], "note": "不要依赖 SDFGI、体积雾等 Forward+ 专属特性。"},
@@ -55,7 +57,9 @@
     {"path": "skills/godot/godot-audio", "name": "Godot 音频", "description": "AudioStreamPlayer（含 2D/3D）、音频总线与效果、音乐与音效分路、分贝换算和节拍同步。", "roles": ["godot_engineer", "sound_designer"], "engines": ["godot"]},
     {"path": "skills/godot/godot-export", "name": "Godot 导出发布", "description": "导出模板与预设（桌面、Web、移动端）、命令行导出、Web 的 COOP/COEP 要求与无头服务器构建。", "roles": ["godot_engineer"], "engines": ["godot"], "note": "若境脚手架已提供 export_presets.cfg；导出调用 engine_export，不要自行运行命令行或下载导出模板，Web 托管所需的响应头写进交付说明。"},
     {"path": "skills/godot/godot-gdscript", "name": "GDScript 编写规范", "description": "静态类型、节点生命周期、@export/@onready/@tool 注解、信号与 await，以及从 3.x 迁移到 4.x 的写法。", "roles": ["godot_engineer"], "engines": ["godot"]},
-    {"path": "skills/godot/godot-multiplayer", "name": "Godot 联机多人", "description": "ENetMultiplayerPeer 服务端与客户端、@rpc 远程调用、节点权威，以及 MultiplayerSpawner/Synchronizer 状态同步。", "roles": ["godot_engineer"], "engines": ["godot"], "note": "若境的运行与试玩只启动单个实例，无法验证联机，Web 导出也不支持 ENet。只在需求明确要求联机时使用，并在总结中说明未验证的部分。"},
+    {"path": "skills/godot/godot-multiplayer", "name": "Godot 联机多人", "description": "用 ENet、RPC 和服务端权威实现联机。用双端拾取回归核对节点生成、重复请求、状态同步和重连后的道具状态。", "roles": ["godot_engineer"], "engines": ["godot"],
+     "example_files": ["README.md", "project.godot", "loopback.tscn", "loopback.gd", "lens.tscn", "lens.gd", "ruojing-playtest.json"],
+     "note": "需求明确要求原生联机时，可在一个 Godot 进程内给主机和客户端子树各设一个 SceneMultiplayer，经 127.0.0.1 建立 ENet 连接。读取 `examples/godot-multiplayer/README.md` 和随附路线，用 engine_validate 分别断言服务端裁决与客户端收到的状态。报告标明本机单进程双端回环的实测范围，跨设备和弱网需另行实测。Web 导出的联机项目使用浏览器支持的 WebSocket 或 WebRTC。"},
     {"path": "skills/godot/godot-nodes-scenes", "name": "Godot 场景与节点组织", "description": "用场景树和节点组合构建可复用场景，运行时实例化 PackedScene，安全遍历节点树并注册自动加载单例。", "roles": ["godot_engineer"], "engines": ["godot"]},
     {"path": "skills/godot/godot-physics", "name": "Godot 物理与碰撞检测", "description": "RigidBody、StaticBody、Area 与 CharacterBody，碰撞层与掩码、接触与重叠信号，以及 2D/3D 射线检测。", "roles": ["godot_engineer"], "engines": ["godot"]},
     {"path": "skills/godot/godot-resources", "name": "Godot 数据驱动资源", "description": "用 class_name 与 @export 自定义 Resource，保存和加载 .tres/.res，复制资源并用 ResourceLoader 按需（含多线程）加载。", "roles": ["godot_engineer"], "engines": ["godot"]},
@@ -80,22 +84,122 @@
     {"path": "skills/web-engines/threejs-materials-lighting", "name": "three.js 材质与光照", "description": "PBR 与无光照材质选择、环境/半球/方向/点/聚光灯、阴影贴图与环境贴图反射，解决模型发黑或发平的问题。", "roles": ["web_engineer"], "engines": ["web"], "note": "HDRLoader、RGBELoader 未本地化，不加载 .hdr 文件；需要环境反射时用 PMREMGenerator.fromScene(new RoomEnvironment()) 生成。"},
 
     {"path": "skills/workflows/game-jam", "name": "限时 Game Jam 制作", "description": "按截止时间锁定范围、排定工时、砍功能并按时提交，适用于 48 小时或周末限时开发。", "roles": ["producer", "designer"]},
-    {"path": "skills/workflows/prototype-fast", "name": "一小时快速原型", "description": "用白盒素材和严格时间盒快速做出可玩原型，回答“好不好玩”，并给出保留或放弃的判断标准。", "roles": ["producer", "designer", "godot_engineer", "web_engineer", "engine_engineer"]}
-  ],
-  "excluded": [
-    {"path": "router", "reason": "若境由制作人规划和按需 Skill 目录完成同样的路由。"},
-    {"path": "skills/godot/godot-csharp", "reason": "若境 Godot 项目使用 GDScript，没有 .NET 构建环境。"},
-    {"path": "skills/godot/godot-gdscript-headless-testing", "reason": "需要专家直接运行 godot 命令行；若境用 engine_validate 与 engine_run 校验。"},
-    {"path": "skills/unity/unity-input-system", "reason": "若境 Unity 规范使用旧输入系统，避免依赖 Input System 包。"},
-    {"path": "skills/unity/unity-animation", "reason": "Animator Controller 需要在编辑器中创建资产，若境 Unity 项目只能用代码搭建。"},
-    {"path": "skills/unreal/unreal-blueprints", "reason": "蓝图是二进制资产，不能由文本生成。"},
-    {"path": "skills/unreal/unreal-niagara", "reason": "Niagara 系统与发射器是二进制资产，不能由文本生成。"},
-    {"path": "skills/unreal/unreal-behavior-trees", "reason": "行为树与黑板是二进制资产，不能由文本生成；通用做法见「行为树与效用 AI」。"},
-    {"path": "skills/web-engines/phaser-core", "reason": "若境网页项目不使用 npm 或 CDN，未内置 Phaser。"},
-    {"path": "skills/web-engines/phaser-arcade-physics", "reason": "若境网页项目不使用 npm 或 CDN，未内置 Phaser。"},
-    {"path": "skills/web-engines/pixijs-rendering", "reason": "若境网页项目不使用 npm 或 CDN，未内置 PixiJS。"},
-    {"path": "skills/workflows/itch-publish", "reason": "需要创作者账号和 butler 命令行上传，专家无法执行；若境通过 Vibe Pay 商店发布。"},
-    {"path": "skills/workflows/steam-publish", "reason": "需要 Steamworks 账号和 steamcmd 上传，专家无法执行。"},
-    {"path": "skills/other-engines", "reason": "Bevy、LÖVE、pygame 与 Roblox 不在若境支持的引擎范围内。"}
+    {"path": "skills/workflows/prototype-fast", "name": "一小时快速原型", "description": "用白盒素材和严格时间盒快速做出可玩原型，回答“好不好玩”，并给出保留或放弃的判断标准。", "roles": ["producer", "designer", "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer"]},
+
+    {"path": "skills/workflows/router", "source": "router/SKILL.md", "name": "游戏开发技能选用与派工", "description": "根据当前工程的引擎、玩家要完成的动作与任务类型，从已启用目录中找到合适的制作方法和接手专家。", "roles": ["producer", "designer", "architect"], "steps": [
+      "从项目元数据、入口文件和现有依赖确认目标引擎与版本。以用户要实现或修复的一个玩家动作确定任务，例如起跳落在移动平台上。",
+      "从本次可用目录中选择与这个动作直接相关的技能。引擎方法负责实现细节，玩法或专项方法说明规则与验收。制作人在 submit_plan 中用实际的 role 和 skill_ids 关联技能与接手岗位。",
+      "写明上游交给下一位专家的场景、参数或资产，以及复走动作时应看到的变化。策划和架构师按自己承担的任务交付规则或接口。"
+    ]},
+    {"path": "skills/godot/godot-csharp", "name": "Godot C# 玩法迁移", "description": "将 Godot .NET 项目的节点生命周期、导出属性与信号移植到若境 Godot 的 GDScript 工程，核对现有场景绑定。", "roles": ["godot_engineer", "architect"], "engines": ["godot"], "steps": [
+      "从 C# 脚本及其场景实例列出节点路径、导出值、信号订阅者和跨语言调用者。保留场景使用的属性名与数据类型，记录需要同步修改的绑定。",
+      "在目标 GDScript 中把 _Ready、_PhysicsProcess、[Export] 和 [Signal] 映射到 _ready、_physics_process、@export 和 signal。在节点重复进入场景时检查连接及清理时机。",
+      "由 Godot 工程师运行 engine_validate 和 engine_run，沿原场景触发一次事件再重进场景，核对接收方次数与导出值。C# 原工程的构建结果取自对应的 .NET 环境。"
+    ]},
+    {"path": "skills/godot/godot-gdscript-headless-testing", "name": "Godot 无头玩法回归", "description": "把 GDScript 断言落实为主场景的无头操作路线，核对输入、节点状态、失败信息与重开。", "roles": ["godot_engineer", "qa"], "engines": ["godot"], "steps": [
+      "选择主场景可重复到达的初态、输入和可观察属性，例如按 Enter 后从 title 进入 play。先核对真实节点路径与属性名。",
+      "工程师在工程根的 ruojing-playtest.json 写入 steps，用 key、hold_frames 或 wait_frames 控制操作，并用 expect.node、property 和 equals 核对结果。为关键状态增加一次重开后的断言。",
+      "工程师或 QA 调用 engine_validate，逐项查看哪一步得到何值，再用 engine_run 核对入口运行。QA 在 report_qa 中引用当前版本的检查结果；需要画面判断的项目另取有渲染视口的证据。"
+    ]},
+    {"path": "skills/unity/unity-input-system", "name": "Unity 输入动作适配", "description": "梳理 Input Actions、动作阶段与设备绑定，在若境 Unity 脚手架中接入现有输入接口。", "roles": ["engine_engineer", "ux_designer"], "engines": ["unity"], "steps": [
+      "列出 Move、Jump、Pause 等语义动作、取值类型、按下和松开阶段，以及菜单出现后哪些动作仍接收输入。交互设计师交付设备与动作对照。",
+      "若境脚手架由 MonoBehaviour 用 Input.GetAxis、GetKeyDown、GetKeyUp 映射同一动作。移植已有 .inputactions 的项目时逐项对照绑定，物理步只消费缓存的动作。",
+      "工程师编译并复走按住移动、松手、暂停后恢复。记录实测设备和每次按下触发的次数；手柄改键在对应设备上复核。"
+    ]},
+    {"path": "skills/unity/unity-animation", "name": "Unity 角色动画接入", "description": "按玩法状态驱动现有 Animator 与动画片段，处理过渡、根运动和脚手架中的代码装配。", "roles": ["engine_engineer", "motion_designer"], "engines": ["unity"], "steps": [
+      "从角色资源核对 Animator、Avatar、已有 Controller 和片段名称，标出待机、移动与一次性动作的进入和退出条件。",
+      "已有 Controller 按真实参数名驱动。只有 AnimationClip 时可在脚本中用 PlayableGraph 与 AnimationClipPlayable 播放并切换片段，随角色销毁图。约定根运动或移动组件中唯一的位置写入者。",
+      "复走起步、急停及一次动作打断，检查回到待机、脚底位移和重复播放。交接使用的资源路径、参数名与观察到的帧。"
+    ]},
+    {"path": "skills/unreal/unreal-blueprints", "name": "Unreal 蓝图逻辑迁移", "description": "把蓝图事件图、组件与接口映射到若境 Unreal C++ 工程，保留场景引用和交互顺序。", "roles": ["engine_engineer", "architect"], "engines": ["unreal"], "steps": [
+      "从现有蓝图说明、截图或可读导出记录事件源、执行引脚顺序、变量默认值、组件依赖和对象生存期。",
+      "在 Actor 构造中创建组件，在 BeginPlay 建立运行期引用，用函数、委托和定时器表达事件图。已有二进制资产按真实路径引用，公开给编辑器的属性用 UPROPERTY 声明。",
+      "用 engine_validate 核对 Editor 目标编译，再在运行实例复走触发、离开和再次进入。交接每次回调的可观察结果与仍需编辑器核对的绑定。"
+    ]},
+    {"path": "skills/unreal/unreal-niagara", "name": "Unreal Niagara 特效接入", "description": "将技能或环境事件连接到已有 Niagara 系统，并为缺少系统资产的工程提供可验证的表现。", "roles": ["vfx_engineer", "engine_engineer"], "engines": ["unreal"], "steps": [
+      "核对现有 Niagara System 的资源路径、局部或世界坐标、User 参数名称与类型。记录触发事件、附着点、持续时间和回收条件。",
+      "有可用资产时在模块中声明 Niagara 依赖，用 UNiagaraFunctionLibrary 生成组件并设置实际参数。缺少资产时用现有网格、材质实例或灯光先表现触发时机，给编辑器制作人员交接发射器需求。",
+      "编译后实际触发两次，观察朝向、遮挡、生命周期与同时存在的实例数。给出使用的表现和复核镜头。"
+    ]},
+    {"path": "skills/unreal/unreal-behavior-trees", "name": "Unreal 行为树与黑板接入", "description": "把敌人决策连接到实际 Behavior Tree 与 Blackboard 资产，或在 C++ 控制器中复现同一状态转换。", "roles": ["engine_engineer", "designer"], "engines": ["unreal"], "steps": [
+      "列出巡逻、发现目标、失去目标、返回巡逻的观测条件与优先级，标明各黑板键的类型和写入者。",
+      "工程师核对已有树和黑板后在 AIController 初始化并运行，异步任务处理完成与中止。纯代码脚手架用控制器状态和定时检查表达同一决策，保留可观察的转换。",
+      "在可进入的关卡测试目标出现、离开范围以及重新出现。对照实际分支、移动终点和任务中止后的状态。"
+    ]},
+    {"path": "skills/web-engines/phaser-core", "name": "Phaser 场景与加载适配", "description": "从 Phaser Scene 的加载、创建、更新与退出入手，接入离线 Web 工程或移植到现有 Canvas 循环。", "roles": ["web_engineer"], "engines": ["web"], "steps": [
+      "检查 index.html 和本地资源，确认是否随工程附有 Phaser，记录准确版本、首个 Scene 与资源键。",
+      "已有 Phaser 时按该版本的 preload、create、update 和 shutdown 接入关卡；标准 Canvas 工程将四个阶段分别落实为资源加载、场景初始化、帧更新、输入解绑。重开共用同一套初始化逻辑。",
+      "通过 engine_run 和 play_game 从首次加载玩到切换或重开。确认资源全部可离线载入，一次按键只改变一次状态。"
+    ]},
+    {"path": "skills/web-engines/phaser-arcade-physics", "name": "Phaser Arcade 物理适配", "description": "核对 Arcade Physics 的碰撞体、分离和重叠事件，在若境 Web 工程复现角色着地与拾取。", "roles": ["web_engineer", "motion_designer"], "engines": ["web"], "steps": [
+      "用同一坐标系列出角色与地形的碰撞体尺寸、偏移、每秒速度和重力。明确哪些碰撞需要推离，哪些重叠只触发事件。",
+      "已有本地 Phaser 时使用对应版本的 collider 与 overlap；Canvas 工程在固定物理步推进速度、位移和轴向分离。角色站在地面才接受新的起跳，拾取事件只结算一次。",
+      "从固定起点走到平台边缘，分别验证落地、侧撞和拾取后折返。保存角色位置与计数，让重复碰撞的错误可以重现。"
+    ]},
+    {"path": "skills/web-engines/pixijs-rendering", "name": "PixiJS 渲染与场景树适配", "description": "接入已有 PixiJS 的纹理、容器与 ticker，或将显示树移植到离线 Canvas 的分层绘制。", "roles": ["web_engineer", "artist"], "engines": ["web"], "steps": [
+      "核对目标画布、逻辑尺寸、纹理图集、帧矩形、脚底锚点和前后景顺序。记录工程内的 PixiJS 版本。",
+      "已有 PixiJS v8 的工程等待 Application.init 和 Assets.load 完成后挂载 stage。标准 Canvas 工程按容器层级保存与恢复变换，按同一帧索引 drawImage；游戏状态共用同一更新循环。",
+      "在桌面与手机视口复核缩放后的点击坐标和精灵边缘。退出场景时移除 ticker 监听和临时对象，重进后核对绘制与输入次数。"
+    ]},
+    {"path": "skills/other-engines/bevy-ecs", "name": "Bevy ECS 玩法移植到 AOT", "description": "将 Bevy 的组件、资源和系统调度映射到若境 AOT 的共享 Rust 核心，用同一输入轨迹比较两个宿主。", "roles": ["engine_engineer", "architect", "qa"], "engines": ["aot"], "steps": [
+      "从 Bevy App 标出影响玩法的组件、全局资源和有先后依赖的系统，明确哪些命令在本步末尾生效。",
+      "在 src/lib.rs 用 Rust 结构体和按序执行的系统函数保留规则，分阶段提交新增与移除实体。输入、绘制由 Web 和 Windows 宿主衔接既有 ABI。",
+      "用同一种子、同一输入和步数检查两个宿主的计分与终态，记录 engine_validate 和 engine_run 返回的证据。"
+    ]},
+    {"path": "skills/other-engines/love2d-core", "name": "LÖVE 2D 游戏循环移植", "description": "把 Lua 项目的 love.load、update、draw 和状态栈映射到 Web 或 Godot，保留暂停和恢复行为。", "roles": ["web_engineer", "godot_engineer", "architect"], "engines": ["web", "godot"], "steps": [
+      "沿 main.lua 找到初态、每秒速度和输入回调。记录进入暂停层时底层场景的更新、绘制及按键传递规则。",
+      "Web 用 Canvas 帧循环，Godot 用节点生命周期和物理步实现对应逻辑。把按下事件和持续按住区分开，覆盖层关闭时只恢复原场景。",
+      "按相同顺序移动、暂停、松键、恢复，比较位置与计时器；重开后重新验证初态。"
+    ]},
+    {"path": "skills/other-engines/pygame-core", "name": "pygame 精灵与碰撞移植", "description": "将 pygame 的事件循环、Sprite 分组与 Rect 碰撞移植到 Web 或 Godot 的可运行场景。", "roles": ["web_engineer", "godot_engineer"], "engines": ["web", "godot"], "steps": [
+      "沿 pygame 入口确认事件泵、Clock.tick 的毫秒单位、浮点位置与用于碰撞的 Rect，以及 Group 中实体的加入和移除时机。",
+      "在目标工程映射为按秒推进的更新循环与场景节点或实体集合，使用同一锚点计算碰撞和绘制位置。把一次性移除和计分放在同一个碰撞结果中。",
+      "复走低速贴墙、快速掠过道具和拾取后折返，用终点位置、剩余实体与分数检查移植结果。"
+    ]},
+    {"path": "skills/other-engines/roblox-luau", "name": "Roblox Luau 玩法逻辑移植", "description": "把 Roblox 项目的 ModuleScript、服务端规则和客户端表现迁移到若境工程。", "roles": ["architect", "web_engineer", "godot_engineer"], "engines": ["web", "godot"], "steps": [
+      "按 Script、LocalScript、ModuleScript 区分执行位置，追踪从玩家输入到规则确认及界面通知的一次完整交互。",
+      "将共享规则移到目标工程的数据或逻辑模块，UI 消费规则结果。联网原型写明由哪端提交状态；单机移植用本地规则模块维持同一调用次序。",
+      "复走一次交互和一次重进场景，核对实例创建顺序、监听清理以及奖励次数。记录来源 place 中仍需核对的引用。"
+    ]},
+    {"path": "skills/other-engines/roblox-characters", "name": "Roblox 角色重生与动画移植", "description": "整理 R6/R15 角色的重生、根节点与动画绑定，将角色生命周期接到 Godot 或 Web。", "roles": ["motion_designer", "modeler", "godot_engineer", "web_engineer"], "engines": ["godot", "web"], "steps": [
+      "记录来源角色骨架、根节点、运动方向和实际动作名。区分属于玩家的持久状态与每次出生重新创建的角色对象。",
+      "给目标场景设置单一的移动驱动者，重生时重绑输入、镜头和动画，销毁旧实例的监听与播放轨道。建模师核对骨架、尺度和地面高度。",
+      "连续重生两次再移动，观察脚底、朝向、镜头跟随与输入次数。交接复核时使用的角色资源和动作。"
+    ]},
+    {"path": "skills/other-engines/roblox-datastores", "name": "Roblox 存档与迁移", "description": "梳理 DataStore 的键、版本与写入条件，在目标项目中重建存档和旧版数据迁移。", "roles": ["architect", "web_engineer", "godot_engineer", "qa"], "engines": ["web", "godot"], "steps": [
+      "列出每个用户键的字段、默认值、版本号和加载失败后的处理。用脱敏样例区分新玩家、旧版存档与暂时读取失败。",
+      "目标工程按已选持久化方式实现：单机 Web 可用 IndexedDB，Godot 可用 user://。保留版本迁移和重复保存语义；多客户端共享进度需要目标工程实际提供的权威存储。",
+      "用样例验证首进、重进、旧版升级和失败重试。读取失败时保留原存档，记录成功写入后重新加载的结果。"
+    ]},
+    {"path": "skills/other-engines/roblox-networking", "name": "Roblox 联机消息迁移", "description": "把 RemoteEvent 与 RemoteFunction 的消息契约映射到 Godot RPC，核对所有权、重复消息与重连。", "roles": ["architect", "godot_engineer", "qa"], "engines": ["godot"], "steps": [
+      "逐条记录消息的发送方、接收方、参数类型、频率和可修改的规则状态。区分需要可靠传递的玩法结果和可丢弃的视觉通知。",
+      "在目标工程将请求交给权威节点核对身份、所有权、数值范围与当前状态，再广播已确认的变化。使用稳定实体标识关联来源与目标。",
+      "在有两个实际端点的环境复走一次拾取和重连，检查两端物件状态及奖励次数；交付时列出实际参与的端点。"
+    ]},
+    {"path": "skills/other-engines/roblox-physics", "name": "Roblox 物理与空间查询移植", "description": "把 Roblox Assembly、接触、射线与范围查询映射到 Godot 物理体、检测区和碰撞层。", "roles": ["godot_engineer", "motion_designer"], "engines": ["godot"], "steps": [
+      "把普通碰撞、触发区和只供查询的对象分开，记录来源场景的单位、锚定方式、连接件和用于判断地面的查询。",
+      "在 Godot 中分别使用物理体、Area 与空间查询，逐项核对 layer、mask 及例外对象。移动与检测在同一物理步取值。",
+      "在同一段路验证贴地、穿过触发区和侧碰，检查回调次数和返回的对象。移动平台另测站立与离开时的速度。"
+    ]},
+    {"path": "skills/other-engines/roblox-studio-workflow", "name": "Roblox Studio 工程迁移交接", "description": "根据 Studio 的 Explorer 层级和脚本执行位置制定迁移清单，在目标项目验收一段可玩的流程。", "roles": ["producer", "architect", "qa"], "engines": ["web", "godot"], "steps": [
+      "从创作者提供的 Explorer 结构、Rojo 映射或可读导出确认入口、模块、共享资源与客户端界面。只记录工程中能定位的对象。",
+      "选择一段可独立运行的交互，列出来源路径、目标文件与负责岗位，记录仍需在 Studio 内查看的实例属性或资源。",
+      "交接目标工程的复走路线，把目标引擎的运行记录与来源 Studio 的 Play／客户端测试记录分别标明版本。"
+    ]},
+    {"path": "skills/other-engines/roblox-ui", "name": "Roblox 玩家界面移植", "description": "将 ScreenGui 的缩放、锚点、安全区与选择导航迁移到 Web 或 Godot，覆盖触屏与角色重生。", "roles": ["ux_designer", "web_engineer", "godot_engineer", "playtester"], "engines": ["web", "godot"], "steps": [
+      "从界面层级记录每个容器的 UDim2 比例与偏移、AnchorPoint、布局约束，以及重生时是否保留界面。",
+      "Web 用相对容器、CSS 尺寸和焦点顺序，Godot 用 Control 锚点、Container 与焦点邻居。把鼠标、键盘和触屏动作汇入同一命令。",
+      "在目标视口打开物品栏、选择物品、取消并重进场景。记录溢出、焦点归属和一次点击的响应次数，浏览器体验官用实际输入复核。"
+    ]},
+    {"path": "skills/workflows/itch-publish", "name": "itch.io 构建与渠道交接", "description": "整理可玩的网页包或桌面构建、itch.io 渠道与版本说明，并从解包入口核验交付。", "roles": ["producer", "qa", "web_engineer", "dsl_engineer", "godot_engineer", "engine_engineer"], "engines": ["web", "dsl", "godot", "aot", "unity", "unreal", "cocos"], "steps": [
+      "确认交付形态、项目 slug、网页或桌面渠道与版本号。工程师从当前引擎导出目标构建，网页包检查根目录 index.html 与本地依赖。",
+      "从干净目录解包并启动，核对输入、资源路径、重开和窗口尺寸；记下实际验收的包与版本。",
+      "制作人按目标项目整理 itch.io 草稿页、HTML 嵌入设置或桌面平台标记及 butler 渠道。根据实际上传回执与草稿页试玩记录报告发布状态。"
+    ]},
+    {"path": "skills/workflows/steam-publish", "name": "SteamPipe 构建与分支验收", "description": "准备桌面发行构建、ContentRoot 与 depot 文件映射，交接 Steamworks 分支安装和启动验证。", "roles": ["producer", "qa", "godot_engineer", "engine_engineer"], "engines": ["godot", "aot", "unity", "unreal"], "steps": [
+      "取得可运行的桌面导出与目标平台，按实际启动项检查可执行文件、运行库、资源和工作目录。记录对应构建版本。",
+      "对照项目已有 AppID、DepotID 与 ContentRoot 核对 SteamPipe 文件映射，排除中间产物，确认构建在干净目录也能启动。QA 记录本地测试范围。",
+      "把 depot、测试分支、启动项和安装复验步骤交接给制作人。本次目录包含 steam-release 时可加载其发布流程，依据 Steamworks 返回的 BuildID 和实际安装分支记录结果。"
+    ]}
   ]
 }

@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, BookOpen, Brain, Check, Circle, Cpu, Sparkles } from 'lucide-react'
+import { ArrowUpRight, BookOpen, Brain, ChevronRight, Cpu, FolderOpen, Gamepad2, Palette, Users } from 'lucide-react'
 import { api, errMsg } from '../../api'
 import { modelConnectionReady, useMeta } from '../../meta'
+import { engineName } from '../../ui'
 import type { Settings, Knowledge } from '../../types'
 import type { SettingsTab } from './SettingsPage'
-import { Failure, Group, Loading } from './controls'
+import { Failure, Group } from './controls'
 import CapabilityStatusPanel from './CapabilityStatusPanel'
 
 export default function SettingsOverview({ settings, onNavigate }: { settings: Settings; onNavigate: (tab: SettingsTab) => void }) {
-  const { cloudModel } = useMeta()
+  const { cloudModel, engines } = useMeta()
   const [data, setData] = useState<Knowledge[] | null>(null)
   const [error, setError] = useState('')
   const [version, setVersion] = useState(0)
@@ -23,26 +24,49 @@ export default function SettingsOverview({ settings, onNavigate }: { settings: S
   const modelReady = cloudModel?.active ? !!cloudModel.signed_in : modelConnectionReady(settings.llm)
   const currentModel = cloudModel?.active ? cloudModel.model : settings.llm.model
   const memories = settings.memory.enabled ? settings.memory.items.filter(item => item.enabled).length : 0
+  const published = data?.filter(item => item.status === 'published').length
   const cards = [
-    { tab: 'memory' as const, icon: Brain, title: '长期记忆', count: memories, unit: '条生效中', description: '记下习惯，让每次协作更有默契', action: '整理记忆' },
-    { tab: 'knowledge' as const, icon: BookOpen, title: '知识库', count: data?.filter(item => item.status === 'published').length, unit: '份已发布', description: '沉淀规范，为新任务提供参考', action: '打开知识库' },
-  ]
+    {
+      tab: 'llm', icon: Cpu, title: '大语言模型', value: modelReady ? currentModel : '待配置',
+      detail: modelReady ? (cloudModel?.active ? '使用若境云模型' : '已填写连接配置') : cloudModel?.enabled ? '登录云模型或配置自带模型' : '选择服务商并配置模型',
+    },
+    {
+      tab: 'memory', icon: Brain, title: '长期记忆', value: settings.memory.enabled ? `${memories} 条` : '已关闭',
+      detail: memories ? '新任务会参考这些偏好' : '记录常用的创作偏好',
+    },
+    {
+      tab: 'knowledge', icon: BookOpen, title: '知识库', value: published == null ? '—' : `${published} 份`,
+      detail: published ? '已发布，可供任务检索' : '发布制作规范和参考资料',
+    },
+  ] as const
+  const { creation, appearance } = settings
+  const rows = [
+    { tab: 'general', icon: Gamepad2, title: '默认引擎', value: `${engineName(engines, creation.engine)} · ${creation.dimension.toUpperCase()}` },
+    { tab: 'general', icon: Users, title: '协作方式', value: { agent: '单智能体', auto: '自动安排', team: '专家团队', expert: '单个专家' }[creation.mode] },
+    { tab: 'general', icon: FolderOpen, title: '项目保存位置', value: creation.project_directory || '由应用管理' },
+    { tab: 'appearance', icon: Palette, title: '外观主题', value: { light: '浅色', dark: '深色', system: '跟随系统' }[appearance.theme] },
+  ] as const
   return <>
-    <div className="settings-welcome"><span className="settings-welcome-icon"><Sparkles size={26}/></span><div><span className="settings-kicker">YOUR CREATIVE COMPANION</span><h3>好的创作，从合拍的工作空间开始</h3><p>连接模型，积累方法，让若境逐渐熟悉你的创作方式。</p></div></div>
-    {error && <Failure error={error} retry={() => setVersion(v => v + 1)}/>}
-    <div className="settings-capabilities">{cards.map(({ tab, icon: Icon, title, count, unit, description, action }) => <button key={tab} data-settings-tab onClick={() => onNavigate(tab)}><span className="settings-capability-top"><Icon size={20}/><strong>{title}</strong><ArrowRight size={15}/></span><span className="settings-capability-count">{count ?? '—'}<small>{unit}</small></span><span className="settings-capability-desc">{description}</span><span className="settings-capability-link">{action}<ArrowRight size={13}/></span></button>)}</div>
-    <Group title="开始前，准备好这些" description="从模型连接到创作规范，按自己的节奏完善即可。">
-      {[
-        { tab: 'llm' as const, done: modelReady, title: '连接大语言模型', detail: modelReady ? `当前模型 ${currentModel}` : cloudModel?.enabled ? '登录若境云模型或配置自带模型' : '选择服务商，填写模型与 API Key，启动你的专家团' },
-        { tab: 'memory' as const, done: memories > 0, title: '记录第一条创作偏好', detail: memories ? `${memories} 条长期记忆会随新任务交给专家参考` : '例如：优先使用像素风，交付时附上中文操作说明' },
-        { tab: 'knowledge' as const, done: Boolean(data?.some(item => item.status === 'published')), title: '沉淀一份制作规范', detail: '发布规范与经验，并用检索预览查看任务会引用什么' },
-      ].map(item => <button className="settings-checklist-row" data-settings-tab key={item.tab} onClick={() => onNavigate(item.tab)}><span className={item.done ? 'is-done' : ''}>{item.done ? <Check size={16}/> : <Circle size={16}/>}</span><span><strong>{item.title}</strong><small>{item.detail}</small></span><ArrowRight size={15}/></button>)}
+    {error && <Failure error={error} retry={() => setVersion(value => value + 1)} />}
+    <div className="settings-capabilities">
+      {cards.map(({ tab, icon: Icon, title, value, detail }) => (
+        <button key={tab} data-settings-tab onClick={() => onNavigate(tab)}>
+          <span className="settings-capability-top"><Icon size={17} />{title}</span>
+          <ArrowUpRight size={16} aria-hidden="true" />
+          <strong title={value}>{value}</strong>
+          <small>{detail}</small>
+        </button>
+      ))}
+    </div>
+    <Group title="当前工作空间">
+      <div className="settings-summary">
+        {rows.map(({ tab, icon: Icon, title, value }) => (
+          <button key={title} data-settings-tab onClick={() => onNavigate(tab)}>
+            <Icon size={16} /><span>{title}</span><strong title={value}>{value}</strong><ChevronRight size={15} />
+          </button>
+        ))}
+      </div>
     </Group>
-    <Group title="当前工作空间" aside={<Cpu size={17}/>}>
-      <div className="settings-summary"><div><span>默认引擎</span><strong>{({ web: 'HTML5', dsl: '若境 DSL', aot: 'AOT 跨平台', wechat: '微信小程序', android: 'Android', godot: 'Godot', cocos: 'Cocos Creator', unity: 'Unity', unreal: 'Unreal Engine' })[settings.creation.engine]}</strong></div><div><span>协作方式</span><strong>{settings.creation.mode === 'agent' ? '单智能体' : settings.creation.mode === 'auto' ? '自动安排' : settings.creation.mode === 'team' ? '专家团队' : '单个专家'} · {settings.creation.dimension.toUpperCase()}</strong></div><div><span>外观主题</span><strong>{{ light: '浅色', dark: '深色', system: '跟随系统' }[settings.appearance.theme]}</strong></div></div>
-      <p className="pref-hint">Skill 提供方法，记忆记录偏好，知识库补充资料。新任务保存当时的引用版本，你可以在任务详情的「本次参考」中查看。</p>
-    </Group>
-    <CapabilityStatusPanel refreshKey={JSON.stringify(settings)}/>
-    {!data && !error && <Loading/>}
+    <CapabilityStatusPanel refreshKey={JSON.stringify(settings)} />
   </>
 }

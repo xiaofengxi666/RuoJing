@@ -35,6 +35,7 @@ DEFAULTS = {
             "model_limits": [], "model_prices": [], "expert_connections": []},
     "image": {
         "default": "dashscope",
+        "qwen_maas": {"model": "qwen-image", "edit_model": "qwen-image-edit-2509"},
         "dashscope": {"api_key": "", "model": "wanx2.1-t2i-turbo", "base_url": "https://dashscope.aliyuncs.com"},
         "openai": {"api_key": "", "base_url": "https://api.openai.com/v1", "model": "gpt-image-1"},
         "kling": {"api_key": "", "base_url": "https://api-beijing.klingai.com", "model": "kling-4.0"},
@@ -42,6 +43,8 @@ DEFAULTS = {
     },
     "video": {
         "default": "openai",
+        "vidu": {"model": "turbo"},
+        "pixverse": {"model": "v6"},
         "openai": {"api_key": "", "base_url": "https://api.openai.com/v1", "model": ""},
         "kling": {"api_key": "", "base_url": "https://api-beijing.klingai.com", "model": "kling-4.0"},
     },
@@ -84,6 +87,7 @@ DEFAULTS = {
               "deepseek_harness_base_url": "", "deepseek_harness_api_key": "", "deepseek_harness_dsh_home": "",
               "max_subagents": 4, "max_subagent_steps": 8, "max_subagent_output_tokens": 8192,
               "max_subagent_seconds": 300,
+              "loop_hard_limit": 8, "elide_superseded_writes": False,
               # 0 disables the run-level cap; prompt + completion tokens across the whole run.
               "max_run_tokens": 0,
               # Model prices weight input, cache hits and output (raw tokens still capped at 4× the limit).
@@ -285,6 +289,7 @@ def validate_settings(data: dict) -> dict:
     for section, key, low, high in (("agent", "max_steps", 0, 100), ("agent", "max_fix_rounds", 0, 5),
                                     ("agent", "max_replans", 0, 3),
                                     ("agent", "max_subagents", 0, 8), ("agent", "max_subagent_steps", 1, 24),
+                                    ("agent", "loop_hard_limit", 0, 100),
                                     ("agent", "max_subagent_output_tokens", 1024, 65536),
                                     ("agent", "max_subagent_seconds", 30, 600),
                                     ("agent", "context_budget", 16000, 2000000), ("agent", "max_parallel_tools", 1, 16),
@@ -447,6 +452,11 @@ def validate_settings(data: dict) -> dict:
         models = {"kling-4.0", "kling-4.0-flash"} if kind == "video" else {"kling-4.0"}
         if cfg["model"] not in models:
             raise ValueError("请选择支持的可灵模型：" + "、".join(sorted(models)))
+    if (data["image"]["qwen_maas"]["edit_model"] not in {"qwen_image_edit", "qwen-image-edit-2509"}
+            or data["image"]["qwen_maas"]["model"] != "qwen-image"
+            or data["video"]["vidu"]["model"] not in {"turbo", "pro"}
+            or data["video"]["pixverse"]["model"] != "v6"):
+        raise ValueError("请选择已支持的华为云图片或视频型号")
     return data
 
 
@@ -519,6 +529,9 @@ class Settings:
         if parts[0] == "llm":
             node = self.cloud.configure(node["llm"])
             parts = parts[1:]
+        elif parts[:2] in (["image", "qwen_maas"], ["video", "vidu"], ["video", "pixverse"]):
+            node = self.cloud.media_config(node[parts[0]][parts[1]])
+            parts = parts[2:]
         for part in parts:
             if not isinstance(node, dict) or part not in node:
                 return default

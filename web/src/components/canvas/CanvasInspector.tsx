@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
+import { Crosshair, Link2, Workflow } from 'lucide-react'
 import { api, errMsg } from '../../api'
-import { bindingText, connectionError, hasItems, isGenerationNode, pendingChanges } from '../../canvas'
+import { bindingText, connectionError, hasItems, isGenerationNode, NODE_SPECS, pendingChanges } from '../../canvas'
 import { same } from '../../canvas-reliability'
+import type { CanvasEditSource } from '../../canvas'
 import { verificationState } from '../../canvas-workbench'
 import type { CanvasBindingCheck, CanvasCompile, CanvasDoc, CanvasEdge, CanvasItem, CanvasNode, CanvasNodeExec, Project, ProjectVersion, Role, Run, Skill, TaskDiffs, VersionDetail } from '../../types'
 import ExperienceDetails from '../project/ExperienceDetails'
@@ -12,6 +14,8 @@ import CanvasExperience from './CanvasExperience'
 
 type Props = {
   project: Project; doc: CanvasDoc; node?: CanvasNode; edge?: CanvasEdge
+  editSources?: Record<string, CanvasEditSource>
+  onAttachAI: (id: string, instruction?: string) => void
   update: (id: string, fn: (node: CanvasNode) => CanvasNode) => void
   edit: (id: string, patch: Partial<CanvasNode['data']>, key?: string) => void
   updateEdge: (id: string, kind: CanvasEdge['kind']) => void
@@ -41,6 +45,7 @@ export default function CanvasInspector(props: Props) {
   const [planAt, setPlanAt] = useState(''), [checksAt, setChecksAt] = useState('')
   const [toolsText, setToolsText] = useState('')
   const exec = node?.exec ?? {}
+  const aiExample = node?.type === 'rule' ? '为连击补充暴击触发与冷却时间' : node && hasItems(node) ? '添加一个二段跳冷却时间' : node?.type === 'game' ? '让前 30 秒更容易上手' : '补全设定并与当前玩法保持一致'
   useEffect(() => { setToolsText(node?.exec?.tools?.join(', ') ?? '') }, [node?.id, node?.exec?.tools])
   const setExec = (patch: Partial<CanvasNodeExec>) => node && update(node.id, n => ({ ...n, exec: { ...n.exec, ...patch } }))
   async function inspect(bindings: boolean) {
@@ -51,6 +56,19 @@ export default function CanvasInspector(props: Props) {
     } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
   }
   return <div className="cv-workbench cv-inspector">
+    {!node && !edge && <div className="cv-overview">
+      <h3>画布概览</h3>
+      <div className="cv-overview-counts">
+        <span><Workflow size={15} />节点<strong>{doc.nodes.length}</strong></span>
+        <span><Link2 size={15} />连线<strong>{doc.edges.length}</strong></span>
+      </div>
+      {doc.nodes.length > 0 && <div className="cv-overview-nodes" aria-label="定位画布节点">
+        {doc.nodes.slice(0, 5).map(item => <button type="button" key={item.id} onClick={() => locate(item.id)} title={`定位到「${item.name}」`}>
+          <span>{item.name}</span><small>{NODE_SPECS[item.type].label}</small><Crosshair size={14} />
+        </button>)}
+      </div>}
+      <p>{doc.nodes.length > 5 ? '在「结构与复用」中搜索全部节点。' : '选中节点查看配置和试玩证据，选中连线可修改关系。'}</p>
+    </div>}
     {(project.engine === 'dsl' || project.engine === 'web') && <CanvasExperience key={`experience:${project.id}`} pid={project.id} sourceState={props.sourceState}
       sourcePending={props.sourcePending} designPending={props.designPending} openRequest={props.experienceRequest} />}
     {project.engine === 'dsl' && <CanvasBalance key={project.id} pid={project.id} doc={doc} node={node}
@@ -72,12 +90,12 @@ export default function CanvasInspector(props: Props) {
       <h3>{node.name} · 节点检查器</h3>
       <section className="cv-inspector-fields" key={node.id}><h3>节点内容</h3>
         <label className="cv-field"><span>名称</span><input aria-label="节点名称" maxLength={40} value={node.name} onChange={e => update(node.id, n => ({ ...n, name: e.target.value }))} /></label>
-        <NodeFields node={node} nodes={doc.nodes} set={(patch, key) => props.edit(node.id, patch, key)} />
+        <NodeFields node={node} nodes={doc.nodes} editSources={props.editSources} set={(patch, key) => props.edit(node.id, patch, key)} />
         {node.type === 'note' && <label className="cv-check"><input type="checkbox" checked={!!node.frame} onChange={e => update(node.id, n => ({ ...n, frame: e.target.checked ? { width: 600, height: 360, color: 'amber' } : null }))} />显示为可调整大小的注释框</label>}
         {node.frame && <label className="cv-field"><span>注释颜色</span><select aria-label="注释颜色" value={node.frame.color} onChange={e => update(node.id, n => ({ ...n, frame: { ...n.frame!, color: e.target.value as NonNullable<CanvasNode['frame']>['color'] } }))}>{Object.entries({amber:'琥珀',blue:'蓝色',green:'绿色',purple:'紫色'}).map(([key,value]) => <option key={key} value={key}>{value}</option>)}</select></label>}
       </section>
       <label className="cv-field"><span>画布分组</span><input aria-label="画布分组" maxLength={60} value={node.layout_group ?? ''} placeholder="用于整理和折叠画布" onChange={e => update(node.id, n => ({ ...n, layout_group: e.target.value || null }))} /></label>
-      {node.type !== 'note' && node.type !== 'game' && !isGenerationNode(node) && <section><h3>执行配置</h3>
+      {node.type !== 'note' && node.type !== 'game' && node.type !== 'playtest' && !isGenerationNode(node) && <section><h3>执行配置</h3>
         <label className="cv-field"><span>专家角色</span><select aria-label="专家角色" value={exec.role ?? ''} onChange={e => setExec({ role: e.target.value || null })}>
           <option value="">项目默认工程师</option>{roles.map(r => <option key={r.id} value={r.id}>{r.name} · {r.id}</option>)}
           {exec.role && !roles.some(r => r.id === exec.role) && <option value={exec.role}>{exec.role}（当前不可用）</option>}
@@ -97,7 +115,7 @@ export default function CanvasInspector(props: Props) {
         <button className="btn" disabled={!target} onClick={() => props.dependency(node.id, target)}>添加任务依赖</button>
         <p className="cv-hint">玩法影响只说明设计关系；任务依赖控制执行先后。任务分组决定哪些节点一起交给同一位专家。</p>
       </section>}
-      {hasItems(node) && <section><h3>源码绑定</h3>{node.data.items.filter(i => i.kind !== 'text').map(item => <BindingEditor key={item.id} pid={project.id} dsl={project.engine === 'dsl'} item={item}
+      {hasItems(node) && <section><h3>源码绑定</h3>{node.data.items.filter(i => i.kind !== 'text').map(item => <BindingEditor key={item.id} pid={project.id} engine={project.engine} item={item}
         check={checksAt === bindingKey ? checks?.find(c => c.node_id === node.id && c.item_id === item.id) : undefined}
         onBind={(binding, value) => update(node.id, n => {
           if (!hasItems(n)) return n
@@ -107,8 +125,12 @@ export default function CanvasInspector(props: Props) {
           const synced = n.synced ? { ...n.synced, items: [...n.synced.items.filter(i => i.id !== item.id), { ...latest, binding, value }] } : n.synced
           return { ...n, data, synced } as CanvasNode
         })} />)}</section>}
+      {node.type !== 'note' && <div className="cv-inspector-ai">
+        <p className="cv-hint">让 AI 改「{node.name}」，比如「{aiExample}」</p>
+        <button type="button" className="btn" onClick={() => props.onAttachAI(node.id, aiExample)}>在 AI 对话中修改此节点</button>
+      </div>}
       {!isGenerationNode(node) && <CanvasEvidence key={`${node.id}:${node.evidence?.run_id ?? ''}`} project={project} node={node} restore={props.restore} locate={() => locate(node.id)} sourceState={props.sourceState} sourcePending={props.sourcePending} />}
-    </> : !edge && <p>选中一个节点查看执行配置、源码绑定和试玩证据；选中连线可修改它的含义。</p>}
+    </> : null}
     <section><h3>检查整个画布</h3><div className="cv-workbench-actions"><button className="btn" disabled={busy} onClick={() => void inspect(false)}>查看实际任务分组</button><button className="btn" disabled={busy} onClick={() => void inspect(true)}>检查源码绑定</button></div>
       {plan && planAt === planKey && <div className="cv-task-groups">{plan.warnings.map((w,i) => <p className="cv-workbench-error" key={i}>{w}</p>)}{plan.tasks.map(t => <article key={t.id}><strong>{t.title}</strong><small>{t.role} · {t.model || '默认模型'} · 重试 {t.retries} 次</small><div>{t.canvas_node_ids.map(id => <button key={id} onClick={() => locate(id)}>{doc.nodes.find(n => n.id === id)?.name ?? id}</button>)}</div><p className="cv-hint">{t.depends_on.length ? `前置任务：${t.depends_on.map(id => plan.tasks.find(p => p.id === id)?.title ?? id).join('、')}` : '无前置任务'}</p></article>)}</div>}
       {checks && checksAt === bindingKey && <div className="cv-binding-results"><p>{checks.filter(c => c.ok).length} / {checks.length} 项绑定有效</p>{checks.filter(c => !c.ok).map(c => <button key={`${c.node_id}:${c.item_id}`} onClick={() => locate(c.node_id)}>{doc.nodes.find(n => n.id === c.node_id)?.name} / {(() => { const n = doc.nodes.find(n => n.id === c.node_id); return n && hasItems(n) ? n.data.items.find(i => i.id === c.item_id)?.label : c.item_id })()}：{c.error} · 重新关联</button>)}</div>}
@@ -116,23 +138,30 @@ export default function CanvasInspector(props: Props) {
   </div>
 }
 
-function BindingEditor({ pid, dsl, item, check, onBind }: { pid: string; dsl: boolean; item: CanvasItem; check?: CanvasBindingCheck; onBind: (binding: NonNullable<CanvasItem['binding']>, value: number | boolean) => void }) {
+function BindingEditor({ pid, engine, item, check, onBind }: { pid: string; engine: Project['engine']; item: CanvasItem; check?: CanvasBindingCheck; onBind: (binding: NonNullable<CanvasItem['binding']>, value: number | boolean) => void }) {
   const savedFile = item.binding?.file ?? '', savedText = item.binding ? bindingText(item.binding) : ''
   const [file, setFile] = useState(savedFile), [anchor, setAnchor] = useState(savedText)
-  const semantic = dsl && item.kind === 'number' && file.endsWith('.rj')
+  const semantic = engine === 'dsl' && item.kind === 'number' && file.endsWith('.rj')
+  const tuning = engine === 'web' && item.kind === 'number' && file === 'tuning.json'
   const [error, setError] = useState(''), [busy, setBusy] = useState(false)
   useEffect(() => { setFile(savedFile); setAnchor(savedText) }, [savedFile, savedText])
   async function bind() {
     if (item.kind === 'text') return
     setBusy(true); setError('')
-    try { const result = await api.validateCanvasBinding(pid, semantic ? { file, target: anchor } : { file, anchor }, item.kind); onBind(result.binding, result.value) }
+    try {
+      const binding = tuning && /^[a-z][a-z0-9_]{0,39}$/.test(anchor) ? { file: 'tuning.json' as const, parameter: anchor }
+        : semantic ? { file, target: anchor } : { file, anchor }
+      const result = await api.validateCanvasBinding(pid, binding, item.kind)
+      onBind(result.binding, result.value)
+    }
     catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
   }
   return <details className="cv-binding-editor" open={check?.ok === false}>
     <summary>{item.label} · {check ? check.ok ? '绑定有效' : check.error : item.binding ? '已关联' : '未关联'}</summary>
     {check?.candidates.length ? <select aria-label={`${item.label}关联候选`} value="" onChange={e => { const c = check.candidates[Number(e.target.value)]; if (c) { setFile(c.binding.file); setAnchor(bindingText(c.binding)) } }}><option value="">选择源码候选</option>{check.candidates.map((c,i) => <option key={i} value={i}>{c.binding.file} · {'target' in c.binding ? c.binding.target : c.key} = {String(c.value)}</option>)}</select> : null}
-    <input aria-label={`${item.label}源码文件`} maxLength={300} placeholder={dsl ? 'main.rj' : 'src/main.js'} value={file} onChange={e => setFile(e.target.value)} />
-    <textarea aria-label={`${item.label}${semantic ? 'DSL 属性' : '源码锚点'}`} maxLength={200} placeholder={semantic ? 'Player.speed 或 lives' : '源码中的唯一片段，例如 const SPEED = 10'} value={anchor} onChange={e => setAnchor(e.target.value)} />
+    <input aria-label={`${item.label}源码文件`} maxLength={300} placeholder={engine === 'dsl' ? 'main.rj' : 'src/main.js'} value={file} onChange={e => setFile(e.target.value)} />
+    <textarea aria-label={`${item.label}${tuning ? '玩法参数或源码锚点' : semantic ? 'DSL 属性' : '源码锚点'}`} maxLength={200}
+      placeholder={tuning ? '参数 ID 或源码中的唯一片段' : semantic ? 'Player.speed 或 lives' : '源码中的唯一片段，例如 const SPEED = 10'} value={anchor} onChange={e => setAnchor(e.target.value)} />
     <button className="btn" disabled={busy || !file || !anchor} onClick={() => void bind()}>校验并关联</button>
     <p className="cv-hint">关联后以源码当前值作为同步基线，保留画布上的目标值。</p>{error && <p role="alert" className="cv-workbench-error">{error}</p>}
   </details>

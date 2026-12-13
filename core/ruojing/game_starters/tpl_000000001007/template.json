@@ -17,7 +17,7 @@
     "project_name": "若境内置游戏模板",
     "version_id": "tpl_000000001007",
     "run_id": null,
-    "revision": "d745af82b3a929d04a41ad938eecefc36b5268c05f44ae68ee97be56e4e7ae1f",
+    "revision": "08d0e37316e092a3bdc7b5ac4f730aa0ffbbebb1f93beec1bafe06e3d7bf8abd",
     "accepted": false
   },
   "files": {
@@ -54,8 +54,8 @@
       "size": 772
     },
     "src/main.js": {
-      "hash": "a225bfde6523fd3b72b97c66d8c93f8aba094ade5d3c61181cd26b75c4a254cf",
-      "size": 2595
+      "hash": "f54ff9ea9cd2265f76a1827788582e168e8087746a613099d8aee4521d9bf7f3",
+      "size": 2658
     },
     "style.css": {
       "hash": "e21d70d4f6f9931472eca401c66ad2e4e731c26e5dc6760f59025f24e8ec0fdc",
@@ -70,12 +70,12 @@
       "size": 4880
     },
     "vendor/ruojing-starters/game.css": {
-      "hash": "709663d15476fc1c355d172bceaed95a270e69f4b657b6c57febaf7efe44c772",
-      "size": 3902
+      "hash": "9acb354a63765e9d5a41ba5b8c5ba88b9c9c778b71c386ea1e8a1694069e2a44",
+      "size": 4253
     },
     "vendor/ruojing-starters/game.js": {
-      "hash": "034da3de52a47046e298e079243239231edec2ca6784e9f7c5e0ff6f9f59105e",
-      "size": 5453
+      "hash": "73ecf25674bf93867e8b86433e534f99b446ee69ce9d95d5af4ac24db1c81011",
+      "size": 7464
     }
   },
   "skills": [],

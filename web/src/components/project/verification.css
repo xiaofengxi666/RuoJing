@@ -13,4 +13,5 @@
 .verification-options { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
 .verification-options label { display: inline-flex; align-items: center; gap: 5px; }
 .verification-criterion { padding: 12px; border: 1px solid var(--border); border-radius: 8px; display: grid; gap: 10px; }
+.verification-assertion { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 @media (max-width: 600px) { .verification-panel { margin-inline: 8px; padding: 8px; } .verification-heading { gap: 6px; } }

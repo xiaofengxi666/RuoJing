@@ -122,7 +122,7 @@ try {
   await evaluate(`sessionStorage.setItem(${JSON.stringify('ruojing.session:' + base)}, ${JSON.stringify(token)});
     localStorage.setItem('ruojing.view','project'); localStorage.setItem('ruojing.tab','play');
     localStorage.setItem('ruojing.lastProject',${JSON.stringify(project.id)});`)
-  await send('Page.reload')
+  await browser.reload()
   await waitFor('!!document.querySelector(".panel-toolbar button[aria-expanded]")')
   await click('.panel-toolbar button[aria-expanded]')
   await waitFor(`!!document.querySelector('.game-tuning-panel:not([hidden]) ${slider}:enabled')`)
@@ -162,7 +162,7 @@ try {
     expected_revision: before.current_revision, values: { glide_range: 3 },
   })).status, 409)
   assert.equal(glideRange(await file()), 1)
-  await send('Page.reload')
+  await browser.reload()
   await waitFor('!!document.querySelector(".panel-toolbar button[aria-expanded]")')
   await click('.panel-toolbar button[aria-expanded]')
   await waitFor(`!!document.querySelector('${undo}:enabled') && document.querySelector('${slider}').valueAsNumber === 1`)

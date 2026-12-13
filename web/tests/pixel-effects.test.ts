@@ -239,6 +239,21 @@ test('attack effects declare ordered hit moments and the combo chains its three 
   assert.equal(stage.root.rotation.y, 1.2)
 })
 
+test('phoenix rupture shows both impacts on their exact atlas frames after repeated time steps', () => {
+  const effect = ARENA_SKILLS.find(skill => skill.id === 'ruojing/phoenix-rupture')
+  assert.ok(effect?.own && effect.category === '战斗')
+  const { hits, fps } = effect.module.meta
+  assert.deepEqual(hits?.map(hit => [hit.at * fps, !!hit.crit]), [[12, false], [24, true]])
+  const player = create3DFx(effect.module, { seed: DEFAULT_EFFECT_OPTIONS.seed, flip: false })
+  for (const { at } of hits!) {
+    player.rewind()
+    for (let frame = 0; frame < at * fps; frame++) player.update(1 / fps)
+    player.pose()
+    assert.ok(close(state(player.scene), snapshot(effect, at)), `impact delayed at ${at}s`)
+  }
+  player.dispose()
+})
+
 test('the arena fires every hit once, applies adjustable feedback and cleans up after each cast', () => {
   for (const skill of ARENA_SKILLS) {
     const arena = createArena(ARENA_SKILLS, { ...quiet }, sequence())

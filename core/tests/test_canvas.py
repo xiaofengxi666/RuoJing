@@ -118,6 +118,78 @@ def test_canvas_rejects_bad_nodes(creator):
     assert creator.get("/api/projects/prj_missing/canvas").status_code == 404
 
 
+def test_playtest_nodes_require_one_game_input_and_have_no_output(creator):
+    pid = remix(creator)
+    endpoint = f"/api/projects/{pid}/canvas"
+    game = node("game", "game", data={"summary": "收集金币"})
+    second_game = node("other_game", "game", data={"summary": "躲避障碍"})
+    test = node("test", "playtest")
+    rule = node("rule", "rule", data={"when": "碰撞", "then": "扣血"})
+
+    accepted = creator.put(endpoint, json={"doc": {"nodes": [game, test], "edges": [
+        {"id": "game_test", "from": game["id"], "to": test["id"], "kind": "influence"},
+    ]}})
+    assert accepted.status_code == 200, accepted.text
+
+    multiple_games = creator.put(endpoint, json={"doc": {"nodes": [game, second_game, test], "edges": [
+        {"id": "game_test", "from": game["id"], "to": test["id"], "kind": "influence"},
+        {"id": "second_test", "from": second_game["id"], "to": test["id"], "kind": "influence"},
+    ]}})
+    assert multiple_games.status_code == 422
+    non_game = creator.put(endpoint, json={"doc": {"nodes": [rule, test], "edges": [
+        {"id": "rule_test", "from": rule["id"], "to": test["id"], "kind": "influence"},
+    ]}})
+    assert non_game.status_code == 422
+    outgoing = creator.put(endpoint, json={"doc": {"nodes": [test, rule], "edges": [
+        {"id": "test_rule", "from": test["id"], "to": rule["id"], "kind": "influence"},
+    ]}})
+    assert outgoing.status_code == 422
+    dependency = creator.put(endpoint, json={"doc": {"nodes": [game, test], "edges": [
+        {"id": "game_test", "from": game["id"], "to": test["id"], "kind": "dependency"},
+    ]}})
+    assert dependency.status_code == 422
+
+
+def test_canvas_playtest_endpoint_uses_saved_node_game_and_revision(creator, monkeypatch):
+    import json
+
+    from ruojing import canvas_playtest
+
+    pid = remix(creator)
+    endpoint = f"/api/projects/{pid}/canvas"
+    game = node("game", "game", data={"summary": "收集金币"})
+    test = node("test", "playtest")
+    saved = creator.put(endpoint, json={"doc": {"nodes": [game, test], "edges": [
+        {"id": "game_test", "from": game["id"], "to": test["id"], "kind": "influence"},
+    ]}})
+    assert saved.status_code == 200, saved.text
+    store = creator.app.state.services.storage
+    game_revision = store.game_revision(pid)
+    calls = []
+
+    async def replay(services, project_id, revision, *, baseline_id, report_path, game_node_id):
+        calls.append((project_id, revision, baseline_id, game_node_id))
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(json.dumps({
+            "id": "isolated_report", "revision": revision, "completed_at": "2026-12-09T00:00:00Z",
+            "results": [], "game_node_id": game_node_id, "baseline_id": baseline_id,
+        }), encoding="utf-8")
+
+    monkeypatch.setattr(canvas_playtest, "replay_project_baselines", replay)
+    url = f"/api/projects/{pid}/canvas/playtests/{test['id']}"
+    stale = creator.post(url, json={"expected_revision": "0" * 64, "game_revision": game_revision, "action": "replay"})
+    assert stale.status_code == 409
+    assert not calls
+
+    replayed = creator.post(url, json={"expected_revision": saved.json()["revision"],
+                                       "game_revision": game_revision, "action": "replay"})
+    assert replayed.status_code == 200, replayed.text
+    assert calls == [(pid, game_revision, None, game["id"])]
+    assert replayed.json()["current_revision"] == game_revision
+    assert replayed.json()["report"]["game_node_id"] == game["id"]
+    assert creator.get(url).json()["report"] == replayed.json()["report"]
+
+
 def test_execution_rejects_stale_canvas_before_starting_any_run(creator):
     pid = remix(creator)
     url = f"/api/projects/{pid}/canvas"
@@ -177,6 +249,96 @@ def test_apply_rewrites_bound_literals_and_records_version(creator, anchor_proje
     assert "const TRIAL_SECONDS = 45\n" in text and "speed: 512.5 }" in text
     assert result["files"] == ["src/main.js"] and result["version_id"]
     assert storage.history.list(pid)[0]["kind"] == "canvas"
+
+
+def test_canvas_sync_of_tuning_values_can_be_undone_through_game_tuning(creator):
+    pid = creator.post("/api/projects", json={"name": "画布玩法数值撤销", "engine": "web", "dimension": "2d"}).json()["id"]
+    storage = creator.app.state.services.storage
+    tuning = {"version": 1, "parameters": [
+        {"id": "slide_limit", "name": "滑行额度", "unit": "步", "value": 14, "min": 1, "max": 24, "step": 1},
+        {"id": "glide_range", "name": "单次滑距上限", "unit": "格", "value": 9, "min": 1, "max": 9, "step": 1},
+        {"id": "wall_cost", "name": "撞岸消耗", "unit": "步", "value": 0, "min": 0, "max": 2, "step": 0.25},
+        {"id": "long_slide_bonus", "name": "长滑减免", "unit": "步", "value": 0, "min": 0, "max": 0.75, "step": 0.25},
+    ]}
+    storage.write_game_file(pid, "tuning.json", json.dumps(tuning, ensure_ascii=False, indent=2))
+    anchor = '"value": 9'
+
+    saved = creator.post(f"/api/projects/{pid}/canvas/apply", json={
+        "label": "画布数值同步（1 项）",
+        "changes": [{"id": "params.glide", "file": "tuning.json", "anchor": anchor, "kind": "number", "value": 1}],
+    })
+    assert saved.status_code == 200, saved.text
+    assert storage.history.get(pid, saved.json()["version_id"])["kind"] == "game_tuning"
+    current = creator.get(f"/api/projects/{pid}/game-tuning").json()
+    assert current["can_undo"]
+    assert next(item["value"] for item in current["parameters"] if item["id"] == "glide_range") == 1
+
+    undone = creator.post(f"/api/projects/{pid}/game-tuning/undo", json={"expected_revision": current["current_revision"]})
+    assert undone.status_code == 200, undone.text
+    assert next(item["value"] for item in undone.json()["parameters"] if item["id"] == "glide_range") == 9
+    assert storage.history.list(pid)[0]["kind"] == "game_tuning_undo"
+
+
+def test_published_template_parameters_bind_by_id_and_undo_to_the_actual_pre_edit_file(creator):
+    svc = creator.app.state.services
+    svc.model = FakeModel(lambda messages, tools: reply("{}"))
+    project = creator.post("/api/templates/tpl_00000000100e/remix", json={"name": "冰湖滑行"}).json()["project"]
+    pid = project["id"]
+    url = f"/api/projects/{pid}/canvas"
+    first = creator.post(url + "/production", json={"parameters_only": True}).json()
+    assert [n["type"] for n in first["nodes"]] == ["game", "params"]
+    assert first["source"] == "scan" and not svc.model.requests
+    assert not (svc.storage.project_dir(pid) / "runtime" / "canvas-production.json").exists()
+    graph = creator.post(url + "/production", json={}).json()
+    params = next(n for n in graph["nodes"] if n.get("source_key") == "json:tuning.json:parameters")
+    assert graph["source_revision"] == first["source_revision"]
+    assert params == first["nodes"][1] and len(svc.model.requests) == 1
+    fields = {row["key"]: row for row in params["data"]["items"]}
+    assert len(fields) == 4
+    glide = fields["glide_range"]
+    assert (glide["label"], glide["unit"], glide["min"], glide["max"], glide["step"]) == ("单次滑距上限", "格", 1, 9, 1)
+    assert glide["binding"] == {"file": "tuning.json", "parameter": "glide_range", "expected": 9}
+    assert fields["wall_cost"]["value"] == fields["long_slide_bonus"]["value"] == 0
+    saved = creator.put(url, json={"doc": {"nodes": [{**params, "x": 0, "y": 0, "synced": params["data"]}]}})
+    assert saved.status_code == 200, saved.text
+    revision = saved.json()["revision"]
+
+    # A creator edited and reformatted the file after the template's version was captured.
+    source = json.loads(svc.storage.read_game_bytes_snapshot(pid, "tuning.json")[0])
+    source["parameters"].reverse()
+    source["parameters"][2]["value"] = 5
+    source["parameters"][0]["name"] = '提示里有 "value": 3'
+    before = json.dumps(source, ensure_ascii=True, sort_keys=True, indent=4).replace("\n", "\r\n").encode()
+    svc.storage.write_game_bytes(pid, "tuning.json", before)
+    checks = creator.post(url + "/bindings", json={"expected_revision": revision}).json()["items"]
+    stale = next(c for c in checks if c["item_id"] == glide["id"])
+    assert not stale["ok"] and stale["value"] == 5
+    rebound = creator.post(url + "/binding", json={"binding": {"file": "tuning.json", "parameter": "glide_range"}, "kind": "number"})
+    assert rebound.json()["binding"] == {**glide["binding"], "expected": 5}
+
+    def sync(changes):
+        response = creator.post(url + "/apply", json={"expected_revision": revision, "changes": changes})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    change = {**glide["binding"], "id": "table.glide", "kind": "number", "value": 1}
+    cost = {**fields["wall_cost"]["binding"], "id": "table.cost", "kind": "number", "value": .25}
+    for bad in [change, {**change, "expected": 5, "value": 1.5}]:
+        rejected = sync([cost, bad])
+        assert not any(row["ok"] for row in rejected["results"]) and not rejected["files"]
+        assert svc.storage.read_game_bytes_snapshot(pid, "tuning.json")[0] == before
+    applied = sync([{**change, "expected": 5}, cost])
+    assert applied["results"][0]["binding"] == {**glide["binding"], "expected": 1}
+    version = svc.storage.history.get(pid, applied["version_id"])
+    assert version["kind"] == "game_tuning"
+    assert svc.storage.history.get(pid, version["parent_id"])["kind"] == "game_tuning_before"
+    after = svc.storage.read_game_bytes_snapshot(pid, "tuning.json")[0]
+    assert b"\r\n" in after
+    values = {p["id"]: p["value"] for p in json.loads(after)["parameters"]}
+    assert values == {"glide_range": 1, "slide_limit": 14, "long_slide_bonus": 0, "wall_cost": .25}
+    undone = creator.post(f"/api/projects/{pid}/game-tuning/undo", json={"expected_revision": svc.storage.game_revision(pid)})
+    assert undone.status_code == 200 and not undone.json()["can_undo"]
+    assert svc.storage.read_game_bytes_snapshot(pid, "tuning.json")[0] == before
 
 
 def test_apply_refuses_ambiguous_or_partial_anchors(creator):
@@ -789,6 +951,32 @@ def test_compile_drops_skills_and_tools_that_do_not_apply(creator):
     warnings = " ".join(result["warnings"])
     for ignored in (wrong_engine, wrong_role, disabled, "missing", "rm_rf"):
         assert ignored in warnings
+
+
+@pytest.mark.parametrize('disabled', [False, True])
+def test_canvas_team_preset_is_local_to_matching_preview_and_run(creator, disabled):
+    pid = remix(creator)
+    url = f'/api/projects/{pid}/canvas'
+    method = 'gamedev-threejs-scene-setup'
+    team = creator.post('/api/teams', json=dict(name='三维场景小组', description='场景编辑', engine='web',
+                        members=[dict(role=role) for role in ['producer', 'web_engineer', 'qa']],
+                        skill_presets=['web-threejs'])).json()
+    entry = node('scene', 'rule', '场景', {'when': '开始', 'then': '显示场景'},
+                 exec={'role': 'godot_engineer', 'skill_ids': [method]})
+    creator.put(url, json={'doc': {'nodes': [entry]}}).raise_for_status()
+    assert not creator.post(url + '/compile').json()['tasks'][0]['skill_ids']
+    preview = creator.post(url + '/compile', params={'team_id': team['id']}).json()
+    assert preview['tasks'][0]['skill_ids'] == [method]
+    assert preview['tasks'][0]['role'] == 'web_engineer'
+    options = dict(team_id=team['id'], review_plan=True)
+    if disabled:
+        options['skill_ids'] = []
+    launch = creator.post(url + '/run', json=options)
+    launch.raise_for_status()
+    run = creator.get('/api/runs/' + launch.json()['run_id']).json()
+    assert run['skill_ids'] == ([] if disabled else [method])
+    assert [item['id'] for item in run['context']['skills']] == run['skill_ids']
+    assert not any(item.get('team_presets') for item in creator.app.state.services.library.skills())
 
 
 def test_tilemap_round_trip_and_validation(creator):

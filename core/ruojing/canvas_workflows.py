@@ -154,7 +154,7 @@ class CanvasWorkflows:
                 else:
                     data = generation_input(self.svc.storage, pid, doc, node, pending=selected)["data"]
                 self.jobs._check_provider(node["type"], data)
-                if node["type"] in {"image", "video", "model3d"}:
+                if node["type"] in {"image", "video", "model3d", "audio"}:
                     step["provider"] = data["provider"]
             except HTTPException as error:
                 issues.append({"node_id": node_id, "name": node["name"], "message": str(error.detail)})

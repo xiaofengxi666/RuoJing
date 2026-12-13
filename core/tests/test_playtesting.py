@@ -295,6 +295,28 @@ def test_real_browser_checks_required_probe_after_initialization_before_inputs(t
         assert all(check["passed"] for check in result["checks"])
 
 
+def test_browser_counts_only_new_confirmed_events(tmp_path, monkeypatch):
+    from conftest import creator_client
+    browser = WebEngine(Settings(tmp_path / "settings.json")).browser()
+    if not browser:
+        pytest.skip("requires a Chromium browser")
+    monkeypatch.setenv("RUOJING_HOME", str(tmp_path / "data"))
+    with creator_client(monkeypatch) as client:
+        result = client.post("/api/templates/tpl_000000001003/remix", json={"name": "确认事件"})
+        assert result.status_code == 201, result.text
+        game = client.app.state.services.storage.game_dir(result.json()["project"]["id"])
+        steps = [dict(action="click", selector="#start", label="开始")]
+        for key, event, count in (("ArrowUp", "tree_hit", 1), ("ArrowUp", "tree_hit", 0), ("ArrowRight", "updraft_caught", 1)):
+            steps.append(dict(action="key", label=event, key=key, duration_ms=30,
+                              expect=dict(area="feedback", source="event", path=event, value=count)))
+        result = asyncio.run(run_scenario(browser, game, tmp_path / "events", PlayScenario(name="事件试玩", steps=steps)))
+        assert result["ok"], result
+        assert [c["actual"] for c in result["checks"] if c.get("source") == "event"] == [1, 0, 1]
+    expect = Expectation(area="feedback", source="event", path="tree_hit", value=0)
+    lost = check_expectation(expect, {"state": {"event_seq": 3}}, {"state": {"event_seq": 6, "events": []}})
+    assert not lost["passed"] and lost["actual"] is None
+
+
 def test_real_browser_waits_for_temporarily_locked_debugger_file(tmp_path, monkeypatch):
     browser = WebEngine(Settings(tmp_path / "settings.json")).browser()
     if not browser:
@@ -339,9 +361,182 @@ def test_real_browser_visual_capture_waits_for_assets_and_reuses_seed(tmp_path):
     assert first["screenshots"][0]["width"] == 800 and first["screenshots"][0]["height"] == 600
 
 
+def test_audio_check_identity_input_copy_and_limits():
+    from ruojing.playtesting import scenario_key
+    core = dict(action="key", key="KeyC", hold=["ShiftLeft"], duration_ms=500, label="拾取", purpose="core",
+                expect=dict(area="progress", path="score", operator="greater_than", value=0))
+    route = PlayScenario(name="复测", steps=[core])
+    old = route.model_dump(exclude={"audio_check"})
+    assert scenario_key(old) == scenario_key(route.model_dump())
+    auto = PlayScenario(**old, audio_check={})
+    assert scenario_key({**old, "audio_check": {}}) == scenario_key(auto.model_dump()) != scenario_key(old)
+    _, cycle = auto.audio_route()
+    for step in [cycle.steps[1], cycle.steps[3]]:
+        assert (step.hold, step.duration_ms, step.key) == (["ShiftLeft"], 500, "KeyC")
+    with pytest.raises(ValueError, match="core_step_index"):
+        PlayScenario(**old, audio_check={"core_step_index": 1}).audio_route()
+    with pytest.raises(ValueError):
+        PlayScenario(name="超额", steps=[dict(action="inspect", label="前置")] * 39 + [core], audio_check={}).audio_route()
+
+
+def test_detected_audio_selects_effective_core_and_preserves_bounded_main_route():
+    from ruojing.playtesting import _infer_audio_route
+
+    core = dict(action="key", key="KeyC", hold=["ShiftLeft"], label="拾取", purpose="core",
+                expect=dict(area="progress", path="score", operator="greater_than", value=0))
+    route = PlayScenario(name="两次拾取", steps=[core, core])
+    unchanged = dict(mute_selector="#mute", check=dict(previous=1, actual=1, passed=True))
+    changed = dict(mute_selector="#mute", check=dict(previous=1, actual=2, passed=True))
+    (index, trial), issue = _infer_audio_route(route, [unchanged, changed], route.audio_core_indices(), 1)
+    assert issue is None and index == 1 and trial.steps[-1].hold == ["ShiftLeft"]
+    plan, issue = _infer_audio_route(route, [unchanged, unchanged], route.audio_core_indices(), 1)
+    assert plan is None and issue["reason"] == "input_unconfirmed"
+    full = PlayScenario(name="完整主路线", steps=[core] * 40)
+    plan, issue = _infer_audio_route(full, [changed] * 40, full.audio_core_indices(), 1)
+    assert plan is None and issue["reason"] == "route_budget" and "44" in issue["detail"]
+
+
+def test_mobile_ending_diagnoses_a_trusted_click_on_the_replacement_button(tmp_path):
+    from ruojing.runtime.agent_delivery import assess_routes
+
+    browser = WebEngine(Settings(tmp_path / "settings.json")).browser()
+    if not browser:
+        pytest.skip("Chromium unavailable")
+    game = tmp_path / "game"
+    game.mkdir()
+    (game / "index.html").write_text("""<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
+        <style>button {position:absolute;left:30px;top:80px;width:120px;height:64px;touch-action:none}</style>
+        <button id="up">滑动</button><button id="restart" hidden>重开</button><script>
+        let phase = 'playing';
+        const move = document.querySelector('#up'), restart = document.querySelector('#restart');
+        window.__ruojingInspect = () => ({phase});
+        move.onpointerdown = event => {
+          event.preventDefault();
+          setTimeout(() => { phase = 'won'; move.hidden = true; restart.hidden = false; }, 40);
+        };
+        restart.onclick = () => { phase = 'playing'; move.hidden = false; restart.hidden = true; };
+        </script>""", "utf-8")
+    scenario = PlayScenario(name="mobile-A", device="mobile", steps=[
+        dict(action="inspect", label="choice-result", capture=True, expect=dict(area="controls", value="playing")),
+        dict(action="touch", selector="#up", duration_ms=220, label="最后滑动", expect=dict(area="ending", value="won"))])
+    report = asyncio.run(run_scenario(browser, game, tmp_path / "touch", scenario, production=True))
+    assert not report["ok"] and report["checks"][1]["actual"] == "playing", report["errors"]
+    failure = report["checks"][1]["touch_retarget"]
+    assert (failure["pressed"], failure["clicked"]) == ("up", "restart")
+    assert report["steps"][1]["check"]["touch_retarget"] == failure
+    report["scenario"] = scenario.model_dump()
+    _, issues, failed = assess_routes({"mobile-A": scenario}, [report], {})
+    assert failed and any("#up" in issue and "#restart" in issue for issue in issues)
+
+
+def test_short_peak_collects_browser_intervals_without_extending_main_route(tmp_path):
+    from ruojing.playtesting import _run_page
+
+    engine = WebEngine(Settings(tmp_path / "settings.json"))
+    browser = engine.browser()
+    if not browser:
+        pytest.skip("Chromium unavailable")
+    game = tmp_path / "game"
+    game.mkdir()
+    (game / "index.html").write_text(GAME.replace("RESTART", "start"), "utf-8")
+    route = PlayScenario(name="短峰值片段", steps=[dict(action="click", selector="#start", label="开始",
+        duration_ms=0, purpose="peak", expect=dict(area="start", path="phase", value="playing"))])
+    report = asyncio.run(run_scenario(browser, game, tmp_path / "play", route, production=True))
+    assert report["ok"] and len(report["steps"]) == 1, report["errors"]
+    assert not report["performance"]["frames"]["sufficient_sample"]
+    trial = report["performance_trial"]
+    assert trial["ok"] and trial["source_step"] == 0, trial["errors"]
+    assert trial["performance"]["frames"]["sample_count"] >= 60
+    # A long menu prefix cannot supply the missing gameplay frames on a short replay budget.
+    with_menu = PlayScenario(name=route.name, steps=[
+        dict(action="wait", label="停在菜单", duration_ms=1400), *route.steps])
+    limited = asyncio.run(_run_page(browser, game, tmp_path / "short-budget", with_menu,
+        production=True, capture_frames=False, peak_budget_ms=150))
+    assert limited["ok"], limited["errors"]
+    assert not limited["performance"]["frames"]["sufficient_sample"]
+
+
 def test_explicit_keyframes_are_bounded_before_browser_start():
     with pytest.raises(ValueError, match="关键帧"):
         PlayScenario(name="关键画面", steps=[dict(action="inspect", label=str(i), capture=True) for i in range(8)])
+
+
+def test_framing_is_bounded_and_preserves_legacy_routes_and_audio_replays():
+    from ruojing.playtesting import scenario_key
+
+    step = dict(action="key", label="瞄准出口", purpose="core", capture=True,
+                expect=dict(area="controls", path="aim", value="exit"))
+    plain = PlayScenario(name="取景检查", steps=[step]).model_dump()
+    assert "framing" not in plain["steps"][0]
+    empty = copy.deepcopy(plain)
+    empty["steps"][0]["framing"] = []
+    assert scenario_key(empty) == scenario_key(plain)
+    route = PlayScenario(name="取景检查", steps=[dict(step, framing=["exit", "aim.point"])])
+    assert scenario_key(route.model_dump()) != scenario_key(plain)
+    assert all(not item.framing for item in route.audio_route()[1].steps)
+    assert route.steps[0].framing == ["exit", "aim.point"]
+    for targets in [[""], ["hero", "hero"], ["a" * 65], ["foo()"], ["one", "two", "three", "four", "five"]]:
+        with pytest.raises(ValueError, match="framing"):
+            PlayScenario(name="无效取景", steps=[dict(step, framing=targets)])
+    with pytest.raises(ValueError, match="capture"):
+        PlayScenario(name="没有截图", steps=[dict(step, capture=False, framing=["exit"])])
+
+
+def test_real_browser_framing_is_advisory_and_bound_to_selected_screenshots(services, monkeypatch):
+    from ruojing.tools.playtest import VisualReviewArgs, play_game, review_playtest
+
+    svc = services(lambda *_: reply(""))
+    project = svc.storage.create_project("取景观测", "web", "2d")
+    if not svc.engine_for(project).browser():
+        pytest.skip("需要已安装的 Chromium/Edge/Chrome")
+    ctx = ToolContext(svc, project["id"], role="playtester")
+    svc.storage.write_game_file(project["id"], "index.html", """<!doctype html>
+        <button id="start">开始</button><div style="position:fixed;left:200px;top:50px;width:400px;height:150px">出口</div>
+        <script>
+        window.__ruojingInspect = () => ({phase: window.__ruojingFraming ? 'playing' : 'menu'});
+        document.querySelector('button').onclick = () => {
+          window.__ruojingFraming = id => {
+            if (id === 'exit') {
+              const box = document.querySelector('div').getBoundingClientRect();
+              return [[box.left, box.top], [box.right, box.bottom]].map(([left, top]) =>
+                [2 * left / innerWidth - 1, 1 - 2 * top / innerHeight, 0]);
+            }
+            if (id === 'broken') throw Error('unavailable');
+            if (id === 'async') return Promise.resolve([[0,0,0]]);
+            return {edge:[[0,0.95,0]], clipped:[[-1.1,0,0],[-0.5,0,0]], away:[[1.1,0,0]],
+              rear:[[0,0,1.1]], near:[[0,0,-1.1],[0,0,0]], malformed:[[0,0]], nan:[[NaN,0,0]],
+              huge:Array(257).fill([0,0,0])}[id];
+          };
+        };
+        </script>""")
+    route = PlayScenario(name="出口与视锥", width=800, height=400, steps=[
+        dict(action="inspect", label="未接入", capture=True, framing=["exit"]),
+        dict(action="click", label="进入", selector="#start", capture=True, framing=["exit", "edge", "clipped", "away"],
+             expect=dict(area="start", value="playing")),
+        dict(action="inspect", label="普通截图", capture=True),
+        dict(action="inspect", label="深度", capture=True, framing=["rear", "near", "malformed", "nan"]),
+        dict(action="inspect", label="不可观测", capture=True, framing=["missing", "broken", "huge", "async"])])
+    summary = json.loads(asyncio.run(play_game(ctx, route)).text)
+    assert summary["ok"] and len(summary["checks"]) == 1 and not summary["errors"]
+    initial, missing, entered, normal, depth, invalid = summary["screenshots"]
+    assert "framing" not in initial and "framing" not in normal
+    assert missing["framing"]["targets"][0]["status"] == "unknown"
+    sample = entered["framing"]
+    assert (entered["step_index"], sample["width"], sample["height"]) == (1, 800, 400)
+    assert [item["status"] for item in sample["targets"]] == ["safe", "edge", "clipped", "outside"]
+    assert sample["targets"][0] == dict(id="exit", status="safe", points=2, bounds_px=[200, 50, 600, 200], depth=[0, 0])
+    assert sample["targets"][2]["bounds_px"][0] == -40
+    assert [item["status"] for item in depth["framing"]["targets"]] == ["outside", "clipped", "unknown", "unknown"]
+    assert all(item["status"] == "unknown" and item["reason"] for item in invalid["framing"]["targets"])
+
+    async def vision(messages, **kwargs):
+        texts = [part["text"] for part in messages[0]["content"] if part["type"] == "text"]
+        projection, = [text for text in texts if "bounds_px" in text]
+        assert entered["file"] in projection and json.dumps(sample, ensure_ascii=False) in projection
+        return reply(json.dumps(dict(observations="出口在画面内", issues=[], limitations="仅核对截图", assessments=[])))
+
+    monkeypatch.setattr(ctx, "chat", vision)
+    asyncio.run(review_playtest(ctx, VisualReviewArgs(evidence_id=summary["id"], focus="核实出口", frame_files=[entered["file"]])))
 
 
 def test_controlled_setup_requires_seed_and_preserves_old_scenario_keys():
@@ -593,3 +788,37 @@ def test_non_web_experience_role_is_rejected_and_old_run_keeps_its_contract(serv
     run = {"final_qa_id": "qa"}
     team._ensure_playtest(run, tasks)
     assert len(tasks) == 1 and "final_playtest_id" not in run
+
+
+def test_real_browser_detects_nonfinite_state_and_ui_overlaps(services):
+    from ruojing.tools.playtest import play_game
+
+    svc = services(lambda *_: reply(""))
+    project = svc.storage.create_project("state and overlap diagnostics", "web", "2d")
+    browser = svc.engine_for(project).browser()
+    if not browser:
+        pytest.skip("需要已安装的 Chromium/Edge/Chrome")
+    ctx = ToolContext(svc, project["id"], role="playtester")
+
+    svc.storage.write_game_file(project["id"], "index.html", """<!doctype html><h1>nan</h1><script>
+        window.__ruojingInspect=()=>({phase:'playing',player:{x:NaN,vy:Infinity}});
+        </script>""")
+    steps = PlayScenario(name="非有限数值检测", steps=[dict(action="inspect", label="读取状态", duration_ms=0,
+        expect=dict(area="start", path="phase", value="playing"))])
+    out_nan = json.loads(asyncio.run(play_game(ctx, steps)).text)
+    assert not out_nan["ok"]
+    assert "player.x=NaN" in out_nan["nonfinite_state"]
+    assert "player.vy=Infinity" in out_nan["nonfinite_state"]
+    assert any("非有限数值" in err for err in out_nan["errors"])
+
+    svc.storage.write_game_file(project["id"], "index.html", """<!doctype html>
+        <div id="hud" data-rj-hud style="position:fixed;left:10px;top:10px;width:120px;height:40px">HP 10</div>
+        <button id="start" style="position:fixed;left:20px;top:15px;width:120px;height:40px">开始</button>
+        <script>window.__ruojingInspect=()=>({phase:'ready',score:0});</script>""")
+    steps_ok = PlayScenario(name="布局重叠观测", steps=[dict(action="inspect", label="检查布局", duration_ms=0,
+        expect=dict(area="start", path="phase", value="ready"))])
+    out_overlap = json.loads(asyncio.run(play_game(ctx, steps_ok)).text)
+    assert out_overlap["ok"]
+    assert "nonfinite_state" not in out_overlap
+    assert any({pair["a"], pair["b"]} == {"#hud", "#start"} and pair["ratio"] >= 0.25
+               for pair in out_overlap.get("ui_overlaps", []))

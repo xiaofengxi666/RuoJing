@@ -97,3 +97,9 @@ export function ResourceImage({ src, ...props }: ImgHTMLAttributes<HTMLImageElem
   const { url, error } = useResourceUrl(src)
   return <img {...props} src={url || undefined} title={error || props.title} referrerPolicy="no-referrer" />
 }
+
+export function ResourceAudio({ src, name }: { src: string; name: string }) {
+  const { url, error, retry } = useResourceUrl(src)
+  if (error) return <p role="alert">{error} <button onClick={retry}>重试</button></p>
+  return url ? <audio key={url} src={url} controls preload="metadata" aria-label={name} /> : <p>正在读取音频…</p>
+}

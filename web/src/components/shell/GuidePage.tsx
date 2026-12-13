@@ -48,8 +48,8 @@ export default function GuidePage({ onStart, onSettings, onSkills }: { onStart: 
         <Brain size={22}/>
         <div>
           <strong>让专家团更了解你的习惯</strong>
-          <p>在设置中管理 Skill、长期记忆与知识库。Skill 提供工作方法，记忆记录个人偏好，已发布知识按需求检索并交给新任务。任务详情可查看当时使用的内容与版本。</p>
-          <button className="btn small" style={{ marginTop: 12 }} onClick={onSkills}>打开技能中心<ArrowRight size={14}/></button>
+          <p>在「生态与扩展 → 我的扩展 → 技能库」管理专家的工作方法。在设置中管理长期记忆与知识库。任务详情可查看当时使用的内容与版本。</p>
+          <button className="btn small" style={{ marginTop: 12 }} onClick={onSkills}>打开技能库<ArrowRight size={14}/></button>
         </div>
       </div>
       <div className="pref-callout" style={{ marginTop: 16 }}>

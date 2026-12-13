@@ -1,0 +1,6 @@
+.wechat-device-review { display: grid; gap: 8px; align-content: start; padding: 14px 16px; border: 1px solid var(--border); border-radius: 8px; overflow: auto; max-height: 60vh; }
+.wechat-device-review header, .wechat-device-review .review-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.wechat-device-review small { color: var(--muted); }
+.wechat-device-review img { max-width: 100%; object-fit: contain; background: white; }
+.wechat-device-review p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.wechat-device-review label { display: grid; gap: 4px; max-width: 36rem; }

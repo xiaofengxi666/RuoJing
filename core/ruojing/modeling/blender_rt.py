@@ -19,7 +19,7 @@ import httpx
 DEFAULT_PORT = 9877
 # server.mjs 按 plugin-pid-<pid> 探活回收租约：若境退出后，残留的写租约会被自动释放。
 HOLDER = f"plugin-pid-{os.getpid()}"
-SETUP_HINT = ("请在「扩展 → 插件 → Blender 实时通道」点击「启动并连接 Blender」。"
+SETUP_HINT = ("请在「我的扩展 → 内置扩展 → Blender 实时通道」点击「启动并连接 Blender」。"
               "桌面应用会自动启动后端；开发环境可运行 integrations/dsh-blender-plugin/start-server.mjs。"
               "若未找到 Blender，请在设置中填写路径。详见 docs/dsh-blender-setup.md")
 

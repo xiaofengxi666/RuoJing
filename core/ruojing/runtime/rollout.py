@@ -32,7 +32,7 @@ class TaskQuestion(RecoveryRequired):
 class RunPaused(RecoveryRequired):
     """运行因外部条件暂停（如模型服务持续限流）：已开始的工作收尾后停下，检查点保留。
     与待核对的调用不同，恢复时不需要用户逐项决定。"""
-    PROVIDER_REASONS = frozenset({"rate_limited", "quota_exceeded", "model_connection"})
+    PROVIDER_REASONS = frozenset({"rate_limited", "quota_exceeded", "model_connection", "circuit_open"})
     MANUAL_RESUME_REASONS = PROVIDER_REASONS | {"user_pause"}
 
     def __init__(self, message, reason, *, deferred_tool=None):
@@ -76,18 +76,25 @@ class RunLease:
 def saved_state(ctx):
     # These are runtime facts, never provider settings/secrets or executable objects.
     keys = ("file_revisions", "output_references", "engine_checks", "plan", "execution_plan", "qa", "team_notes", "skill_loads",
-            "skill_reference_reads", "knowledge_reads", "game_wiki_searches", "playtests", "experience", "blender_artifacts",
-            "file_changes", "mcp_annotations", "mcp_ui_catalogs", "visual_reviews", "hook_notes", "peer_review_report", "strategy_comparisons", "loaded_tools")
+            "skill_reference_reads", "knowledge_reads", "canvas_reads", "game_wiki_searches", "playtests", "experience", "blender_artifacts", "blender_modeling_scene",
+            "file_changes", "mcp_annotations", "mcp_ui_catalogs", "visual_reviews", "hook_notes", "peer_review_report", "strategy_comparisons",
+            "decision_trials", "choice_previews", "used_playtest_pages", "route_repair", "loaded_tools", "tool_catalog_hash",
+            "mcp_promotions", "task_continuity")
     return {key: ctx.state[key] for key in keys if key in ctx.state}
 
 
 def restore_state(ctx, state):
+    for key in ("task_continuity", "route_repair"):
+        if key not in state:
+            ctx.state.pop(key, None)
     for key, value in state.items():
-        if key in {"team_notes", "skill_loads", "skill_reference_reads", "knowledge_reads", "game_wiki_searches"}:
+        if key in {"team_notes", "skill_loads", "skill_reference_reads", "knowledge_reads", "canvas_reads", "game_wiki_searches"}:
             if key in ctx.state:
                 merge_notes(ctx.state[key], value)
         elif key in {"file_revisions", "output_references", "engine_checks", "plan", "execution_plan", "qa", "playtests", "experience",
-                     "blender_artifacts", "file_changes", "mcp_annotations", "mcp_ui_catalogs", "visual_reviews", "hook_notes", "peer_review_report", "strategy_comparisons", "loaded_tools"}:
+                     "blender_artifacts", "blender_modeling_scene", "file_changes", "mcp_annotations", "mcp_ui_catalogs", "visual_reviews", "hook_notes", "peer_review_report", "strategy_comparisons",
+                     "decision_trials", "choice_previews", "used_playtest_pages", "route_repair", "loaded_tools", "tool_catalog_hash",
+                     "mcp_promotions", "task_continuity"}:
             ctx.state[key] = json.loads(json.dumps(value))
 
 
@@ -252,11 +259,15 @@ class SessionJournal:
         snapshot = {key: value for key, value in latest.items() if key not in {"base", "tail"}}
         # 深拷贝：恢复后的对话会被原地修改，不能改动日志里已校验的事件。
         snapshot["messages"] = json.loads(json.dumps(messages, ensure_ascii=False))
-        # Keep the folded model transcript usable on its own. Outcomes are local checkpoint data.
+        # Keep the folded model transcript usable on its own. Outcomes and receipts are local checkpoint data.
         outcomes = {index: message.pop("_tool_outcome")
                     for index, message in enumerate(snapshot["messages"]) if "_tool_outcome" in message}
         if outcomes:
             snapshot["tool_outcomes"] = outcomes
+        receipts = {index: message.pop("_tool_receipt")
+                    for index, message in enumerate(snapshot["messages"]) if "_tool_receipt" in message}
+        if receipts:
+            snapshot["tool_receipts"] = receipts
         return snapshot
 
     def tool_record(self, key):
@@ -269,11 +280,19 @@ class SessionJournal:
         calls = {}
         for message in messages:
             if message.get("role") == "assistant":
-                calls = {c["id"]: c["function"]["name"] for c in message.get("tool_calls") or []}
+                calls = {}
+                for call in message.get("tool_calls") or ():
+                    if not isinstance(call, dict) or not isinstance(call.get("function"), dict):
+                        continue
+                    call_id = call.get("id")
+                    if isinstance(call_id, str) and call_id.strip():
+                        calls[call_id] = None if call_id in calls else call["function"].get("name")
             elif message.get("role") == "tool" and "_tool_outcome" not in message:
-                cid = message["tool_call_id"]
-                if cid in calls and isinstance(message.get("content"), str):
+                cid = message.get("tool_call_id")
+                if isinstance(cid, str) and calls.get(cid) and isinstance(message.get("content"), str):
                     missing.setdefault((cid, calls[cid], message["content"]), []).append(message)
+            elif message.get("role") != "tool":
+                calls = {}
         if not missing:
             return
         receipts = {}

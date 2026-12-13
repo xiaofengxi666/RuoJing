@@ -164,6 +164,6 @@ Web 基准扩充到六题，新增手机布局与模块接口约束；Skill A/B 
 
 `tests/test_failure_evidence.py` 与 `tests/test_team.py` 验证跨轮问题关联、历史证据与已试修改的交接、重新规划继承、记录恢复和摘要长度边界。
 
-`tests/test_failure_patterns.py` 验证项目隔离、观察去重与数量边界、证据摘要冲突、来源冻结、幂等候选、API/CLI，以及创建不会调用模型或自动激活。`tests/test_benchmark.py` 覆盖手机视口自动缩放导致的漏检和模块接口约束；真实浏览器验收记录见 [Harness 后续能力验收](evidence/harness-followup-validation.md)。
+`tests/test_failure_patterns.py` 验证项目隔离、观察去重与数量边界、证据摘要冲突、来源冻结、幂等候选、API/CLI，以及创建不会调用模型或自动激活。`tests/test_benchmark.py` 覆盖手机视口自动缩放导致的漏检和模块接口约束。
 
-`tests/test_harness_extensions.py` 补充 v2 指南、Hook、互评证据和修复流程回归。对应功能、真实界面及付费 A/B 状态见 [Harness v2 验收记录](evidence/harness-v2-validation.md)。受控模型测试验证配置、运行流程和恢复行为，不代表真实模型生成质量已经提升。
+`tests/test_harness_extensions.py` 补充 v2 指南、Hook、互评证据和修复流程回归。受控模型测试验证配置、运行流程和恢复行为，不代表真实模型生成质量已经提升。

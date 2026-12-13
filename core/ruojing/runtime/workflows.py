@@ -1,7 +1,7 @@
 """Request classification, deterministic production plans, and their acceptance criteria."""
 import re
 
-from ..acceptance import normalize_contract
+from ..acceptance import fallback_contract, normalize_contract
 from ..capabilities import CAPABILITY_LABELS, engineer_for
 from .production_routes import blender_criterion, blender_model_task, route_prompt
 
@@ -83,18 +83,30 @@ def direct_plan(project: dict, prompt: str, *, presentation: bool, production_ro
     ], acceptance=normalize_contract(contract, project["engine"]))
 
 
+def engine_plan(project: dict, prompt: str) -> dict:
+    if project["engine"] == "web":
+        return direct_plan(project, prompt, presentation=is_presentation_request(prompt), production_route="engine")
+    return dict(summary="项目引擎内制作与自测", tasks=[
+        dict(id="build", role=engineer_for(project["engine"]), title="引擎内制作与自测", depends_on=[],
+             instructions=prompt + "\n在当前项目引擎内完成必要的设计、场景、模型和代码；"
+             "生成能力按用户开关使用，完成后自行校验和运行。"),
+    ], acceptance=fallback_contract(prompt, project["engine"]))
+
+
 def default_plan(project: dict, prompt: str, *, production=None) -> dict:
     engineer = engineer_for(project["engine"])
     if is_model_asset_request(prompt):
         return model_asset_plan(project, prompt)
     if project["engine"] in {"wechat", "android"}:
+        wechat_preview = (" 微信小游戏校验源码后，需真机验收时导出 target=preview，交给创作者扫码。"
+                          if project["engine"] == "wechat" else "")
         return {"summary": "平台应用：需求与交互 → 平台工程实现 → 构建与设备验收", "tasks": [
             {"id": "design", "role": "designer", "title": "需求与页面交互", "depends_on": [],
              "instructions": f"按用户目标在 GDD.md 记录应用页面、功能、导航、输入反馈与验收步骤；需要游戏时再规划玩法。需求：{prompt}",
              "required_artifacts": ["GDD.md"]},
             {"id": "build", "role": engineer, "title": "实现平台工程", "depends_on": ["design"],
              "instructions": "阅读 GDD 和平台指南，用 engine_detect 检测工具链，按需求修改平台源码并执行校验。"
-                             "按需调用素材能力；环境缺失时写明具体缺失项，可先导出源码供用户打开。"},
+                             "按需调用素材能力；环境缺失时写明具体缺失项，可先导出源码供用户打开。" + wechat_preview},
             {"id": "qa", "role": "qa", "title": "构建与设备验收", "depends_on": ["build"],
              "instructions": "对照需求执行平台校验与运行，检查日志和截图并提交 report_qa；区分源码检查、编译、打开工具和运行。"
                              "无设备或未登录时明确标记尚未验证，完整交互仍需逐项复核。"}]}

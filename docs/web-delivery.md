@@ -124,6 +124,6 @@ node core/scripts/verify_delivery_journey.mjs --browser 'C:/Program Files (x86)/
 
 主浏览器脚本必须有可执行的 Edge／Chrome，缺失立即失败。它启动隔离 Core、通过真实配对进入生产 UI，使用真实 Team 调度、工具和 Chromium 事件；模型决策与视觉回复为受控适配器。覆盖桌面及 390px 的文本／File 草稿与确认失效、固定版本验证、实际开始／移动／胜利／重开、故意破坏重开后失败、修复后复验、创建／上传／运行响应丢失及重启去重、ZIP 解压后关闭 Core 独立操作。Windows 清理整个测试进程树，并核对重启前后的 Core 实例和 PID，防止误用尚未退出的旧服务。响应丢失通过丢弃已完成的 API 响应模拟，不等于真实断网测试。
 
-工作流 `.github/workflows/offline-regression.yml` 增加无条件 Windows 浏览器作业和定向后端用例，保留截图及 JSON 报告；本地通过不代表 GitHub runner 已运行。实际本轮结果和限制见 [验证记录](evidence/web-delivery-2026-11-15.md)。
+工作流 `.github/workflows/offline-regression.yml` 增加无条件 Windows 浏览器作业和定向后端用例，保留截图及 JSON 报告；本地通过不代表 GitHub runner 已运行。
 
 下一阶段优先：由目标创作者完成真实原型修改任务，观察草稿恢复、冲突核对与修复闭环的使用成本；在明确预算下补充真实模型小样本验收；再考虑新视觉标准编辑、收据维护和更多引擎。暂无证据支持新增复杂基础设施。

@@ -43,6 +43,19 @@ test('archived output pages display their decoded contents even when the event c
   }
 })
 
+test('task history distinguishes partial searches, clipped source pages and private working notes', () => {
+  const search = tool({ tool: 'history_search', arguments: { query: '速度' }, output: '{"results":[],"partial":true}' })
+  assert.equal(search.target, '速度')
+  assert.equal(search.fields[0]?.value, '0 条（部分历史不可用）')
+  const page = JSON.stringify({ source_id: 'src_fixture', role: 'user', offset: 17, total_chars: 80, content: '速度🚀', truncated: true })
+  const read = tool({ tool: 'history_read', output: page })
+  assert.equal(read.text, '速度🚀')
+  assert.equal(read.target, '从第 18 字符起')
+  assert.equal(read.fields[1]?.value, '仅保留原文前段')
+  assert.equal(tool({ tool: 'history_read', output: page.slice(0, page.indexOf('","truncated"')) }).text, '速度🚀')
+  assert.equal(tool({ tool: 'task_note', output: '{"status":"saved"}' }).text, '已保存到当前任务')
+})
+
 test('Harness file and command calls expose a readable action and target', () => {
   const command = tool({ tool: 'pwsh', arguments: '{"command":"Get-Location\\nGet-ChildItem"}', output: 'src' })
   assert.equal(command.title, '运行命令')

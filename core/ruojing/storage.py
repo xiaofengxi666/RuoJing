@@ -23,7 +23,7 @@ import uuid
 import zipfile
 from contextlib import contextmanager
 from contextvars import ContextVar
-from itertools import islice
+from itertools import chain, islice
 from pathlib import Path
 
 from .events import now
@@ -140,6 +140,19 @@ def safe_join(root: Path, relative: str) -> Path:
     return target
 
 
+def _rename_with_retry(source: Path, target: Path, *, replace: bool = False) -> None:
+    # An indexer can briefly hold a Windows file or directory without delete sharing.
+    rename = os.replace if replace else os.rename
+    for attempt in range(5):
+        try:
+            rename(source, target)
+            return
+        except PermissionError as error:
+            if getattr(error, "winerror", None) not in {5, 32, 33} or attempt == 4:
+                raise
+            time.sleep(.02 * (2 ** attempt))
+
+
 def _atomic_write(path: Path, content: bytes) -> None:
     """Publish a complete file; unique temporary paths also protect concurrent JSON saves."""
     path = filesystem_path(path)
@@ -151,17 +164,7 @@ def _atomic_write(path: Path, content: bytes) -> None:
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
-        for attempt in range(5):
-            try:
-                os.replace(tmp, path)
-                break
-            except PermissionError as error:
-                # Windows readers/indexers can hold a brief non-delete-sharing
-                # handle. Retry the same complete temporary file, never truncate
-                # the destination or suppress a persistent access failure.
-                if getattr(error, "winerror", None) not in {5, 32, 33} or attempt == 4:
-                    raise
-                time.sleep(.02 * (2 ** attempt))
+        _rename_with_retry(tmp, path, replace=True)
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -170,12 +173,20 @@ def _write_json(path: Path, data) -> None:
     _atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
 
 
-def write_archive(root: Path, destination: Path, *, exclude: tuple[str, ...] = ()) -> int:
+def write_archive(root: Path, destination: Path, *, exclude: tuple[str, ...] = (), source_subtree: Path | None = None) -> int:
     """Package ordinary files only, excluding engine caches and the archive itself."""
     root, destination = filesystem_path(root), filesystem_path(destination)
+    sources = [root]
+    if source_subtree is not None:
+        subtree = filesystem_path(source_subtree)
+        parts = subtree.relative_to(root).parts
+        if any(part.lower() in VCS_DIRS for part in parts):
+            raise PathError("版本库元数据不能作为工程源码目录")
+        if any(part in IGNORED_DIRS for part in parts):
+            sources.append(subtree)
     count = 0
     with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as archive:
-        for directory, dirs, files in os.walk(root, followlinks=False):
+        for directory, dirs, files in chain.from_iterable(os.walk(source, followlinks=False) for source in sources):
             folder = Path(directory)
             dirs[:] = sorted(name for name in dirs if name not in IGNORED_DIRS
                              and not (folder / name).is_symlink()
@@ -704,7 +715,9 @@ class Storage:
             _atomic_write(path, content)
             stat = io_path.stat()
             self._stat_hash_cache[os.path.normcase(str(path))] = (stat.st_mtime_ns, len(content), content_revision(content))
-            notify_game_change(pid, path.relative_to(self.game_dir(pid).resolve()).as_posix(), current, content)
+            rel_posix = path.relative_to(self.game_dir(pid).resolve()).as_posix()
+            notify_game_change(pid, rel_posix, current, content)
+            self._notify_symbol_index(pid, rel_posix, deleted=False)
             return path
 
     def write_game_files(self, pid: str, files: list[tuple[str, bytes, str | None]], *,
@@ -770,7 +783,9 @@ class Storage:
                     raise OSError(f"批量修改中途失败，且以下文件未能恢复原内容：{'、'.join(reversed(failed))}") from error
                 raise
             for _, path, _, original, content in done:
-                notify_game_change(pid, path.relative_to(self.game_dir(pid).resolve()).as_posix(), original, content)
+                rel_posix = path.relative_to(self.game_dir(pid).resolve()).as_posix()
+                notify_game_change(pid, rel_posix, original, content)
+                self._notify_symbol_index(pid, rel_posix, deleted=content is None)
 
     @staticmethod
     def _check_revision(relative: str, current: bytes | None, expected: str | None | object) -> None:
@@ -807,7 +822,16 @@ class Storage:
                 raise FileNotFoundError(relative)
             path.unlink()
             self._stat_hash_cache.pop(os.path.normcase(str(target)), None)
-            notify_game_change(pid, target.relative_to(self.game_dir(pid).resolve()).as_posix(), current, None)
+            rel_posix = target.relative_to(self.game_dir(pid).resolve()).as_posix()
+            notify_game_change(pid, rel_posix, current, None)
+            self._notify_symbol_index(pid, rel_posix, deleted=True)
+
+    def _notify_symbol_index(self, pid: str, relative: str, *, deleted: bool) -> None:
+        try:
+            from .code_view import notify_file_event
+            notify_file_event(self.game_dir(pid), relative, kind="deleted" if deleted else "modified")
+        except Exception:
+            pass
 
     def revision_files(self, pid: str, *, authoring_only: bool) -> list[str]:
         files = self.list_game_files(pid)

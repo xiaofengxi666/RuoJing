@@ -130,7 +130,9 @@ def scripted_playtesting(monkeypatch):
     from ruojing.engines.web import WebEngine
     from ruojing.tools import playtest
 
-    async def browser(_browser, game_dir, output, scenario, *, allowed_files=None, production=False):
+    async def browser(_browser, game_dir, output, scenario, *,
+                      allowed_files=None, production=False, require_performance=True, require_audio=True, extra_pages=2,
+                      teaching_window=None):
         if allowed_files is not None:
             assert scenario.entry in allowed_files and (game_dir / scenario.entry).is_file()
         output.mkdir(parents=True, exist_ok=True)

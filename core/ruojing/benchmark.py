@@ -14,15 +14,18 @@ from datetime import datetime
 from pathlib import Path
 
 from .cassette import CassetteModel
-from .benchmark_data import benchmark_directory
+from .benchmark_data import GRID_MEMORIES, GRID_MEMORY_CASES, benchmark_directory
 from . import benchmark_snapshot, game_wiki
 from .builtin_skills import BUILTIN_SKILLS
 from .config import DEFAULTS
+from .harness.memory import has_sample
+from .harness.metrics import task_steps
 from .harness_benchmark import comparison, conditions, execution_order, freeze, markdown as harness_markdown, provenance
 from .library import KnowledgeInput, SkillInput
 from .llm import LLMError, OpenAICompatible, cache_creation_tokens, cached_tokens, retry_delay, tracked_chat
 from .pricing import price_snapshot
 from .playtesting import PlayScenario, gameplay_checks, run_scenario
+from .runtime import goal_review
 from .runtime.team import Team
 from .runtime.failures import refresh as refresh_failures
 from .runtime.harness import digest as harness_digest
@@ -61,6 +64,11 @@ def validate_task_inputs(spec, args):
     unknown = set(selected or []) - {case["id"] for case in spec["cases"]}
     if unknown:
         raise ValueError("未知任务：" + ", ".join(sorted(unknown)))
+    if getattr(args, "memory_fixture", None):
+        if args.memory_fixture != "grid-v1" or not cases or any(case["id"] not in GRID_MEMORY_CASES for case in cases):
+            raise ValueError("--memory-fixture grid-v1 仅适用于 --case fix-restart 或 --case fix-mobile-layout")
+        if args.mode != "live" or not (getattr(args, "compare_agent_settings", None) or getattr(args, "aa", False)):
+            raise ValueError("固定项目记忆仅用于 live 运行开关对照或 AA 校准")
     required_cases = []
     for case in cases:
         required = case.get("required_knowledge", [])
@@ -319,13 +327,15 @@ def expected_check_names(groups):
     return names
 
 
-async def evaluate(browser, root, output, groups):
+async def evaluate(browser, root, output, groups, *, source_locations=True):
     results = []
     checks = {name: False for name in expected_check_names(groups)}
     for device in ("desktop", "mobile"):
         for scenario in scenarios(device, groups):
             folder = output / f"{device}-{scenario.name}"
             options = dict(initial_storage=TOWER_SAVE, reload_before="reload-wave") if scenario.name == "tower-save" else {}
+            if not source_locations:
+                options["source_locations"] = False
             result = await run_scenario(browser, root, folder, scenario, **options)
             # Populate absent checks as failures: a crash cannot shrink the denominator.
             prefix = f"{device}/{scenario.name}/"
@@ -542,6 +552,9 @@ def playtest_rework(tasks):
 def run_observations(run, events):
     """Use published reports and started maker tasks, including superseded recovery work."""
     tools = Counter()
+    outputs_saved = output_synopses = 0
+    mcp_output_chars = mcp_call_errors = 0
+    history_sources = history_index_errors = 0
     browser_runs = wrap_up_reminders = directed_notes_delivered = 0
     regression_sources = Counter()
     first_reports = {}
@@ -553,6 +566,19 @@ def run_observations(run, events):
         if kind == "tool.started":
             tools[data["tool"]] += 1
             continue
+        if kind == "tool.completed" and not data.get("replayed"):
+            if data.get("tool") == "mcp_list_tools":
+                size = data.get("model_output_chars")
+                mcp_output_chars = mcp_output_chars + size if mcp_output_chars is not None and type(size) is int else None
+            elif data.get("tool") == "mcp_call_tool" and data.get("ok") is False:
+                mcp_call_errors += 1
+        if kind == "tool.output_saved":
+            outputs_saved += 1
+            output_synopses += int(data.get("synopsis") is True)
+            continue
+        if kind == "agent.compacted":
+            history_sources += int(data.get("history_sources", 0) or 0)
+            history_index_errors += int(bool(data.get("history_error")))
         if kind == "playtest.executed":
             browser_runs += 1
         elif kind == "playtest.regression":
@@ -597,9 +623,25 @@ def run_observations(run, events):
             for key in ("prompt_tokens", "completion_tokens")})
         for role, records in stage_calls.items()}
     metrics = playtest_rework(run["tasks"]) if run.get("mode") == "agent" else {}
+    shadow = run.get("memory_evaluation")
+    metrics["task_steps"] = task_steps(run["tasks"])
+    metrics["status_queries"] = tools["inspect_run_status"]
+    metrics["memory_shadow_runs"] = int(has_sample(shadow))
+    metrics["memory_selection_changes"] = int(has_sample(shadow) and shadow["changed_set"])
+    goal_reviews = [(task.get("diagnostics") or {}).get("goal_review") or {} for task in run["tasks"]]
+    metrics["goal_review_eligible"] = int(goal_review.eligible(run))
+    metrics["goal_review_calls"] = sum(call.get("purpose") == "goal_review" for calls in stage_calls.values() for call in calls)
+    metrics["goal_repairs"] = sum(review.get("repairs", 0) for review in goal_reviews)
+    metrics["goal_no_progress_stops"] = sum(review.get("stop_reason") == "no_progress" for review in goal_reviews)
     if (run.get("runtime_settings") or {}).get("execution_plan"):
         metrics["execution_plan_adjustments"] = plan_adjustments
     return dict(**metrics, play_game_calls=tools["play_game"], review_playtest_calls=tools["review_playtest"],
+                mcp_discovery_rounds=sum(record.get("mcp_discovery_round") is True for records in stage_calls.values() for record in records),
+                mcp_list_output_chars=mcp_output_chars, mcp_call_attempts=tools["mcp_call_tool"], mcp_call_errors=mcp_call_errors,
+                tool_outputs_saved=outputs_saved, tool_output_synopses=output_synopses,
+                read_tool_output_calls=tools["read_tool_output"],
+                history_search_calls=tools["history_search"], history_read_calls=tools["history_read"],
+                task_note_calls=tools["task_note"], history_sources=history_sources, history_index_errors=history_index_errors,
                 playtest_executions=browser_runs, regression_reuses=regression_sources["previous_task"],
                 regression_sources=dict(regression_sources), stage_usage=stages, wrap_up_reminders=wrap_up_reminders,
                 directed_notes_sent=sum(bool(item.get("mentions")) for item in run.get("notes", [])),
@@ -619,8 +661,12 @@ def _rollup(rows):
     recovery = {name: sum(r[name] for r in rows) if rows and all(type(r.get(name)) is int and r[name] >= 0 for r in rows)
                 else None for name in ("repair_rounds", "replans", "repeated_failures", "session_resumes",
                                        "session_model_switches", "directed_notes_sent", "directed_notes_delivered",
-                                       "agent_sessions",
+                                       "agent_sessions", "task_steps", "status_queries", "memory_shadow_runs", "memory_selection_changes",
                                        "play_game_calls", "review_playtest_calls", "playtest_executions", "regression_reuses",
+                                       "goal_review_eligible", "goal_review_calls", "goal_repairs", "goal_no_progress_stops",
+                                       "tool_outputs_saved", "tool_output_synopses", "read_tool_output_calls",
+                                       "mcp_discovery_rounds", "mcp_list_output_chars", "mcp_call_attempts", "mcp_call_errors",
+                                       "history_search_calls", "history_read_calls", "task_note_calls", "history_sources", "history_index_errors",
                                        "wrap_up_reminders", "discovery_rounds", "first_input_tokens", "segments_passed",
                                        "playtest_rework", "playtest_pending_retests", "execution_plan_adjustments")}
     # 服务商未逐次报告缓存命中时保持未知，不把缺失当作零命中。
@@ -699,6 +745,11 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         model = CassetteModel(model, cassette, mode=getattr(args, "cassette_mode", "replay"),
                               default_model=config.get("model", ""), bindings={"output": output.resolve()})
     svc = Services.create(output / "home", model=model, harness_snapshot=harness)
+    module_trace = None
+    if case["id"] == "extend-input-module":
+        from .benchmark_wasd import WasdTrace
+        module_trace = WasdTrace(svc.storage, output / "edit-trace")
+        svc.bus = module_trace
     # Credentials stay in memory; the isolated settings file contains no model key.
     task_models = {key: getattr(args, key + "_model", "") or "" for key in ("routing", "focused", "complex")}
     model_options = {key: config[key] for key in ("temperature", "max_tokens", "truncation_max_tokens",
@@ -759,15 +810,26 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
                 failed_checks = {key for key, passed in before["checks"].items() if not passed}
                 valid_seed = failed_checks == set(case["expected_seed_failures"])
             else:
-                before_groups = case["acceptance"] if case["seed"] == "portrait-tower" else ["core"]
-                before = await evaluate(browser, root, output / "before", before_groups)
-                valid_seed = expected_seed_result(before, case["seed"])
+                if module_trace is not None:
+                    located = svc.settings.get("agent.web_key_source_locations", True)
+                    before = await evaluate(browser, root, output / "before", case["acceptance"], source_locations=located)
+                    valid_seed = wasd_seed_failures(before)
+                else:
+                    before_groups = case["acceptance"] if case["seed"] == "portrait-tower" else ["core"]
+                    before = await evaluate(browser, root, output / "before", before_groups)
+                    valid_seed = expected_seed_result(before, case["seed"])
             record["before"] = before
             if not valid_seed:
                 record["error_type"] = "OracleUnavailable" if before.get("evaluated") is False else "InvalidBaseline"
                 return record
         record["project_id"] = pid
         record["seeded_knowledge_ids"] = seed_knowledge(svc, pid, spec, knowledge_mode == "on")
+        if getattr(args, "memory_fixture", None) == "grid-v1":
+            if case["id"] not in GRID_MEMORY_CASES:
+                raise ValueError("记忆样本与题目不匹配")
+            for kind, text in GRID_MEMORIES:
+                svc.storage.memory.add(pid, text, kind)
+            record["memory_fixture_sha"] = harness_digest(GRID_MEMORIES)
         record["before_revision"] = svc.storage.game_revision(pid)
         if getattr(args, "compare_web_skill", None):
             # Both arms use the normal built-in selection and prompt path. Only
@@ -778,6 +840,15 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         else:
             installed = svc.workspaces.save_skill(pid, SkillInput.model_validate(skill)) if skill else None
         prompt = case["prompt"] + "\n固定验收规格：\n" + case.get("contract", spec["contract"])
+        if module_trace is not None:
+            scenario, = scenarios("desktop", ["wasd"])
+            report = json.loads((output / "before/desktop-wasd/report.json").read_bytes())
+            failure = next((check for check in gameplay_checks(report) if not check["passed"]), None)
+            if not report["evaluated"] or report["errors"] or not failure:
+                record["error_type"] = "InvalidInputReproduction"
+                return record
+            record["input_failure"] = dict(key=scenario.steps[failure["step"]].key, **failure)
+            prompt += "\n已有试玩失败步骤：" + json.dumps(record["input_failure"], ensure_ascii=False)
         route = getattr(args, "production_route", None) or (harness.content.get("web_route") if harness and engine == "web" else None)
         run = team.start(pid, prompt, mode=record["execution_mode"], quality=record["quality"],
                          knowledge_enabled=knowledge_mode == "on", game_wiki_enabled=record["game_wiki_enabled"],
@@ -813,6 +884,11 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         if observe_request is not None:
             events = list(events)
         record.update(run_observations(run, events))
+        if record.get("memory_fixture_sha"):
+            recalled = run.get("context", {}).get("project_memories", [])
+            positions = {item: index for index, item in enumerate(GRID_MEMORIES, 1)}
+            record["memory_recalled"] = len(recalled)
+            record["memory_fixture_selection"] = [positions.get((item.get("kind"), item.get("text"))) for item in recalled]
         if observe_request is not None:
             record["harness_hooks"] = sorted({event["data"]["hook_id"] for event in events
                                               if event["type"] == "harness.hook"})
@@ -853,6 +929,11 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
             record["error_type"] = "OracleUnavailable"
         else:
             record["regression"] = regression(before, after)
+        if module_trace is not None:
+            record["input_repair"] = await module_trace.score(browser, case["acceptance"])
+            regress = record.get("regression")
+            record["input_repair"]["retained_assertions"] = (
+                regress["eligible_checks"] - len(regress["regressed_checks"]) if regress else None)
         record.update(before=before, after=after, static=static.public())
         record["success"] = None if record.get("error_type") == "OracleUnavailable" else (
             run["status"] == "completed" and static.ok and after["passed"])
@@ -874,6 +955,8 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
                       request_limit_hit=meter.request_limit_hit,
                       model_responses=model.responses, usage=model.usage, usage_complete=model.usage_complete,
                       models=models, estimated_cost=cost, model_calls=meter.call_records)
+        if "input_repair" in record:
+            record["input_repair"]["total_tokens"] = sum(model.usage.values()) if model.usage_complete else None
         first_request = next((call for call in meter.call_records if call["request_number"] == 1), {})
         record["first_input_tokens"] = first_request.get("prompt_tokens")
         save(output / "result.json", record)
@@ -891,8 +974,8 @@ def markdown(report):
              + (" cassette 回放不计入真实任务汇总。" if cassette and cassette.get("mode") == "replay" else ""),
              "", "结果要求运行完成、静态校验与独立浏览器断言全部通过；运行状态与浏览器断言分列，"
              "预算暂停等未完成的运行即使工程已修好也记为 False。",
-             "", "| 任务 | 组别 | 类型 | 知识 | 模式 | 结果 | 运行状态 | 浏览器断言 | 耗时（秒） | 模型请求 | 总 Token | 知识查阅 | 估算费用 |",
-             "| --- | --- | --- | --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |"]
+             "", "| 任务 | 组别 | 类型 | 知识 | 模式 | 结果 | 运行状态 | 浏览器断言 | 耗时（秒） | 模型请求 | 任务步数 | 总 Token | 知识查阅 | 估算费用 |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
     for r in report["records"]:
         usage = r.get("usage") or {}
         total_tok = (usage.get("prompt_tokens", 0) + usage.get("completion_tokens", 0)) if r.get("usage_complete") else "—"
@@ -909,7 +992,8 @@ def markdown(report):
         lines.append(f"| {r['case']} | {r.get('arm', '—')} | {r['kind']} | {r.get('knowledge_mode', '—')} | {r['mode']} | "
                      f"{outcome} | {run_status} | {browser} | "
                      f"{r.get('elapsed_seconds', '—')} | "
-                     f"{r.get('model_requests', 0)} | {total_tok} | {r.get('knowledge_reads_count', 0)} | {r.get('estimated_cost', '未知')} |")
+                     f"{r.get('model_requests', 0)} | {r['task_steps'] if r.get('task_steps') is not None else '—'} | "
+                     f"{total_tok} | {r.get('knowledge_reads_count', 0)} | {r.get('estimated_cost', '未知')} |")
     if any(row.get("game_wiki_enabled") for row in report["records"]):
         lines += ["", "## 云端 Wiki 查询记录", "",
                   "| 任务 | 组别 | 重复 | 冻结提交 | 已返回查询数 | 返回的来源条数 |",
@@ -920,6 +1004,19 @@ def markdown(report):
             lines.append(f"| {row['case']} | {row.get('arm', '—')} | {row.get('repetition', '—')} | {revision} | "
                          f"{len(searches) if searches is not None else '—'} | "
                          f"{sum(len(s['sources']) for s in searches) if searches is not None else '—'} |")
+    input_runs = [row for row in report["records"] if "input_repair" in row]
+    if input_runs:
+        lines += ["", "## WASD 模块修复", "",
+                  "| 组别 | 首次通过的修改序号 | 此前成功读取的文件数 | 整轮 Token | 保留的既有断言 |",
+                  "| --- | ---: | ---: | ---: | ---: |"]
+        for row in input_runs:
+            metrics = row["input_repair"]
+            values = [metrics.get(key) for key in ("first_correct_edit", "distinct_files_read", "total_tokens")]
+            retained = metrics.get("retained_assertions")
+            eligible = (row.get("regression") or {}).get("eligible_checks")
+            values.append(f"{retained}/{eligible}" if retained is not None else None)
+            lines.append("| " + " | ".join([row.get("arm", "单组"), *(
+                "未知" if value is None else str(value) for value in values)]) + " |")
     detailed = [row for row in report["records"] if (row.get("after") or {}).get("metrics_version") == 2]
     if detailed:
         lines += ["", "## 浏览器场景明细", "",
@@ -973,6 +1070,17 @@ def markdown(report):
     return "\n".join(lines) + "\n"
 
 
+def wasd_seed_failures(result):
+    if (not isinstance(result, dict) or result.get("evaluated") is not True or result.get("passed") is not False
+            or not isinstance(result.get("checks"), dict) or not isinstance(result.get("scenarios"), list)):
+        return False
+    failed = {key for key, passed in result["checks"].items() if not passed}
+    return ({"desktop/wasd/right", "desktop/wasd/down"} <= failed
+            and all(isinstance(key, str) and key.startswith("desktop/wasd/") for key in failed)
+            and all(isinstance(scene, dict) and scene.get("runtime_ok") is True
+                    and not scene.get("unverified_assertions") for scene in result["scenarios"]))
+
+
 def expected_seed_result(result, broken):
     if result.get("evaluated") is False or not result.get("checks") or any(scene.get("unverified_assertions") for scene in result.get("scenarios", [])):
         return False
@@ -1021,10 +1129,7 @@ async def self_check_case(case, browser, folder):
         if control_variant == "portrait-tower":
             verified = expected_seed_result(control, control_variant)
         if control_variant == "modular-input":
-            failed = {key for key, passed in control["checks"].items() if not passed}
-            verified = (not control["passed"] and {"desktop/wasd/right", "desktop/wasd/down"} <= failed
-                        and all(key.startswith("desktop/wasd/") for key in failed)
-                        and control["checks"].get("contract/main-preserved") is True)
+            verified = wasd_seed_failures(control)
         record["control"] = dict(fixture=control_variant, expected_result_verified=bool(verified), oracle=control)
         record["expected_result_verified"] &= bool(verified)
     return record
@@ -1103,6 +1208,7 @@ async def execute(args, config=None):
         harnesses[arm] = dict(harness_id=snapshot.id, harness_sha=snapshot.sha256,
                               snapshot_file=snapshot_file, validation_file=validation_file)
     expected = [dict(case=case["id"], kind=case["kind"], knowledge_mode=modes[0], repetition=rep, arm=arm,
+                     memory_fixture_sha=(frozen_conditions or {}).get("memory_fixture_sha"),
                      game_wiki_enabled=wiki_revisions[arm] is not None, game_wiki_revision=wiki_revisions[arm])
                 for rep in range(1, args.repeat + 1) for case in cases for arm in snapshots] if comparing else []
     report = {"schema_version": 3, "status": "running", "mode": args.mode, "knowledge": knowledge_setting, "suite": spec,

@@ -7,7 +7,7 @@ import pytest
 
 from conftest import reply
 from test_api import client
-from ruojing.capabilities import ENGINE_IDS, engineer_for
+from ruojing.capabilities import BROWSER_ENGINES, ENGINE_IDS, engineer_for
 from ruojing.development import DraftFromProject, DraftGenerate, DraftVersion
 from ruojing.events import now
 from ruojing.library import LibraryConflict
@@ -24,7 +24,8 @@ def source_project(svc, engine="web"):
                       dict(id="synthetic_art", role="artist", title="绘制触控图标", status="failed",
                            instructions="为手机按钮制作统一尺寸的可读图标。")],
                acceptance={"criteria": [{"description": "重开后分数归零且输入可用", "method": "play_game", "procedure": "重开后观察状态。"}]},
-               context={"team": {"members": [{"role": engineer_for(engine), "instructions": "先交付可运行工程，再交接状态表。"}]}})
+               context={"team": {"members": [{"role": engineer_for(engine), "instructions": "先交付可运行工程，再交接状态表。"},
+                                             {"role": "playtester", "instructions": "试玩触控重开并记录分数。"}]}})
     svc.storage.save_run(run)
     _write_json(svc.storage.project_dir(project["id"]) / "canvas.json", dict(version=1, edges=[], nodes=[
         dict(id="synthetic_params", type="params", name="触控参数", x=0, y=0,
@@ -57,10 +58,13 @@ def test_project_converts_to_valid_resource_for_each_engine(services, engine, ki
         members = {member["role"]: member["instructions"] for member in doc["artifact"]["members"]}
         assert {"producer", engineer_for(engine), "qa", "artist"} <= members.keys()
         assert members[engineer_for(engine)] == "先交付可运行工程，再交接状态表。"
-        assert ("playtester" in members) == (engine in {"web", "dsl"})
+        assert ("playtester" in members) == (engine in BROWSER_ENGINES)
+        if engine in BROWSER_ENGINES:
+            assert members["playtester"] == "试玩触控重开并记录分数。"
         assert doc["artifact"]["skill_ids"] == []
     elif kind == "plugin":
         assert len(doc["artifact"]["skills"]) == 2
+        assert all(("playtester" in skill["roles"]) == (engine in BROWSER_ENGINES) for skill in doc["artifact"]["skills"])
         templates = {preset["name"]: preset for preset in doc["artifact"]["canvas"]}
         assert templates["触控参数"]["data"]["items"][0]["binding"] is None
         assert "structure" not in templates["开始时初始化"]["data"]
@@ -68,6 +72,7 @@ def test_project_converts_to_valid_resource_for_each_engine(services, engine, ki
         assert all(preset["skill_ids"] == [] for preset in templates.values())
     else:
         assert doc["artifact"]["engines"] == [engine]
+        assert ("playtester" in doc["artifact"]["roles"]) == (engine in BROWSER_ENGINES)
         assert "状态复位和专家交接" in doc["artifact"]["instructions"]
         assert "failed" in doc["artifact"]["instructions"], "unsuccessful source tasks must remain identifiable"
     assert {path: path.read_bytes() for path in tracked} == before

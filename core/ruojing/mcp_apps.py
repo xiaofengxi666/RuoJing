@@ -132,9 +132,11 @@ def _bound(request, rid, aid, name=None):
 
 
 async def _catalog(request, rid, aid, name=None):
+    from .runtime.egress_scope import managed_egress
     record, ctx, server = _bound(request, rid, aid, name)
     try:
-        tools = (await mcp_client.exchange(server, "tools/list")).get("tools", [])
+        async with managed_egress(ctx.services, "mcp_list_tools", ctx):
+            tools = (await mcp_client.exchange(server, "tools/list")).get("tools", [])
     except mcp_client.MCPError as exc:
         raise HTTPException(502, str(exc)) from None
     catalog = ui_catalog(server, tools)
@@ -148,9 +150,11 @@ async def _catalog(request, rid, aid, name=None):
 
 @router.get("/{aid}")
 async def resource(request: Request, rid: str, aid: str):
-    record, _, server = await _catalog(request, rid, aid)
+    from .runtime.egress_scope import managed_egress
+    record, ctx, server = await _catalog(request, rid, aid)
     try:
-        response = await mcp_client.exchange(server, "resources/read", {"uri": record["uri"]})
+        async with managed_egress(ctx.services, "mcp_read_resource", ctx):
+            response = await mcp_client.exchange(server, "resources/read", {"uri": record["uri"]})
     except mcp_client.MCPError as exc:
         raise HTTPException(502, str(exc)) from None
     _bound(request, rid, aid)

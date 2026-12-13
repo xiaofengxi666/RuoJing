@@ -64,7 +64,7 @@ export function useExpertMenu({ engine, mode, role, teamId, experts, disabled, o
           description: item.description || item.members.map(member => roles.find(r => r.id === member.role)?.name ?? member.role).join(' · '),
           checked: mode === 'team' && teamId === item.id, onSelect: () => chooseTeam(item.id, item) })),
       ] },
-      { title: '单个专家', options: experts.map(expert => ({ id: `expert:${expert.id}`, label: expert.name, description: expert.description || expert.title, icon: User,
+      { title: '单个专家', options: experts.filter(expert => !expert.engines?.length || expert.engines.includes(engine)).map(expert => ({ id: `expert:${expert.id}`, label: expert.name, description: expert.description || expert.title, icon: User,
         checked: mode === 'expert' && role === expert.id, onSelect: () => { onMode('expert'); onRole(expert.id) } })) },
     ],
     note: error || (loading ? '正在读取你的专家团…' : !available.length ? '还没有适用的自定义团队，创建一支专属专家团吧。' : undefined), warning: !!error,
@@ -93,5 +93,5 @@ export function useExpertMenu({ engine, mode, role, teamId, experts, disabled, o
     notify(saved.enabled ? `已添加并选用「${saved.name}」` : `已保存「${saved.name}」，启用后即可选择`)
   }}/>
 
-  return { entry, chip, dialog, teamIssue }
+  return { entry, chip, dialog, teamIssue, team }
 }

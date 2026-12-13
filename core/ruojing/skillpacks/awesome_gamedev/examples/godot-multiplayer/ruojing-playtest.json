@@ -1,0 +1,17 @@
+{
+  "steps": [
+    {"expect": {"property": "joined", "equals": true}},
+    {"expect": {"node": "Client/Lens", "property": "collected", "equals": 0}},
+    {"key": "Space", "expect": {"property": "sender_matches_client", "equals": true}},
+    {"expect": {"node": "Host/Lens", "property": "collected", "equals": 1}},
+    {"expect": {"node": "Client/Lens", "property": "collected", "equals": 1}},
+    {"key": "Space", "expect": {"node": "Host/Lens", "property": "duplicate_requests", "equals": 1}},
+    {"expect": {"node": "Host/Lens", "property": "collected", "equals": 1}},
+    {"expect": {"node": "Client/Lens", "property": "collected", "equals": 1}},
+    {"key": "Escape", "expect": {"property": "host_saw_leave", "equals": true}},
+    {"expect": {"property": "client_saw_leave", "equals": true}},
+    {"expect": {"property": "client_replica_removed", "equals": true}},
+    {"key": "Enter", "expect": {"property": "joined", "equals": true}},
+    {"expect": {"node": "Client/Lens", "property": "collected", "equals": 1}}
+  ]
+}

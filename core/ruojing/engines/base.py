@@ -50,7 +50,8 @@ class BuildResult:
         return asdict(self)
 
     def for_model(self, limit: int = 6000) -> str:
-        head = f"{'通过' if self.ok else '失败'}（{self.action}）"
+        status = "等待真机验收" if self.error_code == "DEVICE_REVIEW_REQUIRED" else "通过" if self.ok else "失败"
+        head = f"{status}（{self.action}）"
         if self.url:
             head += f"\n预览地址：{self.url}"
         if self.artifacts:

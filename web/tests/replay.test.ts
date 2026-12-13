@@ -45,10 +45,13 @@ test('execution plan updates appear at their own cursor and stale deliveries can
 })
 
 test('child progress and results appear only at their event cursor', () => {
-  const child = { id: 'sub_fixture', title: '只读复核', status: 'running', result: '', usage: {} }
+  const child = { id: 'sub_fixture', title: '只读复核', status: 'running', result: '', usage: {},
+    context_mode: 'snapshot', snapshot_info: { message_count: 3, truncated: false, content: 'private' } }
+  const verdict = { source: 'receipt_citations', requirement: 'cited_ids_in_execution_record', receipt_count: 1,
+    cited: ['r3'], resolved: ['r3'], failed: [], unknown: [], citation_resolved: true }
   const events = [event(1, 'plan.created', { tasks: [task] }),
     event(2, 'subagent.status', child, 'a'),
-    event(3, 'subagent.status', { ...child, status: 'completed', result: '局部证据',
+    event(3, 'subagent.status', { ...child, status: 'completed', result: '局部证据', receipt_verdict: verdict,
       steps: 2, usage: { prompt_tokens: 20, completion_tokens: 10 } }, 'a'),
     event(4, 'task.status', { status: 'completed' }, 'a')]
   const projector = new ReplayProjector(parseReplay(log(...events)))
@@ -56,6 +59,9 @@ test('child progress and results appear only at their event cursor', () => {
   assert.equal(projector.at(2).tasks[0].subagents?.[0].status, 'running')
   assert.equal(projector.at(3).tasks[0].subagents?.[0].result, '局部证据')
   assert.equal(projector.at(4).tasks[0].subagents?.[0].usage.completion_tokens, 10)
+  assert.deepEqual(projector.at(4).tasks[0].subagents?.[0].receipt_verdict, verdict)
+  assert.deepEqual(projector.at(2).tasks[0].subagents?.[0].snapshot_info, { message_count: 3, truncated: false })
+  assert.equal(projector.at(2).tasks[0].subagents?.[0].receipt_verdict, undefined)
   assert.equal(projector.at(2).tasks[0].subagents?.[0].result, '')
 })
 

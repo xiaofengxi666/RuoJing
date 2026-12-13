@@ -6,8 +6,6 @@
 
 Agent 配置变体、运行快照、离线校验与提示词预算见 [Harness 开发说明](harness.md)。
 
-2026-11-09 在 `develop/0.4.2` 分支构建 0.4.2 Windows 测试版，纳入生态开发与项目多聊天；随后调整首页星灵布局并重新打包。最新本地交付位置、校验值和本次检查范围见 [0.4.2 首页布局重建记录](evidence/rebuild-0.4.2-20261109-185135.md)。[0.4.2 首次打包记录](evidence/release-0.4.2.md)、[0.4.0 历史重建记录](evidence/rebuild-0.4.0-20261103-183610.md) 与 [0.4.0 初版记录](evidence/release-0.4.0.md)保留各自验证范围。
-
 ## 环境准备
 
 ### 必需
@@ -209,7 +207,7 @@ cargo test --manifest-path src-tauri/Cargo.toml bundled_blender_lifecycle -- --i
 
 - `npm run prepare:python` 下载官方 Windows embeddable Python 3.12.8，校验归档及 `core/requirements.lock` 中各 wheel 的 SHA-256。产物在 `desktop/python-runtime/`，打包到安装目录的 `python/`。构建机需要带 pip 的 Python，可用 `RUOJING_BUILD_PYTHON` 指定。
 - 维护依赖锁时使用 Python 3.12 和 uv 0.11.15。在 `core/` 执行 `python scripts/lock_requirements.py` 以保留满足声明的现有版本，加 `--upgrade` 可更新版本，加 `--check` 可检查两个锁文件。CI 额外安装 `requirements-test.lock` 中的测试依赖。在 `desktop/` 执行 `node scripts/prepare-python.mjs --lock` 会先升级两个锁文件，再按新版本准备内置 Python。
-- `npm run stage:core` 把 core 白名单、`integrations/dsh-blender-plugin` 和 Node.js 运行时复制到 `desktop/.stage/`，避免把测试临时目录、浏览器验收配置等开发数据打进安装包；并用内置 Python 预编译字节码，加快首次启动。桌面应用会自动启动 Blender 实时后端；在「扩展 → 插件」点击「启动并连接 Blender」即可自动打开 GUI、加载 addon 并 Connect，启用通道后 AI 建模师也能自动启动。关闭若境会保留 Blender 窗口。开发环境或排查问题时仍可在插件目录手动运行 `node start-server.mjs`。
+- `npm run stage:core` 把 core 白名单、`integrations/dsh-blender-plugin` 和 Node.js 运行时复制到 `desktop/.stage/`，避免把测试临时目录、浏览器验收配置等开发数据打进安装包；并用内置 Python 预编译字节码，加快首次启动。桌面应用会自动启动 Blender 实时后端；在「我的扩展 → 内置扩展」点击「启动并连接 Blender」即可自动打开 GUI、加载 addon 并 Connect，启用通道后 AI 建模师也能自动启动。关闭若境会保留 Blender 窗口。开发环境或排查问题时仍可在插件目录手动运行 `node start-server.mjs`。
 - Node.js 完整许可证优先从构建所用的 Node 分发目录读取；未随附时从官方源码的对应版本下载，并按版本缓存到 `desktop/.cache/`。离线构建请使用自带 `LICENSE` 的 Node 分发包运行暂存脚本。
 - `stage:core` 还会把 Godot MCP、PINOC 的 `mcp-remote` 桥接程序及锁定依赖复制到随包 Node 目录。安装后通过内置 Node 运行，`legal` 会汇总这些依赖的许可文本。
 - 打包完成后，`scripts/check-core.mjs --packaged` 会用安装资源里的 Python 实际启动 core，核对健康接口版本、前端页面、鉴权、示例和微信 / Android 模板与源码导出。该检查不启动外部开发工具或设备；平台编译与运行需单独验证。也可以单独运行 `npm run check:core` 检查开发目录。
@@ -217,6 +215,4 @@ cargo test --manifest-path src-tauri/Cargo.toml bundled_blender_lifecycle -- --i
 
 生成的安装包在 `desktop/src-tauri/target/release/bundle/nsis/`（`若境_<版本>_x64-setup.exe`；内置 Node.js 后体积以实际构建为准，界面使用系统 WebView2，缺失时安装程序会自动静默安装）。首次打包时，tauri 会从 GitHub 下载 NSIS 工具（带哈希校验），国内网络可为该命令设置 `HTTPS_PROXY`。数据目录为 `%APPDATA%\若境`；从旧版 Electron 安装包升级时，会自动卸载旧程序并保留数据。
 
-0.4.2 最新本地安装包的大小、SHA-256、实际检查结果及环境限制见 [本次重建记录](evidence/rebuild-0.4.2-20261109-185135.md)；[首次打包记录](evidence/release-0.4.2.md)保留不变。构建目录不提交到 Git；同版本的不同重建通过对应源码提交和校验值核对安装包。
-
-包含建模首图预览、交付报告与运行记录入口的后续本地重建见 [P1/P2 交付验收记录](evidence/model-delivery-validation.md)。版本同为 `0.3.1`，需按该记录的安装包目录及 SHA-256 区分。
+构建目录不提交到 Git；同版本的不同重建通过对应源码提交和校验值核对安装包。

@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { api, errMsg } from '../../api'
 import { useMeta } from '../../meta'
+import { workspaceHref } from '../../workspace-routes'
 import type { DoctorScope, DoctorSettings, DoctorTask, ProjectDoctorReport, TeamProfile } from '../../types'
 
 const tasks: Record<DoctorTask, string> = { auto: '按项目选择', playtest: '浏览器试玩', blender: 'Blender 建模', engine: '项目引擎' }
 const statuses = { ok: '就绪', warn: '待核对', fail: '缺少条件' }
-const destinations = { llm: '模型设置', engines: '引擎设置', extensions: '扩展中心' }
+const destinations = { llm: '模型设置', engines: '引擎设置', extensions: 'MCP 服务' }
 const browserEngines = new Set(['web', 'dsl'])
 
 /** 按创作面板的执行方式检查：单智能体、指定专家、默认/自定义专家团或画布节点，与实际运行选同一个模型。 */
@@ -58,7 +59,9 @@ export default function ProjectDoctor({ pid, engine, onConfigure }: { pid: strin
     {error && <p className="workspace-error" role="alert">{error}</p>}
     {report && <div aria-live="polite"><h4>{tasks[report.task]} · {statuses[report.status]}</h4>
       <ul>{report.checks.map(item => <li key={item.id}><strong>{item.name} · {statuses[item.status]}</strong>
-        <p>{item.detail} {item.status !== 'ok' && <button type="button" onClick={() => onConfigure(item.settings)}>{destinations[item.settings]}</button>}</p>
+        <p>{item.detail} {item.status !== 'ok' && (item.id === 'bridge'
+          ? <a className="text-button" href={workspaceHref({ kind: 'extensions', section: 'builtins' })}>内置扩展</a>
+          : <button type="button" onClick={() => onConfigure(item.settings)}>{destinations[item.settings]}</button>)}</p>
       </li>)}</ul></div>}
   </section>
 }

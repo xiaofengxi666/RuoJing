@@ -9,7 +9,7 @@ const fixture = (): Settings => ({
   model3d: { default: 'parametric', tripo: { api_key: 'tripo-key' }, meshy: { api_key: 'meshy-key' }, hunyuan3d_local: { base_url: 'http://localhost:8081' } },
   engines: { godot_path: '', blender_path: '', cocos_creator_path: '', unity_path: '', unreal_path: '', browser_path: '', node_path: '', godot_source: '', cocos_source: '' },
   creation: { engine: 'web', dimension: '2d', mode: 'team', quality: 'high', project_directory: '' }, appearance: { theme: 'light', reduce_motion: false },
-  agent: { max_steps: 24, max_fix_rounds: 2, max_replans: 1, context_budget: 160000, max_parallel_tools: 4, llm_compaction: true, max_context_retries: 3, max_continuations: 1, max_task_output_tokens: 262144, max_task_seconds: 1800, max_run_tokens: 0, max_session_resumes: 0, session_resume_escalate_model: false, directed_team_notes: false, staged_run_workspace: false, auto_direct_web: false, producer_handoff_review: false, status_line: false, native_image_input: false, window_scaled_limits: false, max_subagents: 4, max_subagent_steps: 8, max_subagent_output_tokens: 8192, max_subagent_seconds: 300 }, concurrency: { tasks: 4, subagents: 2, llm: 4, image: 2, model3d: 2, blender: 1, engine: 1 },
+  agent: { web_playtest_polish: true, web_delivery_polish: true, web_decision_probe: true, web_level_transfer: true, web_decision_recheck: true, max_steps: 24, max_fix_rounds: 2, max_replans: 1, context_budget: 160000, max_parallel_tools: 4, llm_compaction: true, max_context_retries: 3, max_continuations: 1, max_task_output_tokens: 262144, max_task_seconds: 1800, max_run_tokens: 0, max_session_resumes: 0, session_resume_escalate_model: false, directed_team_notes: false, staged_run_workspace: false, auto_direct_web: false, producer_handoff_review: false, auto_permission_reviewer: false, status_line: false, native_image_input: false, window_scaled_limits: false, quality_report_preview: true, tool_output_synopsis: true, task_continuity: false, inspect_run_status: false, memory_hybrid: false, memory_shadow: false, deferred_mcp_tools: false, agent_goal_loop: false, max_subagents: 4, max_subagent_steps: 8, max_subagent_output_tokens: 8192, max_subagent_seconds: 300 }, concurrency: { tasks: 4, subagents: 2, llm: 4, image: 2, model3d: 2, blender: 1, engine: 1 },
   memory: { enabled: true, items: [{ id: 'sample', text: '中文界面', enabled: true }] },
 })
 
@@ -248,6 +248,18 @@ test('prices round trip with separate currencies and zero distinct from missing'
 })
 
 
+test('web design settings survive old backups, independent toggles and export', () => {
+  const current = fixture()
+  for (const name of ['web_playtest_polish', 'web_delivery_polish', 'web_decision_probe', 'web_level_transfer', 'web_decision_recheck'] as const) {
+    const change = { agent: { [name]: false } }
+    const { next } = readSettingsBackup(JSON.stringify(change), current)
+    assert.deepEqual(changedSettings(current, next), change)
+    assert.deepEqual(readSettingsBackup(JSON.stringify(makeSettingsBackup(next)), current).next, next)
+    assert.equal(readSettingsBackup('{"agent":{"max_steps":10}}', next).next.agent[name], false)
+    assert.throws(() => readSettingsBackup(JSON.stringify({ agent: { [name]: 'false' } }), current))
+  }
+})
+
 test('experiment switches import within bounds and old backups keep them off', () => {
   const current = fixture()
   const old = readSettingsBackup(JSON.stringify({ agent: { max_steps: 12 } }), current).next
@@ -257,21 +269,41 @@ test('experiment switches import within bounds and old backups keep them off', (
   assert.equal(old.agent.staged_run_workspace, false)
   assert.equal(old.agent.auto_direct_web, false)
   assert.equal(old.agent.producer_handoff_review, false)
+  assert.equal(old.agent.auto_permission_reviewer, false)
   assert.equal(old.agent.status_line, false)
   assert.equal(old.agent.native_image_input, false)
   assert.equal(old.agent.window_scaled_limits, false)
-  const next = readSettingsBackup(JSON.stringify({ agent: { max_session_resumes: 3, session_resume_escalate_model: true, directed_team_notes: true, staged_run_workspace: true, auto_direct_web: true, producer_handoff_review: true, status_line: true, native_image_input: true, window_scaled_limits: true } }), current).next
+  assert.equal(old.agent.quality_report_preview, true)
+  assert.equal(old.agent.tool_output_synopsis, true)
+  assert.equal(old.agent.task_continuity, false)
+  for (const name of ['inspect_run_status', 'memory_hybrid', 'memory_shadow'] as const) {
+    assert.equal(old.agent[name], false)
+    assert.equal(readSettingsBackup(JSON.stringify({ agent: { [name]: true } }), current).next.agent[name], true)
+    assert.throws(() => readSettingsBackup(JSON.stringify({ agent: { [name]: 'true' } }), current))
+  }
+  assert.equal(old.agent.agent_goal_loop, false)
+  assert.equal(readSettingsBackup(JSON.stringify({ agent: { agent_goal_loop: true } }), current).next.agent.agent_goal_loop, true)
+  assert.throws(() => readSettingsBackup(JSON.stringify({ agent: { agent_goal_loop: 'yes' } }), current))
+  assert.equal(old.agent.deferred_mcp_tools, false)
+  assert.equal(readSettingsBackup(JSON.stringify({ agent: { deferred_mcp_tools: true } }), current).next.agent.deferred_mcp_tools, true)
+  assert.throws(() => readSettingsBackup(JSON.stringify({ agent: { deferred_mcp_tools: 'yes' } }), current))
+  assert.equal(readSettingsBackup(JSON.stringify({ agent: { task_continuity: true } }), current).next.agent.task_continuity, true)
+  const withoutPreview = readSettingsBackup(JSON.stringify({ agent: { quality_report_preview: false, tool_output_synopsis: false } }), current).next
+  assert.equal(withoutPreview.agent.quality_report_preview, false)
+  assert.equal(withoutPreview.agent.tool_output_synopsis, false)
+  const next = readSettingsBackup(JSON.stringify({ agent: { max_session_resumes: 3, session_resume_escalate_model: true, directed_team_notes: true, staged_run_workspace: true, auto_direct_web: true, producer_handoff_review: true, auto_permission_reviewer: true, status_line: true, native_image_input: true, window_scaled_limits: true } }), current).next
   assert.equal(next.agent.max_session_resumes, 3)
   assert.equal(next.agent.session_resume_escalate_model, true)
   assert.equal(next.agent.directed_team_notes, true)
   assert.equal(next.agent.staged_run_workspace, true)
   assert.equal(next.agent.auto_direct_web, true)
   assert.equal(next.agent.producer_handoff_review, true)
+  assert.equal(next.agent.auto_permission_reviewer, true)
   assert.equal(next.agent.status_line, true)
   assert.equal(next.agent.native_image_input, true)
   assert.equal(next.agent.window_scaled_limits, true)
   for (const agent of [{ max_session_resumes: 4 }, { max_session_resumes: -1 }, { auto_direct_web: 1 }, { status_line: 1 }, { native_image_input: 'yes' }, { window_scaled_limits: 'yes' },
-    { producer_handoff_review: 1 }, { session_resume_escalate_model: 'yes' }, { directed_team_notes: 1 }, { staged_run_workspace: 'true' }]) {
+    { producer_handoff_review: 1 }, { auto_permission_reviewer: 1 }, { session_resume_escalate_model: 'yes' }, { directed_team_notes: 1 }, { staged_run_workspace: 'true' }]) {
     assert.throws(() => readSettingsBackup(JSON.stringify({ agent }), current))
   }
 })

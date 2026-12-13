@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import {
   NODE_SPECS, SIDE_MAX, SIDE_MIN, alignRects, applyProposal, clampSide, connectionError, createNode, directChanges, emptyDoc, insertOnEdge,
   isPreviewSize, layoutDrafts, markAllSynced, markSynced, minimapFrame, organize, pendingChanges, pendingCount, previewEffect, projectGameNode, rememberRemoved,
-  rewriteAnchor, snapMove, syncPrompt, zoomAt,
+  restoreTuningValues, rewriteAnchor, snapMove, syncPrompt, zoomAt,
 } from '../src/canvas.ts'
 import type { CanvasDoc, CanvasItem, CanvasNode } from '../src/types.ts'
 import { createTilemap, fillRect } from '../src/canvas-tilemap.ts'
@@ -21,6 +21,27 @@ const edit = (doc: CanvasDoc, i: number, fn: (n: CanvasNode) => CanvasNode) => (
 
 test('a freshly read game has nothing to sync', () => {
   assert.equal(pendingChanges(syncedDoc()).length, 0)
+})
+
+test('undo rebases only the bound tuning fields and keeps edits made during synchronization', () => {
+  const binding = { file: 'tuning.json', parameter: 'range', expected: 1 } as const
+  const param = { ...speed, id: 'range', key: 'renamed', value: 1, binding }
+  const legacy = { ...speed, id: 'old', key: 'range', value: 1, binding: { file: 'tuning.json', anchor: '"value": 1' } }
+  const other = { ...speed, key: 'range' }
+  const [node] = markAllSynced([createNode('params', 0, 0, '玩法参数', { items: [param, legacy, other] })])
+  if (node.type !== 'params') throw Error('fixture type')
+  node.data.items[0] = { ...param, value: 2 }
+  const fresh = createNode('params', 0, 0, '手绘数值', { items: [param] })
+  const [restored, untouched] = restoreTuningValues([node, fresh], [{ id: 'range', name: '滑距', value: 9, min: 1, max: 9, step: 1, unit: '格' }])
+  assert.equal(untouched, fresh)
+  if (restored.type !== 'params') throw Error('fixture type')
+  assert.deepEqual(restored.data.items.map(item => item.value), [2, 9, 420])
+  assert.deepEqual(restored.synced?.items.map(item => item.value), [9, 9, 420])
+  assert.deepEqual(restored.data.items[1].binding, { file: 'tuning.json', anchor: '"value": 9' })
+  assert.equal(restored.data.items[2], node.data.items[2])
+  assert.deepEqual(directChanges(pendingChanges({ ...emptyDoc(), nodes: [restored] })), [
+    { id: restored.id + '.range', kind: 'number', value: 2, ...binding, expected: 9 },
+  ])
 })
 
 test('the project game node carries the brief within canvas limits and preserves whole characters', () => {
@@ -114,6 +135,25 @@ test('connections flow into rules and the game without cycles', () => {
   assert.match(connectionError(nodes, edges, note.id, g.id)!, /不能作为连线起点/)
 })
 
+test('audio can flow through a gameplay rule to a dedicated playtest node', () => {
+  const audio = createNode('audio', 0, 0), rule = createNode('rule', 0, 0), game = createNode('game', 0, 0)
+  const playtest = createNode('playtest', 0, 0), other = createNode('entity', 0, 0)
+  const nodes = [audio, rule, game, playtest, other]
+  const edges = [
+    { id: 'audio_rule', from: audio.id, to: rule.id, kind: 'influence' as const },
+    { id: 'rule_game', from: rule.id, to: game.id, kind: 'influence' as const },
+    { id: 'game_playtest', from: game.id, to: playtest.id, kind: 'influence' as const },
+  ]
+  assert.equal(connectionError(nodes, edges, audio.id, rule.id), null)
+  assert.equal(connectionError(nodes, edges, rule.id, game.id), null)
+  assert.equal(connectionError(nodes, edges.slice(0, 2), game.id, playtest.id), null)
+  assert.match(connectionError(nodes, edges, other.id, playtest.id)!, /只接收游戏/)
+  assert.match(connectionError(nodes, edges, game.id, other.id)!, /试玩验收/)
+  assert.match(connectionError(nodes, edges, playtest.id, rule.id)!, /没有输出端口/)
+  assert.match(connectionError(nodes, [...edges, { id: 'other_test', from: game.id, to: playtest.id, kind: 'influence' }], game.id, playtest.id)!, /已连接/)
+  assert.match(connectionError(nodes, edges, game.id, playtest.id, 'dependency')!, /只接收游戏/)
+})
+
 test('extracted drafts are laid out left to right with the game last', () => {
   const { nodes, edges } = layoutDrafts([
     { type: 'game', name: '游戏', data: { summary: '', goal: '' } },
@@ -155,6 +195,8 @@ test('the preview reloads on direct edits but waits for a running expert', () =>
   }
   assert.equal(previewEffect(ev('connection.restored'), false), null)
   assert.equal(previewEffect(ev('project.version'), false), null)
+  assert.equal(previewEffect(ev('project.version', { kind: 'game_tuning_undo' }), false), 'reload')
+  assert.equal(previewEffect(ev('project.version', { kind: 'game_tuning' }), true), 'stale')
 })
 
 test('preview options and the side panel width stay in range', () => {

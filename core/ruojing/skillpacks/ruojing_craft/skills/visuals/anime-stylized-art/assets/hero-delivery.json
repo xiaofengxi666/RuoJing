@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "models": [
+    {
+      "target": "assets/models/anime_hero.glb",
+      "role": "character",
+      "unit": "meter",
+      "up_axis": "+Y",
+      "dimensions_m": [0.72, 1.68, 0.48],
+      "tolerance_m": 0.12,
+      "ground_origin": true,
+      "forward_axis": "+Z",
+      "max_materials": 6,
+      "max_triangles": 18000,
+      "animations": ["idle", "run"],
+      "require_runtime": true
+    }
+  ]
+}

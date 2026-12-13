@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import uvicorn
 from ruojing.app import app
+from ruojing.events import now
 from ruojing.playtesting import PlayScenario
 from ruojing.runtime.team import Team
 from ruojing.runtime.tools import ToolContext
@@ -59,7 +60,12 @@ async def lifespan(application):
                  summary="桌面与手机证据展示夹具；本次只验证历史操作界面。", issues=[], evidence=evidence, suggestions=[], unverified=["本次非真实模型执行"]))])
     accepted = svc.storage.history.capture(pid, kind="run_end", label="中文棋盘 · 已验收夹具", run=run, parent_id=base["id"])
     run["version_id"] = accepted["id"]
-    svc.storage.memory.collect(run)
+    decision = svc.storage.memory.collect(run)[0]
+    svc.storage.memory.update(pid, decision["id"], rule_key="棋盘", expected_revision=1)
+    change = dict(id="run_rule_fixture", project_id=pid, prompt="棋盘改为青色。", created_at=now(), status="completed",
+                  steering=[dict(id="pink", text="棋盘改成粉色。"), dict(id="withdraw", text="取消棋盘配色限制。")], tasks=[])
+    svc.storage.save_run(change)
+    svc.storage.memory.collect(change)
     svc.storage.write_game_file(pid, "design.md", "临时改为红色棋盘，等待验收。\n")
     svc.storage.write_game_file(pid, "temporary.md", "恢复后应移除本文件。")
     svc.storage.history.capture(pid, kind="run_end", label="临时红色方案 · 未验收", parent_id=accepted["id"])

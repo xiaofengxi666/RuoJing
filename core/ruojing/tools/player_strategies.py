@@ -6,6 +6,7 @@ from ..playtesting import PlayScenario, PlayStep, run_scenario
 from ..runtime.tools import ToolContext, ToolFailure, ToolOutput, registry
 from ..storage import _write_json, safe_join
 from ..web_artifact import DSL_WEB, public_web_files, staged_web_files, web_build_files
+from .playtest import PLAYTEST_PAGE_LIMIT, available_playtest_pages, saved_choices_for_playtest, used_playtest_pages
 
 
 @registry.register("compare_player_strategies", "同版同设备从首屏独立试玩两次：只按首屏可见文字提示，以及走已知目标路线。记录每步操作、教学/目标状态和截图；不签署 QA。",
@@ -16,7 +17,7 @@ async def compare_player_strategies(ctx: ToolContext, args: StrategyPairArgs):
     if engine not in {"web", "dsl"}:
         raise ToolFailure("策略试玩仅支持 Web 与 DSL 网页产物")
     pairs = ctx.state.setdefault("strategy_comparisons", [])
-    if len(pairs) >= 2 or 2 * len(pairs) + len(ctx.state.get("playtests", {})) + 2 > 12:
+    if len(pairs) >= 2 or used_playtest_pages(ctx.state) + 2 > PLAYTEST_PAGE_LIMIT:
         raise ToolFailure("试玩额度不足：每任务最多两组策略对照，每组占两次试玩")
     browser = ctx.services.engine_for(ctx.project).browser()
     if not browser:
@@ -46,6 +47,11 @@ async def compare_player_strategies(ctx: ToolContext, args: StrategyPairArgs):
                 evidence_scope="strategy_observation", goal=args.goal.model_dump(), tutorial=args.tutorial.model_dump(), routes=[])
     artifacts = []
     async with ctx.lane("engine"):
+        pages = used_playtest_pages(ctx.state)
+        routes = saved_choices_for_playtest(ctx, root)
+        if len(pairs) >= 2 or available_playtest_pages(ctx, routes, revision) < 2:
+            raise ToolFailure("试玩额度不足，策略对照需要两次试玩" + ("；请先复验保存路线" if routes else ""))
+        ctx.state["used_playtest_pages"] = pages + 2
         with staged_web_files(root, files) as playable:
             require_current()
             for policy, steps in (("first_screen", [PlayStep(action="inspect", label="首屏")]), ("goal_route", args.goal_route)):

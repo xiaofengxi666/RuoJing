@@ -14,8 +14,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from ..capabilities import ROLE_IDS
 
 EVENTS = frozenset({"run_start", "run_end", "task_start", "task_end", "before_model", "after_model",
-                    "before_tool", "after_tool", "before_finish"})
-INTERCEPTABLE = frozenset({"run_start", "task_start", "before_model", "before_tool", "before_finish"})
+                    "before_tool", "after_tool", "before_finish", "stop_cancelled", "stop_failure",
+                    "before_compact", "after_compact", "subagent_start", "subagent_stop"})
+INTERCEPTABLE = frozenset({"run_start", "task_start", "before_model", "before_tool", "before_finish",
+                           "before_compact", "subagent_start"})
 
 
 class HookRule(BaseModel):
@@ -61,12 +63,16 @@ class HookEvent:
 class HookDecision:
     action: Literal["continue", "note", "block"] = "continue"
     message: str = ""
+    updated_input: dict[str, Any] | None = None
+    updated_tool_output: str | None = None
 
 
 @dataclass
 class HookOutcome:
     blocked: bool = False
     notes: list[str] = field(default_factory=list)
+    updated_input: dict[str, Any] | None = None
+    updated_tool_output: str | None = None
 
 
 class HookBlocked(RuntimeError):
@@ -117,13 +123,14 @@ class HookRegistry:
         if name not in EVENTS:
             raise ValueError("未知生命周期事件：" + name)
         outcome = HookOutcome()
-        event = HookEvent(name, ctx.project_id, ctx.run_id, ctx.task_id, ctx.role, immutable(copy.deepcopy(data)))
+        current_data = copy.deepcopy(data)
         for raw in rules:
             rule = HookRule.model_validate(raw)
             if not rule.enabled or rule.event != name or rule.roles and ctx.role not in rule.roles:
                 continue
-            if rule.tools and data.get("tool") not in rule.tools:
+            if rule.tools and current_data.get("tool") not in rule.tools:
                 continue
+            event = HookEvent(name, ctx.project_id, ctx.run_id, ctx.task_id, ctx.role, immutable(copy.deepcopy(current_data)))
             try:
                 handler, _, schema = self.handlers[rule.handler]
                 options = immutable(schema.model_validate(rule.options).model_dump())
@@ -135,7 +142,18 @@ class HookRegistry:
                     raise ValueError("已完成事件不能追溯拦截已发生的操作")
                 if decision.action != "continue" and not decision.message.strip():
                     raise ValueError("Hook 决定必须说明原因")
-                decision = HookDecision(decision.action, decision.message[:1200])
+                if decision.updated_input is not None:
+                    if name != "before_tool" or not isinstance(decision.updated_input, dict):
+                        raise ValueError("updated_input 仅支持 before_tool 且必须为字典")
+                if decision.updated_tool_output is not None:
+                    if name != "after_tool" or not isinstance(decision.updated_tool_output, str):
+                        raise ValueError("updated_tool_output 仅支持 after_tool 且必须为字符串")
+                decision = HookDecision(
+                    decision.action,
+                    decision.message[:1200],
+                    updated_input=copy.deepcopy(decision.updated_input) if decision.updated_input is not None else None,
+                    updated_tool_output=decision.updated_tool_output,
+                )
             except asyncio.CancelledError:
                 raise
             except Exception as error:
@@ -143,13 +161,21 @@ class HookRegistry:
                 decision = HookDecision("block" if name in INTERCEPTABLE else "note",
                                         f"Hook {rule.id} 执行失败（{type(error).__name__}）")
             ctx.emit("harness.hook", dict(event=name, hook_id=rule.id, version=rule.version,
-                action=decision.action, message=decision.message, tool=data.get("tool"),
+                action=decision.action, message=decision.message, tool=current_data.get("tool"),
+                updated_input=decision.updated_input is not None,
+                updated_tool_output=decision.updated_tool_output is not None,
                 call_id=ctx.active_call_id, session_id=ctx.session_id))
             if decision.message:
                 outcome.notes.append(decision.message)
             if decision.action == "block":
                 outcome.blocked = True
                 break
+            if decision.updated_input is not None:
+                outcome.updated_input = copy.deepcopy(decision.updated_input)
+                current_data["arguments"] = copy.deepcopy(decision.updated_input)
+            if decision.updated_tool_output is not None:
+                outcome.updated_tool_output = decision.updated_tool_output
+                current_data["output"] = decision.updated_tool_output
         return outcome
 
 

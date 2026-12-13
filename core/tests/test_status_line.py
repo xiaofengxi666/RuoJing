@@ -1,5 +1,6 @@
 """The per-step status line states runtime facts and never rewrites earlier history."""
 import asyncio
+import json
 import re
 from dataclasses import replace
 
@@ -30,6 +31,59 @@ def script(messages, tools):
     if len(done) == 2:
         return ChatResult(tool_calls=[call("list_files")], usage=usage(3000, 3000))
     return reply("完成")
+
+
+def test_inspect_status_returns_session_counters_without_exposing_plan_or_prompt(services, tmp_path):
+    def inspect(messages, tools):
+        if tool_results(messages):
+            return reply("结束")
+        return ChatResult(tool_calls=[call("inspect_run_status")], usage=usage(1000, 0))
+
+    service = services(inspect)
+    service.settings.update({"llm": {"model": "deepseek-flash"}, "agent": {"inspect_run_status": True, "status_line": True}})
+    pid = service.storage.create_project("状态", "web", "2d")["id"]
+    ctx = ToolContext(service, pid, run_id="run_status", task_id="build", role="web_engineer",
+                      token_budget=RunTokenBudget(tmp_path / "budget", 500000))
+    ctx.state["execution_plan"] = dict(steps=[dict(title="未公开任务", status=status)
+                                              for status in ("blocked", "completed", "in_progress")])
+    agent = Agent(service.roles[ctx.role], service.model, registry, ctx, system="内部指令", max_steps=8)
+    result = asyncio.run(agent.run("用户私有内容"))
+    assert result.status == "completed" and result.steps == 2 and ctx.inspect_status is None
+    text, = tool_results(service.model.requests[-1]["messages"])
+    assert all(secret not in text for secret in ("内部指令", "未公开任务", "用户私有内容", pid, ctx.run_id))
+    status = json.loads(text)
+    assert status["step"] == 1 and status["remaining_steps"] == 7
+    assert status["task"]["prompt_tokens"] == 1000 and status["task"]["completion_tokens"] == 50
+    assert status["task"]["remaining_output_tokens"] == 262144 - 50
+    assert status["context"]["window_tokens"] == 1048576 and status["context"]["used_percent"] > 0
+    assert status["context"]["chars"] > 0 and status["context"]["char_budget"] == 160000
+    assert status["plan"] == dict(total=3, unfinished=2, blocked=1)
+    assert status["run_budget"]["remaining"] == 500000 - 1050
+
+
+@pytest.mark.parametrize("restriction", [{"subagent_id": "child"}, {"verification_revision": "locked"},
+                                         {"tool_ceiling": frozenset({"inspect_run_status"})},
+                                         {"state": {"peer_review_target": "build"}}, {"state": {"runtime_settings": {}}}])
+def test_inspect_status_is_not_available_to_restricted_sessions_or_old_snapshots(services, restriction):
+    service = services(script)
+    service.settings.update({"agent": {"inspect_run_status": True}})
+    pid = service.storage.create_project("隔离", "web", "2d")["id"]
+    ctx = ToolContext(service, pid, run_id="run_test", role="web_engineer", inspect_status=lambda: pytest.fail(), **restriction)
+    name = "inspect_run_status"
+    role = service.roles[ctx.role]
+    agent = Agent(replace(role, tools=[*role.tools, name]), service.model, registry, ctx, system="test")
+    assert name not in agent.allowed_tools and not registry.specs([name], ctx=ctx)
+    ok, output = asyncio.run(registry.call(ctx, name, {}, [name]))
+    assert not ok and output.error_code == "PERMISSION_DENIED"
+
+
+def test_status_polling_does_not_count_time_or_tokens_as_progress(services):
+    service = services(lambda messages, tools: reply("", call("inspect_run_status")) if tools else reply("结束"))
+    service.settings.update({"agent": {"inspect_run_status": True, "loop_hard_limit": 3}})
+    pid = service.storage.create_project("循环", "web", "2d")["id"]
+    ctx = ToolContext(service, pid, run_id="run_poll", task_id="build", role="web_engineer")
+    result = asyncio.run(Agent(service.roles[ctx.role], service.model, registry, ctx, system="test", max_steps=8).run("查看进度"))
+    assert result.stop_reason == "loop_capped" and result.diagnostics["progress_calls"] == 0
 
 
 @pytest.mark.parametrize("enabled,budgeted", [(False, False), (True, False), (True, True)])

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .always_on import ScheduleInput, SchedulePatch
 from .library_api import SkillRestore, mutate
+from .library import MAX_CATALOG_SKILLS
 from .project_doctor import DoctorScope, DoctorTask, project_doctor
 from .playtesting import PlayScenario
 from .web_rules import RuleSuite, check_rules
@@ -16,6 +17,7 @@ from .preview import ordinary_file
 from .runtime.tools import ToolContext, ToolFailure
 from .skill_distill import distill
 from .skilldev import CandidateAction, CandidateInput, EvaluationInput
+from .skillpacks import preset_options
 from .submissions import Submission
 from .usage import UsageLedger
 from .workspaces import WorkspaceSkillInput, WorkspaceUpdate
@@ -84,6 +86,9 @@ async def workspace(request: Request, pid: str):
     data = mutate(lambda: svc.workspaces.get(pid))
     data.pop("skill_versions", None)
     data.pop("skill_candidates", None)
+    engine = svc.storage.get_project(pid)["engine"]
+    data["skill_preset_options"] = preset_options(engine, data["skill_presets"])
+    data["skill_catalog_limit"] = MAX_CATALOG_SKILLS
     scheduler = request.app.state.always_on
     return dict(data, scheduler=dict(running=scheduler.worker is not None, error=scheduler.last_error))
 

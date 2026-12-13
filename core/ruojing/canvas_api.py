@@ -11,6 +11,7 @@ import csv
 import io
 import json
 import re
+import struct
 import tempfile
 import zipfile
 import threading
@@ -30,6 +31,9 @@ from .canvas_experience import ExperienceGoal, ExperienceReport, ExperienceRunIn
 from .canvas_trace import CanvasEntityMap, build_entity_map
 from .canvas_variants import VariantApplyIn, VariantApplyResult, VariantCompareIn, VariantComparisonReport, VariantState
 from .canvas_dsl import DslBinding, DslBindingQuery, DslChangeIn, property_item, property_nodes
+from .canvas_tuning import TuningBinding, TuningBindingQuery, TuningChange, apply_parameter_changes, parameter_items
+from .game_tuning import FILE as TUNING_FILE, head_version, parse_tuning
+from .history import evidence_revision
 from .capabilities import engineer_for
 from .game_contract import CompiledContract, ContractState
 from .library import LibraryConflict, context_prompt
@@ -44,7 +48,9 @@ from .runtime.rollout import RecoveryRequired, RunLease
 from .storage import FileConflictError, PathError, _write_json, content_revision
 from .canvas_rules import refresh_rule, reference_errors, references, resolve_reference
 from .canvas_source import anchor_pattern, game_tables, parameter_label, script_tables
-from .canvas_media import GENERATION_TYPES, GenerationData, ImageGenerationData, VideoGenerationData, ModelGenerationData
+from . import canvas_runtime
+from .canvas_runtime import AnimationData, FieldRef, InputData, rule_actions
+from .canvas_media import GENERATION_TYPES, AudioGenerationData, GenerationData, ImageGenerationData, VideoGenerationData, ModelGenerationData
 from .pixel_effects import EffectOptions
 from .effect_composition import CUSTOM_EFFECT_ID, EffectComposition, EffectDraft
 from .page_layout import ComponentNodeData, PageNodeData, page_dir
@@ -53,14 +59,15 @@ router = APIRouter(prefix="/api/projects/{pid}/canvas", tags=["canvas"])
 _lock = threading.RLock()
 
 NodeType = Literal["game", "params", "entity", "level", "rule", "note", "text", "image", "video", "model3d", "effect", "blockout",
-                   "component", "page"]
+                   "component", "page", "audio", "playtest", "input", "animation"]
 ID = r"^[A-Za-z0-9_-]{1,48}$"
 DOC_LIMIT = 1_000_000
+TASK_INSTRUCTIONS_LIMIT = 7800
 SOURCE_BUDGET = 60_000
 SOURCE_FILE_LIMIT = 256_000
-EXTRACTION_VERSION = 3
+EXTRACTION_VERSION = 4
 DEPENDENCY_DIRS = {"vendor", "node_modules", "third_party", "third-party", "bower_components", "external"}
-SOURCE_EXCLUDED_DIRS = DEPENDENCY_DIRS | {"trial", "playtests", "dist", "build", "library"}
+SOURCE_EXCLUDED_DIRS = DEPENDENCY_DIRS | {"trial", "playtests", "dist", "build", "library", "ruojing-runtime"}
 CODE_SUFFIXES = {".js", ".mjs", ".ts", ".jsx", ".tsx", ".html", ".json", ".gd", ".godot", ".tscn", ".tres", ".rj", ".cs", ".unity",
                  ".scene", ".prefab", ".cpp", ".h", ".py", ".lua", ".cfg", ".ini", ".yaml", ".yml", ".csv"}
 NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
@@ -69,7 +76,8 @@ NODE_LABELS = {"game": "游戏", "params": "数值表", "entity": "角色 / 道�
 NODE_LABELS.update(text="文本生成", image="图片生成", video="视频生成", model3d="3D 生成")
 NODE_LABELS['effect'] = '特效'
 NODE_LABELS['blockout'] = '白膜场景'
-NODE_LABELS.update(component='游戏组件', page='页面拼装')
+NODE_LABELS.update(component='游戏组件', page='页面拼装', audio='音频', playtest='试玩验收')
+NODE_LABELS.update(input='输入映射', animation='动画')
 
 
 # ---- 文档模型 -------------------------------------------------------------------------------------
@@ -93,13 +101,19 @@ class Item(Strict):
     min: float | None = None
     max: float | None = None
     step: float | None = Field(default=None, gt=0)
-    binding: Binding | DslBinding | None = None
+    binding: Binding | DslBinding | TuningBinding | None = None
     hint: str = Field(default="", max_length=200)
+    runtime: bool | None = None
+    persist: bool = False
 
     @model_validator(mode="after")
     def _value_matches_kind(self):
+        if self.persist and not self.runtime:
+            raise ValueError("存档字段必须是局内状态")
         if isinstance(self.binding, DslBinding) and self.kind != "number":
             raise ValueError("DSL 属性只支持数值项")
+        if isinstance(self.binding, TuningBinding) and self.kind != "number":
+            raise ValueError("玩法参数只支持数值项")
         if self.kind == "number" and (isinstance(self.value, bool) or not isinstance(self.value, (int, float))):
             raise ValueError("数值项的值必须是数字")
         if self.kind == "boolean" and not isinstance(self.value, bool):
@@ -110,9 +124,14 @@ class Item(Strict):
         return self
 
 
+class PlaytestData(Strict):
+    baseline_id: str | None = Field(default=None, pattern=ID)
+
+
 class GameData(Strict):
     summary: str = Field(default="", max_length=2000)
     goal: str = Field(default="", max_length=1000)
+    save_on: Literal["manual", "change", "checkpoint"] | None = None
 
 
 class ParamsData(Strict):
@@ -209,6 +228,7 @@ class RuleEvent(Strict):
     kind: Literal['custom', 'start', 'collision', 'timer', 'input'] = 'custom'
     subject: str = Field(default='', max_length=100)
     subject_ref: Reference | None = None
+    input_ref: FieldRef | None = None
     detail: str = Field(default='', max_length=400)
 
 
@@ -222,7 +242,9 @@ class RuleCondition(Strict):
 
 class RuleAction(Strict):
     id: str = Field(pattern=ID)
-    kind: Literal['custom', 'set', 'add', 'spawn', 'destroy', 'notify'] = 'custom'
+    kind: Literal['custom', 'set', 'add', 'spawn', 'destroy', 'notify', 'chain'] = 'custom'
+    rule_id: str | None = Field(None, pattern=ID)
+    delay_ms: int = Field(0, ge=0, le=60000)
     target: str = Field(default='', max_length=100)
     target_ref: Reference | None = None
     value: str = Field(default='', max_length=400)
@@ -233,10 +255,11 @@ class RuleStructure(Strict):
     match: Literal['all', 'any'] = 'all'
     conditions: list[RuleCondition] = Field(default_factory=list, max_length=20)
     actions: list[RuleAction] = Field(default_factory=list, max_length=20)
+    else_actions: list[RuleAction] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode='after')
     def _unique_ids(self):
-        for items in (self.conditions, self.actions):
+        for items in (self.conditions, self.actions + self.else_actions):
             if len({item.id for item in items}) != len(items):
                 raise ValueError('条件或动作 id 重复')
         return self
@@ -312,6 +335,8 @@ class BlockoutSlot(Strict):
     id: str = Field(pattern=ID)
     label: str = Field(min_length=1, max_length=60)
     tag: str = Field(default="", max_length=40)
+    role: Literal["scenery", "player", "goal", "hazard", "interactive"] = "scenery"
+    check_id: str | None = Field(None, pattern=r"^[a-z][a-z0-9_]{0,39}$")
     bbox: tuple[Vec3, Vec3]
     anchor: Literal["floor", "wall", "ceiling", "free"] = "floor"
     rotationY: float = Field(default=0, ge=-7, le=7)
@@ -332,6 +357,12 @@ class BlockoutScene(Strict):
     name: str = Field(default="", max_length=60)
     slots: list[BlockoutSlot] = Field(default_factory=list, max_length=120)
 
+    @model_validator(mode="after")
+    def unique_slots(self):
+        if len({slot.id for slot in self.slots}) != len(self.slots):
+            raise ValueError("白膜槽位 ID 重复")
+        return self
+
 
 class BlockoutData(Strict):
     prompt: str = Field(default="", max_length=2000)
@@ -344,11 +375,28 @@ DATA_MODELS: dict[str, type[BaseModel]] = {
     "game": GameData, "params": ParamsData, "entity": EntityData, "level": LevelData, "rule": RuleData, "note": NoteData,
     "text": GenerationData, "image": ImageGenerationData, "video": VideoGenerationData, "model3d": ModelGenerationData,
     "effect": EffectData, "blockout": BlockoutData, "component": ComponentNodeData, "page": PageNodeData,
+    "audio": AudioGenerationData, "playtest": PlaytestData,
+    "input": InputData, "animation": AnimationData,
 }
 
 
 def _data(type_: str, data: Any) -> dict:
     value = DATA_MODELS[type_].model_validate(data).model_dump()
+    for item in value.get("items", []):
+        if item["runtime"] is None:
+            item.pop("runtime")
+        if not item["persist"]:
+            item.pop("persist")
+    if type_ == "game" and value["save_on"] is None:
+        value.pop("save_on")
+    if type_ == "animation":
+        for state in value["states"]:
+            if not state["motion_clip_index"]:
+                state.pop("motion_clip_index")
+    if type_ in GENERATION_TYPES and value.get("result_input") and value["result_input"].get("audio_kind") is None:
+        value["result_input"].pop("audio_kind", None)
+    if type_ in GENERATION_TYPES and value.get("result_input") and not value["result_input"].get("reference_url"):
+        value["result_input"].pop("reference_url", None)
     if type_ == 'rule':
         for key in ('quest', 'recipe'):
             if value[key] is None:
@@ -376,7 +424,16 @@ def _data(type_: str, data: Any) -> dict:
             value['workbench'].pop('mode', None)
     if type_ == 'rule' and value.get('structure'):
         s = value['structure']
-        for part, key in [(s['event'], 'subject_ref'), *((c, 'field_ref') for c in s['conditions']), *((a, 'target_ref') for a in s['actions'])]:
+        if not s['else_actions']:
+            s.pop('else_actions')
+        if not s['event']['input_ref']:
+            s['event'].pop('input_ref')
+        for a in rule_actions(s):
+            if not a['delay_ms']:
+                a.pop('delay_ms')
+            if not a['rule_id']:
+                a.pop('rule_id')
+        for part, key in [(s['event'], 'subject_ref'), *((c, 'field_ref') for c in s['conditions']), *((a, 'target_ref') for a in rule_actions(s))]:
             if part.get(key) is None:
                 part.pop(key, None)
             elif part[key].get('item_id') is None:
@@ -488,6 +545,25 @@ class CanvasDoc(Strict):
             raise ValueError('连线 id 重复')
         known = set(ids)
         self.edges = [e for e in self.edges if e.source in known and e.target in known and e.source != e.target]
+        types = {n.id: n.type for n in self.nodes}
+        tested = set()
+        animated = set()
+        for edge in self.edges:
+            source, target = types[edge.source], types[edge.target]
+            if target == 'playtest':
+                if source != 'game' or edge.kind == 'dependency' or edge.target in tested:
+                    raise ValueError('每个试玩验收节点只能接收一个游戏的验收连线')
+                tested.add(edge.target)
+            if source == 'playtest':
+                raise ValueError('试玩验收节点没有输出端口')
+            if target == 'audio' and source != 'text':
+                raise ValueError('音频生成接收文本节点的输出')
+            if target == 'animation' and edge.kind != 'dependency':
+                if source not in {'image', 'model3d'} or edge.target in animated:
+                    raise ValueError('动画只接收一个模型或精灵图')
+                animated.add(edge.target)
+            if target == 'input' and edge.kind != 'dependency':
+                raise ValueError('输入映射节点没有玩法输入端口')
         nodes = [n.model_dump() for n in self.nodes]
         for node in self.nodes:
             if node.type == 'rule':
@@ -742,6 +818,77 @@ class DesignPackageIn(Strict):
     prompt: str = Field(min_length=1, max_length=8000)
 
 
+class RuntimeExportIn(Strict):
+    game_id: str = Field(pattern=ID)
+    expected_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+    existing_only: bool = False
+
+
+def _runtime_artifact(storage, pid, nodes, edges, game_id):
+    from .modeling.vrma import inspect_vrma
+    from .page_layout import resolve_params
+    try:
+        design = canvas_runtime.compile_design(nodes, edges, game_id, pid)
+        components = {c["id"]: c for c in storage.get_project(pid).get("game_components", [])}
+        for entry in [*design["components"].values(), *(s for page in design["pages"].values() for s in page["slots"])]:
+            component = components.get(entry["component_id"])
+            if component and any(canvas_runtime.is_binding(v, "$ref") for v in entry["params"].values()):
+                resolve_params(component, entry["params"], nodes)
+        motion_clips = {}
+        for machine in design['animations']:
+            model = storage.get_asset(pid, machine['asset_id'])
+            expected_kind = 'model' if machine['source_type'] == 'model3d' else 'image'
+            if model['kind'] != expected_kind or not storage.asset_path(pid, model).is_file():
+                raise ValueError('动画的模型或精灵图已失效')
+            for state in machine['states']:
+                if aid := state.get('motion_asset_id'):
+                    asset = storage.get_asset(pid, aid)
+                    motion = storage.asset_path(pid, asset)
+                    if motion.suffix.lower() != '.vrma' or not motion.is_file() or not model['path'].lower().endswith('.vrm'):
+                        raise ValueError('独立 VRMA 动作需要 VRM 模型和有效的动作文件')
+                    if aid not in motion_clips:
+                        report = asset.get('meta', {}).get('vrma') or inspect_vrma(motion.read_bytes())
+                        motion_clips[aid] = {clip['index'] for clip in report['clips']}
+                    if state.get('motion_clip_index', 0) not in motion_clips[aid]:
+                        raise ValueError(f"「{state['name']}」选择的 VRMA 片段不存在，请重新导入动作或选择片段")
+        return canvas_runtime.runtime_file(design)
+    except (ValueError, KeyError, IndexError, TypeError, struct.error) as error:
+        raise HTTPException(422, f"无法生成画布运行时：{error}") from None
+
+
+@router.post("/runtime/export")
+def export_runtime(request: Request, pid: str, body: RuntimeExportIn):
+    from .iteration import ensure_idle
+    storage = _storage(request, pid)
+    if storage.get_project(pid)["engine"] != "web":
+        raise HTTPException(422, "Web 运行时只能写入 Web 游戏")
+    try:
+        with closing(RunLease(storage.project_dir(pid) / "runtime" / "project")), _lock:
+            ensure_idle(storage, pid)
+            doc, revision = _read(storage, pid)
+            _check_revision(revision, body)
+            if not doc or not any(n["id"] == body.game_id and n["type"] == "game" for n in doc["nodes"]):
+                raise HTTPException(422, "请选择已保存的游戏节点")
+            if body.existing_only and not (storage.game_dir(pid) / canvas_runtime.runtime_path(f"{pid}/{body.game_id}")).is_file():
+                return {"path": None}
+            nodes = canvas_runtime.game_nodes(doc, body.game_id)
+            path, content = _runtime_artifact(storage, pid, nodes, doc["edges"], body.game_id)
+            try:
+                previous, digest = storage.read_game_bytes_snapshot(pid, path)
+                header, _, payload = previous.partition(b"\n")
+                if previous == content:
+                    return {"path": path}
+                if header != canvas_runtime.signature(payload):
+                    raise FileConflictError("生成的运行时已被手动修改，请移走该文件后重新生成")
+            except FileNotFoundError:
+                digest = None
+            storage.apply_game_changes(pid, [(path, content, digest)], [])
+    except (RecoveryRequired, FileConflictError, LibraryConflict) as error:
+        raise HTTPException(409, str(error)) from None
+    request.app.state.services.bus.publish("file.updated", pid, {"path": path})
+    return {"path": path}
+
+
 QUEST_LANES = {'main': '主线', 'side': '支线', 'hidden': '隐藏'}
 QUEST_STATUSES = {'draft': '草案', 'writing': '编写中', 'implemented': '已实装'}
 CHARACTER_ROLES = {'protagonist': '主角', 'deuteragonist': '第二主角', 'supporting': '配角', 'mentor': '导师', 'ally': '盟友',
@@ -890,17 +1037,30 @@ def design_package(request: Request, pid: str, body: DesignPackageIn):
     edges = [e for e in doc['edges'] if e['from'] in requested and e['to'] in requested and e['kind'] != 'dependency']
     manifest = dict(version=1, game_id=body.game_id, revision=revision, nodes=[], edges=edges, assets=[])
     assets = {}
+    runtime = _runtime_artifact(storage, pid, nodes, edges, body.game_id) if canvas_runtime.uses_runtime(nodes) else None
+    if runtime:
+        manifest['web_runtime'] = runtime[0]
     for node in nodes:
         data = node['data']
-        if node['type'] in GENERATION_TYPES:
+        if node['type'] == 'audio':
+            data = {'asset_id': data['asset_id'], 'audio_kind': data['audio_kind']}
+            if not data['asset_id']:
+                raise HTTPException(409, f"音频「{node['name']}」还没有可用结果")
+        elif node['type'] in GENERATION_TYPES:
             data = {'output_text': data['output_text']} if node['type'] == 'text' else {'asset_id': data['asset_id']}
         manifest['nodes'].append(dict(id=node['id'], type=node['type'], name=node['name'], data=data))
-        aid = data.get('asset_id')
-        if aid and aid not in assets:
+        asset_ids = [data['asset_id']] if data.get('asset_id') else []
+        if node['type'] == 'animation':
+            asset_ids.extend(s['motion_asset_id'] for s in data['states'] if s.get('motion_asset_id'))
+        for aid in asset_ids:
             try:
                 asset = storage.get_asset(pid, aid)
             except KeyError:
                 raise HTTPException(409, '引用的素材已移除，请重新选择') from None
+            if node['type'] == 'audio' and asset['kind'] != 'audio':
+                raise HTTPException(409, '音频节点需要项目音频资产')
+            if aid in assets:
+                continue
             source = storage.asset_path(pid, asset)
             if not source.is_file():
                 raise HTTPException(409, f"素材文件缺失：{asset['name']}")
@@ -910,6 +1070,8 @@ def design_package(request: Request, pid: str, body: DesignPackageIn):
     output = tempfile.TemporaryFile()
     try:
         with zipfile.ZipFile(output, 'w') as archive:
+            if runtime:
+                archive.writestr(*runtime)
             archive.writestr('设计说明.md', body.prompt)
             archive.writestr('design.json', json.dumps(manifest, ensure_ascii=False, indent=2))
             for member, content in _design_documents(manifest['nodes']).items():
@@ -1030,6 +1192,8 @@ def _node_brief(node: dict) -> str:
         text = str(data.get("text") or "")
     elif type_ in GENERATION_TYPES:
         text = str(data.get("prompt") or "") + "；" + str(data.get("output_text") or data.get("asset_id") or "未生成")
+    elif type_ in ('input', 'animation'):
+        text = json.dumps(data, ensure_ascii=False)
     elif type_ == 'effect':
         text = f"{data['effect_id']}；参数：{json.dumps(data['options'], ensure_ascii=False)}；{data.get('description') or ''}"
         if data.get('composition'):
@@ -1048,10 +1212,13 @@ def _node_brief(node: dict) -> str:
         screen = data.get('screen') or {}
         slots = data.get('slots') or []
         parts = [f"{slot['name']}（{slot['component_id']}）位于 ({slot['x']:.0f}, {slot['y']:.0f}) 尺寸 {slot['width']:.0f}×{slot['height']:.0f}"
+                 + (f" 参数 {json.dumps(slot['params'], ensure_ascii=False)}" if slot.get('params') else '')
                  for slot in slots]
-        text = f"页面 {data.get('title') or data.get('slug')}，设计屏幕 {screen.get('width')}×{screen.get('height')} px，" +             (f"{len(slots)} 个组件：" + '；'.join(parts) if parts else '尚未摆放组件')
+        text = (f"页面 {data.get('title') or data.get('slug')}，设计屏幕 {screen.get('width')}×{screen.get('height')} px，"
+                + (f"{len(slots)} 个组件：" + '；'.join(parts) if parts else '尚未摆放组件'))
         if data.get('exported'):
-            text += (f"；布局代码已生成在 {data['exported']['path']}，在游戏中用其中的 mountPage(root, overrides) 挂载，"
+            mount = "mountPage(root, overrides, runtime)" if canvas_runtime.uses_runtime([node]) else "mountPage(root, overrides)"
+            text += (f"；布局代码已生成在 {data['exported']['path']}，在游戏中用其中的 {mount} 挂载，"
                      "overrides 按组件键传入 onStart 等回调")
         else:
             text += f"；尚未生成布局代码（生成后位于 {page_dir(data.get('slug') or 'main')}/page.js）"
@@ -1066,7 +1233,9 @@ def _node_brief(node: dict) -> str:
                 size = '×'.join(f"{hi[i] - lo[i]:.2f}" for i in range(3))
                 where = f"中心 ({(lo[0] + hi[0]) / 2:.2f}, {lo[1]:.2f}, {(lo[2] + hi[2]) / 2:.2f})"
                 done = f"→ 内置资产 {slot['replacedWith']}" if slot.get('replacedWith') else '（仍为灰盒）'
-                parts.append(f"{slot['label']} {size} m {where}{done}")
+                asset = f"，项目模型 {slot['fittedAssetId']}" if slot.get("fittedAssetId") else ""
+                check = f"，试玩 check_id={slot['check_id']}" if slot.get("check_id") else ""
+                parts.append(f"{slot['label']} [{slot['id']}, {slot.get('role', 'scenery')}] {size} m {where}{done}{asset}{check}")
             text += ('；' if text else '') + f"白膜场景 {len(slots)} 个物体（米，Y 轴向上）：" + '；'.join(parts)
         else:
             text += ('；' if text else '') + '尚未生成白膜'
@@ -1076,8 +1245,12 @@ def _node_brief(node: dict) -> str:
             text += ('；' if text else '') + _tilemap_text(node['name'], data['tilemap'])
     items = data.get("items") or []
     if items:
-        summary = "，".join(f"{item.get('label') or item.get('key')}={_fmt_value(item)}" for item in items)
+        summary = "，".join(f"{item.get('label') or item.get('key')}={_fmt_value(item)}"
+                           + ("（局内，可存档）" if item.get('persist') else "（局内）" if item.get('runtime') else "")
+                           for item in items)
         text = (text.strip() + "；" if text.strip() else "") + "数值：" + summary
+    if type_ == 'game' and data.get('save_on'):
+        text += f"；存档时机 {data['save_on']}"
     exec_ = node.get("exec") or {}
     hints = []
     if exec_.get("role"):
@@ -1118,19 +1291,75 @@ def _components(nodes: list[dict], edges: list[dict]) -> list[list[dict]]:
     return result
 
 
-def _compile_canvas(svc, storage, project: dict, node_ids: list[str] | None = None, *, guard=None) -> dict:
+def _rules_by_target(nodes: list[dict]) -> dict:
+    by_target = {}
+    for rule in nodes:
+        if rule["type"] != "rule" or not (structure := rule["data"].get("structure")):
+            continue
+        targets = {(ref["node_id"], ref.get("item_id")) for ref in references(structure)}
+        for target in targets:
+            by_target.setdefault(target, []).append(rule)
+    return by_target
+
+
+def _related_rule_notes(members, member_ids, rules_by_target):
+    matches = {}
+    for node in members:
+        if node["type"] not in ("entity", "level", "params"):
+            continue
+        for item_id in [None, *(item["id"] for item in node["data"]["items"])]:
+            for rule in rules_by_target.get((node["id"], item_id), ()):
+                if rule["id"] not in member_ids:
+                    refs = matches.setdefault(rule["id"], (rule, []))[1]
+                    refs.append(f"{node['id']}/{item_id}" if item_id else node["id"])
+    notes = {}
+    for rule_id, (rule, refs) in matches.items():
+        data = rule["data"]
+        status = "" if data.get("enabled", True) else "（已停用）"
+        notes[rule_id] = (f"- 规则「{rule['name']}」[{rule_id}]{status} 引用 {'、'.join(refs)}。"
+                          f"当 {data['when'] or '（未写）'}，则 {data['then'] or '（未写）'}")
+    return notes
+
+
+def _append_reference_notes(lines: list[str], notes: list[str]) -> None:
+    if not notes:
+        return
+    lines += ["", "关联规则（只读）与源码绑定："]
+    remaining = TASK_INSTRUCTIONS_LIMIT - len("\n".join(lines))
+    if sum(len(note) + 1 for note in notes) <= remaining:
+        lines.extend(notes)
+        return
+    remaining -= len(f"\n（篇幅所限，省略 {len(notes)} 条关联信息）")
+    omitted = 0
+    for note in notes:
+        size = len(note) + 1
+        if size <= remaining:
+            lines.append(note)
+            remaining -= size
+        else:
+            omitted += 1
+    lines.append(f"（篇幅所限，省略 {omitted} 条关联信息）")
+
+
+def _compile_canvas(svc, storage, project: dict, node_ids: list[str] | None = None, *, guard=None, team_id=None) -> dict:
     """把画布节点编译成现有专家任务图；只读画布，不调用模型、不启动运行。"""
     doc, revision = _read(storage, project["id"])
     _check_revision(revision, guard)
     if not doc:
         raise HTTPException(400, "画布还没有内容，请先从游戏读取或添加节点")
     selected = set(node_ids) if node_ids else None
-    nodes = [node for node in doc["nodes"] if node["type"] not in {"note", *GENERATION_TYPES} and (selected is None or node["id"] in selected)]
+    nodes = [node for node in doc["nodes"] if node["type"] not in {"note", "playtest", *GENERATION_TYPES} and (selected is None or node["id"] in selected)]
     if not nodes:
         raise HTTPException(400, "没有可编译的节点")
     for node in nodes:
         if node['type'] == 'rule' and (errors := reference_errors(node['data'], doc['nodes'])):
             raise HTTPException(422, f"规则「{node['name']}」引用无效：" + '；'.join(dict.fromkeys(errors)))
+    rules = {n['id']: n['data']['structure'] for n in doc['nodes'] if n['type'] == 'rule'
+             and n['data'].get('structure') and n['data'].get('enabled', True)}
+    try:
+        canvas_runtime.validate_chains(rules, (n['id'] for n in nodes if n['type'] == 'rule'))
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
     known = {node["id"] for node in doc["nodes"]}
     warnings = []
     if selected:
@@ -1146,8 +1375,16 @@ def _compile_canvas(svc, storage, project: dict, node_ids: list[str] | None = No
              if edge.get("from", edge.get("source")) in executable_ids and edge.get("to", edge.get("target")) in executable_ids]
 
     workspace = svc.workspaces.get(project["id"])
-    skill_map = {skill["id"]: skill for skill in svc.library.skills_for(workspace)}
+    try:
+        team = svc.library.team_snapshot(team_id, project["engine"]) if team_id else None
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    team_roles = {member["role"] for member in team["members"]} if team else None
+    skill_map = {skill["id"]: skill for skill in svc.library.skills_for(
+        workspace, engine=project["engine"], team_presets=(team or {}).get("skill_presets", ()))}
     tasks, groups, node_group = [], [], {}
+    rules_by_target = _rules_by_target(doc["nodes"])
+    include_ids = canvas_runtime.uses_runtime(nodes)
     # Legacy links retain the old grouping/order; new influence links never impose
     # execution order. Explicit task groups can merge disconnected nodes.
     components = _components([node for node in nodes if node["type"] != "game"], [e for e in edges if e.get('kind', 'legacy') == 'legacy'])
@@ -1173,6 +1410,12 @@ def _compile_canvas(svc, storage, project: dict, node_ids: list[str] | None = No
             if role not in svc.roles:
                 warnings.append(f"节点「{members[0]['name']}」的执行角色「{role}」不存在，已改用 {engineer_for(project['engine'])}")
                 role = engineer_for(project["engine"])
+            try:
+                role = svc.roles[role].id_for_engine(project["engine"])
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from None
+            if team_roles is not None and role not in team_roles:
+                raise HTTPException(422, f"节点「{members[0]['name']}」指定的 {role} 不在所选专家团中，请调整节点或团队。")
             if len(set(roles)) > 1:
                 warnings.append(f"「{members[0]['name']}」组包含多个角色，任务按 {role} 执行")
             skill_ids = list(dict.fromkeys(skill for node in members for skill in ((node.get("exec") or {}).get("skill_ids") or [])))
@@ -1209,26 +1452,35 @@ def _compile_canvas(svc, storage, project: dict, node_ids: list[str] | None = No
                 goal = "；".join(part for part in (game["data"].get("summary"), game["data"].get("goal")) if part)
                 lines += ["", f"游戏目标：{goal}"]
             lines += ["", "本次任务节点："]
-            lines += [f"- [{NODE_LABELS[node['type']]}] {node['name']}：{_node_brief(node)}" for node in members]
+            for node in members:
+                identifier = f" [{node['id']}]" if include_ids else ""
+                lines.append(f"- [{NODE_LABELS[node['type']]}] {node['name']}{identifier}：{_node_brief(node)}")
             member_ids = {n['id'] for n in members}
             relations = [e for e in doc['edges'] if e['from'] in member_ids or e['to'] in member_ids]
             if relations:
                 lines += ['', '显式关系（玩法影响不代表执行先后）：']
                 lines += [f"- {e['from']} → {e['to']} [{e.get('kind', 'legacy')}]" for e in relations]
             refs = [ref for n in members if n['type'] == 'rule' and n['data'].get('structure') for ref in references(n['data']['structure'])]
+            bound_items = [(node, item) for node in members for item in node["data"].get("items", []) if item.get("binding")]
             for ref in {json.dumps(r, sort_keys=True): r for r in refs}.values():
                 resolved = resolve_reference(doc['nodes'], ref)
                 if resolved:
                     target_node, item = resolved
                     lines += [f"引用 {ref['node_id']}/{ref.get('item_id') or ''}：{target_node['name']}" + (f" / {item['label']} ({item['kind']}) = {item['value']}" if item else '')]
+                    if item and item.get("binding") and target_node["id"] not in member_ids:
+                        bound_items.append((target_node, item))
             if len('\n'.join(lines)) > 7600:
                 raise HTTPException(422, f"任务「{members[0]['name']}」内容过长，请缩小任务分组或精简规则，避免遗漏修改")
-            others = [node for node in nodes if node["type"] != "game" and node not in members]
-            if others:
-                lines += ["", "画布其他节点（只读参考）："]
-                lines += [f"- [{NODE_LABELS[node['type']]}] {node['name']}：{_node_brief(node)}" for node in others[:16]]
+            related_rules = _related_rule_notes(members, member_ids, rules_by_target)
+            notes = list(related_rules.values())
+            for node, item in bound_items:
+                binding = item["binding"]
+                location = binding.get("target") or binding.get("parameter") or json.dumps(binding["anchor"], ensure_ascii=False)
+                notes.append(f"- 源码绑定 {node['id']}/{item['id']}（{node['name']} / {item['label']}）"
+                             f" → {binding['file']} · {location}")
+            _append_reference_notes(lines, notes)
             title = f"画布：{members[0]['name']}" + (f" 等 {len(members)} 个节点" if len(members) > 1 else "")
-            task = dict(id=task_id, role=role, title=title, instructions="\n".join(lines)[:7800],
+            task = dict(id=task_id, role=role, title=title, instructions="\n".join(lines)[:TASK_INSTRUCTIONS_LIMIT],
                         depends_on=[], required_artifacts=[], optional=False, requires_capabilities=[],
                         fallback="", status="pending", canvas_node_ids=[node["id"] for node in members],
                         skill_ids=skill_ids, model=model, tools=tools, retries=retries, approval=approval,
@@ -1259,11 +1511,11 @@ def _compile_canvas(svc, storage, project: dict, node_ids: list[str] | None = No
 
 
 @router.post("/compile")
-def compile_canvas(request: Request, pid: str, body: CompileIn | None = None):
+def compile_canvas(request: Request, pid: str, body: CompileIn | None = None, team_id: str | None = None):
     """干跑：把画布节点编译成现有专家任务图，不调用模型、不启动运行。"""
     svc = request.app.state.services
     storage = _storage(request, pid)
-    return _compile_canvas(svc, storage, storage.get_project(pid), body.node_ids if body else None, guard=body)
+    return _compile_canvas(svc, storage, storage.get_project(pid), body.node_ids if body else None, guard=body, team_id=team_id)
 
 
 class CanvasRunIn(Strict):
@@ -1286,14 +1538,19 @@ async def run_canvas(request: Request, pid: str, body: CanvasRunIn | None = None
     project = storage.get_project(pid)
     body = body or CanvasRunIn()
     def start(submission, identity):
-        compiled = _compile_canvas(svc, storage, project, body.node_ids, guard=body)
+        compiled = _compile_canvas(svc, storage, project, body.node_ids, guard=body, team_id=body.team_id)
         tasks = compiled["tasks"]
         if not tasks:
             raise HTTPException(400, "画布中没有可执行节点，请先添加规则、数值或角色节点")
-        skill_ids = list(dict.fromkeys([
-            *(body.skill_ids or []),
-            *(skill for task in tasks for skill in task.get("skill_ids", [])),
-        ])) or None
+        if body.skill_ids == []:
+            skill_ids = []
+            for task in tasks:
+                task.pop("skill_ids", None)
+        else:
+            skill_ids = list(dict.fromkeys([
+                *(body.skill_ids or []),
+                *(skill for task in tasks for skill in task.get("skill_ids", [])),
+            ])) or None
         prompt = body.prompt.strip() or ("按规则画布同步：" + "、".join(
             task["title"].removeprefix("画布：") for task in tasks[:8]))
         plan = {"summary": "按规则画布执行：" + "；".join(task["title"] for task in tasks[:6]), "tasks": tasks}
@@ -1363,7 +1620,7 @@ class ChangeIn(Strict):
 
 
 class ApplyIn(Strict):
-    changes: list[ChangeIn | DslChangeIn] = Field(min_length=1, max_length=200)
+    changes: list[ChangeIn | DslChangeIn | TuningChange] = Field(min_length=1, max_length=200)
     label: str = Field(default="画布数值同步", max_length=120)
     expected_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
@@ -1372,7 +1629,7 @@ class CanvasWriteResult(Strict):
     id: str
     ok: bool
     anchor: str | None = None
-    binding: DslBinding | None = None
+    binding: DslBinding | TuningBinding | None = None
     error: str | None = None
 
 
@@ -1448,8 +1705,11 @@ def _apply_rule_config(storage, pid, report):
 async def apply_values(request: Request, pid: str, body: ApplyIn):
     storage = _storage(request, pid)
     svc = request.app.state.services
-    is_dsl = storage.get_project(pid)["engine"] == "dsl"
+    engine = storage.get_project(pid)["engine"]
+    is_dsl = engine == "dsl"
     semantic = [c for c in body.changes if isinstance(c, DslChangeIn)]
+    if engine != "web" and any(isinstance(c, TuningChange) for c in body.changes):
+        raise HTTPException(422, "玩法参数绑定仅适用于 Web 工程")
     if semantic and not is_dsl:
         raise HTTPException(422, "DSL 属性绑定仅适用于 DSL 工程")
     if is_dsl and any(isinstance(c, ChangeIn) and c.kind == "number" and c.file.endswith((".rj", ".rj.ts"))
@@ -1484,7 +1744,7 @@ async def apply_values(request: Request, pid: str, body: ApplyIn):
 
 
 def _commit_canvas_values(request, pid, body, plan):
-    with _lock:
+    with _lock, _storage(request, pid)._lock:
         if "expected_revision" in body.model_fields_set:
             require_canvas_revision(request, pid, body.expected_revision)
         return _apply_values(request, pid, body, plan)
@@ -1492,9 +1752,12 @@ def _commit_canvas_values(request, pid, body, plan):
 
 def _apply_values(request: Request, pid: str, body: ApplyIn, plan):
     storage = _storage(request, pid)
+    tuning_only = storage.get_project(pid)["engine"] == "web" and all(c.file == TUNING_FILE for c in body.changes)
     results: list[dict] = []
-    by_file: dict[str, list[ChangeIn]] = {}
+    by_file: dict[str, list[ChangeIn | TuningChange]] = {}
     written: list[str] = []
+    tuning_text_before = None
+    tuning_text_after = None
     if plan:
         plan.commit(storage, pid, apply=True)
         written.extend(name for name, _, _ in plan.files)
@@ -1505,13 +1768,26 @@ def _apply_values(request: Request, pid: str, body: ApplyIn, plan):
         else:
             by_file.setdefault(change.file, []).append(change)
     for file, changes in by_file.items():
+        parameters = [change for change in changes if isinstance(change, TuningChange)]
+        original = None
         try:
-            text, revision = storage.read_game_file_snapshot(pid, file, limit=2_000_000)
+            if file == TUNING_FILE:
+                original, revision = storage.read_game_bytes_snapshot(pid, file)
+                text = original.decode("utf-8")
+                if len(parameters) != len(changes):
+                    text = text.replace("\r\n", "\n").replace("\r", "\n")
+            else:
+                text, revision = storage.read_game_file_snapshot(pid, file, limit=2_000_000)
+        except UnicodeDecodeError:
+            results.extend({"id": c.id, "ok": False, "error": "tuning.json 需要使用 UTF-8"} for c in changes)
+            continue
         except (FileNotFoundError, PathError):
             results += [{"id": c.id, "ok": False, "error": f"找不到文件 {file}"} for c in changes]
             continue
         updated, outcome = text, []
         for change in changes:
+            if isinstance(change, TuningChange):
+                continue
             pattern = anchor_pattern(change.anchor)
             found = pattern.findall(updated)
             if len(found) != 1:
@@ -1525,10 +1801,43 @@ def _apply_values(request: Request, pid: str, body: ApplyIn, plan):
                 continue
             updated = pattern.sub(lambda _: anchor, updated, count=1)
             outcome.append({"id": change.id, "ok": True, "anchor": anchor})
+        try:
+            if parameters:
+                updated = apply_parameter_changes(updated, parameters)
+                for c in parameters:
+                    outcome.append({"id": c.id, "ok": True, "binding": {
+                        "file": TUNING_FILE, "parameter": c.parameter, "expected": c.value}})
+            tuning_version = False
+            if tuning_only and updated != text:
+                if len(parameters) == len(changes):
+                    tuning_version = True
+                else:
+                    # Older canvases can bind source literals, including non-parameter JSON.
+                    try:
+                        before_params = parse_tuning(original)
+                    except ValueError:
+                        before_params = None
+                    if before_params is not None:
+                        after_params = parse_tuning(updated.encode())
+                        tuning_version = (
+                            before_params.with_values({p.id: p.value for p in after_params.parameters}) == after_params
+                            and before_params != after_params)
+        except ValueError as e:
+            results.extend({"id": c.id, "ok": False, "error": str(e)} for c in changes)
+            continue
         if updated != text:
             try:
+                if tuning_version:
+                    try:
+                        head = head_version(storage, pid)
+                        if not head or evidence_revision(head) != storage.game_revision(pid):
+                            storage.history.capture(pid, kind="game_tuning_before", label="调参前")
+                    except Exception as error:  # noqa: BLE001 — do not change parameters without an undo baseline
+                        raise HTTPException(409, f"无法记录调参前版本，参数未修改：{error}") from error
                 storage.write_game_file(pid, file, updated, expected_revision=revision)
                 written.append(file)
+                if tuning_version:
+                    tuning_text_before, tuning_text_after = original, updated.encode("utf-8")
             except FileConflictError:
                 outcome = [{"id": o["id"], "ok": False, "error": "文件正被其他人修改，请稍后重试"} for o in outcome]
         results += outcome
@@ -1536,20 +1845,30 @@ def _apply_values(request: Request, pid: str, body: ApplyIn, plan):
     if written:
         storage.update_project(pid)
         try:
-            version_id = storage.history.capture(pid, kind="canvas", label=body.label)["id"]
-        except Exception:  # noqa: BLE001 — 版本记录失败不影响已写入的数值
+            tuning_version = tuning_text_before is not None
+            version_id = storage.history.capture(pid, kind="game_tuning" if tuning_version else "canvas",
+                                                label="画布同步玩法参数" if tuning_version else body.label)["id"]
+        except Exception as error:  # noqa: BLE001 — tuning edits need an undoable version
+            if tuning_text_before is not None and tuning_text_after is not None:
+                try:
+                    storage.write_game_bytes(pid, TUNING_FILE, tuning_text_before,
+                                             expected_revision=content_revision(tuning_text_after))
+                    storage.update_project(pid)
+                except Exception as rollback_error:  # noqa: BLE001 — report both failures if rollback also fails
+                    raise HTTPException(409, f"玩法参数版本记录失败，且自动回滚失败：{rollback_error}") from rollback_error
+                raise HTTPException(409, f"玩法参数版本记录失败，改动已回滚：{error}") from error
             version_id = None
     return {"results": results, "files": written, "version_id": version_id}
 
 
 # ---- 读取游戏 -------------------------------------------------------------------------------------
 class BindingIn(Strict):
-    binding: Binding | DslBindingQuery
+    binding: Binding | DslBindingQuery | TuningBindingQuery
     kind: Literal['number', 'boolean']
 
 
 class BindingResult(Strict):
-    binding: Binding | DslBinding
+    binding: Binding | DslBinding | TuningBinding
     value: bool | float
 
 
@@ -1565,7 +1884,18 @@ async def _dsl_values(svc, pid):
 @router.post('/binding', response_model=BindingResult)
 async def validate_binding(request: Request, pid: str, body: BindingIn):
     storage = _storage(request, pid)
-    is_dsl = storage.get_project(pid)["engine"] == "dsl"
+    engine = storage.get_project(pid)["engine"]
+    is_dsl = engine == "dsl"
+    if isinstance(body.binding, TuningBindingQuery):
+        if engine == "web" and body.kind == "number":
+            try:
+                text, _ = storage.read_game_file_snapshot(pid, TUNING_FILE, limit=32_769)
+                for item in parameter_items(text):
+                    if item["key"] == body.binding.parameter:
+                        return {"binding": item["binding"], "value": item["value"]}
+            except (FileNotFoundError, PathError):
+                pass
+        raise HTTPException(422, "没有找到这个可编辑的玩法参数")
     if isinstance(body.binding, DslBindingQuery):
         if is_dsl and body.kind == "number":
             properties = await _dsl_values(request.app.state.services, pid)
@@ -1592,9 +1922,12 @@ async def check_bindings(request: Request, pid: str, body: CompileIn | None = No
     _check_revision(revision, body)
     sources = dict(_sources(storage, pid))
     candidates = [i for n in scan_constants(list(sources.items())) for i in n['data']['items']]
-    is_dsl = storage.get_project(pid)["engine"] == "dsl"
+    engine = storage.get_project(pid)["engine"]
+    is_dsl = engine == "dsl"
     properties = await _dsl_values(request.app.state.services, pid) if is_dsl else []
     dsl_items = {(p["path"], p["target"]): property_item(p) for p in properties if len(p["target"]) <= 200}
+    tuning_items = {i["key"]: i for i in parameter_items(sources[TUNING_FILE])} if engine == "web" and TUNING_FILE in sources else {}
+    candidates.extend(tuning_items.values())
     if is_dsl:
         candidates = [*dsl_items.values(), *(i for i in candidates if not i["binding"]["file"].endswith((".rj", ".rj.ts")))]
     results = []
@@ -1609,6 +1942,10 @@ async def check_bindings(request: Request, pid: str, body: CompileIn | None = No
             ok = False
             if binding and "target" in binding:
                 actual = dsl_items.get((binding["file"], binding["target"]))
+                value = actual["value"] if actual else None
+                ok = value is not None and value == binding["expected"]
+            elif binding and "parameter" in binding:
+                actual = tuning_items.get(binding["parameter"])
                 value = actual["value"] if actual else None
                 ok = value is not None and value == binding["expected"]
             elif binding and not (is_dsl and item["kind"] == "number" and binding["file"].endswith((".rj", ".rj.ts"))):
@@ -1917,6 +2254,13 @@ def _extend_extraction(nodes, edges, additions, relations):
     edges.extend(pair for pair in _edges(relations, nodes, positions) if pair not in edges)
 
 
+def _tuning_node(text):
+    items = parameter_items(text)
+    if items:
+        return {"type": "params", "name": "玩法参数", "source_key": "json:tuning.json:parameters",
+                "data": _data("params", {"items": items})}
+
+
 async def _extract_game(svc, project: dict, model_policy: str | None, *, numeric_only=False):
     pid = project["id"]
     is_dsl = project["engine"] == "dsl"
@@ -1931,8 +2275,12 @@ async def _extract_game(svc, project: dict, model_policy: str | None, *, numeric
     if not sources:
         raise HTTPException(400, "游戏工程里没有可读取的源码，请打开包含游戏逻辑的工程目录")
     texts = dict(sources)
-    # The compiler owns bindings into DSL sources. Text extraction can still describe their rules.
-    anchor_sources = [(file, text) for file, text in sources if not (is_dsl and file.endswith((".rj", ".rj.ts")))]
+    tuning = _tuning_node(texts[TUNING_FILE]) if project["engine"] == "web" and TUNING_FILE in texts else None
+    if tuning:
+        semantic_nodes.append(tuning)
+    # Structured sources own their numeric bindings. The model can still describe their rules.
+    anchor_sources = [(file, text) for file, text in sources
+                      if not (is_dsl and file.endswith((".rj", ".rj.ts")) or tuning and file == TUNING_FILE)]
     anchor_texts = dict(anchor_sources)
     scripts = await script_tables(anchor_sources, svc.engines["web"].node())
     tables, relations = game_tables(anchor_sources, scripts)
@@ -2005,11 +2353,43 @@ def _production_revision(storage, pid: str) -> str | None:
 
 class ProductionIn(Strict):
     known_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    parameters_only: bool = False
+
+
+def _production_node_ids(pid, nodes):
+    seen = {}
+    for node in nodes:
+        key = node.get("source_key") or node["type"] + ":" + node["name"]
+        ordinal = seen.get(key, 0)
+        seen[key] = ordinal + 1
+        node["id"] = "src_" + content_revision(f"{pid}:{key}:{ordinal}".encode())[:20]
+
+
+def _published_parameters(storage, pid):
+    project = storage.get_project(pid)
+    if project["engine"] != "web":
+        return None
+    revision = _production_revision(storage, pid)
+    if not revision:
+        return None
+    try:
+        text, _ = storage.read_game_file_snapshot(pid, TUNING_FILE, limit=32_769)
+    except (FileNotFoundError, PathError):
+        return None
+    node = _tuning_node(text)
+    # The same revision guards both this read and the editor's initial canvas save.
+    if not node or storage.source_revision(pid) != revision:
+        return None
+    nodes, edges = _with_game_node(project, [node], [])
+    _production_node_ids(pid, nodes)
+    return {"nodes": nodes, "edges": edges, "source": "scan", "usage": None, "warning": "", "source_revision": revision}
 
 
 @router.post("/production")
 async def production_canvas(request: Request, pid: str, body: ProductionIn):
     storage = _storage(request, pid)
+    if body.parameters_only:
+        return await asyncio.to_thread(_published_parameters, storage, pid)
     locks = getattr(request.app.state, "canvas_production_locks", None)
     if locks is None:
         locks = request.app.state.canvas_production_locks = WeakValueDictionary()
@@ -2031,12 +2411,7 @@ async def production_canvas(request: Request, pid: str, body: ProductionIn):
         result["source_revision"] = revision
         result["extraction_version"] = EXTRACTION_VERSION
         # Stable ids also let two windows reconcile the same automatic insertion.
-        seen = {}
-        for node in result["nodes"]:
-            key = node.get("source_key") or node["type"] + ":" + node["name"]
-            ordinal = seen.get(key, 0)
-            seen[key] = ordinal + 1
-            node["id"] = "src_" + content_revision(f"{pid}:{key}:{ordinal}".encode())[:20]
+        _production_node_ids(pid, result["nodes"])
         await asyncio.to_thread(_write_json, path, result)
         return result
 

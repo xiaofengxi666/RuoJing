@@ -20,6 +20,7 @@ const lit = mask => toggles.reduce((sum, _, pos) => sum + Number(on(mask, pos)),
 mount({
   production,
   create: () => ({panel: 0, mask: stageMask(0), touches: 0}),
+  hit: (next, before) => before.mask !== 0 && next.mask === 0,
   step(s, id) {
     if (id === 'next-panel' && s.mask === 0 && s.panel + 1 < tuning.panel_count) {
       return {...s, panel: s.panel + 1, mask: stageMask(s.panel + 1)};

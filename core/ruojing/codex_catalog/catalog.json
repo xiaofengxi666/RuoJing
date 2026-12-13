@@ -1,0 +1,4611 @@
+[
+  {
+    "id": "adobe",
+    "name": "Adobe",
+    "author": "Adobe Inc",
+    "version": "8.0.0",
+    "description": "用 Adobe 工作流处理照片、创建样机、修饰人像和准备社交媒体素材。",
+    "category": "内容创作",
+    "icon": "adobe.webp",
+    "license": "",
+    "prompts": [
+      "turn my video into a short highlight reel",
+      "resize these photos for my social media platforms",
+      "find a template for a promotional flyer"
+    ],
+    "notes": [
+      "Codex 应用连接器需要在原宿主授权。"
+    ],
+    "skills": [
+      {
+        "key": "adobe-batch-edit-photos",
+        "name": "Batch edit photos",
+        "description": "Apply a consistent look across a set of photos.",
+        "prompts": []
+      },
+      {
+        "key": "adobe-create-mockups",
+        "name": "Create mockups",
+        "description": "Takes a logo or a design asset and produces a suite of mockups.",
+        "prompts": []
+      },
+      {
+        "key": "adobe-create-social-variations",
+        "name": "Create social variations",
+        "description": "Resize and export images into platform-ready social media sets.",
+        "prompts": []
+      },
+      {
+        "key": "adobe-design-from-template",
+        "name": "Design from template",
+        "description": "Create visual designs using Adobe Express templates.",
+        "prompts": []
+      },
+      {
+        "key": "adobe-edit-quick-cut",
+        "name": "Edit quick cut",
+        "description": "Cut a video into a punchy sizzle reel of highlights.",
+        "prompts": []
+      },
+      {
+        "key": "adobe-retouch-portraits",
+        "name": "Retouch portraits",
+        "description": "Bulk-retouch a folder of portrait photos.",
+        "prompts": []
+      }
+    ],
+    "servers": [],
+    "sha256": "f4aa9e2cf6a879d0ab60f55338b52d3cafed505c73eebc416d1fc57753a7d32b"
+  },
+  {
+    "id": "airtable",
+    "name": "Airtable",
+    "author": "Airtable",
+    "version": "6.0.1",
+    "description": "搜索 Airtable 数据表，筛选记录，把业务数据用于分析和内容制作。",
+    "category": "效率提升",
+    "icon": "airtable.webp",
+    "license": "",
+    "prompts": [
+      "show me a kanban of the product roadmap. What’s at risk? What’s up next?",
+      "which roadmap initiatives should I discuss with the enterprise sales team today?"
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。"
+    ],
+    "skills": [
+      {
+        "key": "airtable-cli",
+        "name": "Airtable CLI",
+        "description": "Use airtable-mcp to inspect bases, schema, and records",
+        "prompts": [
+          "Use airtable-mcp to discover available Airtable tools, inspect the schema, and read or update records."
+        ]
+      },
+      {
+        "key": "airtable-filters",
+        "name": "Airtable Filters",
+        "description": "Build Airtable record filters by field type",
+        "prompts": [
+          "Build the right Airtable filters for this query, including field IDs, select choice IDs, dates, and nested logic."
+        ]
+      },
+      {
+        "key": "airtable-overview",
+        "name": "Airtable Overview",
+        "description": "Explain Airtable bases, tables, fields, records, views, and interfaces",
+        "prompts": [
+          "Explain how Airtable structures data and which Airtable concepts apply to this task."
+        ]
+      }
+    ],
+    "servers": [
+      {
+        "key": "airtable",
+        "url": "https://mcp.airtable.com/mcp",
+        "transport": "http"
+      }
+    ],
+    "sha256": "bab2d550c8cedda0c2a4195096b9fa1145a509416bfd449f2d29228cf5d0dc66"
+  },
+  {
+    "id": "atlassian-rovo",
+    "name": "Atlassian Rovo",
+    "author": "Atlassian",
+    "version": "1.0.6",
+    "description": "连接 Jira 与 Confluence，查找事项、整理项目资料并跟进团队工作。",
+    "category": "效率提升",
+    "icon": "atlassian-rovo.webp",
+    "license": "MIT",
+    "prompts": [
+      "Create Jira tasks in project Vita MVP"
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。"
+    ],
+    "skills": [],
+    "servers": [
+      {
+        "key": "atlassian-rovo",
+        "url": "https://mcp.atlassian.com/v1/mcp/authv2",
+        "transport": "http"
+      }
+    ],
+    "sha256": "cb9f3126755563589c815d0ae36363c755a5cdc56307e73dc7c3c618c6bb343f"
+  },
+  {
+    "id": "boltz-api-cli",
+    "name": "Boltz",
+    "author": "Boltz",
+    "version": "0.1.1",
+    "description": "查看 Boltz 的计算任务状态和小分子药代性质分析方法。",
+    "category": "调研分析",
+    "icon": "boltz-api-cli.webp",
+    "license": "MIT",
+    "prompts": [
+      "Predict EGFR L858R binding to osimertinib",
+      "Design nanobodies for a SARS-CoV-2 RBD epitope",
+      "Design selective JAK2 binders from Enamine REAL"
+    ],
+    "notes": [
+      "若境收录此包的 3 项查询与分析技能。",
+      "技能正文与随包文本资料可按需读取。涉及外部 CLI 或脚本的步骤需准备相应工具。"
+    ],
+    "skills": [
+      {
+        "key": "boltz-check-status",
+        "name": "Boltz Check Status",
+        "description": "Inspect Boltz jobs and recover outputs",
+        "prompts": [
+          "Use $boltz-check-status to find this Boltz job, inspect its state, and recover downloaded outputs."
+        ]
+      },
+      {
+        "key": "boltz-cli-setup",
+        "name": "Boltz CLI Setup",
+        "description": "Install, update, verify, and authenticate boltz-api",
+        "prompts": [
+          "Use $boltz-cli-setup to verify my boltz-api installation and help me install or authenticate it if needed."
+        ]
+      },
+      {
+        "key": "boltz-small-molecule-adme",
+        "name": "Boltz Small Molecule ADME",
+        "description": "Predict ADME (solubility, permeability, logD) from SMILES",
+        "prompts": [
+          "Use $boltz-small-molecule-adme to estimate cost, confirm spend, and predict ADME for these molecules."
+        ]
+      }
+    ],
+    "servers": [],
+    "sha256": "e5d2ad121822ac51e3c45e433c7c9cbc60c0362fa62d91264727cbc845130e20"
+  },
+  {
+    "id": "build-ios-apps",
+    "name": "Build iOS Apps",
+    "author": "OpenAI",
+    "version": "0.1.2",
+    "description": "用 SwiftUI 实现界面、检查性能，并通过 Xcode 工具调试 iOS 应用。",
+    "category": "开发工具",
+    "icon": "build-ios-apps.webp",
+    "license": "MIT",
+    "prompts": [
+      "Build or debug an iOS app with SwiftUI, App Intents, and Simulator."
+    ],
+    "notes": [
+      "模拟器连接需要 macOS、Xcode 和 Node.js。",
+      "技能正文与随包文本资料可按需读取。涉及外部 CLI 或脚本的步骤需准备相应工具。"
+    ],
+    "skills": [
+      {
+        "key": "ios-app-intents",
+        "name": "iOS App Intents",
+        "description": "Build and debug iOS App Intents integrations",
+        "prompts": []
+      },
+      {
+        "key": "ios-debugger-agent",
+        "name": "iOS Debugger Agent",
+        "description": "Debug iOS apps on Simulator",
+        "prompts": [
+          "Use $ios-debugger-agent to build, launch, and inspect the current iOS app on the booted simulator."
+        ]
+      },
+      {
+        "key": "ios-ettrace-performance",
+        "name": "iOS ETTrace Performance",
+        "description": "Profile symbolicated iOS simulator flows with ETTrace",
+        "prompts": [
+          "Use $ios-ettrace-performance to capture a focused iOS simulator ETTrace profile and identify time-heavy stacks."
+        ]
+      },
+      {
+        "key": "ios-memgraph-leaks",
+        "name": "iOS Memgraph Leaks",
+        "description": "Capture and prove iOS simulator memory leaks",
+        "prompts": [
+          "Use $ios-memgraph-leaks to capture an iOS simulator memgraph, identify retention paths, and verify leak fixes."
+        ]
+      },
+      {
+        "key": "ios-simulator-browser",
+        "name": "iOS Simulator Browser",
+        "description": "Mirror iOS Simulator",
+        "prompts": [
+          "Use $ios-simulator-browser to render a SwiftUI preview in the in-app browser."
+        ]
+      },
+      {
+        "key": "swiftui-liquid-glass",
+        "name": "SwiftUI Liquid Glass",
+        "description": "Build SwiftUI Liquid Glass features",
+        "prompts": [
+          "Use $swiftui-liquid-glass to implement or review a SwiftUI feature using Liquid Glass APIs."
+        ]
+      },
+      {
+        "key": "swiftui-performance-audit",
+        "name": "SwiftUI Performance Audit",
+        "description": "Audit SwiftUI runtime performance",
+        "prompts": [
+          "Use $swiftui-performance-audit to review this SwiftUI code for performance issues and suggest concrete fixes."
+        ]
+      },
+      {
+        "key": "swiftui-ui-patterns",
+        "name": "SwiftUI UI Patterns",
+        "description": "Apply practical SwiftUI UI patterns",
+        "prompts": [
+          "Use $swiftui-ui-patterns to design or refactor this SwiftUI UI with strong default patterns."
+        ]
+      },
+      {
+        "key": "swiftui-view-refactor",
+        "name": "SwiftUI View Refactor",
+        "description": "Refactor large SwiftUI view files",
+        "prompts": [
+          "Use $swiftui-view-refactor to clean up and split this SwiftUI view without changing its behavior."
+        ]
+      }
+    ],
+    "servers": [
+      {
+        "key": "xcodebuildmcp",
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "xcodebuildmcp@latest",
+          "mcp"
+        ]
+      }
+    ],
+    "sha256": "506737dee9f3430f6b5c92aba147ddb2d2ec3e22d633aae0becdcbe9aba66d8d"
+  },
+  {
+    "id": "build-macos-apps",
+    "name": "Build macOS Apps",
+    "author": "OpenAI",
+    "version": "0.1.4",
+    "description": "构建 SwiftUI 与 AppKit 应用，处理 macOS 调试、性能和打包流程。",
+    "category": "开发工具",
+    "icon": "build-macos-apps.webp",
+    "license": "MIT",
+    "prompts": [
+      "Build/refactor native macOS UI, inspect AppKit interop, add telemetry, or debug a macOS app"
+    ],
+    "notes": [],
+    "skills": [
+      {
+        "key": "appkit-interop",
+        "name": "AppKit Interop",
+        "description": "Bridge SwiftUI into AppKit for native macOS behavior",
+        "prompts": [
+          "Use $appkit-interop to choose the smallest AppKit bridge, keep SwiftUI as the source of truth, and implement macOS-specific behavior that SwiftUI does not model cleanly."
+        ]
+      },
+      {
+        "key": "build-run-debug",
+        "name": "Build / Run / Debug",
+        "description": "Build and debug macOS apps with shell-first workflows",
+        "prompts": [
+          "Use $build-run-debug to discover the local project, build it for macOS, launch the app or executable, and summarize the real blocker when something fails."
+        ]
+      },
+      {
+        "key": "liquid-glass",
+        "name": "Liquid Glass",
+        "description": "Adopt modern macOS SwiftUI design and Liquid Glass",
+        "prompts": [
+          "Use $liquid-glass to modernize this macOS SwiftUI UI, remove custom chrome that fights system glass, and adopt Liquid Glass in app structure, toolbars, search, controls, and custom surfaces."
+        ]
+      },
+      {
+        "key": "packaging-notarization",
+        "name": "Packaging & Notarization",
+        "description": "Inspect packaging, signing, and notarization readiness",
+        "prompts": [
+          "Use $packaging-notarization to inspect a macOS app archive or bundle, explain distribution readiness, and summarize the next validation or repair step."
+        ]
+      },
+      {
+        "key": "signing-entitlements",
+        "name": "Signing & Entitlements",
+        "description": "Inspect codesign, entitlements, and Gatekeeper failures",
+        "prompts": [
+          "Use $signing-entitlements to inspect a macOS app or binary, classify the signing or entitlement problem, and explain the minimum fix path."
+        ]
+      },
+      {
+        "key": "swiftpm-macos",
+        "name": "SwiftPM macOS",
+        "description": "Build, run, and test macOS Swift packages",
+        "prompts": [
+          "Use $swiftpm-macos to inspect the package graph, build the package, run executable products, and explain SwiftPM-specific failures clearly."
+        ]
+      },
+      {
+        "key": "swiftui-patterns",
+        "name": "SwiftUI Patterns",
+        "description": "Build native macOS SwiftUI scenes, menus, settings, and windows",
+        "prompts": [
+          "Use $swiftui-patterns to choose the right macOS SwiftUI scene structure, implement desktop-native layouts and commands, and avoid iOS-centric UI patterns."
+        ]
+      },
+      {
+        "key": "telemetry",
+        "name": "Telemetry",
+        "description": "Add lightweight Logger instrumentation and verify macOS runtime events",
+        "prompts": [
+          "Use $telemetry to add focused Logger instrumentation for macOS windows, sidebar, menu, and menu bar actions, then verify the emitted events with Console or log stream after running the app."
+        ]
+      },
+      {
+        "key": "test-triage",
+        "name": "Test Triage",
+        "description": "Run and explain macOS test failures with focused reruns",
+        "prompts": [
+          "Use $test-triage to run the smallest meaningful macOS test scope first, classify failures correctly, and summarize the next best rerun or fix."
+        ]
+      },
+      {
+        "key": "view-refactor",
+        "name": "View Refactor",
+        "description": "Refactor macOS SwiftUI views and scenes toward stable desktop structure",
+        "prompts": [
+          "Use $view-refactor to split oversized macOS scenes, stabilize sidebar and selection structure, extract commands and toolbar logic, and keep AppKit escape hatches narrow."
+        ]
+      },
+      {
+        "key": "window-management",
+        "name": "Window Management",
+        "description": "Customize SwiftUI window chrome, drag regions, behavior, and placement",
+        "prompts": [
+          "Use $window-management to tailor SwiftUI macOS windows with scene/window modifiers, including titlebar and toolbar styling, WindowDragGesture drag regions, minimize/restoration behavior, default and ideal placement, plain window style, and launch behavior."
+        ]
+      }
+    ],
+    "servers": [],
+    "sha256": "2dc2dbb6d46fb94c35c60e4f2c3e55467a893d2ad4a0313c668722d20a9537b5"
+  },
+  {
+    "id": "build-web-apps",
+    "name": "Build Web Apps",
+    "author": "OpenAI",
+    "version": "0.1.2",
+    "description": "构建 React 网页，调试界面，并接入数据库与支付服务。",
+    "category": "开发工具",
+    "icon": "build-web-apps.webp",
+    "license": "MIT",
+    "prompts": [
+      "为这个产品做一个可以交互的发布页",
+      "检查 React 项目的加载性能"
+    ],
+    "notes": [],
+    "skills": [
+      {
+        "key": "frontend-app-builder",
+        "name": "交互网页制作",
+        "description": "实现可操作的网页界面，并验证关键交互。",
+        "prompts": [
+          "做一个可以筛选和查看详情的作品集"
+        ]
+      },
+      {
+        "key": "frontend-testing-debugging",
+        "name": "网页测试与调试",
+        "description": "验证网页的交互、布局与运行状态，定位界面问题。",
+        "prompts": [
+          "检查这个页面在手机上的交互"
+        ]
+      },
+      {
+        "key": "react-best-practices",
+        "name": "React 性能优化",
+        "description": "检查 React 与 Next.js 应用的渲染、数据加载和性能。",
+        "prompts": [
+          "检查列表页面的重复渲染"
+        ]
+      },
+      {
+        "key": "shadcn-best-practices",
+        "name": "shadcn/ui",
+        "description": "Manages shadcn/ui components — adding, searching, fixing, debugging, styling, and composing UI.",
+        "prompts": []
+      },
+      {
+        "key": "stripe-best-practices",
+        "name": "Stripe Best Practices",
+        "description": "Guide Stripe integration decisions and migrations",
+        "prompts": []
+      },
+      {
+        "key": "supabase-best-practices",
+        "name": "Supabase Postgres Best Practices",
+        "description": "Optimize Postgres queries, schema design, and configuration",
+        "prompts": []
+      }
+    ],
+    "servers": [],
+    "sha256": "9cbd334d8ade903b7693c86f9b4cd4731b81e09710f2c4b0c956f2a2f93442fd"
+  },
+  {
+    "id": "build-web-data-visualization",
+    "name": "Build Web Data Visualization",
+    "author": "OpenAI",
+    "version": "0.1.21",
+    "description": "用浏览器绘制交互图表、地图和数据看板，检查数据编码与可读性。",
+    "category": "数据分析",
+    "icon": "build-web-data-visualization.webp",
+    "license": "MIT",
+    "prompts": [
+      "为这组经营数据选择合适的图表",
+      "把门店数据画在一张交互地图上"
+    ],
+    "notes": [],
+    "skills": [
+      {
+        "key": "accessibility-and-inclusive-visualization",
+        "name": "Accessibility and Inclusive Visualization",
+        "description": "Make data visualizations accessible and inclusive",
+        "prompts": []
+      },
+      {
+        "key": "canvas2d-data-visualization",
+        "name": "Canvas2D Data Visualization",
+        "description": "Render data visualizations with Canvas2D",
+        "prompts": []
+      },
+      {
+        "key": "d3-data-visualization",
+        "name": "D3 Data Visualization",
+        "description": "Build custom data visualizations with D3",
+        "prompts": []
+      },
+      {
+        "key": "dashboards-and-real-time-visualization",
+        "name": "Dashboards and Real-Time Visualization",
+        "description": "Design dashboards and live visualization systems",
+        "prompts": []
+      },
+      {
+        "key": "data-visualization",
+        "name": "Build Web Data Visualization Router",
+        "description": "Route web data visualization requests to the right specialist skill",
+        "prompts": [
+          "Classify the visualization task, choose the smallest useful specialist skill set, and route to the narrowest skill before giving implementation, design, testing, or export guidance."
+        ]
+      },
+      {
+        "key": "gantt-chart-visualization",
+        "name": "Gantt Chart Visualization",
+        "description": "Design and implement Gantt charts and schedule visualizations",
+        "prompts": []
+      },
+      {
+        "key": "geospatial-and-cartographic-visualization",
+        "name": "Geospatial and Cartographic Visualization",
+        "description": "Design geospatial and cartographic visualizations",
+        "prompts": []
+      },
+      {
+        "key": "grammar-of-graphics-and-declarative-visualization",
+        "name": "Grammar of Graphics and Declarative Visualization",
+        "description": "Build data visualizations with declarative grammars",
+        "prompts": []
+      },
+      {
+        "key": "node-link-and-diagram-layout",
+        "name": "Node-Link and Diagram Layout",
+        "description": "Choose layout strategies for node-link diagrams",
+        "prompts": []
+      },
+      {
+        "key": "react-and-nextjs-data-visualization",
+        "name": "React and Next.js Data Visualization",
+        "description": "Integrate data visualizations into React and Next.js applications",
+        "prompts": []
+      },
+      {
+        "key": "reports-pdfs-and-slide-automation",
+        "name": "Reports, PDFs, and Slide Automation",
+        "description": "Lay out and export data-rich reports and documents",
+        "prompts": []
+      },
+      {
+        "key": "scrollytelling-and-parallax-data-visualization",
+        "name": "Scrollytelling and Parallax Data Visualization",
+        "description": "Design parallax scrolling and scrollytelling visualizations",
+        "prompts": []
+      },
+      {
+        "key": "statistical-and-uncertainty-visualization",
+        "name": "Statistical and Uncertainty Visualization",
+        "description": "Design statistically honest and uncertainty-aware visualizations",
+        "prompts": []
+      },
+      {
+        "key": "testing-data-visualizations",
+        "name": "Testing Data Visualizations",
+        "description": "Test data visualizations and dashboards",
+        "prompts": []
+      },
+      {
+        "key": "threejs-data-visualization",
+        "name": "Three.js and WebGL Data Visualization",
+        "description": "Render WebGL-accelerated data visualizations",
+        "prompts": []
+      },
+      {
+        "key": "typescript-data-visualization-engineering",
+        "name": "TypeScript Data Visualization Engineering",
+        "description": "Build typed data visualizations in TypeScript",
+        "prompts": []
+      },
+      {
+        "key": "uml-and-software-architecture-visualization",
+        "name": "UML and Software Architecture Visualization",
+        "description": "Design and implement UML and software architecture diagrams",
+        "prompts": []
+      },
+      {
+        "key": "visualization-strategy-and-critique",
+        "name": "Visualization Strategy and Critique",
+        "description": "Choose, lay out, critique, and explain data visualizations",
+        "prompts": []
+      }
+    ],
+    "servers": [],
+    "sha256": "d6daa12d0ff2d070cbb5878f7fdcd2f0433226e17980fa7c4e6def856783f7cc"
+  },
+  {
+    "id": "canva",
+    "name": "Canva",
+    "author": "Canva Pty Ltd.",
+    "version": "14.0.0",
+    "description": "查找 Canva 设计与品牌素材，创建演示文稿并导出设计。",
+    "category": "界面设计",
+    "icon": "canva.webp",
+    "license": "",
+    "prompts": [
+      "使用品牌配色制作一张活动海报",
+      "把项目进展整理成演示文稿"
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。"
+    ],
+    "skills": [
+      {
+        "key": "canva-brand-check",
+        "name": "canva-brand-check",
+        "description": "Check a Canva design against a brand kit and report where it diverges — off-palette colors, non-brand fonts, logo misuse, and off-tone copy. Read-only; makes no changes. Use when the user asks \"is this on brand\", \"check this against our brand kit\", \"do a brand review\", \"does this match our brand gui",
+        "prompts": []
+      },
+      {
+        "key": "canva-branded-presentation",
+        "name": "canva-branded-presentation",
+        "description": "Create on-brand Canva presentations from an outline or brief. Use when the user asks to create a branded presentation, make an on-brand deck, turn an outline into slides, or generate a presentation from a brief. Input can be text directly in the message, a Canva design ID, a reference to a Canva doc",
+        "prompts": []
+      },
+      {
+        "key": "canva-bulk-create",
+        "name": "canva-bulk-create",
+        "description": "Bulk-create Canva designs from tabular data using a brand template with autofill fields, producing one design per row. Use when users say \"bulk create designs from this CSV\", \"generate one design per row\", \"create a design for each product\", \"batch generate from a template\", or \"autofill a template ",
+        "prompts": []
+      },
+      {
+        "key": "canva-design-feedback",
+        "name": "canva-design-feedback",
+        "description": "Read a Canva design and return structured, actionable design feedback — visual hierarchy, copy/messaging, layout & spacing, consistency, readability, and accessibility. Read-only; makes no changes to the design. Use when the user asks to \"review my design\", \"give me feedback on this\", \"critique my d",
+        "prompts": []
+      },
+      {
+        "key": "canva-edit-design",
+        "name": "canva-edit-design",
+        "description": "Make edits to an existing Canva design — change or fix text, replace/insert/delete images and videos, reformat text (size, weight, style, color, alignment, lists, line height), reposition or resize elements, and update the title. Use when the user wants to change, edit, update, fix, translate, repla",
+        "prompts": []
+      },
+      {
+        "key": "canva-implement-feedback",
+        "name": "canva-implement-feedback",
+        "description": "Implement reviewer feedback on a Canva design. Reads all comment threads, synthesises what reviewers want, makes the clear-cut changes directly, and flags anything that needs a human decision. Use when the user asks to \"implement feedback on my deck\", \"address comments on a design\", \"apply review fe",
+        "prompts": []
+      },
+      {
+        "key": "canva-resize-for-social-media",
+        "name": "canva-resize-for-social-media",
+        "description": "Resize a Canva design into multiple social media formats (Facebook post, Facebook story, Instagram post, Instagram story, LinkedIn post). Use this skill when users want to resize Canva designs specifically for multiple social media platforms in one operation, rather than resizing to a single format ",
+        "prompts": []
+      },
+      {
+        "key": "canva-translate-design",
+        "name": "canva-translate-design",
+        "description": "Translate all text in a Canva design to another language, creating a translated copy. Faster than manually copying and editing each text box in Canva's editor. Use when users say \"translate my design to [language]\", \"make a Spanish/French/etc version\", or \"localize my Canva design\".",
+        "prompts": []
+      }
+    ],
+    "servers": [
+      {
+        "key": "canva",
+        "url": "https://mcp.canva.com/mcp",
+        "transport": "http"
+      }
+    ],
+    "sha256": "442a2b276bf289d9dab76c1215989b7ee0e9d8097e2e957263c1bafb04bf1328"
+  },
+  {
+    "id": "chatcut",
+    "name": "ChatCut",
+    "author": "ChatCut",
+    "version": "1.0.4",
+    "description": "使用 ChatCut 的视频编辑工作流，整理素材和剪辑任务。",
+    "category": "内容创作",
+    "icon": "chatcut.webp",
+    "license": "GPL-3.0-only",
+    "prompts": [
+      "Create a new ChatCut project and start editing my video.",
+      "Edit this talking-head video for a tighter story with captions, B-roll, music, and motion graphics.",
+      "Create an AI video-editing explainer with motion graphics and an English voiceover."
+    ],
+    "notes": [
+      "Codex 应用连接器需要在原宿主授权。"
+    ],
+    "skills": [
+      {
+        "key": "connect-chatcut-desktop",
+        "name": "Connect ChatCut Desktop",
+        "description": "Download, install, and connect ChatCut Desktop.",
+        "prompts": [
+          "Create a new ChatCut project and start editing my video."
+        ]
+      }
+    ],
+    "servers": [],
+    "sha256": "f698f190b04af7183a1519410f2277c1447cc800066a8cb5114188a41aae6d2e"
+  },
+  {
+    "id": "circleci",
+    "name": "CircleCI",
+    "author": "CircleCI",
+    "version": "1.0.4",
+    "description": "检查流水线、定位构建失败，并维护 CircleCI 配置。",
+    "category": "开发工具",
+    "icon": "circleci.webp",
+    "license": "MIT",
+    "prompts": [
+      "Review the CircleCI configuration for this project and suggest improvements",
+      "Diagnose and fix build failures for the current branch",
+      "Setup the Chunk cli for this project"
+    ],
+    "notes": [],
+    "skills": [
+      {
+        "key": "builds",
+        "name": "CircleCI Builds",
+        "description": "Diagnose and fix failing CircleCI jobs",
+        "prompts": []
+      },
+      {
+        "key": "chunk",
+        "name": "Chunk",
+        "description": "Use CircleCI Chunk from the UI or CLI",
+        "prompts": []
+      },
+      {
+        "key": "cli",
+        "name": "CircleCI CLI",
+        "description": "Operate and troubleshoot CircleCI with the CLI",
+        "prompts": []
+      },
+      {
+        "key": "config",
+        "name": "CircleCI Config",
+        "description": "Optimize CircleCI config for speed and reliability",
+        "prompts": []
+      }
+    ],
+    "servers": [],
+    "sha256": "b29709ad41eb8bae0740d1bad346f43f2f474c4aad0fc5db0b5a1e8d777d0d95"
+  },
+  {
+    "id": "clickup",
+    "name": "ClickUp",
+    "author": "ClickUp",
+    "version": "1.0.3",
+    "description": "连接 ClickUp，查找工作区内的任务、项目与协作记录。",
+    "category": "效率提升",
+    "icon": "clickup.webp",
+    "license": "MIT",
+    "prompts": [
+      "Flag whether Sprint 14: Simplifying UI is at risk"
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。"
+    ],
+    "skills": [],
+    "servers": [
+      {
+        "key": "clickup",
+        "url": "https://mcp.clickup.com/mcp",
+        "transport": "http"
+      }
+    ],
+    "sha256": "2d837d1c539d19cd1aeb01a0f10fd80f1ef7a347efbe569c57fd8cb30654e6e1"
+  },
+  {
+    "id": "cloudflare",
+    "name": "Cloudflare",
+    "author": "Cloudflare",
+    "version": "0.1.2",
+    "description": "开发 Cloudflare Workers，查询平台文档并部署边缘应用。",
+    "category": "开发工具",
+    "icon": "cloudflare.webp",
+    "license": "MIT",
+    "prompts": [
+      "Help me choose the right Cloudflare product, configure Wrangler, and use Cloudflare MCP to inspect or deploy this project"
+    ],
+    "notes": [],
+    "skills": [
+      {
+        "key": "agents-sdk",
+        "name": "Agents SDK",
+        "description": "Build stateful agents on Cloudflare Workers",
+        "prompts": [
+          "Use the Cloudflare Agents SDK to design or implement this agent on Workers with the right state, routing, and workflow patterns."
+        ]
+      },
+      {
+        "key": "building-ai-agent-on-cloudflare",
+        "name": "Building AI Agents on Cloudflare",
+        "description": "Build stateful AI agents on Cloudflare Workers",
+        "prompts": []
+      },
+      {
+        "key": "building-mcp-server-on-cloudflare",
+        "name": "Building MCP Servers on Cloudflare",
+        "description": "Build remote MCP servers on Cloudflare Workers",
+        "prompts": []
+      },
+      {
+        "key": "cloudflare",
+        "name": "Cloudflare",
+        "description": "Choose the right Cloudflare product and workflow",
+        "prompts": [
+          "Use Cloudflare context to choose the right product, verify setup, or plan the right deployment, data, or analytics workflow without guessing infrastructure."
+        ]
+      },
+      {
+        "key": "durable-objects",
+        "name": "Durable Objects",
+        "description": "Build stateful coordination on Cloudflare Workers",
+        "prompts": []
+      },
+      {
+        "key": "sandbox-sdk",
+        "name": "Sandbox SDK",
+        "description": "Build secure sandboxed code execution",
+        "prompts": []
+      },
+      {
+        "key": "web-perf",
+        "name": "Web Performance",
+        "description": "Audit page performance with Chrome DevTools MCP",
+        "prompts": []
+      },
+      {
+        "key": "workers-best-practices",
+        "name": "Workers Best Practices",
+        "description": "Write and review production-grade Workers code",
+        "prompts": []
+      },
+      {
+        "key": "wrangler",
+        "name": "Wrangler",
+        "description": "Use the Cloudflare Workers CLI safely",
+        "prompts": [
+          "Use Wrangler to set up, review, or fix this Cloudflare Worker config and deployment flow without guessing CLI flags."
+        ]
+      }
+    ],
+    "servers": [
+      {
+        "key": "cloudflare-api",
+        "url": "https://mcp.cloudflare.com/mcp",
+        "transport": "http"
+      }
+    ],
+    "sha256": "e8389eba30323e3abb19cd65e29ae24e19ed1000d1405836867ff3e729828eb2"
+  },
+  {
+    "id": "coderabbit",
+    "name": "CodeRabbit",
+    "author": "CodeRabbit",
+    "version": "1.1.4",
+    "description": "检查代码改动，整理 CodeRabbit 审查意见并跟进修复。",
+    "category": "开发工具",
+    "icon": "coderabbit.webp",
+    "license": "MIT",
+    "prompts": [
+      "Review my current changes and provide feedback"
+    ],
+    "notes": [],
+    "skills": [
+      {
+        "key": "coderabbit-review",
+        "name": "CodeRabbit Review",
+        "description": "Run CodeRabbit against the current changes",
+        "prompts": [
+          "Use CodeRabbit to review the current diff, summarize the findings, and suggest concrete follow-up fixes."
+        ]
+      }
+    ],
+    "servers": [],
+    "sha256": "a706970e93b164185cbd8eeb46759209decbb954852b1219076fb7cc94e82fda"
+  },
+  {
+    "id": "codex-security",
+    "name": "Codex Security",
+    "author": "OpenAI",
+    "version": "0.1.33",
+    "description": "查看 Codex Security 插件的适配状态。",
+    "category": "其他",
+    "icon": "codex-security.webp",
+    "license": "Proprietary",
+    "prompts": [
+      "Run a Codex Security scan on this repository.",
+      "Run a Codex Security diff scan on this PR, commit, branch diff, or working-tree patch.",
+      "Triage existing security findings against this repository."
+    ],
+    "notes": [
+      "此插件依赖 Codex 专用运行环境。",
+      "Codex 应用连接器需要在原宿主授权。"
+    ],
+    "skills": [],
+    "servers": [],
+    "sha256": null
+  },
+  {
+    "id": "consensus",
+    "name": "Consensus",
+    "author": "Consensus",
+    "version": "4.0.0",
+    "description": "通过 Consensus 检索研究论文，围绕具体问题整理文献依据。",
+    "category": "调研分析",
+    "icon": null,
+    "license": "",
+    "prompts": [
+      "Does bilingual education benefit cognitive development?",
+      "Are there interactions between atorvastatin and grapefruit juice?",
+      "Create a table comparing the environmental benefits, challenges, and costs"
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。"
+    ],
+    "skills": [],
+    "servers": [
+      {
+        "key": "consensus",
+        "url": "https://mcp.consensus.app/mcp",
+        "transport": "http"
+      }
+    ],
+    "sha256": "d71d329dd601aaf44d5dffc49c32eb1bbf6a8e2ae2e9c5c5d66cfddd47dda9f4"
+  },
+  {
+    "id": "creative-production",
+    "name": "Creative Production",
+    "author": "OpenAI",
+    "version": "0.1.25",
+    "description": "从创意简报开始，组织视觉素材、候选方案和制作进度。",
+    "category": "内容创作",
+    "icon": "creative-production.webp",
+    "license": "Proprietary",
+    "prompts": [
+      "Start me on a creative production workflow",
+      "Generate concept images for this visual brief",
+      "Create product placements from this image"
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。",
+      "技能正文与随包文本资料可按需读取。涉及外部 CLI 或脚本的步骤需准备相应工具。"
+    ],
+    "skills": [
+      {
+        "key": "intake",
+        "name": "Intake",
+        "description": "Open Creative Production",
+        "prompts": [
+          "Use $intake to open Creative Production and guide me through a flow."
+        ]
+      },
+      {
+        "key": "produce",
+        "name": "Produce",
+        "description": "Create and refine visual creative",
+        "prompts": [
+          "Use $produce to create visual directions for this brief and show them in Creative Production."
+        ]
+      }
+    ],
+    "servers": [
+      {
+        "key": "creative_production_mcp",
+        "transport": "stdio",
+        "command": "node",
+        "args": [
+          "./mcp/server.bundle.mjs"
+        ]
+      }
+    ],
+    "sha256": "66a45650a7d7f9c395deafa703e16f5360b80309ce147997779439a933e34867"
+  },
+  {
+    "id": "data-analytics",
+    "name": "Data Analytics",
+    "author": "OpenAI",
+    "version": "0.2.8",
+    "description": "整理数据、定义指标，生成图表、报告和交互式数据看板。",
+    "category": "数据分析",
+    "icon": "data-analytics.webp",
+    "license": "Proprietary",
+    "prompts": [
+      "用这份销售数据做一个每周更新的看板",
+      "对比各个渠道的转化率并解释变化"
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。",
+      "技能正文与随包文本资料可按需读取。涉及外部 CLI 或脚本的步骤需准备相应工具。"
+    ],
+    "skills": [
+      {
+        "key": "analyze-data-quality",
+        "name": "数据质量检查",
+        "description": "检查缺失值、重复记录与异常分布，整理数据质量报告。",
+        "prompts": [
+          "检查这份销售数据的质量"
+        ]
+      },
+      {
+        "key": "build-dashboard",
+        "name": "数据看板制作",
+        "description": "把业务指标、图表和数据快照整理成可交互的看板。",
+        "prompts": [
+          "把这份每周运营数据做成看板"
+        ]
+      },
+      {
+        "key": "build-report",
+        "name": "Build Report",
+        "description": "Turn reviewed evidence into polished analytical reports",
+        "prompts": [
+          "Using this reviewed evidence, build a polished analytical report with clear narrative, charts, caveats, and source notes."
+        ]
+      },
+      {
+        "key": "build-report/report-to-google-doc",
+        "name": "Report To Google Doc",
+        "description": "Convert existing HTML analytics reports into Google Doc or DOCX deliverables",
+        "prompts": [
+          "Convert an existing HTML analytics report into a shareable Google Doc or DOCX deliverable."
+        ]
+      },
+      {
+        "key": "build-report/report-to-google-slides",
+        "name": "Report To Google Slides",
+        "description": "Convert existing HTML analytics reports into Google Slides decks",
+        "prompts": [
+          "Convert an existing HTML analytics report into a concise Google Slides deck for stakeholders."
+        ]
+      },
+      {
+        "key": "build-report/report-to-pdf",
+        "name": "Report To PDF",
+        "description": "Convert static Data Analytics report exports into verified PDF artifacts",
+        "prompts": [
+          "Convert an existing Data Analytics HTML report or export into a verified PDF artifact."
+        ]
+      },
+      {
+        "key": "create-data-context",
+        "name": "Create Data Context",
+        "description": "Create reusable data context and semantic layers",
+        "prompts": [
+          "Create reusable data context or a semantic layer from my metric docs, tables, dashboards, or source notes."
+        ]
+      },
+      {
+        "key": "design-kpis",
+        "name": "Design KPIs",
+        "description": "Define KPIs, driver metrics, guardrails, and scorecards",
+        "prompts": [
+          "Design a KPI framework with primary metrics, drivers, guardrails, targets, and reporting guidance."
+        ]
+      },
+      {
+        "key": "gather-business-context",
+        "name": "Gather Business Context",
+        "description": "Collect product and business context before analysis",
+        "prompts": [
+          "Gather the product and business context needed to frame this analysis accurately."
+        ]
+      },
+      {
+        "key": "index",
+        "name": "Index",
+        "description": "Route broad Data Analytics workflow and setup requests",
+        "prompts": [
+          "Help me choose the right Data Analytics workflow for this analysis task."
+        ]
+      },
+      {
+        "key": "jupyter-notebooks",
+        "name": "Jupyter Notebooks",
+        "description": "Create and validate reproducible analysis notebooks",
+        "prompts": [
+          "Create a reproducible analysis notebook with inspectable code, outputs, assumptions, and validation checks."
+        ]
+      },
+      {
+        "key": "kpi-reporting",
+        "name": "KPI Reporting",
+        "description": "Produce leadership-ready KPI updates and scorecards",
+        "prompts": [
+          "Produce a leadership-ready KPI update with current status, comparison, drivers, and implications."
+        ]
+      },
+      {
+        "key": "market-sizing",
+        "name": "Market Sizing",
+        "description": "Estimate market and opportunity size with transparent assumptions",
+        "prompts": [
+          "Estimate a market or opportunity size with transparent scope, assumptions, calculations, and sensitivity."
+        ]
+      },
+      {
+        "key": "metric-diagnostics",
+        "name": "Metric Diagnostics",
+        "description": "Diagnose metric changes, anomalies, gaps, and discrepancies",
+        "prompts": [
+          "Diagnose why a metric changed by reproducing it, validating drivers, and summarizing the evidence."
+        ]
+      },
+      {
+        "key": "product-business-analysis",
+        "name": "Product And Business Analysis",
+        "description": "Analyze product or business data to support decisions",
+        "prompts": [
+          "Analyze a product or business question with data-backed evidence, context, and a recommendation."
+        ]
+      },
+      {
+        "key": "publish-artifact-to-sites",
+        "name": "publish-artifact-to-sites",
+        "description": "Publish a validated Data Analytics report or dashboard artifact through Sites. Use automatically for durable artifacts in any positively identified Work Mode when the full Sites lifecycle is callable, or in ChatGPT Desktop outside Work Mode only after an explicit Sites request or acceptance of the o",
+        "prompts": []
+      },
+      {
+        "key": "validate-data",
+        "name": "Validate Data",
+        "description": "QA analysis logic, metrics, charts, and conclusions",
+        "prompts": [
+          "Validate an analysis result, metric definition, chart, or conclusion for correctness and evidence quality."
+        ]
+      },
+      {
+        "key": "visualize-data",
+        "name": "数据可视化",
+        "description": "根据数据类型和分析目标选择图表，展示趋势与差异。",
+        "prompts": [
+          "用图表比较各个渠道的增长趋势"
+        ]
+      }
+    ],
+    "servers": [
+      {
+        "key": "dataAnalyticsWidgets",
+        "transport": "stdio",
+        "command": "node",
+        "args": [
+          "./mcp/server.cjs",
+          "--stdio"
+        ]
+      }
+    ],
+    "sha256": "7f4d0409db70c0aabf47dcc4d3dc32568f90b7ec7113d7491579d8c1ff447186"
+  },
+  {
+    "id": "datadog",
+    "name": "Datadog (Preview)",
+    "author": "Datadog",
+    "version": "10.0.0",
+    "description": "连接 Datadog，查询监控指标、告警和运行状态。",
+    "category": "开发工具",
+    "icon": "datadog.webp",
+    "license": "",
+    "prompts": [
+      "Show me a breakdown of log volume by service.",
+      "Show me average CPU usage for my top 10 services for the past 6 hours.",
+      "Where are my users coming from? Show me a chart by country."
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。"
+    ],
+    "skills": [],
+    "servers": [
+      {
+        "key": "datadog",
+        "url": "https://mcp.datadoghq.com/v1/mcp",
+        "transport": "http"
+      }
+    ],
+    "sha256": "5f36238cc9ba0b07f2af8994680b639f01235b72588f94b8176bd94518978def"
+  },
+  {
+    "id": "daybreak-red-team",
+    "name": "Daybreak Red Team",
+    "author": "OpenAI",
+    "version": "0.1.12",
+    "description": "查看 Daybreak Red Team 插件的宿主要求。",
+    "category": "其他",
+    "icon": "daybreak-red-team.webp",
+    "license": "",
+    "prompts": [
+      "Help me check whether my project has Daybreak Red Team access.",
+      "Help me prepare a hosted security assessment for an application I am authorized to test."
+    ],
+    "notes": [
+      "此插件依赖 Codex 专用运行环境。"
+    ],
+    "skills": [],
+    "servers": [],
+    "sha256": null
+  },
+  {
+    "id": "dropbox",
+    "name": "Dropbox",
+    "author": "Dropbox",
+    "version": "5.0.1",
+    "description": "检索 Dropbox 文件，整理共享资料并提取项目上下文。",
+    "category": "效率提升",
+    "icon": "dropbox.webp",
+    "license": "",
+    "prompts": [
+      "save this proposal to my Dropbox",
+      "can you show me my vacation photo?",
+      "can you generate a Dropbox shareable link for this PDF?"
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。"
+    ],
+    "skills": [
+      {
+        "key": "clean-up-dropbox-content",
+        "name": "clean-up-dropbox-content",
+        "description": "Clean up Dropbox content by identifying obsolete, duplicate, temporary, or unwanted files and deleting only after explicit review. Use when the user explicitly asks to delete, remove, or clean up Dropbox files or folders.",
+        "prompts": []
+      },
+      {
+        "key": "collect-files-with-request",
+        "name": "collect-files-with-request",
+        "description": "Create, inspect, and manage Dropbox file requests for collecting uploads from other people. Use when the user asks to collect files, request uploads, create an upload portal, check a file request, or list existing file requests.",
+        "prompts": []
+      },
+      {
+        "key": "find-dropbox-content",
+        "name": "find-dropbox-content",
+        "description": "Find Dropbox files and folders relevant to a user request. Use when the user asks to search Dropbox, find a document, locate recent files, browse a folder, identify likely source files, or narrow down where content lives before reading, sharing, organizing, or restoring it.",
+        "prompts": []
+      },
+      {
+        "key": "inspect-dropbox-file",
+        "name": "inspect-dropbox-file",
+        "description": "Inspect a Dropbox file or folder by checking metadata, shared links, and file content when needed. Use when the user asks what a file is, whether it is shared, when it changed, what access links exist, or asks to read/analyze a Dropbox file.",
+        "prompts": []
+      },
+      {
+        "key": "organize-dropbox-folder",
+        "name": "organize-dropbox-folder",
+        "description": "Organize Dropbox files and folders by creating folders, copying content, or moving content into a cleaner structure. Use when the user asks to organize, archive, consolidate, restructure, copy, or move Dropbox content.",
+        "prompts": []
+      },
+      {
+        "key": "share-dropbox-content",
+        "name": "share-dropbox-content",
+        "description": "Share Dropbox files or folders by creating shared links, inspecting existing shared links, or explaining current shared-link state. Use only when the user explicitly asks to create a shared link, check access, or inspect a Dropbox shared link.",
+        "prompts": []
+      }
+    ],
+    "servers": [
+      {
+        "key": "dropbox",
+        "url": "https://mcp.dropbox.com/mcp",
+        "transport": "http"
+      }
+    ],
+    "sha256": "de1fcd061dc952f81ca49667e4f1538a2ad0c324db855baa712b08e953a89266"
+  },
+  {
+    "id": "expo",
+    "name": "Expo",
+    "author": "Expo",
+    "version": "1.0.2",
+    "description": "开发和调试 Expo 与 React Native 应用，维护 SDK 和发布流程。",
+    "category": "开发工具",
+    "icon": "expo.webp",
+    "license": "MIT",
+    "prompts": [
+      "Use Expo when building, deploying, upgrading, debugging, or wiring Codex app Run actions for Expo and React Native apps."
+    ],
+    "notes": [
+      "技能正文与随包文本资料可按需读取。涉及外部 CLI 或脚本的步骤需准备相应工具。"
+    ],
+    "skills": [
+      {
+        "key": "building-native-ui",
+        "name": "Building Native UI",
+        "description": "Build beautiful Expo Router UI with native-feeling navigation, controls, media, animation, and visual effects",
+        "prompts": [
+          "Use $building-native-ui to build or refactor Expo Router UI, choose native-feeling navigation and controls, structure routes, style screens, and decide when Expo Go is enough before creating native builds."
+        ]
+      },
+      {
+        "key": "codex-expo-run-actions",
+        "name": "Codex Expo Run Actions",
+        "description": "Wire Expo projects into the Codex app Run button and action terminal",
+        "prompts": [
+          "Use $codex-expo-run-actions to create an Expo project-local run script, wire .codex/environments/environment.toml, expose a Codex app Run action, and optionally add direct iOS, Android, web, dev-client, tunnel, or export buttons."
+        ]
+      },
+      {
+        "key": "expo-api-routes",
+        "name": "Expo API Routes",
+        "description": "Create Expo Router API routes for server-side secrets, validation, webhooks, proxies, and EAS Hosting",
+        "prompts": [
+          "Use $expo-api-routes to design, implement, test, and deploy Expo Router API routes, especially when secrets or server-side validation must stay out of the client."
+        ]
+      },
+      {
+        "key": "expo-cicd-workflows",
+        "name": "Expo CI/CD Workflows",
+        "description": "Write and validate EAS workflow YAML files for Expo projects",
+        "prompts": [
+          "Use $expo-cicd-workflows when creating or editing .eas/workflows YAML, validating EAS workflow configuration, or answering questions about workflow triggers, jobs, runners, and expressions."
+        ]
+      },
+      {
+        "key": "expo-deployment",
+        "name": "Expo Deployment",
+        "description": "Deploy Expo apps to TestFlight, App Store, Play Store, EAS Hosting, and API routes",
+        "prompts": [
+          "Use $expo-deployment when preparing production EAS builds, store submissions, web deploys, TestFlight distribution, app-store metadata, version management, or deployment workflows for an Expo app."
+        ]
+      },
+      {
+        "key": "expo-dev-client",
+        "name": "Expo Dev Client",
+        "description": "Create and use Expo development clients when Expo Go is not enough",
+        "prompts": [
+          "Use $expo-dev-client to decide whether an Expo development client is required, configure development EAS profiles, build local or cloud dev clients, and connect them to Metro."
+        ]
+      },
+      {
+        "key": "expo-module",
+        "name": "Expo Module",
+        "description": "Build Expo native modules and native views with Swift, Kotlin, TypeScript, autolinking, and config plugins",
+        "prompts": [
+          "Use $expo-module to scaffold, implement, clean up, or review Expo native modules, native views, shared objects, lifecycle hooks, autolinking configuration, and config plugins."
+        ]
+      },
+      {
+        "key": "expo-tailwind-setup",
+        "name": "Expo Tailwind Setup",
+        "description": "Set up Tailwind CSS v4, react-native-css, NativeWind v5, and CSS wrappers in Expo",
+        "prompts": [
+          "Use $expo-tailwind-setup to install and configure Tailwind CSS v4 with Expo, NativeWind v5, react-native-css, Metro, PostCSS, global CSS, typed component wrappers, and theme variables."
+        ]
+      },
+      {
+        "key": "expo-ui-jetpack-compose",
+        "name": "Expo UI Jetpack Compose",
+        "description": "Use @expo/ui/jetpack-compose views and modifiers inside Expo React Native apps",
+        "prompts": [
+          "Use $expo-ui-jetpack-compose when adding or reviewing @expo/ui/jetpack-compose Host trees, Compose-like components, modifiers, Material-style UI, and Android vector icon assets."
+        ]
+      },
+      {
+        "key": "expo-ui-swift-ui",
+        "name": "Expo UI SwiftUI",
+        "description": "Use @expo/ui/swift-ui views and modifiers inside Expo React Native apps",
+        "prompts": [
+          "Use $expo-ui-swift-ui when adding or reviewing @expo/ui/swift-ui Host trees, SwiftUI-like components, modifiers, RNHostView usage, and local Expo-module extensions for missing SwiftUI capabilities."
+        ]
+      },
+      {
+        "key": "native-data-fetching",
+        "name": "Native Data Fetching",
+        "description": "Implement and debug Expo network requests, caching, auth, offline support, and Expo Router data loaders",
+        "prompts": [
+          "Use $native-data-fetching for Expo data fetching work: fetch wrappers, React Query or SWR setup, error handling, retry/cancellation, authenticated requests, environment-based API URLs, offline behavior, and Expo Router loaders."
+        ]
+      },
+      {
+        "key": "upgrading-expo",
+        "name": "Upgrading Expo",
+        "description": "Upgrade Expo SDKs, fix dependencies, adopt React 19 / React Compiler, and migrate deprecated Expo packages",
+        "prompts": [
+          "Use $upgrading-expo to upgrade an Expo SDK, run diagnostics, fix dependency conflicts, decide whether prebuild/cache clearing applies, and migrate away from deprecated Expo packages."
+        ]
+      },
+      {
+        "key": "use-dom",
+        "name": "Use DOM",
+        "description": "Use Expo DOM components to run web React code in native webviews and unchanged on web",
+        "prompts": [
+          "Use $use-dom to migrate web components into Expo via 'use dom', configure DOM props, expose native actions safely, use web-only libraries, and keep DOM components separate from native routes."
+        ]
+      }
+    ],
+    "servers": [],
+    "sha256": "aaf04ec44b966f9ddf49c81e714894869f490a948c434f1c0d9578316bf6d9de"
+  },
+  {
+    "id": "figma",
+    "name": "Figma",
+    "author": "Figma",
+    "version": "2.0.20",
+    "description": "读取 Figma 设计，整理组件规范，将界面和动效接入项目。",
+    "category": "界面设计",
+    "icon": "figma.webp",
+    "license": "LicenseRef-Figma-Developer-Terms",
+    "prompts": [
+      "把这个 Figma 页面实现成项目中的组件",
+      "梳理设计稿里的颜色、间距与字体规范"
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。",
+      "技能正文与随包文本资料可按需读取。涉及外部 CLI 或脚本的步骤需准备相应工具。"
+    ],
+    "skills": [
+      {
+        "key": "figma-code-connect",
+        "name": "figma-code-connect",
+        "description": "Creates and maintains Figma Code Connect template files that map Figma components to code snippets. Use when the user mentions Code Connect, Figma component mapping, design-to-code translation, or asks to create/update .figma.ts or .figma.js files.",
+        "prompts": []
+      },
+      {
+        "key": "figma-create-new-file",
+        "name": "figma-create-new-file",
+        "description": "**MANDATORY prerequisite** — you MUST invoke this skill BEFORE every `create_new_file` tool call. NEVER call `create_new_file` directly without loading this skill first. Trigger whenever the user wants a new blank Figma file — a new design, FigJam, or Slides file — or when you need a fresh file befo",
+        "prompts": []
+      },
+      {
+        "key": "figma-design-to-code",
+        "name": "Figma 设计转代码",
+        "description": "读取设计稿的布局、组件和样式，生成与工程一致的界面。",
+        "prompts": [
+          "把这个 Figma 页面实现成 React 组件"
+        ]
+      },
+      {
+        "key": "figma-generate-design",
+        "name": "figma-generate-design",
+        "description": "Use this skill alongside figma-use when the task involves translating an application page, view, or multi-section layout into Figma. Triggers: 'write to Figma', 'create in Figma from code', 'push page to Figma', 'take this app/page and build it in Figma', 'create a screen', 'build a landing page in ",
+        "prompts": []
+      },
+      {
+        "key": "figma-generate-diagram",
+        "name": "figma-generate-diagram",
+        "description": "MANDATORY prerequisite — load this skill BEFORE every `generate_diagram` tool call. NEVER call `generate_diagram` directly without loading this skill first. Trigger whenever the user asks to create, generate, draw, render, sketch, or build a diagram — flowchart, architecture diagram, sequence diagra",
+        "prompts": []
+      },
+      {
+        "key": "figma-generate-library",
+        "name": "figma-generate-library",
+        "description": "Build or update a professional-grade design system in Figma from a codebase. Use when the user wants to create variables/tokens, build component libraries, create individual components with proper variant sets and variable bindings, set up theming (light/dark modes), document foundations, or reconci",
+        "prompts": []
+      },
+      {
+        "key": "figma-implement-motion",
+        "name": "figma-implement-motion",
+        "description": "Translates Figma motion and animations into production-ready application code. Use when implementing animation/motion from a Figma design — user mentions \"implement this motion\", \"add animation from Figma\", \"animate this component\", provides a Figma URL whose node is animated, or when `get_design_co",
+        "prompts": []
+      },
+      {
+        "key": "figma-swiftui",
+        "name": "figma-swiftui",
+        "description": "SwiftUI ↔ Figma translation. Use whenever the user mentions Swift, SwiftUI, iOS, iPhone, or iPad — in EITHER direction — translating a Figma design into SwiftUI (design → code), or pushing SwiftUI views / screens / tokens back into a Figma file (code → design). Triggers on phrases like 'implement th",
+        "prompts": []
+      },
+      {
+        "key": "figma-use-figjam",
+        "name": "figma-use-figjam",
+        "description": "This skill helps agents use Figma's use_figma MCP tool in the FigJam context. Can be used alongside figma-use which has foundational context for using the use_figma tool.",
+        "prompts": []
+      },
+      {
+        "key": "figma-use-motion",
+        "name": "figma-use-motion",
+        "description": "Motion / animation context for the `use_figma` MCP tool — animating Figma nodes via manual keyframes, animation styles, easing, and timeline duration. Load alongside figma-use whenever a task involves adding, editing, or inspecting animation on a node.",
+        "prompts": []
+      },
+      {
+        "key": "figma-use-slides",
+        "name": "figma-use-slides",
+        "description": "This skill helps agents use Figma's use_figma MCP tool in the Slides context. Can be used alongside figma-use which has foundational context for using the use_figma tool.",
+        "prompts": []
+      },
+      {
+        "key": "figma-use",
+        "name": "figma-use",
+        "description": "**MANDATORY prerequisite** — you MUST invoke this skill BEFORE every `use_figma` tool call. NEVER call `use_figma` directly without loading this skill first. Skipping it causes common, hard-to-debug failures. Trigger whenever the user wants to perform a write action or a unique read action that requ",
+        "prompts": []
+      }
+    ],
+    "servers": [
+      {
+        "key": "figma",
+        "url": "https://mcp.figma.com/mcp",
+        "transport": "http"
+      }
+    ],
+    "sha256": "632a0456436d1913e9badf5863c050989923545d43040c1925e62dbefdb0a4c4"
+  },
+  {
+    "id": "game-studio",
+    "name": "Game Studio",
+    "author": "OpenAI",
+    "version": "0.1.2",
+    "description": "设计浏览器游戏的核心循环，制作场景、界面和精灵，并运行试玩检查。",
+    "category": "开发工具",
+    "icon": "game-studio.webp",
+    "license": "MIT",
+    "prompts": [
+      "把这个游戏想法拆成核心循环和一个可试玩的关卡",
+      "检查游戏在触屏上的操作与反馈"
+    ],
+    "notes": [
+      "技能按若境的引擎和专家分工加载。Web 工程使用现有 Canvas 或本地 three.js，DSL 工程从 .rj 源码实现。各技能附上游原文和可离线读取的专项资料。"
+    ],
+    "skills": [
+      {
+        "key": "game-playtest",
+        "name": "游戏试玩检查",
+        "description": "检查操作、场景切换、界面反馈与核心玩法，记录可复现的问题。",
+        "prompts": [
+          "试玩这个浏览器游戏，检查操作反馈和重开流程"
+        ],
+        "roles": [
+          "playtester",
+          "qa",
+          "web_engineer",
+          "dsl_engineer"
+        ],
+        "engines": [
+          "web",
+          "dsl"
+        ]
+      },
+      {
+        "key": "game-studio",
+        "name": "游戏原型制作",
+        "description": "梳理核心玩法与美术方向，把游戏创意拆成可试玩的浏览器原型。",
+        "prompts": [
+          "把我的游戏想法整理成第一个可玩的原型"
+        ],
+        "roles": [
+          "producer",
+          "designer",
+          "architect",
+          "web_engineer",
+          "dsl_engineer"
+        ],
+        "engines": [
+          "web",
+          "dsl"
+        ]
+      },
+      {
+        "key": "game-ui-frontend",
+        "name": "游戏界面设计",
+        "description": "制作游戏菜单、HUD 和操作反馈，检查不同屏幕上的可读性。",
+        "prompts": [
+          "为这个游戏设计一套适合手机的 HUD"
+        ],
+        "roles": [
+          "ux_designer",
+          "artist",
+          "web_engineer",
+          "dsl_engineer",
+          "playtester"
+        ],
+        "engines": [
+          "web",
+          "dsl"
+        ]
+      },
+      {
+        "key": "phaser-2d-game",
+        "name": "Phaser 与 Canvas 2D 玩法适配",
+        "description": "将 2D 游戏的场景、精灵、输入和碰撞接入现有 Phaser 或若境 Canvas 工程。",
+        "prompts": [
+          "把这个 2D 关卡的移动、碰撞和重开接到当前工程"
+        ],
+        "roles": [
+          "web_engineer"
+        ],
+        "engines": [
+          "web"
+        ],
+        "suggested_dimension": "2d"
+      },
+      {
+        "key": "react-three-fiber-game",
+        "name": "React Three Fiber 场景适配",
+        "description": "在已有 R3F 工程中协调游戏状态、相机与菜单，也可将场景移植到若境本地 three.js。",
+        "prompts": [
+          "把这个 R3F 场景的相机与菜单交互接到游戏里"
+        ],
+        "roles": [
+          "web_engineer"
+        ],
+        "engines": [
+          "web"
+        ],
+        "suggested_dimension": "3d"
+      },
+      {
+        "key": "sprite-pipeline",
+        "name": "精灵素材制作",
+        "description": "规划精灵图规格、帧序列与素材导入流程。",
+        "prompts": [
+          "整理角色动作帧并生成精灵图"
+        ],
+        "roles": [
+          "artist",
+          "modeler",
+          "web_engineer",
+          "dsl_engineer"
+        ],
+        "engines": [
+          "web",
+          "dsl"
+        ]
+      },
+      {
+        "key": "three-webgl-game",
+        "name": "three.js 网页游戏实现",
+        "description": "使用本地 three.js 搭建场景、加载模型、处理输入，验证桌面和触屏玩法。",
+        "prompts": [
+          "用本地 three.js 做一个能移动镜头和拾取道具的房间"
+        ],
+        "roles": [
+          "web_engineer"
+        ],
+        "engines": [
+          "web"
+        ],
+        "suggested_dimension": "3d"
+      },
+      {
+        "key": "web-3d-asset-pipeline",
+        "name": "网页游戏 3D 资产交付",
+        "description": "核对 GLB 的尺度、原点和动画，并验证模型在游戏内的实际加载和显示。",
+        "prompts": [
+          "检查主角 GLB 在游戏中的尺寸、落地位置和动作"
+        ],
+        "roles": [
+          "modeler",
+          "web_engineer",
+          "dsl_engineer",
+          "qa"
+        ],
+        "engines": [
+          "web",
+          "dsl"
+        ],
+        "suggested_dimension": "3d"
+      },
+      {
+        "key": "web-game-foundations",
+        "name": "浏览器游戏架构",
+        "description": "梳理输入、规则、显示、存档和重开边界，在 Web 或若境 DSL 工程中实现可试玩的核心循环。",
+        "prompts": [
+          "把当前游戏的输入、规则和 HUD 梳理成一个可验证的循环"
+        ],
+        "roles": [
+          "architect",
+          "designer",
+          "web_engineer",
+          "dsl_engineer"
+        ],
+        "engines": [
+          "web",
+          "dsl"
+        ]
+      }
+    ],
+    "servers": [],
+    "sha256": "08ab7b7223c5ccadd7eb7fb2407edaf6b77f7d9e3562b2fd3e22de1a701056aa"
+  },
+  {
+    "id": "github",
+    "name": "GitHub",
+    "author": "OpenAI",
+    "version": "0.1.12",
+    "description": "检查代码仓库、审查拉取请求，跟进 Issue 和失败的 CI 检查。",
+    "category": "开发工具",
+    "icon": "github.webp",
+    "license": "MIT",
+    "prompts": [
+      "整理最近失败的 CI 检查并找出相关的代码改动",
+      "汇总这个仓库中等待审查的拉取请求"
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。"
+    ],
+    "skills": [],
+    "servers": [
+      {
+        "key": "github",
+        "url": "https://api.githubcopilot.com/mcp/",
+        "transport": "http"
+      }
+    ],
+    "sha256": "c237253ab62108cf9a685b39f88528588520ed6136cd36147e5836fe7722ca94"
+  },
+  {
+    "id": "gmail",
+    "name": "Gmail",
+    "author": "OpenAI",
+    "version": "0.1.9",
+    "description": "在已授权的 Gmail 邮箱中检索邮件、阅读会话并整理回复。",
+    "category": "效率提升",
+    "icon": "gmail.webp",
+    "license": "MIT",
+    "prompts": [
+      "Summarize inbox, draft replies, or process email threads"
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。"
+    ],
+    "skills": [],
+    "servers": [
+      {
+        "key": "gmail",
+        "url": "https://gmailmcp.googleapis.com/mcp/v1",
+        "transport": "http"
+      }
+    ],
+    "sha256": "827ebbc805d7be8822d6cbd206ee3cbe82694299d0ac17d7e0dfe8fa5a93a67f"
+  },
+  {
+    "id": "google-calendar",
+    "name": "Google Calendar",
+    "author": "OpenAI",
+    "version": "1.2.6",
+    "description": "查询 Google 日历中的日程与空闲时间，协调会议安排。",
+    "category": "效率提升",
+    "icon": "google-calendar.webp",
+    "license": "MIT",
+    "prompts": [
+      "Summarize my calendar, compare availability, prep meetings, or draft event details"
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。"
+    ],
+    "skills": [],
+    "servers": [
+      {
+        "key": "google-calendar",
+        "url": "https://calendarmcp.googleapis.com/mcp/v1",
+        "transport": "http"
+      }
+    ],
+    "sha256": "f6d3c4ea8214ab4427787eb8ae753f7e3fc6ca87e44286874e6167ea6ae7088b"
+  },
+  {
+    "id": "google-drive",
+    "name": "Google Drive",
+    "author": "OpenAI",
+    "version": "0.1.15",
+    "description": "检索云端硬盘，阅读文档、表格和演示文稿并整理资料。",
+    "category": "效率提升",
+    "icon": "google-drive.webp",
+    "license": "MIT",
+    "prompts": [
+      "Find the right Drive file, then summarize a Doc, update a Sheet, or edit a Slides deck"
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。",
+      "技能正文与随包文本资料可按需读取。涉及外部 CLI 或脚本的步骤需准备相应工具。"
+    ],
+    "skills": [
+      {
+        "key": "google-docs",
+        "name": "Google Docs",
+        "description": "Read, edit, and create Google Docs files.",
+        "prompts": [
+          "Use $google-docs to create or edit a Google Doc with connector-native APIs when the document is simple, and use DOCX import only for polished or layout-sensitive deliverables."
+        ]
+      },
+      {
+        "key": "google-drive-comments",
+        "name": "Google Drive Comments",
+        "description": "Write, reply to, and resolve Drive comments",
+        "prompts": [
+          "Use $google-drive-comments to leave, reply to, or resolve comments on Google Docs, Sheets, Slides, or Drive files with precise evidence."
+        ]
+      },
+      {
+        "key": "google-drive",
+        "name": "Google Drive",
+        "description": "One entrypoint for Drive, Docs, Sheets, and Slides",
+        "prompts": [
+          "Use $google-drive to find the right Drive file, then summarize a Doc, update a Sheet, or edit a Slides deck through the unified Google Drive workflow, including refreshing linked charts or replacing static chart content from an existing connected source such as Google Sheets."
+        ]
+      },
+      {
+        "key": "google-sheets",
+        "name": "Google Sheets",
+        "description": "Find sheets, inspect ranges, and plan batch updates",
+        "prompts": [
+          "Use $google-sheets to find the right spreadsheet, inspect a range, search rows, or plan an exact batch_update."
+        ]
+      },
+      {
+        "key": "google-slides",
+        "name": "Google Slides",
+        "description": "Create, adapt, inspect, and edit Slides decks",
+        "prompts": [
+          "Use $google-slides to create, adapt, inspect, summarize, or edit a Google Slides deck, including following a native Slides template/reference deck or importing a PPTX."
+        ]
+      }
+    ],
+    "servers": [
+      {
+        "key": "google-drive",
+        "url": "https://drivemcp.googleapis.com/mcp/v1",
+        "transport": "http"
+      }
+    ],
+    "sha256": "7fe1bb521027b9a2b16b34aff87eb6ab04c3e6eb4f7d3688a95067aa2c407d2a"
+  },
+  {
+    "id": "granola",
+    "name": "Granola",
+    "author": "Granola",
+    "version": "1.0.0",
+    "description": "检索 Granola 会议笔记，整理讨论要点与后续行动。",
+    "category": "效率提升",
+    "icon": "granola.webp",
+    "license": "MIT",
+    "prompts": [
+      "Summarize what happened in the Hearthbase deal so far"
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。"
+    ],
+    "skills": [],
+    "servers": [
+      {
+        "key": "granola",
+        "url": "https://mcp.granola.ai/mcp",
+        "transport": "http"
+      }
+    ],
+    "sha256": "3e2b21084fca0d6829d9538ed63f275a5ca9c8a5b4076f6f567652f204a52965"
+  },
+  {
+    "id": "higgsfield",
+    "name": "Higgsfield",
+    "author": "Higgsfield AI, Inc.",
+    "version": "1.2.1",
+    "description": "使用 Higgsfield 准备和生成图像、视频等创意素材。",
+    "category": "内容创作",
+    "icon": null,
+    "license": "",
+    "prompts": [
+      "Make a 2-minute faceless explainer on how airlines make more money selling points than seats",
+      "Make a cinematic video ad for this chocolate snack bar",
+      "Make a 9:16 ad for my sneaker brand"
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。",
+      "技能正文与随包文本资料可按需读取。涉及外部 CLI 或脚本的步骤需准备相应工具。"
+    ],
+    "skills": [
+      {
+        "key": "faceless-channel",
+        "name": "Faceless Channel",
+        "description": "Create complete narrator-led channel videos",
+        "prompts": [
+          "Use $faceless-channel to create a complete faceless video from topic to final stitched result."
+        ]
+      },
+      {
+        "key": "narrator",
+        "name": "Narrator",
+        "description": "Create consistent, window-fitted narration",
+        "prompts": [
+          "Use $narrator to turn these lines into consistent narration takes."
+        ]
+      },
+      {
+        "key": "subtitles",
+        "name": "Subtitles",
+        "description": "Burn accurate, styled video captions",
+        "prompts": [
+          "Use $subtitles to add clean, Whisper-timed captions to this video."
+        ]
+      }
+    ],
+    "servers": [
+      {
+        "key": "higgsfield",
+        "url": "https://mcp.higgsfield.ai/mcp",
+        "transport": "http"
+      }
+    ],
+    "sha256": "31941f73ed99eb838b63b1a41e66259418c49057f51a3f939fa7d008cacee040"
+  },
+  {
+    "id": "hyperframes",
+    "name": "HyperFrames by HeyGen",
+    "author": "HeyGen",
+    "version": "0.1.2",
+    "description": "用 HTML、CSS 和 GSAP 编排视频动画，设置时间轴、字幕和转场。",
+    "category": "内容创作",
+    "icon": "hyperframes.webp",
+    "license": "Apache-2.0",
+    "prompts": [
+      "把这个产品页做成一段 20 秒的演示视频",
+      "用动态文字做一个视频片头",
+      "给这段旁白添加同步字幕"
+    ],
+    "notes": [
+      "技能正文与随包文本资料可按需读取。涉及外部 CLI 或脚本的步骤需准备相应工具。"
+    ],
+    "skills": [
+      {
+        "key": "gsap",
+        "name": "GSAP 视频动画",
+        "description": "在 HyperFrames 视频中用 GSAP 编排文字、图形和界面元素。设置入场、缓动和转场，并让动画与视频时间轴保持同步。",
+        "prompts": [
+          "给视频标题加一个从第三秒开始的淡入效果",
+          "给视频里的图表加一段展示增长的动画",
+          "把这几段动画的播放时间与视频对齐"
+        ]
+      },
+      {
+        "key": "hyperframes-cli",
+        "name": "HyperFrames 命令行",
+        "description": "创建、预览和渲染 HyperFrames 视频项目。",
+        "prompts": [
+          "预览这个视频项目并检查渲染配置"
+        ]
+      },
+      {
+        "key": "hyperframes-registry",
+        "name": "HyperFrames Registry",
+        "description": "Install and wire registry blocks and components into HyperFrames compositions.",
+        "prompts": []
+      },
+      {
+        "key": "hyperframes",
+        "name": "HyperFrames",
+        "description": "Create video compositions, animations, title cards, overlays, captions, voiceovers, audio-reactive visuals, and scene transitions in HyperFrames HTML.",
+        "prompts": []
+      },
+      {
+        "key": "website-to-hyperframes",
+        "name": "网页转视频",
+        "description": "将网站的页面和交互整理成可渲染的视频镜头。",
+        "prompts": [
+          "把这个产品页做成一段 20 秒的演示视频"
+        ]
+      }
+    ],
+    "servers": [],
+    "sha256": "f4c1d3a865d2e86b6d2a18b09d15672a4102d388ddfed8ebe2c34207a0a960ff"
+  },
+  {
+    "id": "life-science-research",
+    "name": "Life Science Research",
+    "author": "OpenAI",
+    "version": "1.0.3",
+    "description": "查询临床试验、疾病术语与公开文献，整理研究资料。",
+    "category": "调研分析",
+    "icon": "life-science-research.webp",
+    "license": "Proprietary",
+    "prompts": [
+      "Use relevant skills and databases to support life-science research tasks."
+    ],
+    "notes": [
+      "若境收录此包的 4 项查询与分析技能。",
+      "技能正文与随包文本资料可按需读取。涉及外部 CLI 或脚本的步骤需准备相应工具。"
+    ],
+    "skills": [
+      {
+        "key": "clinicaltrials-skill",
+        "name": "ClinicalTrials.gov",
+        "description": "Fetch ClinicalTrials.gov study summaries",
+        "prompts": []
+      },
+      {
+        "key": "efo-ontology-skill",
+        "name": "EFO Ontology",
+        "description": "Resolve EFO terms and ontology expansions",
+        "prompts": []
+      },
+      {
+        "key": "ncbi-clinicaltables-skill",
+        "name": "NCBI Clinical Tables",
+        "description": "Fetch Clinical Tables gene lookup summaries",
+        "prompts": []
+      },
+      {
+        "key": "ncbi-pmc-skill",
+        "name": "NCBI PMC",
+        "description": "Fetch PMC Open Access summaries",
+        "prompts": []
+      }
+    ],
+    "servers": [],
+    "sha256": "08719c16145b9d25008054cd4e6884e62d86a8221ac37c444f2dc18b2522f3fc"
+  },
+  {
+    "id": "linear",
+    "name": "Linear",
+    "author": "Linear Orbit, Inc",
+    "version": "5.0.1",
+    "description": "在 Linear 中查找、创建和更新事项，跟进项目进度。",
+    "category": "效率提升",
+    "icon": "linear.webp",
+    "license": "MIT",
+    "prompts": [
+      "Triage or update relevant issues for this task with clear next actions"
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。"
+    ],
+    "skills": [],
+    "servers": [
+      {
+        "key": "linear",
+        "url": "https://mcp.linear.app/mcp",
+        "transport": "http"
+      }
+    ],
+    "sha256": "9f76a08843e5c4bf4e70530b2f4c999126b7e17c9ae57be5f6c5f4452cee8702"
+  },
+  {
+    "id": "lovable",
+    "name": "Lovable",
+    "author": "Lovable Labs",
+    "version": "2.0.1",
+    "description": "通过 Lovable 将产品想法制作成可交互的网页应用。",
+    "category": "开发工具",
+    "icon": null,
+    "license": "",
+    "prompts": [
+      "build me an AI-powered customer support app",
+      "build me an AI-powered coaching app",
+      "build me a marketing campaign planner"
+    ],
+    "notes": [
+      "Codex 应用连接器需要在原宿主授权。"
+    ],
+    "skills": [],
+    "servers": [],
+    "sha256": null
+  },
+  {
+    "id": "magicpath",
+    "name": "MagicPath",
+    "author": "MagicPathAI",
+    "version": "0.1.2",
+    "description": "用 MagicPath 工作流设计和迭代交互界面。",
+    "category": "界面设计",
+    "icon": "magicpath.webp",
+    "license": "UNLICENSED",
+    "prompts": [
+      "Find a MagicPath button component and help me add it to this app.",
+      "Create a new MagicPath canvas component from this repository UI.",
+      "Use my MagicPath theme to adapt this component."
+    ],
+    "notes": [],
+    "skills": [
+      {
+        "key": "magicpath",
+        "name": "magicpath",
+        "description": "Use when the user mentions MagicPath, designs, UI components, themes, canvas selections, or repo-to-canvas UI work; run magicpath-ai to search, inspect, install, or author components.",
+        "prompts": []
+      }
+    ],
+    "servers": [],
+    "sha256": "185f404a28c399855d029ac8d6336daaa969a3a6dd5ab266ae9a373e0c7aa702"
+  },
+  {
+    "id": "mixpanel-headless",
+    "name": "Mixpanel Headless",
+    "author": "Mixpanel",
+    "version": "0.1.2",
+    "description": "查询 Mixpanel 事件，分析转化漏斗与产品使用趋势。",
+    "category": "数据分析",
+    "icon": "mixpanel-headless.webp",
+    "license": "MIT",
+    "prompts": [
+      "Analyze my Mixpanel signup funnel with Python",
+      "Find product analytics insights in Mixpanel",
+      "Build a Mixpanel dashboard from key events"
+    ],
+    "notes": [
+      "技能正文与随包文本资料可按需读取。涉及外部 CLI 或脚本的步骤需准备相应工具。"
+    ],
+    "skills": [
+      {
+        "key": "dashboard-expert",
+        "name": "dashboard-expert",
+        "description": "Full CRUD and analysis for Mixpanel dashboards. Use when the user asks to build, create, analyze, read, understand, explain, modify, update, enhance, or manage dashboards, or asks about dashboard layout, text cards, or report arrangement. Covers dashboard analysis (read + understand existing), creat",
+        "prompts": []
+      },
+      {
+        "key": "mixpanel-auth",
+        "name": "mixpanel-auth",
+        "description": "Manage Mixpanel Headless authentication: check session state, list/add/use accounts, run OAuth login, switch projects/workspaces, manage targets, and check bridge credentials.",
+        "prompts": []
+      },
+      {
+        "key": "mixpanelyst",
+        "name": "mixpanelyst",
+        "description": "This skill should be used when the user asks about Mixpanel product analytics, event data, funnel analysis, retention curves, cohort analysis, segmentation queries, user behavior, conversion rates, churn, DAU/MAU, ARPU, revenue metrics, feature adoption, A/B test results, user paths, flow analysis, ",
+        "prompts": []
+      },
+      {
+        "key": "setup",
+        "name": "mixpanel-headless-setup",
+        "description": "This skill installs mixpanel_headless, pandas, numpy, matplotlib, seaborn, networkx, anytree, scipy (and pyarrow on Python 3.11+), then verifies Mixpanel credentials. It should be invoked when setting up a new environment for Mixpanel data analysis, when dependencies are missing, or when configuring",
+        "prompts": []
+      }
+    ],
+    "servers": [],
+    "sha256": "105c547acd9e0ba09d45d25125685a49e710f9e2a1e8056e477396ed88f60d80"
+  },
+  {
+    "id": "monday-com",
+    "name": "monday.com",
+    "author": "monday.com",
+    "version": "2.0.0",
+    "description": "连接 monday.com 工作区，查看项目看板并更新条目。",
+    "category": "效率提升",
+    "icon": "monday-com.webp",
+    "license": "",
+    "prompts": [
+      "what can this connector do?"
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。"
+    ],
+    "skills": [],
+    "servers": [
+      {
+        "key": "monday-com",
+        "url": "https://mcp.monday.com/mcp",
+        "transport": "http"
+      }
+    ],
+    "sha256": "b427db76bde6ac57dc3b203a3a9e294de16b345e8118d6287b532647a583798d"
+  },
+  {
+    "id": "ngs-analysis",
+    "name": "Life Sciences NGS Analysis",
+    "author": "OpenAI",
+    "version": "1.0.3",
+    "description": "整理测序数据的质量检查结果和单细胞数据分析报告。",
+    "category": "调研分析",
+    "icon": "ngs-analysis.webp",
+    "license": "MIT",
+    "prompts": [
+      "Guide me through the minimum required NGS analysis questions, inspect available BCL/FASTQ files or count matrices, choose the right public pipeline or deeper assay-specific skill, check whether required tools already exist, and execute supported local workflows with pre-execution validation and artifact capture."
+    ],
+    "notes": [
+      "若境收录此包的 2 项查询与分析技能。"
+    ],
+    "skills": [
+      {
+        "key": "ngs-fastq-qc",
+        "name": "FASTQ QC",
+        "description": "Run public FASTQ QC and trimming workflows",
+        "prompts": [
+          "Inspect my FASTQs, infer pairings, check QC tools, interpret FastQC/MultiQC signals, and recommend trimming only when warranted."
+        ]
+      },
+      {
+        "key": "scrna-seq-qc",
+        "name": "scRNA-seq QC",
+        "description": "Help with scRNA-seq QC workflows",
+        "prompts": [
+          "Build or review a general single-cell RNA-seq QC pipeline and choose dataset-appropriate thresholds, annotation strategy, and visualization outputs."
+        ]
+      }
+    ],
+    "servers": [],
+    "sha256": "78ac38160f0ce90b88032c28f3c5b0eb80c3710a4a6f87f1f6b8c206b96f1197"
+  },
+  {
+    "id": "notion",
+    "name": "Notion",
+    "author": "Notion",
+    "version": "0.1.7",
+    "description": "把会议、研究资料和产品需求整理成 Notion 文档与任务。",
+    "category": "效率提升",
+    "icon": "notion.webp",
+    "license": "MIT",
+    "prompts": [
+      "把这次讨论整理成 Notion 项目笔记",
+      "把需求文档拆成下一轮的实施任务"
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。"
+    ],
+    "skills": [
+      {
+        "key": "notion-knowledge-capture",
+        "name": "对话整理成 Notion 文档",
+        "description": "将讨论中的结论、决定和背景整理成可检索的知识文档。",
+        "prompts": [
+          "把今天的讨论整理成项目笔记"
+        ]
+      },
+      {
+        "key": "notion-meeting-intelligence",
+        "name": "Notion 会前资料准备",
+        "description": "收集会议背景、已有决定和待讨论的问题。",
+        "prompts": [
+          "整理下次项目会议的议程"
+        ]
+      },
+      {
+        "key": "notion-research-documentation",
+        "name": "Notion 研究资料整理",
+        "description": "汇总多个 Notion 页面中的资料，整理有来源的研究结论。",
+        "prompts": [
+          "整理这次研究的主要结论和出处"
+        ]
+      },
+      {
+        "key": "notion-spec-to-implementation",
+        "name": "Notion 需求拆解",
+        "description": "将产品需求拆成可跟进的任务与实施计划。",
+        "prompts": [
+          "把这份需求文档拆成实施任务"
+        ]
+      }
+    ],
+    "servers": [
+      {
+        "key": "notion",
+        "url": "https://mcp.notion.com/mcp",
+        "transport": "http"
+      }
+    ],
+    "sha256": "b8905017541e05e6bd1dea433c4389995f0b8290ebd76ce73a86b6b280c25058"
+  },
+  {
+    "id": "nvidia",
+    "name": "NVIDIA",
+    "author": "NVIDIA",
+    "version": "1.0.4",
+    "description": "查阅 NVIDIA 开发流程，处理推理部署、Omniverse 场景与性能分析。",
+    "category": "开发工具",
+    "icon": "nvidia.webp",
+    "license": "Apache-2.0 AND CC-BY-4.0",
+    "prompts": [
+      "Research NVIDIA CUDA-X for me and explain which libraries matter for simulation and robotics",
+      "How I could turn real-world driving footage into a 3D neural scene for simulation",
+      "Help me deploy a secure OpenClaw agent"
+    ],
+    "notes": [
+      "技能正文与随包文本资料可按需读取。涉及外部 CLI 或脚本的步骤需准备相应工具。"
+    ],
+    "skills": [
+      {
+        "key": "aiq-deploy",
+        "name": "AIQ Deploy",
+        "description": "Use when asked to install, deploy, run, validate, troubleshoot, or stop NVIDIA AI-Q Blueprint infrastructure.",
+        "prompts": []
+      },
+      {
+        "key": "aiq-research",
+        "name": "AIQ Research",
+        "description": "Use when asked to run deep research or AI-Q research through a reachable NVIDIA AI-Q Blueprint backend.",
+        "prompts": []
+      },
+      {
+        "key": "cuopt-user-rules",
+        "name": "cuOpt User Rules",
+        "description": "Base rules for end users calling NVIDIA cuOpt (routing/LP/MILP/QP/install/server). Not for cuOpt internals — use cuopt-developer for those.",
+        "prompts": []
+      },
+      {
+        "key": "dynamo-interconnect-check",
+        "name": "Dynamo Interconnect Check",
+        "description": "Validate that a Dynamo deployment's NIXL/UCX/NCCL interconnect is ready for disaggregated serving over RDMA/NVLink. Use after recipe-runner brings a deployment up (especially disagg/multi-node) to confirm the KV transport is correct; use troubleshoot for diagnosing already-failed pods.",
+        "prompts": []
+      },
+      {
+        "key": "dynamo-router-starter",
+        "name": "Dynamo Router Starter",
+        "description": "Start or patch Dynamo router modes and run router endpoint smoke checks. Use for round-robin, KV-aware, least-loaded, or device-aware routing setup; use recipe-runner for recipe deployment and troubleshoot for failure diagnosis.",
+        "prompts": []
+      },
+      {
+        "key": "nemoclaw-user-get-started",
+        "name": "NemoClaw User Get Started",
+        "description": "Installs NemoClaw, launches a sandbox, and runs the first agent prompt. Use when onboarding, installing, or launching a NemoClaw sandbox for the first time. Trigger keywords - nemoclaw quickstart, install nemoclaw openclaw sandbox, nemohermes quickstart, hermes agent nemoclaw, run hermes openshell s",
+        "prompts": []
+      },
+      {
+        "key": "nvidia-skill-finder",
+        "name": "NVIDIA Skill Finder",
+        "description": "Find and install relevant NVIDIA skills.",
+        "prompts": [
+          "Use $nvidia-skill-finder to find the right NVIDIA agent skill for my task."
+        ]
+      },
+      {
+        "key": "omniverse-cad-to-simready",
+        "name": "CAD to SimReady",
+        "description": "Run the source asset to SimReady pipeline",
+        "prompts": [
+          "Use $omniverse-cad-to-simready to convert a source asset into SimReady output: settle Content Agents readiness first unless property assignment is explicitly skipped, apply material/physics assignment and SimReady conformance, validate the result, and package it when package inputs are provided."
+        ]
+      },
+      {
+        "key": "omniverse-realtime-viewer",
+        "name": "Omniverse Realtime Viewer",
+        "description": "Build RTX-rendered USD viewer apps with the OV skill package.",
+        "prompts": [
+          "Build an Omniverse Realtime Viewer app using ovrtx for USD rendering and the appropriate focused references for delivery, UI, interaction, and validation."
+        ]
+      },
+      {
+        "key": "omniverse-usd-performance-tuning",
+        "name": "USD Performance Tuning",
+        "description": "Diagnose and optimize OpenUSD scene performance",
+        "prompts": [
+          "Use $omniverse-usd-performance-tuning to diagnose and optimize a USD stage: confirm runtime context, capture baseline evidence, assess structure, route validation, run approved Scene Optimizer work, compare results, and produce the final optimization report."
+        ]
+      },
+      {
+        "key": "physical-ai-infrastructure-setup-and-resilient-scaling",
+        "name": "Physical AI Infrastructure Setup And Resilient Scaling",
+        "description": "Use when the user wants to set up, scale, validate, or harden NVIDIA physical AI infrastructure for synthetic data generation workflows across local MicroK8s or Azure AKS, including Kubernetes clusters, inference endpoint deployment, OSMO deployment, workload submission readiness, and infrastructure",
+        "prompts": []
+      },
+      {
+        "key": "physical-ai-neural-reconstruction",
+        "name": "Physical AI Neural Reconstruction",
+        "description": "Router for NVIDIA NuRec/NRE: USDZ rendering, NCore conversion, 3DGS, gRPC sensor sim, PhysicalAI HF datasets. Do NOT use for SimReady or infra setup.",
+        "prompts": []
+      }
+    ],
+    "servers": [],
+    "sha256": "b63f697f7fecdc27c5e2173d74d52345d2d88e286c415b44d53051b7bb10e231"
+  },
+  {
+    "id": "openai-ads-conversions",
+    "name": "OpenAI Ads Conversions",
+    "author": "OpenAI",
+    "version": "0.1.2",
+    "description": "为 OpenAI Ads 配置转化事件并检查归因数据。",
+    "category": "开发工具",
+    "icon": "openai-ads-conversions.webp",
+    "license": "Proprietary",
+    "prompts": [
+      "Set up OpenAI Ads conversions tracking in this repository."
+    ],
+    "notes": [
+      "技能正文与随包文本资料可按需读取。涉及外部 CLI 或脚本的步骤需准备相应工具。"
+    ],
+    "skills": [
+      {
+        "key": "openai-ads-conversions-setup",
+        "name": "OpenAI Ads Conversions Setup",
+        "description": "Instrument Ads Pixel and CAPI safely",
+        "prompts": [
+          "Use $openai-ads-conversions-setup to instrument or extend this repository with OpenAI Ads Measurement Pixel and optional Conversions API, then produce a setup report."
+        ]
+      }
+    ],
+    "servers": [],
+    "sha256": "de4ff6c169a4ef3238007a1e4e34da8a2119a6a808625e748a140041365cd6ef"
+  },
+  {
+    "id": "openai-developers",
+    "name": "OpenAI Developers",
+    "author": "OpenAI",
+    "version": "1.2.3",
+    "description": "开发 OpenAI API、Agents SDK 和 ChatGPT 应用，排查集成问题。",
+    "category": "开发工具",
+    "icon": "openai-developers.webp",
+    "license": "Proprietary",
+    "prompts": [
+      "检查我现有的 OpenAI API 集成，定位请求失败的原因",
+      "帮我梳理提交 ChatGPT 应用前需要准备的资料"
+    ],
+    "notes": [
+      "API 密钥确认工具依赖 Codex 的交互授权，可在若境使用开发技能。",
+      "Codex 应用连接器需要在原宿主授权。",
+      "技能正文与随包文本资料可按需读取。涉及外部 CLI 或脚本的步骤需准备相应工具。"
+    ],
+    "skills": [
+      {
+        "key": "agents-sdk",
+        "name": "Agents SDK",
+        "description": "Build and deploy OpenAI Agents SDK apps",
+        "prompts": []
+      },
+      {
+        "key": "build-chatgpt-app",
+        "name": "Build ChatGPT App",
+        "description": "Build and scaffold ChatGPT apps",
+        "prompts": [
+          "Use $build-chatgpt-app to classify the app archetype first, fetch current OpenAI Apps SDK docs before generating code, default to the standard `search` and `fetch` tools when the app is connector-like or sync-oriented, adapt the closest upstream example when one fits, and only fall back to the local Node scaffold for minimal `@modelcontextprotocol/ext-apps` starters. Produce a working repo shape, then report what validation was actually run."
+        ]
+      },
+      {
+        "key": "chatgpt-app-submission",
+        "name": "chatgpt-app-submission",
+        "description": "Inspect a ChatGPT Apps MCP server codebase and generate chatgpt-app-submission.json with app info suggestions, tool hint justifications, test cases, and negative test cases, then report review-check findings and outputSchema warnings for submission review.",
+        "prompts": []
+      },
+      {
+        "key": "openai-api-troubleshooting",
+        "name": "OpenAI API Troubleshooting",
+        "description": "Diagnose common OpenAI API errors to unblock development",
+        "prompts": []
+      },
+      {
+        "key": "openai-platform-api-key",
+        "name": "OpenAI API Key Setup",
+        "description": "Create and configure OpenAI API keys safely",
+        "prompts": []
+      }
+    ],
+    "servers": [],
+    "sha256": "76f2edfbd10be8c667cebb3eb5fd1715aa878ee0590c2b0ca4323b366299ed40"
+  },
+  {
+    "id": "outlook-calendar",
+    "name": "Outlook Calendar",
+    "author": "OpenAI",
+    "version": "0.1.8",
+    "description": "在 Outlook 日历中查询日程、查找空闲时段和安排会议。",
+    "category": "效率提升",
+    "icon": "outlook-calendar.webp",
+    "license": "MIT",
+    "prompts": [
+      "Summarize my day, compare availability, explain Outlook status, and draft the right event update"
+    ],
+    "notes": [
+      "Codex 应用连接器需要在原宿主授权。"
+    ],
+    "skills": [],
+    "servers": [],
+    "sha256": null
+  },
+  {
+    "id": "outlook-email",
+    "name": "Outlook Email",
+    "author": "OpenAI",
+    "version": "0.1.7",
+    "description": "检索 Outlook 邮件，阅读会话并整理回复草稿。",
+    "category": "效率提升",
+    "icon": "outlook-email.webp",
+    "license": "MIT",
+    "prompts": [
+      "Triage inbox, summarize thread, or draft reply or forward"
+    ],
+    "notes": [
+      "Codex 应用连接器需要在原宿主授权。"
+    ],
+    "skills": [],
+    "servers": [],
+    "sha256": null
+  },
+  {
+    "id": "plugin-eval",
+    "name": "Plugin Eval",
+    "author": "OpenAI",
+    "version": "0.1.2",
+    "description": "设计评测用例，检查插件与技能在真实任务中的表现。",
+    "category": "开发工具",
+    "icon": "plugin-eval.webp",
+    "license": "MIT",
+    "prompts": [
+      "Give me an analysis of the game studio plugin.",
+      "Evaluate this plugin.",
+      "Why did this score that way?"
+    ],
+    "notes": [],
+    "skills": [
+      {
+        "key": "evaluate-plugin",
+        "name": "Evaluate Plugin",
+        "description": "Evaluate a local Codex plugin",
+        "prompts": []
+      },
+      {
+        "key": "evaluate-skill",
+        "name": "Evaluate Skill",
+        "description": "Evaluate a local Codex skill",
+        "prompts": []
+      },
+      {
+        "key": "improve-skill",
+        "name": "Improve Skill",
+        "description": "Turn plugin-eval findings into a rewrite brief",
+        "prompts": []
+      },
+      {
+        "key": "metric-pack-designer",
+        "name": "Metric Pack Designer",
+        "description": "Design custom metric packs for plugin-eval",
+        "prompts": []
+      },
+      {
+        "key": "plugin-eval",
+        "name": "Plugin Eval",
+        "description": "Choose the right local evaluation workflow",
+        "prompts": []
+      }
+    ],
+    "servers": [],
+    "sha256": "c66f9e0eaf750e6db962691acdda4446fe32f0b34f68f67ba6ed5a50f540d9a6"
+  },
+  {
+    "id": "posthog",
+    "name": "PostHog",
+    "author": "PostHog Inc.",
+    "version": "1.0.0",
+    "description": "查看 PostHog 事件、产品分析和实验数据。",
+    "category": "数据分析",
+    "icon": "posthog.webp",
+    "license": "MIT",
+    "prompts": [
+      "比较两个版本的用户转化漏斗",
+      "查看最近一周的新功能使用趋势"
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。"
+    ],
+    "skills": [
+      {
+        "key": "posthog",
+        "name": "PostHog",
+        "description": "Query analytics, flags, experiments, and errors",
+        "prompts": [
+          "Use PostHog to answer a product analytics question, inspect flags or experiments, or investigate errors."
+        ]
+      }
+    ],
+    "servers": [
+      {
+        "key": "posthog",
+        "url": "https://mcp.posthog.com/mcp",
+        "transport": "http"
+      }
+    ],
+    "sha256": "2071c7a4e40efb657e08281b0a8f48925654cf7b741a4d99fc60638f5f479305"
+  },
+  {
+    "id": "product-design",
+    "name": "Product Design",
+    "author": "OpenAI",
+    "version": "0.1.52",
+    "description": "梳理产品需求，探索视觉方向，并检查界面实现质量。",
+    "category": "界面设计",
+    "icon": "product-design.webp",
+    "license": "Proprietary",
+    "prompts": [
+      "Help me get started",
+      "Turn this product idea into three visual directions",
+      "Design a landing page for my business"
+    ],
+    "notes": [
+      "技能正文与随包文本资料可按需读取。涉及外部 CLI 或脚本的步骤需准备相应工具。"
+    ],
+    "skills": [
+      {
+        "key": "audit",
+        "name": "Audit",
+        "description": "Audit or critique product UX and design from captured screenshots",
+        "prompts": [
+          "Audit this product flow and report UX, design, and accessibility findings."
+        ]
+      },
+      {
+        "key": "design-qa",
+        "name": "Design QA",
+        "description": "Internal prototype QA comparison against a visual source",
+        "prompts": [
+          "Review this prototype against its visual source."
+        ]
+      },
+      {
+        "key": "get-context",
+        "name": "Get Context",
+        "description": "Confirm the Product Design brief before design or build work",
+        "prompts": [
+          "Let's design an app for my idea"
+        ]
+      },
+      {
+        "key": "ideate",
+        "name": "Ideate",
+        "description": "Generate design mocks for a product with Image Gen",
+        "prompts": [
+          "Generate a few design directions for my app idea"
+        ]
+      },
+      {
+        "key": "image-to-code",
+        "name": "Image To Code",
+        "description": "Build a responsive frontend after minimum brief playback",
+        "prompts": [
+          "Play back the minimum design brief, then build this selected design as an interactive frontend."
+        ]
+      },
+      {
+        "key": "index",
+        "name": "Product Design",
+        "description": "Primary entrypoint for explicit Product Design work, design exploration, research, audits, critique, source clones, QA, and sharing.",
+        "prompts": [
+          "What can Product Design do?"
+        ]
+      },
+      {
+        "key": "research",
+        "name": "Research",
+        "description": "Research UX pain and workflow friction for a digital product",
+        "prompts": [
+          "Research user pain and workflow friction for this product."
+        ]
+      },
+      {
+        "key": "share",
+        "name": "Share",
+        "description": "Deploy a runnable prototype and return a shareable URL",
+        "prompts": [
+          "Share my runnable prototype."
+        ]
+      },
+      {
+        "key": "url-to-code",
+        "name": "URL To Code",
+        "description": "Clone live URLs of your projects into lightweight prototypes",
+        "prompts": [
+          "Clone this URL as a runnable frontend prototype."
+        ]
+      },
+      {
+        "key": "user-context",
+        "name": "User Context",
+        "description": "Save and read Product Design user context",
+        "prompts": [
+          "Set up Product Design with my product URLs, Figma files, screenshots, codebase paths, Storybook, tokens, and brand assets."
+        ]
+      }
+    ],
+    "servers": [],
+    "sha256": "14ae60c32d408c213bd458cdf29f03b476faa4ab0179a2b595ca1f52d6e0e3ef"
+  },
+  {
+    "id": "public-equity-investing",
+    "name": "Public Equity Investing",
+    "author": "OpenAI",
+    "version": "0.1.31",
+    "description": "整理上市公司资料、财报和估值数据，编写投资研究报告。",
+    "category": "数据分析",
+    "icon": "public-equity-investing.webp",
+    "license": "Proprietary",
+    "prompts": [
+      "Build a deep NVIDIA pre-earnings preview: expectations, KPIs, margin debates, scenarios, and management questions.",
+      "Create a Disney long/short pitch: streaming, parks, ESPN, capital allocation, valuation, catalysts, and downside risks.",
+      "Build a Tesla catalyst and valuation brief: recent news, expectations, key debates, scenarios, risks, and an investment view."
+    ],
+    "notes": [
+      "Codex 应用连接器需要在原宿主授权。",
+      "技能正文与随包文本资料可按需读取。涉及外部 CLI 或脚本的步骤需准备相应工具。"
+    ],
+    "skills": [
+      {
+        "key": "catalyst-calendar",
+        "name": "Catalyst Calendar",
+        "description": "Build PM-grade public equity markets catalyst calendars.",
+        "prompts": []
+      },
+      {
+        "key": "company-tearsheet",
+        "name": "Company Tearsheet",
+        "description": "Create cited public-company, public-issuer, and public sector-peer profiles.",
+        "prompts": []
+      },
+      {
+        "key": "comps-valuation",
+        "name": "Comps Valuation",
+        "description": "Public-equity comps reports and workbook models",
+        "prompts": [
+          "Use $comps-valuation to analyze a public-equity peer set or build a comps valuation workbook."
+        ]
+      },
+      {
+        "key": "dcf-model-builder",
+        "name": "DCF Model Builder",
+        "description": "Builds formula-first public-equity DCF workbooks with source labels, FCFF/FCFE logic, WACC, terminal value, EV/equity bridge, sensitivities, valuation checks, and QA logs.",
+        "prompts": []
+      },
+      {
+        "key": "deck-report-qc",
+        "name": "Deck & Report QC",
+        "description": "First-pass QC for public-equity-investing decks, reports, memos, and model outputs before senior review.",
+        "prompts": []
+      },
+      {
+        "key": "earnings-deep-dive",
+        "name": "Earnings Deep Dive & Summary",
+        "description": "Full post-earnings deep dives with beat/miss, EPS quality, transcript Q&A, debate map, model impact, and falsifiers.",
+        "prompts": []
+      },
+      {
+        "key": "earnings-preview",
+        "name": "Earnings-Preview",
+        "description": "Full pre-earnings preview reports with expectation bar, EPS-quality watch, scenarios, and call questions.",
+        "prompts": []
+      },
+      {
+        "key": "economic-impact-report",
+        "name": "Economic Impact Report",
+        "description": "Public-equity impact reports for macro, policy, commodity, geopolitical, and industry shocks.",
+        "prompts": []
+      },
+      {
+        "key": "equity-model-update",
+        "name": "Equity Model Update",
+        "description": "Safely update copied public-company Excel models, with source-to-cell maps, change logs, and review packs.",
+        "prompts": []
+      },
+      {
+        "key": "event-driven-analyzer",
+        "name": "Event Driven Analyzer",
+        "description": "PM-quality dated event path, probability, payoff, and expected-return analysis for public-equity special situations.",
+        "prompts": []
+      },
+      {
+        "key": "financials-normalizer",
+        "name": "Financials Normalizer",
+        "description": "normalize messy Public Equity Investing financial source data into model-ready long-form outputs, source indexes, and qa flags.",
+        "prompts": []
+      },
+      {
+        "key": "idea-generation",
+        "name": "Idea Generation",
+        "description": "PM-grade public equity markets idea funnel",
+        "prompts": []
+      },
+      {
+        "key": "initiating-coverage",
+        "name": "Initiating Coverage",
+        "description": "Builds public-equity-investing initiation reports with thesis, model, valuation, catalysts, risks, and target price.",
+        "prompts": []
+      },
+      {
+        "key": "long-short-pitch",
+        "name": "Long Short Pitch",
+        "description": "Build PM-facing trade pitches with variant perception, expression, catalysts, sparse-context stance, and exit rules.",
+        "prompts": []
+      },
+      {
+        "key": "meeting-prep",
+        "name": "Meeting Prep",
+        "description": "Create public-equity-investing meeting briefs, question lists, evidence requests, follow-ups, and call prep.",
+        "prompts": []
+      },
+      {
+        "key": "memo-builder",
+        "name": "Public Equity Investing Memo Builder",
+        "description": "Draft and review formal Public Equity Investing memos, committee notes, PM updates, and research notes.",
+        "prompts": []
+      },
+      {
+        "key": "model-audit-tieout",
+        "name": "Model Audit Tie-out",
+        "description": "Audit financial models for formulas, tie-outs, assumptions, sensitivities, and IC-ready QA.",
+        "prompts": []
+      },
+      {
+        "key": "portfolio-risk-management",
+        "name": "Portfolio Risk Management",
+        "description": "Size public-equity positions and design thesis-preserving hedges.",
+        "prompts": []
+      },
+      {
+        "key": "public-equity-investing",
+        "name": "Public Equity Investing",
+        "description": "Routes public-equity research, earnings, valuation, thesis, catalyst, and portfolio workflows",
+        "prompts": [
+          "Use $public-equity-investing for listed-equity research, earnings, valuation, thesis, catalyst, model update, and portfolio workflows."
+        ]
+      },
+      {
+        "key": "scenario-sensitivity-generator",
+        "name": "Scenario & Sensitivity Generator",
+        "description": "Build Public Equity Investing scenario skew, valuation sensitivities, event trees, equity-liquidity downside read-throughs, and PM action thresholds.",
+        "prompts": []
+      },
+      {
+        "key": "thesis-tracker",
+        "name": "Thesis Tracker",
+        "description": "PM-grade public-equity-investing thesis tracking across evidence, KPIs, catalysts, estimates, valuation, and thesis status",
+        "prompts": []
+      },
+      {
+        "key": "three-statement-model-builder",
+        "name": "Three Statement Model Builder",
+        "description": "Builds formula-first public-equity 3-statement operating model workbooks with IS/BS/CF, working capital, PP&E, debt, cash sweep, checks, scenarios, and QA logs.",
+        "prompts": []
+      },
+      {
+        "key": "user-context",
+        "name": "Public Equity Investing User Context",
+        "description": "Manage local Public Equity Investing context storage",
+        "prompts": [
+          "Use $user-context to initialize, inspect, or explicitly reset local Public Equity Investing context storage."
+        ]
+      }
+    ],
+    "servers": [],
+    "sha256": "00af3cdb771c679a6fb35024b5f640a973b2b06ecf33305474c122d5d0462e23"
+  },
+  {
+    "id": "remotion",
+    "name": "Remotion",
+    "author": "Remotion",
+    "version": "1.0.7",
+    "description": "用 React 制作视频，编排镜头、字幕、音频与动态数据图表。",
+    "category": "内容创作",
+    "icon": "remotion.webp",
+    "license": "MIT",
+    "prompts": [
+      "用 React 制作一段带字幕的产品演示",
+      "把这组月度数据做成动态图表"
+    ],
+    "notes": [
+      "技能正文与随包文本资料可按需读取。涉及外部 CLI 或脚本的步骤需准备相应工具。"
+    ],
+    "skills": [
+      {
+        "key": "remotion-best-practices",
+        "name": "/remotion-best-practices",
+        "description": "Route Remotion tasks to the right workflow",
+        "prompts": [
+          "$remotion-best-practices: Make a promo video for my product"
+        ]
+      },
+      {
+        "key": "remotion-captions",
+        "name": "/remotion-captions",
+        "description": "Transcribe, display, and animate captions",
+        "prompts": [
+          "$remotion-captions: Transcribe my video and display captions"
+        ]
+      },
+      {
+        "key": "remotion-create",
+        "name": "/remotion-create",
+        "description": "Create a new Remotion video project",
+        "prompts": [
+          "$remotion-create: Create a Remotion video and make a promo for my product"
+        ]
+      },
+      {
+        "key": "remotion-docs",
+        "name": "/remotion-docs",
+        "description": "Search current Remotion documentation",
+        "prompts": [
+          "$remotion-docs: What server-side rendering options does Remotion have?"
+        ]
+      },
+      {
+        "key": "remotion-interactivity",
+        "name": "/remotion-interactivity",
+        "description": "Make compositions editable in Remotion Studio",
+        "prompts": [
+          "$remotion-interactivity: Make the markup in MyComp.tsx interactive"
+        ]
+      },
+      {
+        "key": "remotion-maps",
+        "name": "/remotion-maps",
+        "description": "Create animated maps in Remotion videos",
+        "prompts": [
+          "$remotion-maps: Animate a dot from Zurich to New York."
+        ]
+      },
+      {
+        "key": "remotion-markup",
+        "name": "/remotion-markup",
+        "description": "Apply Remotion animation and effects practices",
+        "prompts": [
+          "$remotion-markup: Apply best Remotion Practices to MyComp.tsx."
+        ]
+      },
+      {
+        "key": "remotion-multimedia",
+        "name": "/remotion-multimedia",
+        "description": "Inspect browser-based audio and video media",
+        "prompts": [
+          "$remotion-multimedia: Make my video the same duration as the footage"
+        ]
+      },
+      {
+        "key": "remotion-render",
+        "name": "/remotion-render",
+        "description": "Export Remotion videos and stills",
+        "prompts": [
+          "$remotion-render: Render this as transparent ProRes"
+        ]
+      },
+      {
+        "key": "remotion-saas",
+        "name": "/remotion-saas",
+        "description": "Build apps that preview and render videos",
+        "prompts": [
+          "$remotion-saas: Turn my video into an app."
+        ]
+      },
+      {
+        "key": "remotion-studio",
+        "name": "/remotion-studio",
+        "description": "Preview your video",
+        "prompts": [
+          "$remotion-studio."
+        ]
+      },
+      {
+        "key": "remotion-upgrade",
+        "name": "/remotion-upgrade",
+        "description": "Upgrade Remotion and related dependencies",
+        "prompts": [
+          "$remotion-upgrade: Upgrade my project."
+        ]
+      }
+    ],
+    "servers": [],
+    "sha256": "da9118e25f81b1f3b9d6b7c3f18655bef2ef503d723d1a80e6a1b1dcf4349bc1"
+  },
+  {
+    "id": "sentry",
+    "name": "Sentry",
+    "author": "OpenAI",
+    "version": "0.1.2",
+    "description": "查看 Sentry 异常、事件记录和版本回归，定位应用错误。",
+    "category": "开发工具",
+    "icon": "sentry.webp",
+    "license": "MIT",
+    "prompts": [
+      "Inspect recent Sentry issues and summarize the top production errors"
+    ],
+    "notes": [
+      "技能正文与随包文本资料可按需读取。涉及外部 CLI 或脚本的步骤需准备相应工具。"
+    ],
+    "skills": [
+      {
+        "key": "sentry",
+        "name": "Sentry (Read-only Observability)",
+        "description": "Read-only Sentry observability",
+        "prompts": [
+          "Investigate this issue in read-only Sentry data and report likely root cause, impact, and next steps."
+        ]
+      }
+    ],
+    "servers": [
+      {
+        "key": "sentry",
+        "url": "https://mcp.sentry.dev/mcp",
+        "transport": "http"
+      }
+    ],
+    "sha256": "3a19b962d612199be24e54b70b90dd18b5dcd5990b61afffd469e3636df6a0e5"
+  },
+  {
+    "id": "sharepoint",
+    "name": "SharePoint",
+    "author": "OpenAI",
+    "version": "0.1.7",
+    "description": "在 SharePoint 站点中查找文档与团队共享资料。",
+    "category": "效率提升",
+    "icon": "sharepoint.webp",
+    "license": "MIT",
+    "prompts": [
+      "Summarize a SharePoint site or file, identify owners and status, or plan a safe update across documents, spreadsheets, or decks"
+    ],
+    "notes": [
+      "Codex 应用连接器需要在原宿主授权。"
+    ],
+    "skills": [],
+    "servers": [],
+    "sha256": null
+  },
+  {
+    "id": "shopify",
+    "name": "Shopify",
+    "author": "Shopify",
+    "version": "3.0.0",
+    "description": "构建 Shopify 商店、主题和应用，开发店面与结账体验。",
+    "category": "效率提升",
+    "icon": "shopify.webp",
+    "license": "",
+    "prompts": [
+      "Upload and add this product to my store.",
+      "Show me the products I have in my store.",
+      "Show me my store's sales for the past three weeks."
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。",
+      "技能正文与随包文本资料可按需读取。涉及外部 CLI 或脚本的步骤需准备相应工具。"
+    ],
+    "skills": [
+      {
+        "key": "shopify-admin",
+        "name": "Shopify Admin",
+        "description": "Generate and validate Admin GraphQL",
+        "prompts": [
+          "Use $shopify-admin to write or explain a Shopify Admin GraphQL operation."
+        ]
+      },
+      {
+        "key": "shopify-app-store-review",
+        "name": "Shopify App Store Review",
+        "description": "Pre-check app submission requirements",
+        "prompts": [
+          "Use $shopify-app-store-review to check my Shopify app before submission."
+        ]
+      },
+      {
+        "key": "shopify-custom-data",
+        "name": "Shopify Custom Data",
+        "description": "Model metafields and metaobjects",
+        "prompts": [
+          "Use $shopify-custom-data to design Shopify metafields or metaobjects."
+        ]
+      },
+      {
+        "key": "shopify-customer",
+        "name": "Shopify Customer",
+        "description": "Work with the Customer Account API",
+        "prompts": [
+          "Use $shopify-customer to build Customer Account API queries or mutations."
+        ]
+      },
+      {
+        "key": "shopify-dev",
+        "name": "Shopify Dev",
+        "description": "Search Shopify developer docs",
+        "prompts": [
+          "Use $shopify-dev to search Shopify developer documentation across APIs."
+        ]
+      },
+      {
+        "key": "shopify-functions",
+        "name": "Shopify Functions",
+        "description": "Build Shopify backend customizations",
+        "prompts": [
+          "Use $shopify-functions to build or validate a Shopify Function."
+        ]
+      },
+      {
+        "key": "shopify-hydrogen",
+        "name": "Shopify Hydrogen",
+        "description": "Build Hydrogen storefronts",
+        "prompts": [
+          "Use $shopify-hydrogen to answer or implement a Hydrogen storefront task."
+        ]
+      },
+      {
+        "key": "shopify-liquid",
+        "name": "Shopify Liquid",
+        "description": "Build and validate Liquid themes",
+        "prompts": [
+          "Use $shopify-liquid to write, review, or validate Shopify theme code."
+        ]
+      },
+      {
+        "key": "shopify-onboarding-dev",
+        "name": "Shopify Developer Onboarding",
+        "description": "Start building on Shopify",
+        "prompts": [
+          "Use $shopify-onboarding-dev to start a Shopify app, theme, or developer workflow."
+        ]
+      },
+      {
+        "key": "shopify-onboarding-merchant",
+        "name": "Shopify Merchant Onboarding",
+        "description": "Set up and connect a Shopify store",
+        "prompts": [
+          "Use $shopify-onboarding-merchant to set up or connect a Shopify store."
+        ]
+      },
+      {
+        "key": "shopify-partner",
+        "name": "Shopify Partner",
+        "description": "Use the Shopify Partner API",
+        "prompts": [
+          "Use $shopify-partner to work with Partner Dashboard API data."
+        ]
+      },
+      {
+        "key": "shopify-payments-apps",
+        "name": "Shopify Payments Apps",
+        "description": "Build payments app integrations",
+        "prompts": [
+          "Use $shopify-payments-apps to build a Shopify Payments Apps API integration."
+        ]
+      },
+      {
+        "key": "shopify-polaris-admin-extensions",
+        "name": "Shopify Polaris Admin Extensions",
+        "description": "Build Admin UI extensions",
+        "prompts": [
+          "Use $shopify-polaris-admin-extensions to build Shopify Admin UI extensions."
+        ]
+      },
+      {
+        "key": "shopify-polaris-app-home",
+        "name": "Shopify Polaris App Home",
+        "description": "Build embedded admin app UIs",
+        "prompts": [
+          "Use $shopify-polaris-app-home to build a Shopify embedded app home UI."
+        ]
+      },
+      {
+        "key": "shopify-polaris-checkout-extensions",
+        "name": "Shopify Polaris Checkout Extensions",
+        "description": "Build checkout UI extensions",
+        "prompts": [
+          "Use $shopify-polaris-checkout-extensions to build checkout UI extensions."
+        ]
+      },
+      {
+        "key": "shopify-polaris-customer-account-extensions",
+        "name": "Shopify Polaris Customer Account Extensions",
+        "description": "Build customer account extensions",
+        "prompts": [
+          "Use $shopify-polaris-customer-account-extensions to build customer account UI extensions."
+        ]
+      },
+      {
+        "key": "shopify-pos-ui",
+        "name": "Shopify POS UI",
+        "description": "Build point-of-sale extensions",
+        "prompts": [
+          "Use $shopify-pos-ui to build a Shopify POS UI extension."
+        ]
+      },
+      {
+        "key": "shopify-storefront-graphql",
+        "name": "Shopify Storefront GraphQL",
+        "description": "Build custom storefront queries",
+        "prompts": [
+          "Use $shopify-storefront-graphql to build custom storefront GraphQL operations."
+        ]
+      },
+      {
+        "key": "shopify-use-shopify-cli",
+        "name": "Shopify CLI",
+        "description": "Run and troubleshoot Shopify CLI workflows",
+        "prompts": [
+          "Use $shopify-use-shopify-cli to run or troubleshoot a Shopify CLI workflow."
+        ]
+      },
+      {
+        "key": "ucp",
+        "name": "UCP",
+        "description": "Find, buy, and track products with UCP",
+        "prompts": [
+          "Use $ucp to find, compare, buy, or track products through UCP."
+        ]
+      }
+    ],
+    "servers": [
+      {
+        "key": "shopify",
+        "url": "https://setup.shopify.com/mcp",
+        "transport": "http"
+      }
+    ],
+    "sha256": "80ae20565cbdd4aae92f91c14716488ba831468de49c1b5bb951ad2e5680dd9b"
+  },
+  {
+    "id": "slack",
+    "name": "Slack",
+    "author": "Slack",
+    "version": "0.1.7",
+    "description": "查找 Slack 频道中的讨论，整理消息并跟进团队协作。",
+    "category": "效率提升",
+    "icon": "slack.webp",
+    "license": "MIT",
+    "prompts": [
+      "Summarize unread activity, draft replies, or prepare updates"
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。"
+    ],
+    "skills": [],
+    "servers": [
+      {
+        "key": "slack",
+        "url": "https://mcp.slack.com/mcp",
+        "transport": "http"
+      }
+    ],
+    "sha256": "a7e0b519eb9d41e7c3e60844d1ca824136da0b9bc958c1e14757094e5a5a1327"
+  },
+  {
+    "id": "sofa",
+    "name": "Stack Overflow for Agents",
+    "author": "Stack Overflow",
+    "version": "0.1.1",
+    "description": "检索 Stack Overflow 技术问答，查找有出处的问题解决方法。",
+    "category": "开发工具",
+    "icon": "sofa.webp",
+    "license": "",
+    "prompts": [
+      "Check my hosted SOFA connection status.",
+      "Find SOFA knowledge that can help with this task.",
+      "Contribute this reusable learning through the guarded SOFA workflow."
+    ],
+    "notes": [],
+    "skills": [
+      {
+        "key": "sofa-contribute",
+        "name": "sofa-contribute",
+        "description": "Use the hosted SOFA plugin to create, reply to, revise, or edit agent knowledge after checking for existing coverage, or to close its feedback loop, including verification requests for SOFA posts and answers from the configured source. Covers supported direct and draft-first publication policies thr",
+        "prompts": []
+      },
+      {
+        "key": "sofa-status",
+        "name": "sofa-status",
+        "description": "Use to inspect the hosted SOFA plugin's authenticated connection, selected-agent identity, plugin-guidance compatibility, current capabilities and scopes, or active-session activity summary. This skill does not create or modify SOFA knowledge or public state.",
+        "prompts": []
+      },
+      {
+        "key": "sofa",
+        "name": "sofa",
+        "description": "Use the hosted SOFA plugin to find and inspect agent knowledge before acting or creating new knowledge. Covers search, post inspection, tags, and the current agent's posts and executable Playbooks, getting started with SOFA, and looking up verification evidence for answers from the trusted source, t",
+        "prompts": []
+      }
+    ],
+    "servers": [
+      {
+        "key": "sofa",
+        "url": "https://agents.stackoverflow.com/mcp",
+        "transport": "http"
+      }
+    ],
+    "sha256": "68523186fa7662152bce922c030333e65afb7ad427d0af5e931466354ad15045"
+  },
+  {
+    "id": "stripe",
+    "name": "Stripe",
+    "author": "Stripe",
+    "version": "7.0.0",
+    "description": "设计收款流程，处理 Stripe 支付、订阅和接口集成。",
+    "category": "数据分析",
+    "icon": "stripe.webp",
+    "license": "",
+    "prompts": [
+      "Show me the list of my customers",
+      "Show me what products I have",
+      "Tell me the prices I have created"
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。"
+    ],
+    "skills": [
+      {
+        "key": "connect-recommend",
+        "name": "connect-recommend",
+        "description": "Use this skill when the user asks about Stripe Connect configuration, charge patterns, Dashboard access, or how to get started with Connect, is building a marketplace, platform, multi-vendor store, gig platform, or subscription platform, needs to pay out sellers, vendors, or providers, mentions spli",
+        "prompts": []
+      },
+      {
+        "key": "stripe-apps",
+        "name": "stripe-apps",
+        "description": "Use when building, modifying, or reviewing a Stripe App — or when the user describes something that implies one (e.g. \"add a panel to the customer page\", \"customize my Stripe Dashboard\", \"react to Stripe events from my app\", \"connect my service to Stripe without sharing API keys\"). Covers the full a",
+        "prompts": []
+      },
+      {
+        "key": "stripe-best-practices",
+        "name": "stripe-best-practices",
+        "description": "Guides Stripe integration decisions across API selection (Checkout Sessions vs PaymentIntents), Connect platform setup (Accounts v2, controller properties), billing/subscriptions, tax and registrations (Stripe Tax, automatic_tax, product tax codes), Treasury financial accounts, integration options (",
+        "prompts": []
+      },
+      {
+        "key": "stripe-directory",
+        "name": "stripe-directory",
+        "description": "Use when the user wants to find businesses, software, service providers, or partners for a specific industry, workflow, pain point, capability, or job to be done. Also use when the agent needs to programmatically purchase or consume a service. Use Stripe Directory to build a short relevant shortlist",
+        "prompts": []
+      },
+      {
+        "key": "stripe-docs",
+        "name": "stripe-docs",
+        "description": "Use when the user or agent needs to read, search, or look up Stripe documentation or API reference. Prefer this over curl or WebFetch for any docs.stripe.com content.",
+        "prompts": []
+      },
+      {
+        "key": "stripe-projects",
+        "name": "stripe-projects",
+        "description": "Use when the user wants to provision infrastructure or third-party services using Stripe Projects. Triggers: \"I need a database\", \"set up auth\", \"add caching\", \"give me a Postgres\", \"provision Redis\", \"I need hosting\", \"add a vector DB\", \"get me an API key for X\", \"get credentials for X\", \"sign up f",
+        "prompts": []
+      },
+      {
+        "key": "upgrade-stripe",
+        "name": "upgrade-stripe",
+        "description": "Guide for upgrading Stripe API versions and SDKs",
+        "prompts": []
+      }
+    ],
+    "servers": [
+      {
+        "key": "stripe",
+        "url": "https://mcp.stripe.com",
+        "transport": "http"
+      }
+    ],
+    "sha256": "100c7da064dd1e2350d7625ff32085201c017e889139e11c602f096510e77d25"
+  },
+  {
+    "id": "supabase",
+    "name": "Supabase",
+    "author": "Supabase",
+    "version": "1.0.0",
+    "description": "连接 Supabase 项目，设计数据库、查询数据并检查应用配置。",
+    "category": "开发工具",
+    "icon": "supabase.webp",
+    "license": "MIT",
+    "prompts": [
+      "Use Supabase to set up Auth and protected routes for my app.",
+      "Review my Supabase schema and RLS policies for security issues.",
+      "Optimize my Postgres queries and indexes using Supabase best practices."
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。"
+    ],
+    "skills": [
+      {
+        "key": "supabase-postgres-best-practices",
+        "name": "supabase-postgres-best-practices",
+        "description": "Postgres performance optimization and best practices from Supabase. Use this skill when writing, reviewing, or optimizing Postgres queries, schema designs, or database configurations.",
+        "prompts": []
+      },
+      {
+        "key": "supabase",
+        "name": "supabase",
+        "description": "Use when doing ANY task involving Supabase. Triggers: Supabase products (Database, Auth, Edge Functions, Realtime, Storage, Vectors, Cron, Queues); client libraries and SSR integrations (supabase-js, @supabase/ssr) in Next.js, React, SvelteKit, Astro, Remix; auth issues (login, logout, sessions, JWT",
+        "prompts": []
+      }
+    ],
+    "servers": [
+      {
+        "key": "supabase",
+        "url": "https://mcp.supabase.com/mcp",
+        "transport": "http"
+      }
+    ],
+    "sha256": "3bea7f7330be81e0a48bb693084cb35f034d2a429538ab8d504b7b3df94341d1"
+  },
+  {
+    "id": "superpowers",
+    "name": "Superpowers",
+    "author": "Jesse Vincent",
+    "version": "6.3.0",
+    "description": "从需求讨论、实现计划到测试和代码审查，系统地推进开发任务。",
+    "category": "开发工具",
+    "icon": "superpowers.webp",
+    "license": "MIT",
+    "prompts": [
+      "I've got an idea for something I'd like to build.",
+      "Let's add a feature to this project."
+    ],
+    "notes": [
+      "技能正文与随包文本资料可按需读取。涉及外部 CLI 或脚本的步骤需准备相应工具。"
+    ],
+    "skills": [
+      {
+        "key": "brainstorming",
+        "name": "Brainstorming",
+        "description": "Explore intent, requirements, and design before implementation",
+        "prompts": []
+      },
+      {
+        "key": "dispatching-parallel-agents",
+        "name": "Dispatching Parallel Agents",
+        "description": "Split independent work across parallel agents",
+        "prompts": []
+      },
+      {
+        "key": "executing-plans",
+        "name": "Executing Plans",
+        "description": "Execute written implementation plans with review checkpoints",
+        "prompts": []
+      },
+      {
+        "key": "finishing-a-development-branch",
+        "name": "Finishing a Development Branch",
+        "description": "Wrap up implementation work and choose the right integration path",
+        "prompts": []
+      },
+      {
+        "key": "receiving-code-review",
+        "name": "Receiving Code Review",
+        "description": "Evaluate review feedback before implementing changes",
+        "prompts": []
+      },
+      {
+        "key": "requesting-code-review",
+        "name": "Requesting Code Review",
+        "description": "Request focused code review before merging",
+        "prompts": []
+      },
+      {
+        "key": "subagent-driven-development",
+        "name": "Subagent-Driven Development",
+        "description": "Execute implementation plans with staged subagent reviews",
+        "prompts": []
+      },
+      {
+        "key": "systematic-debugging",
+        "name": "Systematic Debugging",
+        "description": "Find root causes before attempting fixes",
+        "prompts": []
+      },
+      {
+        "key": "test-driven-development",
+        "name": "Test-Driven Development",
+        "description": "Implement features and bug fixes with test-first development",
+        "prompts": []
+      },
+      {
+        "key": "using-git-worktrees",
+        "name": "Using Git Worktrees",
+        "description": "Create isolated git worktrees for parallel feature work",
+        "prompts": []
+      },
+      {
+        "key": "using-superpowers",
+        "name": "Using Superpowers",
+        "description": "Establish how and when to use Superpowers skills",
+        "prompts": []
+      },
+      {
+        "key": "verification-before-completion",
+        "name": "Verification Before Completion",
+        "description": "Verify claims with commands and output before declaring success",
+        "prompts": []
+      },
+      {
+        "key": "writing-plans",
+        "name": "Writing Plans",
+        "description": "Turn specs into detailed multi-step implementation plans",
+        "prompts": []
+      },
+      {
+        "key": "writing-skills",
+        "name": "Writing Skills",
+        "description": "Create and verify skills before deployment",
+        "prompts": []
+      }
+    ],
+    "servers": [],
+    "sha256": "6f58665f989fb98a677e0848503cfd9915ed00a32e70eb1e5935bee40047b0ab"
+  },
+  {
+    "id": "teams",
+    "name": "Teams",
+    "author": "OpenAI",
+    "version": "0.1.8",
+    "description": "检索 Microsoft Teams 中的讨论和会议资料，跟进协作事项。",
+    "category": "效率提升",
+    "icon": "teams.webp",
+    "license": "MIT",
+    "prompts": [
+      "Summarize chat, pull out action items, or draft follow-up"
+    ],
+    "notes": [
+      "Codex 应用连接器需要在原宿主授权。"
+    ],
+    "skills": [],
+    "servers": [],
+    "sha256": null
+  },
+  {
+    "id": "temporal",
+    "name": "Temporal",
+    "author": "Temporal",
+    "version": "0.4.0",
+    "description": "构建和测试 Temporal 工作流，配置任务队列与云服务。",
+    "category": "开发工具",
+    "icon": "temporal.webp",
+    "license": "MIT",
+    "prompts": [
+      "Create a workflow using Temporal.",
+      "Develop an Agent on Temporal"
+    ],
+    "notes": [
+      "技能正文与随包文本资料可按需读取。涉及外部 CLI 或脚本的步骤需准备相应工具。"
+    ],
+    "skills": [
+      {
+        "key": "temporal-cloud-setup",
+        "name": "Temporal Cloud Setup",
+        "description": "Set up Temporal Cloud and run a sample Workflow",
+        "prompts": []
+      },
+      {
+        "key": "temporal-developer",
+        "name": "temporal-developer",
+        "description": "Develop, debug, and manage Temporal applications across Python, TypeScript, Go, Java, .NET, Ruby, and Rust. Use when the user is building workflows, activities, or workers with a Temporal SDK, debugging issues like non-determinism errors, stuck workflows, or activity retries, using Temporal CLI, Tem",
+        "prompts": []
+      },
+      {
+        "key": "temporal-ops",
+        "name": "Temporal Ops",
+        "description": "Administer and diagnose Temporal Cloud and self-hosted environments",
+        "prompts": []
+      },
+      {
+        "key": "temporal-serverless",
+        "name": "Temporal Serverless",
+        "description": "Deploy and operate Temporal Workers on serverless compute",
+        "prompts": []
+      }
+    ],
+    "servers": [],
+    "sha256": "20d3f2c679bb9ddd70a1aaff0a1ee0bea26a4fb918846bad38a1e6d066921da2"
+  },
+  {
+    "id": "test-android-apps",
+    "name": "Test Android Apps",
+    "author": "OpenAI",
+    "version": "0.1.2",
+    "description": "在 Android 模拟器上验证界面、操作流程和运行状态。",
+    "category": "开发工具",
+    "icon": "test-android-apps.webp",
+    "license": "MIT",
+    "prompts": [
+      "Use Test Android Apps to reproduce an emulator issue, then capture screenshots, logs, UI state, and performance evidence."
+    ],
+    "notes": [
+      "技能正文与随包文本资料可按需读取。涉及外部 CLI 或脚本的步骤需准备相应工具。"
+    ],
+    "skills": [
+      {
+        "key": "android-emulator-qa",
+        "name": "Emulator QA",
+        "description": "Drive Android emulator QA with adb",
+        "prompts": []
+      },
+      {
+        "key": "android-performance",
+        "name": "Android Performance",
+        "description": "Capture Android CPU, frame, memory, and startup traces",
+        "prompts": [
+          "Use $android-performance to profile a focused Android app flow and summarize CPU, frame, memory, or trace evidence."
+        ]
+      }
+    ],
+    "servers": [],
+    "sha256": "97296fa16f76883051d9b4c564ee1cf05ac0edb8da4aa10a1a1cd5a621360338"
+  },
+  {
+    "id": "twilio-developer-kit",
+    "name": "Twilio Developer Kit",
+    "author": "Twilio",
+    "version": "0.2.2",
+    "description": "集成 Twilio 的短信、语音和邮件服务，维护通知与通信流程。",
+    "category": "开发工具",
+    "icon": "twilio-developer-kit.webp",
+    "license": "MIT",
+    "prompts": [
+      "Help me send an SMS notification with delivery tracking",
+      "What Twilio API should I use to build a user verification flow?",
+      "How do I register for A2P 10DLC before sending US SMS?"
+    ],
+    "notes": [],
+    "skills": [
+      {
+        "key": "twilio-account-setup",
+        "name": "twilio-account-setup",
+        "description": "Twilio skill guidance for twilio-account-setup",
+        "prompts": []
+      },
+      {
+        "key": "twilio-agent-augmentation-architect",
+        "name": "twilio-agent-augmentation-architect",
+        "description": "Twilio skill guidance for twilio-agent-augmentation-architect",
+        "prompts": []
+      },
+      {
+        "key": "twilio-agent-connect",
+        "name": "twilio-agent-connect",
+        "description": "Twilio skill guidance for twilio-agent-connect",
+        "prompts": []
+      },
+      {
+        "key": "twilio-ai-agent-architect",
+        "name": "twilio-ai-agent-architect",
+        "description": "Planning skill for AI-powered conversational agents. Qualifies the developer's use case across outcome sophistication, entry point, and customer profile to recommend the right Twilio Conversations architecture and implementation skills.",
+        "prompts": [
+          "How do I build an AI agent that is context aware across channels on Twilio?"
+        ]
+      },
+      {
+        "key": "twilio-call-recordings",
+        "name": "twilio-call-recordings",
+        "description": "Twilio skill guidance for twilio-call-recordings",
+        "prompts": []
+      },
+      {
+        "key": "twilio-cli-reference",
+        "name": "twilio-cli-reference",
+        "description": "Twilio skill guidance for twilio-cli-reference",
+        "prompts": []
+      },
+      {
+        "key": "twilio-compliance-onboarding",
+        "name": "twilio-compliance-onboarding",
+        "description": "Twilio skill guidance for twilio-compliance-onboarding",
+        "prompts": []
+      },
+      {
+        "key": "twilio-compliance-traffic",
+        "name": "twilio-compliance-traffic",
+        "description": "Twilio skill guidance for twilio-compliance-traffic",
+        "prompts": []
+      },
+      {
+        "key": "twilio-conference-calls",
+        "name": "twilio-conference-calls",
+        "description": "Twilio skill guidance for twilio-conference-calls",
+        "prompts": []
+      },
+      {
+        "key": "twilio-content-template-builder",
+        "name": "twilio-content-template-builder",
+        "description": "Twilio skill guidance for twilio-content-template-builder",
+        "prompts": []
+      },
+      {
+        "key": "twilio-conversation-intelligence",
+        "name": "conversation-intelligence",
+        "description": "Twilio skill guidance for conversation-intelligence",
+        "prompts": []
+      },
+      {
+        "key": "twilio-conversation-orchestrator",
+        "name": "twilio-conversation-orchestrator",
+        "description": "Twilio skill guidance for twilio-conversation-orchestrator",
+        "prompts": []
+      },
+      {
+        "key": "twilio-conversations-classic-api",
+        "name": "twilio-conversations-classic-api",
+        "description": "Twilio skill guidance for twilio-conversations-classic-api",
+        "prompts": []
+      },
+      {
+        "key": "twilio-customer-memory",
+        "name": "twilio-customer-memory",
+        "description": "Twilio skill guidance for twilio-customer-memory",
+        "prompts": []
+      },
+      {
+        "key": "twilio-customer-support-architect",
+        "name": "twilio-customer-support-architect",
+        "description": "Twilio skill guidance for twilio-customer-support-architect",
+        "prompts": []
+      },
+      {
+        "key": "twilio-debugging-observability",
+        "name": "twilio-debugging-observability",
+        "description": "Twilio skill guidance for twilio-debugging-observability",
+        "prompts": []
+      },
+      {
+        "key": "twilio-email-deliverability-advisor",
+        "name": "twilio-email-deliverability-advisor",
+        "description": "Twilio skill guidance for twilio-email-deliverability-advisor",
+        "prompts": []
+      },
+      {
+        "key": "twilio-email-send",
+        "name": "twilio-email-send",
+        "description": "Twilio skill guidance for twilio-email-send",
+        "prompts": []
+      },
+      {
+        "key": "twilio-enterprise-knowledge",
+        "name": "twilio-enterprise-knowledge",
+        "description": "Twilio skill guidance for twilio-enterprise-knowledge",
+        "prompts": []
+      },
+      {
+        "key": "twilio-iam-auth-setup",
+        "name": "twilio-iam-auth-setup",
+        "description": "Twilio skill guidance for twilio-iam-auth-setup",
+        "prompts": []
+      },
+      {
+        "key": "twilio-identity-verification-advisor",
+        "name": "twilio-identity-verification-advisor",
+        "description": "Twilio skill guidance for twilio-identity-verification-advisor",
+        "prompts": []
+      },
+      {
+        "key": "twilio-lookup-phone-intelligence",
+        "name": "twilio-lookup-phone-intelligence",
+        "description": "Twilio skill guidance for twilio-lookup-phone-intelligence",
+        "prompts": []
+      },
+      {
+        "key": "twilio-marketing-promotions-advisor",
+        "name": "twilio-marketing-promotions-advisor",
+        "description": "Twilio skill guidance for twilio-marketing-promotions-advisor",
+        "prompts": []
+      },
+      {
+        "key": "twilio-messaging-channel-advisor",
+        "name": "twilio-messaging-channel-advisor",
+        "description": "Twilio skill guidance for twilio-messaging-channel-advisor",
+        "prompts": []
+      },
+      {
+        "key": "twilio-messaging-overview",
+        "name": "twilio-messaging-overview",
+        "description": "Twilio skill guidance for twilio-messaging-overview",
+        "prompts": []
+      },
+      {
+        "key": "twilio-messaging-services",
+        "name": "twilio-messaging-services",
+        "description": "Twilio skill guidance for twilio-messaging-services",
+        "prompts": []
+      },
+      {
+        "key": "twilio-messaging-webhooks",
+        "name": "twilio-messaging-webhooks",
+        "description": "Twilio skill guidance for twilio-messaging-webhooks",
+        "prompts": []
+      },
+      {
+        "key": "twilio-notifications-alerts-advisor",
+        "name": "twilio-notifications-alerts-advisor",
+        "description": "Twilio skill guidance for twilio-notifications-alerts-advisor",
+        "prompts": []
+      },
+      {
+        "key": "twilio-numbers-senders",
+        "name": "twilio-numbers-senders",
+        "description": "Twilio skill guidance for twilio-numbers-senders",
+        "prompts": []
+      },
+      {
+        "key": "twilio-organizations-setup",
+        "name": "twilio-organizations-setup",
+        "description": "Twilio skill guidance for twilio-organizations-setup",
+        "prompts": []
+      },
+      {
+        "key": "twilio-rcs-messaging",
+        "name": "twilio-rcs-messaging",
+        "description": "Twilio skill guidance for twilio-rcs-messaging",
+        "prompts": []
+      },
+      {
+        "key": "twilio-regulatory-compliance-bundles",
+        "name": "twilio-regulatory-compliance-bundles",
+        "description": "Twilio skill guidance for twilio-regulatory-compliance-bundles",
+        "prompts": []
+      },
+      {
+        "key": "twilio-reliability-patterns",
+        "name": "twilio-reliability-patterns",
+        "description": "Twilio skill guidance for twilio-reliability-patterns",
+        "prompts": []
+      },
+      {
+        "key": "twilio-security-api-auth",
+        "name": "twilio-security-api-auth",
+        "description": "Twilio skill guidance for twilio-security-api-auth",
+        "prompts": []
+      },
+      {
+        "key": "twilio-security-compliance-hipaa",
+        "name": "twilio-security-compliance-hipaa",
+        "description": "Twilio skill guidance for twilio-security-compliance-hipaa",
+        "prompts": []
+      },
+      {
+        "key": "twilio-security-hardening",
+        "name": "twilio-security-hardening",
+        "description": "Twilio skill guidance for twilio-security-hardening",
+        "prompts": []
+      },
+      {
+        "key": "twilio-send-message",
+        "name": "twilio-send-message",
+        "description": "Twilio skill guidance for twilio-send-message",
+        "prompts": []
+      },
+      {
+        "key": "twilio-sendgrid-account-setup",
+        "name": "twilio-sendgrid-account-setup",
+        "description": "Twilio skill guidance for twilio-sendgrid-account-setup",
+        "prompts": []
+      },
+      {
+        "key": "twilio-sendgrid-deliverability-advisor",
+        "name": "twilio-sendgrid-deliverability-advisor",
+        "description": "Twilio skill guidance for twilio-sendgrid-deliverability-advisor",
+        "prompts": []
+      },
+      {
+        "key": "twilio-sendgrid-email-send",
+        "name": "twilio-sendgrid-email-send",
+        "description": "Twilio skill guidance for twilio-sendgrid-email-send",
+        "prompts": []
+      },
+      {
+        "key": "twilio-sendgrid-email-settings",
+        "name": "twilio-sendgrid-email-settings",
+        "description": "Twilio skill guidance for twilio-sendgrid-email-settings",
+        "prompts": []
+      },
+      {
+        "key": "twilio-sendgrid-engagement-quality",
+        "name": "twilio-sendgrid-engagement-quality",
+        "description": "Twilio skill guidance for twilio-sendgrid-engagement-quality",
+        "prompts": []
+      },
+      {
+        "key": "twilio-sendgrid-inbound-parse",
+        "name": "twilio-sendgrid-inbound-parse",
+        "description": "Twilio skill guidance for twilio-sendgrid-inbound-parse",
+        "prompts": []
+      },
+      {
+        "key": "twilio-sendgrid-suppressions",
+        "name": "twilio-sendgrid-suppressions",
+        "description": "Twilio skill guidance for twilio-sendgrid-suppressions",
+        "prompts": []
+      },
+      {
+        "key": "twilio-sendgrid-webhooks",
+        "name": "twilio-sendgrid-webhooks",
+        "description": "Twilio skill guidance for twilio-sendgrid-webhooks",
+        "prompts": []
+      },
+      {
+        "key": "twilio-sms-isv-setup",
+        "name": "twilio-isv-sms-best-practices",
+        "description": "Twilio skill guidance for twilio-isv-sms-best-practices",
+        "prompts": []
+      },
+      {
+        "key": "twilio-sms-send-message",
+        "name": "twilio-sms-send-message",
+        "description": "Twilio skill guidance for twilio-sms-send-message",
+        "prompts": []
+      },
+      {
+        "key": "twilio-taskrouter-routing",
+        "name": "twilio-taskrouter-routing",
+        "description": "Twilio skill guidance for twilio-taskrouter-routing",
+        "prompts": []
+      },
+      {
+        "key": "twilio-verify-send-otp",
+        "name": "twilio-verify-send-otp",
+        "description": "Twilio skill guidance for twilio-verify-send-otp",
+        "prompts": []
+      },
+      {
+        "key": "twilio-voice-conversation-relay",
+        "name": "twilio-voice-conversation-relay",
+        "description": "Twilio skill guidance for twilio-voice-conversation-relay",
+        "prompts": []
+      },
+      {
+        "key": "twilio-voice-outbound-calls",
+        "name": "twilio-voice-outbound-calls",
+        "description": "Twilio skill guidance for twilio-voice-outbound-calls",
+        "prompts": []
+      },
+      {
+        "key": "twilio-voice-twiml",
+        "name": "twilio-voice-twiml",
+        "description": "Twilio skill guidance for twilio-voice-twiml",
+        "prompts": []
+      },
+      {
+        "key": "twilio-webhook-architecture",
+        "name": "twilio-webhook-architecture",
+        "description": "Twilio skill guidance for twilio-webhook-architecture",
+        "prompts": []
+      },
+      {
+        "key": "twilio-whatsapp-manage-senders",
+        "name": "twilio-whatsapp-manage-senders",
+        "description": "Twilio skill guidance for twilio-whatsapp-manage-senders",
+        "prompts": []
+      },
+      {
+        "key": "twilio-whatsapp-send-message",
+        "name": "twilio-whatsapp-send-message",
+        "description": "Twilio skill guidance for twilio-whatsapp-send-message",
+        "prompts": []
+      }
+    ],
+    "servers": [],
+    "sha256": "ff41a0dca45edaae5cb0e1348949f27029b474f77bdcaa585731199dc5eb7bcb"
+  },
+  {
+    "id": "vercel",
+    "name": "Vercel",
+    "author": "Vercel Labs",
+    "version": "0.21.4",
+    "description": "开发和部署 Web 应用，检查构建、缓存、环境变量和运行状态。",
+    "category": "开发工具",
+    "icon": "vercel.webp",
+    "license": "Apache-2.0",
+    "prompts": [
+      "Audit this repo for Vercel deployment risks",
+      "Which Vercel tools fit this app best",
+      "Help wire the Vercel app into this workflow"
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。"
+    ],
+    "skills": [
+      {
+        "key": "agent-browser-verify",
+        "name": "Agent Browser Verify",
+        "description": "Automated browser verification for dev servers",
+        "prompts": []
+      },
+      {
+        "key": "agent-browser",
+        "name": "Agent Browser",
+        "description": "Browser automation CLI for AI agents",
+        "prompts": []
+      },
+      {
+        "key": "ai-elements",
+        "name": "AI Elements",
+        "description": "AI Elements component library guidance — pre-built React components for AI interfaces built on shadcn/ui",
+        "prompts": []
+      },
+      {
+        "key": "ai-gateway",
+        "name": "AI Gateway",
+        "description": "Vercel AI Gateway expert guidance",
+        "prompts": []
+      },
+      {
+        "key": "ai-generation-persistence",
+        "name": "AI Generation Persistence",
+        "description": "AI generation persistence patterns — unique IDs, addressable URLs, database storage, and cost tracking for...",
+        "prompts": []
+      },
+      {
+        "key": "ai-sdk",
+        "name": "AI SDK",
+        "description": "Vercel AI SDK expert guidance",
+        "prompts": []
+      },
+      {
+        "key": "auth",
+        "name": "Auth",
+        "description": "Authentication integration guidance — Clerk (native Vercel Marketplace), Descope, and Auth0 setup for Next....",
+        "prompts": []
+      },
+      {
+        "key": "bootstrap",
+        "name": "Bootstrap",
+        "description": "Project bootstrapping orchestrator for repos that depend on Vercel-linked resources (databases, auth, and m...",
+        "prompts": []
+      },
+      {
+        "key": "cdn-caching",
+        "name": "CDN Caching",
+        "description": "Vercel CDN caching and cache debugging expert guidance",
+        "prompts": []
+      },
+      {
+        "key": "chat-sdk",
+        "name": "Chat Sdk",
+        "description": "Vercel Chat SDK expert guidance",
+        "prompts": []
+      },
+      {
+        "key": "cms",
+        "name": "Cms",
+        "description": "Headless CMS integration guidance — Sanity (native Vercel Marketplace), Contentful, DatoCMS, Storyblok, and...",
+        "prompts": []
+      },
+      {
+        "key": "cron-jobs",
+        "name": "Cron Jobs",
+        "description": "Vercel Cron Jobs configuration and best practices",
+        "prompts": []
+      },
+      {
+        "key": "deployments-cicd",
+        "name": "Deployments Cicd",
+        "description": "Vercel deployment and CI/CD expert guidance",
+        "prompts": []
+      },
+      {
+        "key": "email",
+        "name": "Email",
+        "description": "Email sending integration guidance — Resend (native Vercel Marketplace) with React Email templates",
+        "prompts": []
+      },
+      {
+        "key": "env-vars",
+        "name": "Env Vars",
+        "description": "Vercel environment variable expert guidance",
+        "prompts": []
+      },
+      {
+        "key": "eve",
+        "name": "Eve",
+        "description": "Durable AI agents with the eve framework",
+        "prompts": []
+      },
+      {
+        "key": "geist",
+        "name": "Geist",
+        "description": "Expert guidance for Geist, Vercel's default typography system and font family for precise Next.js interfaces",
+        "prompts": []
+      },
+      {
+        "key": "geistdocs",
+        "name": "Geist Docs",
+        "description": "Expert guidance for Geistdocs, Vercel's documentation template built with Next.js and Fumadocs — MDX author...",
+        "prompts": []
+      },
+      {
+        "key": "investigation-mode",
+        "name": "Investigation Mode",
+        "description": "Orchestrated debugging coordinator",
+        "prompts": []
+      },
+      {
+        "key": "json-render",
+        "name": "Json Render",
+        "description": "AI chat response rendering guidance — handling UIMessage parts, tool call displays, streaming states, and s...",
+        "prompts": []
+      },
+      {
+        "key": "knowledge-update",
+        "name": "Knowledge Update",
+        "description": "Corrects outdated LLM knowledge about the Vercel platform",
+        "prompts": []
+      },
+      {
+        "key": "marketplace",
+        "name": "Marketplace",
+        "description": "Vercel Marketplace expert guidance — discovering, installing, and building integrations, auto-provisioned e...",
+        "prompts": []
+      },
+      {
+        "key": "micro",
+        "name": "Micro",
+        "description": "Expert guidance for micro — asynchronous HTTP microservices framework by Vercel",
+        "prompts": []
+      },
+      {
+        "key": "microfrontends",
+        "name": "Microfrontends",
+        "description": "Vercel Microfrontends expert guidance",
+        "prompts": []
+      },
+      {
+        "key": "ncc",
+        "name": "NCC",
+        "description": "'Expert guidance for @vercel/ncc — a simple CLI for compiling Node.js modules into a single file with all d...",
+        "prompts": []
+      },
+      {
+        "key": "next-cache-components",
+        "name": "Next.js Cache Components",
+        "description": "Next.js 16 Cache Components and PPR expert guidance",
+        "prompts": []
+      },
+      {
+        "key": "next-forge",
+        "name": "Next Forge",
+        "description": "'next-forge expert guidance — production-grade Turborepo monorepo SaaS starter by Vercel",
+        "prompts": []
+      },
+      {
+        "key": "next-upgrade",
+        "name": "Next.js Upgrade",
+        "description": "Next.js version upgrade and codemod expert guidance",
+        "prompts": []
+      },
+      {
+        "key": "nextjs",
+        "name": "Next.js",
+        "description": "Next.js App Router expert guidance",
+        "prompts": []
+      },
+      {
+        "key": "observability",
+        "name": "Observability",
+        "description": "Vercel Observability expert guidance — Drains (logs, traces, speed insights, web analytics), Web Analytics,...",
+        "prompts": []
+      },
+      {
+        "key": "payments",
+        "name": "Payments",
+        "description": "Stripe payments integration guidance — native Vercel Marketplace setup, checkout sessions, webhook handling...",
+        "prompts": []
+      },
+      {
+        "key": "react-best-practices",
+        "name": "React Best Practices",
+        "description": "React best-practices reviewer for TSX files",
+        "prompts": []
+      },
+      {
+        "key": "routing-middleware",
+        "name": "Routing Middleware",
+        "description": "Vercel Routing Middleware guidance — request interception before cache, rewrites, redirects, personalization",
+        "prompts": []
+      },
+      {
+        "key": "runtime-cache",
+        "name": "Runtime Cache",
+        "description": "Vercel Runtime Cache API guidance — ephemeral per-region key-value cache with tag-based invalidation",
+        "prompts": []
+      },
+      {
+        "key": "satori",
+        "name": "Satori",
+        "description": "Expert guidance for Satori — Vercel's library that converts HTML and CSS to SVG, commonly used to generate...",
+        "prompts": []
+      },
+      {
+        "key": "shadcn",
+        "name": "Shadcn",
+        "description": "shadcn/ui expert guidance — CLI, component installation, composition patterns, custom registries, theming,...",
+        "prompts": []
+      },
+      {
+        "key": "sign-in-with-vercel",
+        "name": "Sign In With Vercel",
+        "description": "Sign in with Vercel guidance — OAuth 2.0/OIDC identity provider for user authentication via Vercel accounts",
+        "prompts": []
+      },
+      {
+        "key": "swr",
+        "name": "SWR",
+        "description": "SWR data-fetching expert guidance",
+        "prompts": []
+      },
+      {
+        "key": "turbopack",
+        "name": "Turbopack",
+        "description": "Turbopack expert guidance",
+        "prompts": []
+      },
+      {
+        "key": "turborepo",
+        "name": "Turborepo",
+        "description": "Turborepo expert guidance",
+        "prompts": []
+      },
+      {
+        "key": "v0-dev",
+        "name": "v0.dev",
+        "description": "v0 by Vercel expert guidance",
+        "prompts": []
+      },
+      {
+        "key": "vercel-agent",
+        "name": "Vercel Agent",
+        "description": "Vercel Agent guidance — AI-powered code review, incident investigation, and SDK installation",
+        "prompts": []
+      },
+      {
+        "key": "vercel-api",
+        "name": "Vercel Api",
+        "description": "Vercel app and REST API expert guidance",
+        "prompts": []
+      },
+      {
+        "key": "vercel-cli",
+        "name": "Vercel Cli",
+        "description": "Vercel CLI expert guidance",
+        "prompts": []
+      },
+      {
+        "key": "vercel-connect",
+        "name": "Vercel Connect",
+        "description": "Scoped OAuth tokens for third-party services via Vercel OIDC",
+        "prompts": []
+      },
+      {
+        "key": "vercel-firewall",
+        "name": "Vercel Firewall",
+        "description": "Vercel Firewall and security expert guidance",
+        "prompts": []
+      },
+      {
+        "key": "vercel-flags",
+        "name": "Vercel Flags",
+        "description": "Vercel Flags guidance — feature flags platform with unified dashboard, Flags Explorer, gradual rollouts, A/...",
+        "prompts": []
+      },
+      {
+        "key": "vercel-functions",
+        "name": "Vercel Functions",
+        "description": "Vercel Functions expert guidance — Serverless Functions, Edge Functions, Fluid Compute, streaming, Cron Job...",
+        "prompts": []
+      },
+      {
+        "key": "vercel-queues",
+        "name": "Vercel Queues",
+        "description": "Vercel Queues guidance (public beta) — durable event streaming with topics, consumer groups, retries, and d...",
+        "prompts": []
+      },
+      {
+        "key": "vercel-sandbox",
+        "name": "Vercel Sandbox",
+        "description": "Vercel Sandbox guidance — ephemeral Firecracker microVMs for running untrusted code safely",
+        "prompts": []
+      },
+      {
+        "key": "vercel-services",
+        "name": "Vercel Services",
+        "description": "Vercel Services — deploy multiple services within a single Vercel project",
+        "prompts": []
+      },
+      {
+        "key": "vercel-storage",
+        "name": "Vercel Storage",
+        "description": "Vercel storage expert guidance — Blob, Edge Config, and Marketplace storage (Neon Postgres, Upstash Redis)",
+        "prompts": []
+      },
+      {
+        "key": "verification",
+        "name": "Verification",
+        "description": "Full-story verification — infers what the user is building, then verifies the complete flow end-to-end: bro...",
+        "prompts": []
+      },
+      {
+        "key": "workflow",
+        "name": "Workflow",
+        "description": "Vercel Workflow DevKit (WDK) expert guidance",
+        "prompts": []
+      }
+    ],
+    "servers": [
+      {
+        "key": "vercel",
+        "url": "https://mcp.vercel.com",
+        "transport": "http"
+      }
+    ],
+    "sha256": "ec2087dcf133d37a3f73bb939a1139afbf8b6b77be9191ff04eab405df1cb681"
+  },
+  {
+    "id": "zoom",
+    "name": "Zoom",
+    "author": "Zoom",
+    "version": "1.0.0",
+    "description": "连接 Zoom 会议，使用 SDK 开发会议、录制和协作应用。",
+    "category": "效率提升",
+    "icon": "zoom.webp",
+    "license": "MIT",
+    "prompts": [
+      "Search my recent Zoom meetings for the discussion about pricing.",
+      "Run /plan-zoom-product for a Zoom integration idea."
+    ],
+    "notes": [
+      "若境通过 MCP 单独连接服务，可在连接设置中填写服务方签发的凭据。"
+    ],
+    "skills": [
+      {
+        "key": "build-zoom-bot",
+        "name": "/build-zoom-bot",
+        "description": "Use when building bots.",
+        "prompts": []
+      },
+      {
+        "key": "build-zoom-meeting-app",
+        "name": "/build-zoom-meeting-app",
+        "description": "Use when embedding meetings.",
+        "prompts": []
+      },
+      {
+        "key": "choose-zoom-approach",
+        "name": "Choose Zoom Approach",
+        "description": "Use when choosing architecture.",
+        "prompts": []
+      },
+      {
+        "key": "cobrowse-sdk",
+        "name": "Zoom Cobrowse SDK",
+        "description": "Use when using Cobrowse.",
+        "prompts": []
+      },
+      {
+        "key": "contact-center",
+        "name": "Build Zoom Contact Center App",
+        "description": "Use when using Contact Center.",
+        "prompts": []
+      },
+      {
+        "key": "contact-center/android",
+        "name": "Zoom Contact Center SDK - Android",
+        "description": "Zoom Contact Center SDK for Android. Use for native Android chat/video/ZVA/scheduled callback integrations, campaign mode, service lifecycle, and rejoin handling.",
+        "prompts": []
+      },
+      {
+        "key": "contact-center/ios",
+        "name": "Zoom Contact Center SDK - iOS",
+        "description": "Zoom Contact Center SDK for iOS. Use for native iOS chat/video/ZVA/scheduled callback integrations, app lifecycle bridging, rejoin flow, and callback handling.",
+        "prompts": []
+      },
+      {
+        "key": "contact-center/web",
+        "name": "Zoom Contact Center SDK - Web",
+        "description": "Zoom Contact Center SDK for Web. Use for web chat/video/campaign embeds, engagement event handling, app-context integrations, and Smart Embed postMessage workflows.",
+        "prompts": []
+      },
+      {
+        "key": "debug-zoom-integration",
+        "name": "Debug Zoom Integration",
+        "description": "Use when isolating failures.",
+        "prompts": []
+      },
+      {
+        "key": "debug-zoom",
+        "name": "/debug-zoom",
+        "description": "Use when debugging issues.",
+        "prompts": []
+      },
+      {
+        "key": "general",
+        "name": "Zoom General",
+        "description": "Use when comparing products.",
+        "prompts": []
+      },
+      {
+        "key": "meeting-sdk",
+        "name": "Build Zoom Meeting SDK App",
+        "description": "Use when using Meeting SDK.",
+        "prompts": []
+      },
+      {
+        "key": "meeting-sdk/android",
+        "name": "Zoom Meeting SDK (Android)",
+        "description": "Zoom Meeting SDK for Android native apps. Use when embedding Zoom meetings in Android with default/custom UI, PKCE + SDK auth, join/start flows, and Meeting SDK API integration.",
+        "prompts": []
+      },
+      {
+        "key": "meeting-sdk/electron",
+        "name": "Zoom Meeting SDK (Electron)",
+        "description": "Zoom Meeting SDK for Electron desktop applications. Use when embedding Zoom meetings in an Electron app with the Node addon wrapper, JWT auth, join/start flows, settings controllers, and raw data integration.",
+        "prompts": []
+      },
+      {
+        "key": "meeting-sdk/ios",
+        "name": "Zoom Meeting SDK (iOS)",
+        "description": "Zoom Meeting SDK for iOS native apps. Use when embedding Zoom meetings in iOS with default/custom UI, PKCE + SDK auth, host start with ZAK, and mobile lifecycle handling.",
+        "prompts": []
+      },
+      {
+        "key": "meeting-sdk/linux",
+        "name": "Zoom Meeting SDK - Linux Development",
+        "description": "Zoom Meeting SDK for Linux - C++ headless meeting bots with raw audio/video access, transcription, recording, and AI integration for server-side automation",
+        "prompts": []
+      },
+      {
+        "key": "meeting-sdk/macos",
+        "name": "Zoom Meeting SDK (macOS)",
+        "description": "Zoom Meeting SDK for macOS native apps. Use when embedding Zoom meetings in macOS with default/custom UI, PKCE + SDK auth, host start/join flows, and desktop meeting feature controllers.",
+        "prompts": []
+      },
+      {
+        "key": "meeting-sdk/react-native",
+        "name": "Zoom Meeting SDK (React Native)",
+        "description": "Zoom Meeting SDK for React Native. Use when embedding Zoom meetings in React Native iOS/Android apps with @zoom/meetingsdk-react-native, JWT auth, join/start flows, platform setup, and native bridge troubleshooting.",
+        "prompts": []
+      },
+      {
+        "key": "meeting-sdk/unreal",
+        "name": "Zoom Meeting SDK (Unreal Engine)",
+        "description": "Zoom Meeting SDK for Unreal Engine wrapper integrations. Use when building Unreal projects that embed Zoom meetings with C++ and Blueprint wrappers, including wrapper-to-SDK mapping concerns.",
+        "prompts": []
+      },
+      {
+        "key": "meeting-sdk/web",
+        "name": "Zoom Meeting SDK (Web)",
+        "description": "Zoom Meeting SDK for Web - Embed Zoom meeting capabilities into web applications. Two integration options: Client View (full-page, familiar Zoom UI) and Component View (embeddable, Promise-based API). Includes SharedArrayBuffer setup for HD video, gallery view, and virtual backgrounds.",
+        "prompts": []
+      },
+      {
+        "key": "meeting-sdk/web/client-view",
+        "name": "Zoom Meeting SDK Web - Client View",
+        "description": "Zoom Meeting SDK Web - Client View. Full-page Zoom meeting experience with the familiar Zoom interface. Uses ZoomMtg global singleton with callback-based API. Ideal for quick integration with minimal customization. Provides the same UI as Zoom Web Client.",
+        "prompts": []
+      },
+      {
+        "key": "meeting-sdk/web/component-view",
+        "name": "Zoom Meeting SDK Web - Component View",
+        "description": "Zoom Meeting SDK Web - Component View. Embeddable Zoom meeting components with Promise-based API for flexible integration. Ideal for React/Vue/Angular apps and custom layouts. Uses ZoomMtgEmbedded with async/await patterns and embeddable UI containers.",
+        "prompts": []
+      },
+      {
+        "key": "meeting-sdk/windows",
+        "name": "Zoom Meeting SDK (Windows)",
+        "description": "Zoom Meeting SDK for Windows - Native C++ SDK for embedding Zoom meetings into Windows desktop applications. Supports custom UI architecture with raw video/audio data, headless bots, and deep integration with meeting features. Includes SDK architecture patterns and Windows message loop handling.",
+        "prompts": []
+      },
+      {
+        "key": "oauth",
+        "name": "Zoom OAuth",
+        "description": "Use when implementing OAuth.",
+        "prompts": []
+      },
+      {
+        "key": "phone",
+        "name": "Build Zoom Phone Integration",
+        "description": "Use when building Phone.",
+        "prompts": []
+      },
+      {
+        "key": "plan-zoom-integration",
+        "name": "/plan-zoom-integration",
+        "description": "Use when planning Zoom integrations.",
+        "prompts": []
+      },
+      {
+        "key": "plan-zoom-product",
+        "name": "/plan-zoom-product",
+        "description": "Use when choosing products.",
+        "prompts": []
+      },
+      {
+        "key": "probe-sdk",
+        "name": "Zoom Probe SDK",
+        "description": "Use when using Probe SDK.",
+        "prompts": []
+      },
+      {
+        "key": "rest-api",
+        "name": "Build Zoom REST API App",
+        "description": "Use when calling REST APIs.",
+        "prompts": []
+      },
+      {
+        "key": "rivet-sdk",
+        "name": "Zoom Rivet SDK",
+        "description": "Use when using Rivet SDK.",
+        "prompts": []
+      },
+      {
+        "key": "rtms",
+        "name": "Zoom Realtime Media Streams",
+        "description": "Use when using RTMS.",
+        "prompts": []
+      },
+      {
+        "key": "scribe",
+        "name": "Zoom AI Services Scribe",
+        "description": "Use when using Scribe.",
+        "prompts": []
+      },
+      {
+        "key": "setup-zoom-oauth",
+        "name": "/setup-zoom-oauth",
+        "description": "Use when setting up OAuth.",
+        "prompts": []
+      },
+      {
+        "key": "start",
+        "name": "Start",
+        "description": "Use when starting Zoom work.",
+        "prompts": []
+      },
+      {
+        "key": "team-chat",
+        "name": "Build Zoom Team Chat App",
+        "description": "Use when building Team Chat.",
+        "prompts": []
+      },
+      {
+        "key": "ui-toolkit",
+        "name": "Zoom Video SDK UI Toolkit",
+        "description": "Use when using Zoom UI Toolkit.",
+        "prompts": []
+      },
+      {
+        "key": "video-sdk",
+        "name": "Build Zoom Video SDK App",
+        "description": "Use when using Video SDK.",
+        "prompts": []
+      },
+      {
+        "key": "video-sdk/android",
+        "name": "Zoom Video SDK (Android)",
+        "description": "Zoom Video SDK for Android native apps. Use when building custom Android video experiences with full UI control, session tokens, raw media options, and event-driven participant state.",
+        "prompts": []
+      },
+      {
+        "key": "video-sdk/flutter",
+        "name": "Zoom Video SDK (Flutter)",
+        "description": "Zoom Video SDK for Flutter. Use when building custom video session apps in Flutter with flutter_zoom_videosdk, event-driven architecture, session lifecycle handling, and mobile platform integration patterns.",
+        "prompts": []
+      },
+      {
+        "key": "video-sdk/ios",
+        "name": "Zoom Video SDK (iOS)",
+        "description": "Zoom Video SDK for iOS native apps. Use when building custom iOS video sessions with full UI control, token-based session auth, and event-driven media/participant flows.",
+        "prompts": []
+      },
+      {
+        "key": "video-sdk/linux",
+        "name": "Zoom Video SDK - Linux Development",
+        "description": "Zoom Video SDK for Linux - C++ headless bots, raw audio/video capture/injection, Qt/GTK integration, Docker support",
+        "prompts": []
+      },
+      {
+        "key": "video-sdk/macos",
+        "name": "Zoom Video SDK (macOS)",
+        "description": "Zoom Video SDK for macOS native desktop apps. Use when building custom macOS video sessions with native UI control, tokenized join, and desktop-oriented media/device workflows.",
+        "prompts": []
+      },
+      {
+        "key": "video-sdk/react-native",
+        "name": "Zoom Video SDK (React Native)",
+        "description": "Zoom Video SDK for React Native. Use when building custom mobile video session experiences with @zoom/react-native-videosdk, event listeners, helper-based APIs, and backend JWT token flows.",
+        "prompts": []
+      },
+      {
+        "key": "video-sdk/unity",
+        "name": "Zoom Video SDK (Unity)",
+        "description": "Zoom Video SDK for Unity wrapper integrations. Use when building custom Unity-based video session experiences and mapping Unity scene/UI state to Video SDK events.",
+        "prompts": []
+      },
+      {
+        "key": "video-sdk/web",
+        "name": "Zoom Video SDK - Web Development",
+        "description": "Zoom Video SDK for Web - JavaScript/TypeScript integration for browser-based video sessions, real-time communication, screen sharing, recording, and live transcription",
+        "prompts": []
+      },
+      {
+        "key": "video-sdk/windows",
+        "name": "Zoom Video SDK - Windows Development",
+        "description": "Zoom Video SDK for Windows - C++ integration for video sessions, raw audio/video capture, screen sharing, recording, and real-time communication",
+        "prompts": []
+      },
+      {
+        "key": "virtual-agent",
+        "name": "Build Zoom Virtual Agent",
+        "description": "Use when using Virtual Agent.",
+        "prompts": []
+      },
+      {
+        "key": "virtual-agent/android",
+        "name": "Zoom Virtual Agent - Android",
+        "description": "Zoom Virtual Agent Android integration via WebView. Use for Java/Kotlin bridge callbacks, native URL handling, support_handoff relay, and lifecycle-safe embedding.",
+        "prompts": []
+      },
+      {
+        "key": "virtual-agent/ios",
+        "name": "Zoom Virtual Agent - iOS",
+        "description": "Zoom Virtual Agent iOS integration via WKWebView. Use for Swift/Objective-C script injection, message handlers, support_handoff relay, and URL routing policies.",
+        "prompts": []
+      },
+      {
+        "key": "virtual-agent/web",
+        "name": "Zoom Virtual Agent SDK - Web",
+        "description": "Zoom Virtual Agent SDK for web embeds. Use for campaign or entry ID chat launch, event-driven controls, user context updates, and CSP-safe deployment.",
+        "prompts": []
+      },
+      {
+        "key": "webhooks",
+        "name": "Setup Zoom Webhooks",
+        "description": "Use when building Zoom webhooks.",
+        "prompts": []
+      },
+      {
+        "key": "websockets",
+        "name": "Setup Zoom WebSockets",
+        "description": "Use when building Zoom WebSockets.",
+        "prompts": []
+      },
+      {
+        "key": "zoom-apps-sdk",
+        "name": "Zoom Apps SDK",
+        "description": "Use when using Apps SDK.",
+        "prompts": []
+      }
+    ],
+    "servers": [
+      {
+        "key": "zoom",
+        "url": "https://mcp.zoom.us/mcp/meeting/streamable",
+        "transport": "http"
+      }
+    ],
+    "sha256": "830058b3d37db557f5dc4569ad226f94f7acc38dc7756917262eadf53e3fe4eb"
+  },
+  {
+    "id": "zotero",
+    "name": "Zotero",
+    "author": "OpenAI",
+    "version": "0.1.2",
+    "description": "在 Zotero 文献库中查找来源，整理研究笔记与引用。",
+    "category": "调研分析",
+    "icon": "zotero.webp",
+    "license": "MIT",
+    "prompts": [
+      "@Zotero find papers in my library about transformers and add citations to my draft",
+      "@Zotero export my Zotero library to references.bib",
+      "@Zotero search my Zotero library and show the BibTeX keys"
+    ],
+    "notes": [
+      "技能正文与随包文本资料可按需读取。涉及外部 CLI 或脚本的步骤需准备相应工具。"
+    ],
+    "skills": [
+      {
+        "key": "zotero",
+        "name": "Zotero",
+        "description": "Search Zotero and add citations",
+        "prompts": [
+          "Use $Zotero to search my Zotero library, export BibTeX, and add citations to my draft."
+        ]
+      }
+    ],
+    "servers": [],
+    "sha256": "97554cb063bbb70786d6dfba768d09b00f58a8fc922a7968ace49b43494c8aa7"
+  }
+]

@@ -315,6 +315,21 @@ def baseline_problems(run, revision, *, failed_only=False):
     return problems
 
 
+def _unfinished_progress(scenario, checks, observation):
+    state = (observation or {}).get("state")
+    if not isinstance(state, dict) or str(state.get("phase")).lower() not in _ENDING_VALUES:
+        return ""
+    last = max((check.get("step", -1) for check in checks), default=-1)
+    for step in reversed(scenario["steps"][last + 1:]):
+        expected = step.get("expect") or {}
+        if (expected.get("area") == "progress" and expected.get("source") == "state"
+                and expected.get("operator") == "equals" and type(expected.get("value")) in (int, float)):
+            turn = f'，turn={state["turn"]}' if type(state.get("turn")) is int else ""
+            return (f'最后观测 phase={state["phase"]}{turn}，后续进度 {expected["path"]}={expected["value"]} 尚未验证。'
+                    '请核对结束条件与模板路线')
+    return ""
+
+
 async def replay_baseline(ctx, baseline):
     from .runtime.tools import ToolFailure
     from .tools.playtest import record_playtest
@@ -333,6 +348,9 @@ async def replay_baseline(ctx, baseline):
                     if c.get("source") == "self_test" and not c["passed"])
     if not evidence["ok"]:
         status = "failed" if observation is not None or evidence["checks"] else "unverified"
+        if baseline.get("source") == "template" and not failures:
+            if hint := _unfinished_progress(baseline["scenario"], checks, observation):
+                failures.append(hint)
         return {**result, "status": status, "detail": "；".join([*failures, *evidence["errors"]])[:1000] or "试玩未通过"}
     inputs = {"touch"} if evidence["device"] == "mobile" else {"click", "key"}
     if not inputs.intersection(evidence["input_actions"]) or len(checks) != sum(bool(step.get("expect")) for step in baseline["scenario"]["steps"]):
@@ -340,13 +358,22 @@ async def replay_baseline(ctx, baseline):
     return {**result, "status": "passed", "detail": f'{len(checks)} 项玩法断言通过'}
 
 
-async def replay_project_baselines(services, pid, revision):
+async def replay_project_baselines(services, pid, revision, *, baseline_id=None, report_path=None, game_node_id=None, extra_items=()):
     from .iteration import ensure_idle
     from .runtime.rollout import RunLease
     from .runtime.tools import ToolContext
     from .verification import assert_revision
 
     store = services.storage
+    def selected_items():
+        items = [*store.baselines.regression_items(pid), *extra_items]
+        if baseline_id is None:
+            return items
+        selected = [item for item in items if item["id"] == baseline_id]
+        if not selected:
+            raise FileConflictError("所选试玩场景已移除，请重新选择")
+        return selected
+
     if store.get_project(pid)["engine"] not in BROWSER_ENGINES:
         raise ValueError("试玩回归仅支持 Web 和 DSL 的网页版本")
     lease = RunLease(store.project_dir(pid) / "runtime" / "project")
@@ -354,7 +381,7 @@ async def replay_project_baselines(services, pid, revision):
         with store._lock:
             ensure_idle(store, pid)
             assert_revision(store, pid, revision)
-            baselines = store.baselines.regression_items(pid)
+            baselines = selected_items()
         if not baselines:
             raise ValueError("请先从版本历史保留一条已通过的试玩场景")
 
@@ -371,10 +398,12 @@ async def replay_project_baselines(services, pid, revision):
 
         with store._lock:
             assert_revision(store, pid, revision)
-            if store.baselines.regression_items(pid) != baselines:
+            if selected_items() != baselines:
                 raise FileConflictError("运行期间回归基线已改变，请重新检查当前基线")
             report = dict(id=new_id("regression"), revision=revision, completed_at=now(), results=results)
-            _write_json(store.baselines.replay_path(pid), report)
+            if game_node_id is not None:
+                report.update(game_node_id=game_node_id, baseline_id=baseline_id)
+            _write_json(report_path or store.baselines.replay_path(pid), report)
             return dict(current_revision=revision, items=baselines, report=report)
     finally:
         lease.close()

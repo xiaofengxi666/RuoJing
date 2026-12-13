@@ -9,6 +9,7 @@ from ruojing.runtime.agent import Agent
 from ruojing.runtime.rollout import SessionJournal
 from ruojing.runtime.native_images import (attach_native_images, native_image, native_vision_supported,
                                            retire_native_images, REFS_KEY)
+from ruojing.runtime.playtest_images import playtest_image, playtest_panels
 from ruojing.runtime.tools import ToolContext, registry
 from ruojing.visual import snapshot_image
 
@@ -145,3 +146,100 @@ def test_view_image_native_branch_attaches_to_main_request(services):
                    for p in m["content"] if p.get("type") == "image_url"]
     assert len(user_images) == 1
     assert user_images[0]["image_url"]["url"].startswith("data:image/")
+
+
+@pytest.mark.parametrize("enabled,declared", [(True, True), (False, True), (True, False)])
+def test_play_game_attaches_only_verified_frames_for_opted_in_models(services, scripted_playtesting, enabled, declared):
+    def script(messages, tools):
+        if not tool_results(messages):
+            return reply("", call("play_game", name="试玩反馈", device="mobile", steps=[dict(action="inspect", label="首屏")]))
+        return reply("已检查。")
+
+    svc = services(script)
+    svc.settings.update({"llm": {"model": "seer", "model_limits": VISION if declared else []},
+                         "agent": {"native_image_input": enabled}})
+    pid = svc.storage.create_project("试玩附件", "web", "2d")["id"]
+    svc.ensure_scaffold(pid)
+    ctx = ToolContext(svc, pid, run_id="r_frames", task_id="t1", role="web_engineer")
+    agent = Agent(svc.roles[ctx.role], svc.model, registry, ctx, system="s")
+    result = asyncio.run(agent.run("试玩手机首屏"))
+    assert result.status == "completed" and len(svc.model.requests) == 2
+    messages = svc.model.requests[-1]["messages"]
+    assert ("data:image/" in json.dumps(messages)) == (enabled and declared)
+    assert "data:image/" not in json.dumps(agent.journal.events)
+    assert "data:image/" not in json.dumps(agent._history)
+    summary, = ctx.state["playtests"].values()
+    assert summary["ok"] and "visual_review" not in summary
+    refs = [ref for message in agent._history for ref in message.get(REFS_KEY, [])]
+    assert len(refs) == int(enabled and declared)
+    if refs:
+        assert refs[0]["path"].startswith("runtime/visual/") and summary["id"] in refs[0]["label"]
+        original = svc.storage.project_dir(pid) / summary["directory"] / "frame.png"
+        original.write_bytes(PNG + b"modified")
+        with pytest.raises(ValueError, match="截图已改变"):
+            playtest_image(svc.storage, pid, summary)
+
+
+def test_playtest_panels_keep_failure_and_order_even_when_the_burst_is_archived_last():
+    shots = [dict(step_index=index, file=str(index)) for index in range(-1, 7)]
+    shots.append(dict(step_index=1, sequence=[dict(file=f"burst-{index}", sha256=str(index)) for index in range(4)]))
+    steps = [{}, dict(purpose="core"), dict(purpose="peak"), {}, {}, dict(expect=dict(area="ending")), {}]
+    panels = playtest_panels(dict(screenshots=shots, checks=[dict(step=4, passed=False)], scenario=dict(steps=steps)))
+    assert [tag for _, _, tag, _ in panels] == ["open", *["burst"] * 4, "peak", "fail", "ending"]
+    assert [frame["file"] for _, _, _, frame in panels[1:5]] == [f"burst-{index}" for index in range(4)]
+
+
+def test_playtest_panels_collapse_only_consecutive_identical_burst_frames_without_mutating_evidence():
+    frames = [dict(sha256=digest, elapsed_ms=100 * index) for index, digest in enumerate("abba")]
+    screenshots = [dict(step_index=0, sha256="a"), dict(step_index=0, sequence=frames)]
+    scenario = dict(steps=[dict(purpose="core", burst=True)])
+    panels = playtest_panels(dict(screenshots=screenshots, checks=[], scenario=scenario))
+    assert [number for _, number, _, _ in panels] == [1, 2, 4]
+    assert panels[1][-1] == dict(sha256="b", elapsed_ms=100, last_number=3, last_ms=200)
+    assert "last_ms" not in frames[1]
+
+
+@pytest.mark.parametrize("phase,expected", [("lost", [3, 4]), ("won", [3, 4]), ("playing", [4, 5])])
+def test_untagged_route_shows_the_outcome_and_preceding_action_before_a_restart(phase, expected):
+    shots = [dict(step_index=index, state=dict(phase=phase if index == 4 else "playing")) for index in range(-1, 6)]
+    panels = playtest_panels(dict(screenshots=shots, checks=[], scenario=dict(steps=[{}] * 6)))
+    assert [index for index, _, _, _ in panels] == [-1, 0, *expected]
+
+
+def test_saved_ice_routes_return_frames_and_rearm_diagnosis_before_first_model_request(services):
+    from copy import deepcopy
+    from ruojing.runtime.agent_delivery import game_contract
+    from ruojing.template_catalog import catalog, write_game
+
+    svc = services(lambda *_: reply("", call("read_file", path="index.html")))
+    svc.settings.update({"llm": {"model": "seer", "model_limits": VISION}, "agent": {"native_image_input": True}})
+    project = svc.storage.create_project("冰岸复测", "web", "2d")
+    if not svc.engine_for(project).browser():
+        pytest.skip("Chromium unavailable")
+    pid = project["id"]
+    game = svc.storage.game_dir(pid)
+    _, files, scenarios = next(catalog(["tpl_00000000100e"]))
+    write_game(game, files)
+    first = next(scenario for scenario in scenarios if scenario.device == "desktop").model_dump()["steps"]
+    second = deepcopy(first)
+    first[1].update(purpose="core", burst=True, label="choice-result")
+    first[2].update(purpose="peak")
+    second[2].update(label="choice-result", expect=dict(area="progress", path="position", operator="changed"))
+    svc.storage.write_game_file(pid, "quality-routes.json", json.dumps(dict(desktop=dict(A=first, B=second))))
+    policy = dict(gates=["audio"], silent=False, playtest_polish=True, choice_routes=dict(seed=123, metric="position"))
+    acceptance = game_contract(project, dict(mode="agent", prompt="制作一款完整游戏"))
+    ctx = ToolContext(svc, pid, run_id="r_ice", task_id="t1", role="web_engineer",
+                      state=dict(game_production=policy, acceptance=acceptance, single_agent=True, agent_game_gate=True))
+    agent = Agent(svc.roles[ctx.role], svc.model, registry, ctx, system="s", stop_tools=frozenset({"read_file"}))
+    result = asyncio.run(agent.run("检查冰岸"))
+    assert result.status == "completed", result.text
+    request, = svc.model.requests
+    feedback = next(message for message in request["messages"] if "保存路线的实机结果" in message["content"])
+    assert "desktop-A=12" in feedback["content"] and "desktop-B=48" in feedback["content"]
+    assert "主路线步骤 1" in feedback["content"] and "position 仍为 12" in feedback["content"]
+    assert "desktop-A 打磨观察" in feedback["content"] and "changed_pixel_fractions" in feedback["content"]
+    assert "audio_check.rearm_steps" in feedback["content"]
+    assert json.dumps(request["messages"]).count("data:image/") == 2
+    assert ctx.state["used_playtest_pages"] == 3
+    assert all(row["ok"] for row in ctx.state["playtests"].values())
+    assert not next(iter(ctx.state["playtests"].values()))["audio_trial"]["ok"]

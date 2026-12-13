@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "axis": "links",
+  "mode": "live",
+  "status": "completed",
+  "prompt_sha256": "06f94e7e811061bd9d49bedbe268bd2aeb687068807088a533802871e9b07790",
+  "model_sha256": "defc6a22cca3dae405c6c9d3a2c62c81af5f806c04e93f969de9e761dc1f79ac",
+  "request_limit": 1,
+  "output_limit": 3072,
+  "timeout": 120,
+  "games_sha256": "247c219d3b37496b9a9becc1f2848a726f5ed496334d72d635f23e4955d18a66",
+  "games": [
+    {
+      "title": "瓦上鲸歌",
+      "sky": "jade",
+      "emblem": "shell",
+      "rule": "cross",
+      "levels": [
+        {
+          "name": "潮落",
+          "line": "潮退后，鲸声搁浅在瓦上。",
+          "presses": [
+            2
+          ]
+        },
+        {
+          "name": "引渡",
+          "line": "我点亮屋脊，鲸声游向海。",
+          "presses": [
+            1,
+            3
+          ]
+        },
+        {
+          "name": "回音",
+          "line": "海那头传来母亲的摇篮曲。",
+          "presses": [
+            4,
+            6,
+            8
+          ]
+        }
+      ],
+      "hypothesis": "格缘短刻线标出所有联动方向后，玩家可能更常沿着横竖相接的刻线预判哪些灯会亮了又灭。",
+      "risk": "相邻格的刻线若看起来连成一片，玩家可能误以为整排灯都会翻转。"
+    },
+    {
+      "title": "月蚕裁夜",
+      "sky": "plum",
+      "emblem": "star",
+      "rule": "diagonal",
+      "levels": [
+        {
+          "name": "破夜",
+          "line": "月蚕咬破了紫绸夜幕。",
+          "presses": [
+            1
+          ]
+        },
+        {
+          "name": "穿针",
+          "line": "我抽出月蚕吐的银丝穿针。",
+          "presses": [
+            1,
+            3
+          ]
+        },
+        {
+          "name": "星绣",
+          "line": "收针时，针眼都成了星星。",
+          "presses": [
+            2,
+            4,
+            8
+          ]
+        }
+      ],
+      "hypothesis": "格缘短刻线标出所有联动方向后，玩家可能更常顺着斜向刻线寻找两次翻转会相互抵消的灯。",
+      "risk": "若格角的短刻线过于密集，玩家可能看错斜向联动的去处，反而更依赖反复试点。"
+    }
+  ],
+  "requests": 1,
+  "responses": 1,
+  "attempts": 1,
+  "tokens": {
+    "prompt_tokens": 341,
+    "completion_tokens": 708
+  },
+  "elapsed_ms": 18875
+}

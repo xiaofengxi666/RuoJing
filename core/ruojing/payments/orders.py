@@ -67,11 +67,11 @@ class OrderLedger:
             raise PaymentError('订单不存在')
         return dict(row)
 
-    def claim_query(self, oid):
+    def claim_query(self, oid, min_interval=5):
         now = time.time()
         with self.connect() as db:
             return db.execute('UPDATE orders SET last_query=? WHERE id=? AND last_query<?',
-                              (now, oid, now - 5)).rowcount == 1
+                              (now, oid, now - min_interval)).rowcount == 1
 
     @staticmethod
     def _record_notify(db, result) -> bool:
@@ -89,6 +89,8 @@ class OrderLedger:
         status = result.get('trade_status')
         if status not in {'WAIT_BUYER_PAY', 'TRADE_SUCCESS', 'TRADE_FINISHED', 'TRADE_CLOSED', 'NOT_CREATED'}:
             raise PaymentError('无法识别支付状态')
+        if notification and (status == 'NOT_CREATED' or result.get('total_amount') is None):
+            raise PaymentError('支付通知缺少金额或交易状态无效')
         paid_now = status in {'TRADE_SUCCESS', 'TRADE_FINISHED'} and not any(result.get(k) for k in EVENT_MARKERS)
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')

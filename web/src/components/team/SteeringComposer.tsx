@@ -3,7 +3,7 @@ import { ArrowUp, Check, LoaderCircle, PenLine, Undo2, X } from 'lucide-react'
 import { API_BASE, api, errMsg } from '../../api'
 import { blankSteeringDraft, draftKey, isSteeringDraft } from '../../drafts'
 import { useDraft } from '../../useDraft'
-import type { Run, SteeringInput } from '../../types'
+import type { Run, SteeringInput, SteeringMemoryScope } from '../../types'
 import { roleName, useMeta } from '../../meta'
 import { TASK_STATUS_LABEL } from '../../feed'
 import './steering.css'
@@ -13,10 +13,22 @@ import ComposerPlusMenu from './ComposerPlusMenu'
 import { ResourceImage, ResourceLink } from '../shared/Resource'
 import { useVoiceInput } from './useVoiceInput'
 
+const scopeLabels = { auto: '按文字判断', run: '仅本轮', project: '整个项目' } as const
+
+function MemoryScopeSelect({ value, onChange, disabled }: {
+  value: SteeringMemoryScope; onChange: (value: SteeringMemoryScope) => void; disabled: boolean
+}) {
+  return <label className="steering-scope">有效期 <select value={value} disabled={disabled}
+    onChange={e => onChange(e.target.value as SteeringMemoryScope)}>
+    {Object.entries(scopeLabels).map(([scope, label]) => <option key={scope} value={scope}>{label}</option>)}
+  </select></label>
+}
+
 export function SteeringHistory({ run, active, onChanged }: { run: Run; active: boolean; onChanged: () => void }) {
   const { roles } = useMeta()
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editText, setEditText] = useState('')
+  const [editScope, setEditScope] = useState<SteeringMemoryScope>('auto')
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState('')
 
@@ -36,6 +48,7 @@ export function SteeringHistory({ run, active, onChanged }: { run: Run; active: 
   const startEdit = (item: SteeringInput) => {
     setEditingId(item.id)
     setEditText(item.text)
+    setEditScope(item.memory_scope ?? 'auto')
     setError('')
   }
 
@@ -44,7 +57,7 @@ export function SteeringHistory({ run, active, onChanged }: { run: Run; active: 
     if (!val || busyId) return
     setBusyId(sid); setError('')
     try {
-      await api.updateSteering(run.id, sid, val)
+      await api.updateSteering(run.id, sid, val, editScope)
       setEditingId(null)
       onChanged()
     } catch (e) {
@@ -94,7 +107,7 @@ export function SteeringHistory({ run, active, onChanged }: { run: Run; active: 
         return (
           <div key={item.id} className={item.status === 'withdrawn' ? 'faint' : undefined}>
             <div className="steering-item-head">
-              <small>#{item.seq} · {statusLabel}{item.target_task_id && ` · ${run.tasks.find(task => task.id === item.target_task_id)?.title ?? item.target_task_id}`}</small>
+              <small>#{item.seq} · {statusLabel}{item.memory_scope && item.memory_scope !== 'auto' && ` · ${scopeLabels[item.memory_scope]}`}{item.target_task_id && ` · ${run.tasks.find(task => task.id === item.target_task_id)?.title ?? item.target_task_id}`}</small>
               {editable && !isEditing && (
                 <span className="steering-item-actions">
                   {!item.visual_decision && <button type="button" className="icon-button tiny" title="编辑补充要求" aria-label="编辑补充要求"
@@ -120,6 +133,7 @@ export function SteeringHistory({ run, active, onChanged }: { run: Run; active: 
                   disabled={busyId === item.id}
                   onChange={e => setEditText(e.target.value)}
                 />
+                <MemoryScopeSelect value={editScope} onChange={setEditScope} disabled={busyId === item.id}/>
                 <button type="button" className="icon-button tiny" title="保存修改" aria-label="保存修改"
                   disabled={busyId === item.id || !editText.trim()} onClick={() => void saveEdit(item.id)}>
                   <Check size={13} />
@@ -181,7 +195,7 @@ export default function SteeringComposer({ run, onSent, initialText = '', onBusy
     try {
       // Keep the draft revision stable until the server acknowledges it, including after a reload.
       const refs = submitted.value.attachments?.length ? await uploadAttachments(run.project_id, submitted.value.attachments) : undefined
-      await api.steerRun(run.id, submitted.value.text.trim(), submitted.id, undefined, submitted.value.target || undefined, refs)
+      await api.steerRun(run.id, submitted.value.text.trim(), submitted.id, undefined, submitted.value.target || undefined, refs, submitted.value.memoryScope)
       draft.clearIfUnchanged(submitted); setMessage('补充要求已保存，专家将结合现有工作继续处理。')
       onSent()
     } catch (e) { setError(errMsg(e)) }
@@ -191,6 +205,8 @@ export default function SteeringComposer({ run, onSent, initialText = '', onBusy
     {attachments.input}
     <div className="steering-heading">
       <label htmlFor={`steering-${run.id}`}><strong>补充本次要求</strong></label>
+      <MemoryScopeSelect value={draft.value.memoryScope ?? 'auto'} disabled={sending || !draft.ready}
+        onChange={memoryScope => draft.setValue(previous => ({ ...previous, memoryScope }))}/>
       <label className="steering-target">发送给 <select value={target} disabled={sending || !draft.ready} onChange={e => setTarget(e.target.value)}>
         <option value="">整个制作流程</option>
         {run.tasks.filter(task => !task.superseded && (task.status === 'pending' || task.status === 'running' || task.id === target))

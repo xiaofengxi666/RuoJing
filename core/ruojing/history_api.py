@@ -5,7 +5,9 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
+from .harness.memory import has_sample
 from .history import HistoryError
+from .memory_rules import pending_changes
 from .project_baselines import MAX_BASELINES, RecordedBaselineIn, record_project_baseline, replay_project_baselines
 from .run_status import EXECUTING
 from .runtime.rollout import RecoveryRequired, RunLease
@@ -162,15 +164,40 @@ async def record_baseline(request: Request, pid: str, body: RecordedBaselineIn):
 async def memories(request: Request, pid: str):
     store = storage(request, pid)
     uses = {}
-    for run in store.list_runs(pid, include_events=False):
+    runs = {run["id"]: run for run in store.list_runs(pid, include_events=False)}
+    for run in runs.values():
         for item in run.get("context", {}).get("project_memories", []):
             uses.setdefault(item["id"], []).append(dict(run_id=run["id"], revision=item.get("revision", 1),
                                                        captured_at=run.get("context", {}).get("captured_at")))
     items = store.memory.list(pid, include_merged_links=True)
     stale, recur = store.memory.version_flags(pid, items)
+    pending = pending_changes(pid, items, runs)
+    comparisons = [report for run in runs.values() if has_sample(report := run.get("memory_evaluation"))][:100]
+    for item in items:
+        item.pop("rule_proposals", None)
     return {"enabled": request.app.state.services.settings.get("memory.enabled", True),
+            "pending_rule_changes": pending,
+            "memory_shadow": dict(samples=len(comparisons), reordered=sum(row["reordered"] for row in comparisons),
+                                  changed_set=sum(row["changed_set"] for row in comparisons),
+                                  correction_delta=sum(row["correction_delta"] for row in comparisons)),
             "items": [dict(item, used_by=uses.get(item["id"], []), stale=item["id"] in stale,
                            may_recur=item["id"] in recur) for item in items]}
+
+
+class RuleChangeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    proposal_id: str = Field(pattern=r"^chg_[a-f0-9]{24}$")
+    action: Literal["replace", "withdraw", "ignore"]
+    source_quote: str | None = Field(None, min_length=1)
+    replacement: str | None = Field(None, min_length=1, max_length=1200)
+
+    @model_validator(mode="after")
+    def check_action(self):
+        if self.action != "ignore" and self.source_quote is None:
+            raise ValueError("替换或撤回须提交展示的用户原话")
+        if self.action != "replace" and self.replacement is not None:
+            raise ValueError("只有替换规则时可以指定原话摘录")
+        return self
 
 
 class MemoryIn(BaseModel):
@@ -178,13 +205,19 @@ class MemoryIn(BaseModel):
     enabled: bool | None = None
     state: Literal["active", "resolved", "superseded"] | None = None
     text: str | None = Field(None, min_length=1, max_length=1200)
-    expected_revision: int | None = Field(None, ge=1)
+    expected_revision: int | None = Field(None, ge=1, strict=True)
     restore_revision: int | None = Field(None, ge=1)
+    rule_key: str | None = Field(None, max_length=48)
+    rule_change: RuleChangeIn | None = None
     # 确认设计决定在当前工程版本上仍然有效（解除版本恢复后的待核对）。
     confirm: Literal[True] | None = None
 
     @model_validator(mode="after")
     def has_change(self):
+        if self.rule_key is not None or self.rule_change is not None:
+            if self.expected_revision is None or len(self.model_dump(exclude_none=True)) != 2:
+                raise ValueError("规则操作须单独提交并携带当前修订号")
+            return self
         if all(value is None for value in (self.enabled, self.state, self.text, self.restore_revision, self.confirm)):
             raise ValueError("请提供记忆修改内容")
         if self.restore_revision is not None and any(value is not None for value in (self.enabled, self.state, self.text, self.confirm)):
@@ -211,6 +244,7 @@ async def edit_memory(request: Request, pid: str, mid: str, body: MemoryIn):
     try:
         item = store.memory.update(pid, mid, **body.model_dump(exclude_none=True))
         request.app.state.services.bus.publish("project.memory", pid, {})
+        item.pop("rule_proposals", None)
         return item
     except KeyError:
         raise HTTPException(404, "项目记忆不存在") from None

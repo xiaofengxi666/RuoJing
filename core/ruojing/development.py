@@ -165,7 +165,8 @@ class Development:
             raise ValueError(validation_message(error)) from None
         result = body.model_dump(exclude={"expected_version"})
         if kind == "expert":
-            skills = {s["id"]: s for s in self.services.library.skills()}
+            skills = {item["id"]: item for item in self.services.library.skills_for(
+                None, engine=body.engine, team_presets=body.skill_presets)}
             members = {member.role for member in body.members}
             for identity in body.skill_ids:
                 skill = skills.get(identity)
@@ -464,7 +465,7 @@ class Development:
         if kind != "plugin" and not artifact["enabled"]:
             raise ValueError("请先启用草稿中的 Skill 或专家预设，再试运行。")
         if profile:
-            skills = self.services.library.select_skills(engine, profile["skill_ids"])
+            skills = self.services.library.select_skills(engine, profile["skill_ids"], team_presets=profile.get("skill_presets", ()))
         else:
             candidates = artifact["skills"] if kind == "plugin" else [artifact]
             skills = [skill for skill in candidates if skill["enabled"] and (not skill["engines"] or engine in skill["engines"])]
@@ -542,8 +543,9 @@ class Development:
                 if doc["kind"] == "expert":
                     profile = dict(artifact, id=f"{identity}_r{doc['revision']}", version=doc["revision"],
                                    updated_at=now(), skill_ids=copied)
+                selection = None if not copied and profile and profile.get("skill_presets") else copied
                 run = team.start(project["id"], body.prompt, mode="team", workflow="auto", quality="low",
-                                 creation_stage="prototype", skill_ids=copied, development_team=profile,
+                                 creation_stage="prototype", skill_ids=selection, development_team=profile,
                                  generation_options=trial_generation,
                                  knowledge_enabled=False, permission_mode="ask", review_plan=True,
                                  identity=run_id,

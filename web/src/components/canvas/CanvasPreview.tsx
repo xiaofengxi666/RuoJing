@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import {
-  AlertCircle, AlertTriangle, ArrowLeft, Check, ChevronDown, ChevronsLeft, ChevronsRight, ExternalLink, Gamepad2, Layers, Link2,
+  AlertCircle, AlertTriangle, ArrowLeft, Check, ChevronDown, ChevronsLeft, ChevronsRight, Clock, ExternalLink, Gamepad2, Layers, Link2,
   LoaderCircle, LocateFixed, Maximize2, MonitorPlay, MousePointer2, Play, RectangleHorizontal, RectangleVertical, Redo2, RefreshCw,
   RotateCw, Scan, Send, ShieldCheck, SlidersHorizontal, Square, Undo2, Wrench, X,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { api, errMsg } from '../../api'
+import { api, ApiError, errMsg } from '../../api'
+import PlayAnnotation from '../project/PlayAnnotation'
+import { editablePreview } from '../../play-annotation'
 import {
   NODE_SPECS, PREVIEW_SIZES, directChanges, hasItems, isPreviewSize, nodeSummary, previewEffect,
   type Diff, type Pending, type PreviewSize,
@@ -16,13 +18,14 @@ import { usePreviewIssues } from '../../preview-frame'
 import { fixRequest, MAX_ISSUES, type PreviewIssue } from '../../preview-issues'
 import {
   ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES,
-  type BuildAction, type BuildResult, type CanvasNode, type CanvasNodeData, type CanvasNodeType, type Project, type RunStatus,
+  type BuildAction, type BuildResult, type CanvasNode, type CanvasNodeData, type CanvasNodeType, type GameTuning, type Project, type RunStatus,
 } from '../../types'
 import { engineShort, projectKind } from '../../ui'
 import { NODE_ICONS, NodeFields } from './CanvasNodes'
 import { ResourceLink } from '../shared/Resource'
-import { exportTargets, isLocalToolchain, verificationLabel } from '../../toolchains'
+import { exportTargets, isLocalToolchain, verificationLabel, wechatPreviewHint } from '../../toolchains'
 import BuildDiagnostics from '../project/BuildDiagnostics'
+import WechatDeviceReview from '../project/WechatDeviceReview'
 import { RuntimeTraceDetails, RuntimeTraceToggle, useRuntimeEntityTrace, type SourceLocation } from './RuntimeEntityTrace'
 
 const AUTO_KEY = 'ruojing.canvasPreviewAuto'
@@ -86,7 +89,7 @@ export function useGameWatch(pid: string, onRunEnd: (runId: string, status: RunS
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
   useEvents(subscribe, ev => {
-    if (['project.version', 'connection.restored', 'project.restored'].includes(ev.type)) setProductionVersion(v => v + 1)
+    if (['project.version', 'connection.restored', 'project.restored', 'wechat.preview.updated'].includes(ev.type)) setProductionVersion(v => v + 1)
     if (ev.type === 'connection.restored') { loadRuns(); return }
     if (ev.type === 'run.status' && ev.run_id) {
       runChanges.current?.set(ev.run_id, ev.data.status)
@@ -136,13 +139,15 @@ export type PreviewContext = {
   quickApply: () => void
   extract: () => void
   fix: (prompt: string) => void
+  undoTuning: (tuning: GameTuning) => void
   openProject: () => void
 }
 
 /** 预览运行态（iframe 地址、刷新策略、画幅、运行错误），侧栏预览台与工程台各持一份。 */
 function usePreviewRuntime(project: Project, watch: GameWatch) {
+  const editable = project.engine === 'web' || project.engine === 'dsl'
   const frame = useRef<HTMLIFrameElement>(null)
-  const [view, setView] = useState<{ src: string; nonce: number; sourceRevision?: string } | null>(null)
+  const [view, setView] = useState<{ src: string; nonce: number; sourceRevision?: string; revision?: string } | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'missing' | 'error'>('loading')
   const [error, setError] = useState('')
   const [stale, setStale] = useState(false)
@@ -159,10 +164,14 @@ function usePreviewRuntime(project: Project, watch: GameWatch) {
     setStale(false)
     setStatus(s => s === 'ready' ? s : 'loading')
     try {
-      const { url, source_revision } = await api.preview(project.id)
+      const { url, source_revision, revision } = await api.preview(project.id, editable).catch(error => {
+        // Large Web games can still be played from a live grant when a frozen build is unavailable.
+        if (editable && project.engine === 'web' && error instanceof ApiError && error.status === 409) return api.preview(project.id)
+        throw error
+      })
       if (ticket !== request.current) return
       // 同一项目的能力地址在有效期内不变，靠 nonce 重建 iframe 才会真正重载。
-      setView(v => ({ src: url, nonce: (v?.nonce ?? 0) + 1, sourceRevision: source_revision }))
+      setView(v => ({ src: url, nonce: (v?.nonce ?? 0) + 1, sourceRevision: source_revision, revision }))
       setStatus('ready')
     } catch (e) {
       if (ticket !== request.current) return
@@ -170,7 +179,7 @@ function usePreviewRuntime(project: Project, watch: GameWatch) {
       if ((e as { status?: number }).status === 404) setStatus('missing')
       else { setError(errMsg(e)); setStatus('error') }
     }
-  }, [project.id])
+  }, [project.id, project.engine, editable])
 
   useEffect(() => { void load() }, [load])
 
@@ -203,7 +212,8 @@ function usePreviewRuntime(project: Project, watch: GameWatch) {
   const ratio = PREVIEW_SIZES[size].ratio
   const src = view ? `${view.src}${view.src.includes('?') ? '&' : '?'}_r=${view.nonce}` : ''
 
-  return { frame, view, status, error, stale, outdated, auto, size, issues, setIssues, chip, ratio, src, load, toggleAuto, chooseSize }
+  return { frame, view, status, error, stale, outdated, auto, size, issues, setIssues, chip, ratio,
+    src: editable && view?.revision ? editablePreview(src) : src, load, toggleAuto, chooseSize }
 }
 
 type Props = {
@@ -238,6 +248,8 @@ export function PreviewPane({ project, watch, pendingTotal, busy, wide, onWide, 
       <div className="cv-preview-bar">
         {rt.chip ? <span className={`status-chip ${rt.chip.cls}`} title={rt.chip.text}><i /><span>{rt.chip.text}</span></span> : <span className="status-chip"><i />预览台</span>}
         <span className="grow" />
+        <PlayAnnotation key={rt.src} project={project} frame={rt.frame} src={rt.src} revision={rt.view?.revision}
+          disabled={busy || !!watch.running || rt.outdated} placement="sidebar" />
         {project.engine === 'dsl' && <RuntimeTraceToggle trace={trace} className="cv-icon" />}
         <button className={'cv-icon' + (rt.outdated ? ' attention' : '')} title="重新加载" aria-label="重新加载" disabled={rt.status === 'loading'} onClick={() => void rt.load()}>
           <RotateCw size={14} /></button>
@@ -276,8 +288,8 @@ export function PreviewPane({ project, watch, pendingTotal, busy, wide, onWide, 
         ) : rt.status === 'missing' ? (
           <div className="cv-preview-empty">
             <Gamepad2 size={24} />
-            <strong>{project.engine === 'unreal' ? 'Windows 本机试玩' : '还没有可试玩的页面'}</strong>
-            <p>{project.engine === 'unreal' ? UNREAL_PLAY_HINT : project.engine === 'web' ? '让专家把游戏做出来后，这里会自动出现试玩画面。' : '引擎项目需要先在项目的工程页导出 Web 版本，导出后即可在这里试玩。'}</p>
+            <strong>{project.engine === 'wechat' ? '微信扫码预览' : project.engine === 'unreal' ? 'Windows 本机试玩' : '还没有可试玩的页面'}</strong>
+            <p>{project.engine === 'wechat' ? wechatPreviewHint : project.engine === 'unreal' ? UNREAL_PLAY_HINT : project.engine === 'web' ? '让专家把游戏做出来后，这里会自动出现试玩画面。' : '引擎项目需要先在项目的工程页导出 Web 版本，导出后即可在这里试玩。'}</p>
             <div><button className="btn small" onClick={() => void rt.load()}><RotateCw size={13} />重新检查</button>
               <button className="btn small" onClick={onOpenProject}>{project.engine === 'unreal' ? '前往本机试玩' : '打开项目'}</button></div>
           </div>
@@ -343,14 +355,24 @@ export function PreviewFullView({ context, close }: { context: PreviewContext; c
   const [building, setBuilding] = useState<BuildAction | null>(null)
   const [buildResult, setBuildResult] = useState<BuildResult | null>(null)
   const [buildError, setBuildError] = useState<string | null>(null)
+  const [gameTuning, setGameTuning] = useState<GameTuning | null>(null)
+  const [tuningError, setTuningError] = useState('')
   const trace = useRuntimeEntityTrace({ pid: project.id, frame: rt.frame, src: project.engine === 'dsl' ? rt.src : '',
     sourceRevision: rt.view?.sourceRevision, sourceSignal: watch.version, canvasRevision: context.canvasRevision,
     selectedNode: selected?.id, onPickNode: id => { context.pick(id); setTab('props') } })
 
   const directCount = useMemo(() => directChanges(pending).length, [pending])
   const gameNodes = useMemo(() => nodes.filter(n => n.type !== 'note'), [nodes])
-  const checkBadge = rt.issues.length + (buildError || (buildResult && !buildResult.ok) ? 1 : 0) + pendingTotal
-  const hasErrors = rt.issues.length > 0 || Boolean(buildError) || Boolean(buildResult && !buildResult.ok)
+  const buildFailed = Boolean(buildError || (buildResult && !buildResult.ok && buildResult.error_code !== 'DEVICE_REVIEW_REQUIRED'))
+  const checkBadge = rt.issues.length + Number(buildFailed) + pendingTotal
+  const hasErrors = rt.issues.length > 0 || buildFailed
+
+  useEffect(() => {
+    if (project.engine !== 'web') { setGameTuning(null); return }
+    let live = true
+    api.gameTuning(project.id).then(result => { if (live) setGameTuning(result) }).catch(() => { if (live) setGameTuning(null) })
+    return () => { live = false }
+  }, [project.id, project.engine, watch.productionVersion, watch.version])
 
   // 点选节点时切回属性页直接调参（除非当前正在看检查页且无选中变化）。
   useEffect(() => { if (selected) setTab(t => t === 'check' ? t : 'props') }, [selected?.id])
@@ -373,6 +395,18 @@ export function PreviewFullView({ context, close }: { context: PreviewContext; c
     }
   }
 
+  async function undoTuning() {
+    if (!gameTuning?.can_undo || context.pendingTotal || busy) return
+    setTuningError('')
+    try {
+      const restored = await api.undoGameTuning(project.id, gameTuning.current_revision)
+      setGameTuning(restored)
+      context.undoTuning(restored)
+    } catch (error) {
+      setTuningError(errMsg(error))
+    }
+  }
+
   return (
     <div className="cv-full" role="dialog" aria-modal="true" aria-label="试玩工程台">
       <header className="st-head">
@@ -385,7 +419,10 @@ export function PreviewFullView({ context, close }: { context: PreviewContext; c
         </div>
         <span className="st-spacer" />
         <div className="st-group">
-          <button type="button" className="st-icon" title="撤销 (Ctrl+Z)" aria-label="撤销" disabled={!context.canUndo} onClick={context.undo}><Undo2 size={16} /></button>
+          <button type="button" className="st-icon" title={context.canUndo ? '撤销 (Ctrl+Z)' : '撤销上次数值同步'}
+            aria-label={context.canUndo ? '撤销' : '撤销上次数值同步'}
+            disabled={context.canUndo ? false : !gameTuning?.can_undo || context.pendingTotal > 0 || busy}
+            onClick={context.canUndo ? context.undo : () => void undoTuning()}><Undo2 size={16} /></button>
           <button type="button" className="st-icon" title="重做 (Ctrl+Shift+Z)" aria-label="重做" disabled={!context.canRedo} onClick={context.redo}><Redo2 size={16} /></button>
         </div>
         {directCount > 0 && (
@@ -410,6 +447,8 @@ export function PreviewFullView({ context, close }: { context: PreviewContext; c
         })}
         <i />
         {project.engine === 'dsl' && <RuntimeTraceToggle trace={trace} size={18}><span>检视</span></RuntimeTraceToggle>}
+        <PlayAnnotation key={rt.src} project={project} frame={rt.frame} src={rt.src} revision={rt.view?.revision}
+          disabled={busy || !!watch.running || rt.outdated} placement="stage" />
         <button type="button" className={rt.outdated ? 'attention' : ''} title="重新加载试玩" aria-label="重新加载试玩" disabled={rt.status === 'loading'} onClick={() => void rt.load()}>
           <RotateCw size={18} /><span>重载</span>
         </button>
@@ -438,8 +477,8 @@ export function PreviewFullView({ context, close }: { context: PreviewContext; c
           ) : rt.status === 'missing' ? (
             <div className="st-stage-empty">
               <Gamepad2 size={28} />
-              <strong>{project.engine === 'unreal' ? 'Windows 本机试玩' : '还没有可试玩的页面'}</strong>
-              <p>{project.engine === 'unreal' ? UNREAL_PLAY_HINT : isLocalToolchain(project.engine) ? '此项目在对应开发工具、模拟器或真机中运行。左侧可检测环境、运行和下载产物。' : project.engine === 'web' ? '让专家把游戏做出来后，这里会自动出现试玩画面。' : '引擎项目可点左侧「导出」生成 Web 版本，导出后即可在这里试玩。'}</p>
+              <strong>{project.engine === 'wechat' ? '微信扫码预览' : project.engine === 'unreal' ? 'Windows 本机试玩' : '还没有可试玩的页面'}</strong>
+              <p>{project.engine === 'wechat' ? '在右侧「检查」中选择「编译预览二维码」并导出，扫码后登记实测结果。' : project.engine === 'unreal' ? UNREAL_PLAY_HINT : isLocalToolchain(project.engine) ? '此项目在对应开发工具、模拟器或真机中运行。左侧可检测环境、运行和下载产物。' : project.engine === 'web' ? '让专家把游戏做出来后，这里会自动出现试玩画面。' : '引擎项目可点左侧「导出」生成 Web 版本，导出后即可在这里试玩。'}</p>
               <div>
                 <button type="button" className="st-chip active" onClick={() => void rt.load()}><RotateCw size={13} />重新检查</button>
                 {project.engine !== 'web' && project.engine !== 'unreal' && !isLocalToolchain(project.engine) && (
@@ -520,6 +559,7 @@ export function PreviewFullView({ context, close }: { context: PreviewContext; c
             <button type="button" aria-label="关闭提示" onClick={context.dismissNotice}><X size={13} /></button>
           </div>
         )}
+        {tuningError && <p className="st-notice" role="alert">撤销玩法参数失败：{tuningError}</p>}
         <div className="st-panel">
           {tab === 'props' ? (
             <StageProperties context={context} />
@@ -684,6 +724,7 @@ function StageChecks({
   onSelectNode: (id: string) => void
 }) {
   const { project, pending, pendingTotal, busy } = context
+  const awaitingDevice = buildResult?.error_code === 'DEVICE_REVIEW_REQUIRED'
   const targets = exportTargets(project.engine)
   const actions = [...(isLocalToolchain(project.engine) ? [
     { id: 'detect' as const, label: '检测环境', icon: RefreshCw, hint: '检测工具和设备' },
@@ -707,11 +748,11 @@ function StageChecks({
           ))}
         </div>
         {(buildResult || buildError) && (
-          <div className={`st-build-result ${buildResult?.ok ? 'ok' : 'bad'}`}>
+          <div className={`st-build-result ${awaitingDevice ? 'pending' : buildResult?.ok ? 'ok' : 'bad'}`}>
             <div className="st-build-head">
-              {buildResult?.ok ? <Check size={14} /> : <AlertCircle size={14} />}
-              <strong>{buildResult ? `${actions.find(a => a.id === buildResult.action)?.label ?? buildResult.action}${buildResult.ok ? '通过' : '未通过'}` : '请求失败'}</strong>
-              {buildResult?.details?.verification && <span>{verificationLabel(buildResult.details.verification)}</span>}
+              {awaitingDevice ? <Clock size={14} /> : buildResult?.ok ? <Check size={14} /> : <AlertCircle size={14} />}
+              <strong>{awaitingDevice ? '等待真机验收' : buildResult ? `${actions.find(a => a.id === buildResult.action)?.label ?? buildResult.action}${buildResult.ok ? '通过' : '未通过'}` : '请求失败'}</strong>
+              {!awaitingDevice && buildResult?.details?.verification && <span>{verificationLabel(buildResult.details.verification)}</span>}
               {buildResult?.target && <span>{buildResult.target === 'all' ? 'Web + Windows' : buildResult.target}</span>}
             </div>
             {buildError && <p>{buildError}</p>}
@@ -731,6 +772,8 @@ function StageChecks({
         )}
       </section>
 
+      {project.engine === 'wechat' && <WechatDeviceReview key={project.id} pid={project.id}
+        refresh={context.watch.productionVersion + context.watch.version} result={buildResult} />}
       {issues.length > 0 ? (
         <section className="st-card">
           <div className="st-card-head">

@@ -13,6 +13,7 @@ from conftest import FakeModel, creator_client, reply
 from ruojing import template_catalog
 from ruojing.events import now
 from ruojing.game_templates import MEADOW_TEMPLATE_ID, MEADOW_VENDOR_FILES
+from ruojing.playtesting import KEYS, probe_page
 from ruojing.postbox_template import POSTBOX_TEMPLATE_ID, RULES_FILE
 from ruojing.runtime.tools import ToolContext
 from ruojing.storage import new_id
@@ -144,6 +145,111 @@ def test_builtin_meadow_serves_and_copies_its_shared_runtime(creator, tmp_path, 
     assert exported.status_code == 200, exported.text
     with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
         assert b"MIT License" in archive.read("site/play/vendor/three/LICENSE")
+
+
+@pytest.mark.parametrize(("identity", "shortcut", "progress"), [
+    ("tpl_000000001004", "Space", "falling"), ("tpl_000000001008", "Enter", "crossings"),
+])
+def test_starter_buttons_and_game_area_share_the_keyboard(creator, identity, shortcut, progress):
+    browser = creator.app.state.services.engines["web"].browser()
+    if not browser:
+        pytest.skip("Chromium unavailable")
+    response = creator.get(f"/api/templates/{identity}/preview")
+    assert response.status_code == 200, response.text
+
+    async def play():
+        async with probe_page(browser, response.json()["url"], local_only=True) as cdp:
+            async def press(code, *, shift=False):
+                key, vk = ("Tab", 9) if code == "Tab" else KEYS[code]
+                event = dict(code=code, key=key, windowsVirtualKeyCode=vk, modifiers=8 if shift else 0)
+                text = {"Space": " ", "Enter": "\r"}.get(code, "")
+                await cdp.send("Input.dispatchKeyEvent", dict(type="keyDown", text=text, **event))
+                await cdp.send("Input.dispatchKeyEvent", dict(type="keyUp", **event))
+
+            async with asyncio.timeout(10):
+                while not await cdp.evaluate("window.__ruojingReady === true"):
+                    await asyncio.sleep(.05)
+            focus = "document.activeElement.id"
+            state = "window.__ruojingInspect()"
+            assert await cdp.evaluate(focus) == "start"
+            await press("Enter")
+            assert await cdp.evaluate(focus) == "stage"
+            initial = await cdp.evaluate(state)
+            assert initial["phase"] == "playing"
+
+            tabs = 1 + await cdp.evaluate("document.querySelectorAll('#toolbar button:enabled').length")
+            for _ in range(tabs):
+                await press("Tab")
+            assert await cdp.evaluate(focus) == "mute"
+            await press(shortcut)
+            assert await cdp.evaluate("document.querySelector('#mute').getAttribute('aria-pressed')") == "true"
+            assert await cdp.evaluate(state) == initial
+
+            for _ in range(tabs):
+                await press("Tab", shift=True)
+            assert await cdp.evaluate(focus) == "stage"
+            assert await cdp.evaluate("getComputedStyle(document.activeElement).outlineStyle") != "none"
+            await press(shortcut)
+            assert (await cdp.evaluate(state))[progress] != initial[progress]
+            assert not cdp.errors
+
+    asyncio.run(play())
+
+
+def test_starter_feedback_tracks_real_actions_without_throttling_play(creator):
+    browser = creator.app.state.services.engines["web"].browser()
+    if not browser:
+        pytest.skip("Chromium unavailable")
+    response = creator.get("/api/templates/tpl_000000001007/preview")
+    assert response.status_code == 200, response.text
+
+    async def play():
+        async with probe_page(browser, response.json()["url"], local_only=True) as cdp:
+            async with asyncio.timeout(10):
+                while not await cdp.evaluate("window.__ruojingReady === true"):
+                    await asyncio.sleep(.05)
+            point = await cdp.evaluate("""(() => {
+                const start = document.getElementById('start');
+                start.scrollIntoView({block: 'center'});
+                const rect = start.getBoundingClientRect();
+                return {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2};
+            })()""")
+            mouse = dict(**point, button="left", clickCount=1)
+            assert await cdp.evaluate(f"document.elementFromPoint({point['x']}, {point['y']}).id") == "start"
+            await cdp.send("Input.dispatchMouseEvent", dict(type="mouseMoved", **point))
+            await cdp.send("Input.dispatchMouseEvent", dict(type="mousePressed", buttons=1, **mouse))
+            assert "inset" in await cdp.evaluate("getComputedStyle(document.getElementById('start')).boxShadow")
+            assert await cdp.evaluate("window.__ruojingInspect().phase") == "menu"
+            await cdp.send("Input.dispatchMouseEvent", dict(type="mouseReleased", **mouse))
+            for preference in ("no-preference", "reduce"):
+                await cdp.send("Emulation.setEmulatedMedia", dict(features=[
+                    dict(name="prefers-reduced-motion", value=preference)]))
+                result = await cdp.evaluate("""(() => {
+                    const click = id => document.getElementById(id).click();
+                    const cues = () => document.getAnimations().filter(item => item.id.startsWith('rj-'));
+                    const sample = () => cues().map(item => [item.id, item.effect.target.id]);
+                    click('lamp-0');
+                    const tap = sample();
+                    const frames = cues()[0].effect.getKeyframes();
+                    const steady = frames[0].boxShadow === frames[1].boxShadow;
+                    click('lamp-5');
+                    click('lamp-6');
+                    const hit = sample();
+                    click('next-panel');
+                    for (const index of [1, 6, 8, 14]) click('lamp-' + index);
+                    const finish = sample();
+                    const state = window.__ruojingInspect();
+                    click('restart');
+                    return {tap, steady, hit, finish, state, reset: sample()};
+                })()""")
+                assert result["tap"] == [["rj-tap", "lamp-0"]]
+                assert result["steady"] == (preference == "reduce")
+                assert result["hit"] == [["rj-hit", "status"]]
+                assert result["finish"] == [["rj-finish", "status"]]
+                assert result["state"]["phase"] == "won" and result["state"]["touches"] == 7
+                assert not result["reset"] and not cdp.errors
+
+    asyncio.run(play())
 
 
 def test_expanded_catalog_remixes_a_3d_template_without_model_calls_or_acceptance(creator):

@@ -20,7 +20,7 @@ const base = `http://127.0.0.1:${port}`
 const token = 'skillhub-acceptance-fixture-credential-0123456789'
 const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
 const env = { ...process.env, RUOJING_HOME: path.join(output, 'data'), RUOJING_AUTH_TOKEN: token,
-  RUOJING_CREATOR_ORIGINS: base, RUOJING_CORE_URL: base, RUOJING_WEB_DIST: path.join(root, 'web/dist'), PYTHONIOENCODING: 'utf-8' }
+  RUOJING_CREATOR_ORIGINS: base, RUOJING_CORE_URL: base, RUOJING_WEB_DIST: process.env.RUOJING_WEB_DIST || path.join(root, 'web/dist'), PYTHONIOENCODING: 'utf-8' }
 delete env.RUOJING_CREATOR_HOSTS
 const child = spawn(process.env.RUOJING_PYTHON || 'python', ['-B', '-m', 'uvicorn', 'ruojing.app:app', '--port', String(port)],
   { cwd: path.join(root, 'core'), env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -52,11 +52,13 @@ try {
   await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads })
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('ruojing.session:'+location.origin,${JSON.stringify(token)});localStorage.setItem('ruojing.view','skills')` })
   await send('Page.navigate', { url: base })
-  await press('我的 Skill')
+  await press('自定义')
   await waitFor(`document.querySelector('.skill-card h3')?.textContent === '技能包导出验收'`, '自定义 Skill 列表')
   await press('查看与编辑')
   await waitFor(`!!document.querySelector('.skillhub-export summary')`, '技能包导出入口')
+  await evaluate("Promise.all(document.querySelector('.modal').getAnimations().map(animation => animation.finished))")
   await click('.skillhub-export summary')
+  await waitFor("document.querySelector('.skillhub-export').open", '展开技能包导出表单')
   assert.ok(await evaluate(`document.querySelector('.skillhub-export button').disabled`))
   await fill('.skillhub-export input[placeholder="web-game-qa"]', 'web-game-qa')
   await fill('.skillhub-export input[placeholder="你的名字或团队名"]', '若境验收作者')
@@ -84,7 +86,7 @@ try {
   await browser.screenshot(path.join(output, 'skillhub-mobile.png'))
   mark('390px 手机视口下表单和下载按钮无横向溢出')
   await press('关闭')
-  await press('技能广场')
+  await press('若境内置')
   await press('查看指令')
   assert.equal(await evaluate(`!!document.querySelector('.skillhub-export')`), false)
   mark('内置/精选技能未出现不完整的包导出入口')

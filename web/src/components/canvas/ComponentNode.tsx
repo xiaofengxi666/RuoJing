@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { LayoutTemplate, LoaderCircle, RotateCcw } from 'lucide-react'
 import { api, errMsg } from '../../api'
+import { fieldBinding, resolveReference, ruleBinding } from '../../canvas-rules'
 import { layoutOf, overriddenCount, paramValue, parseJsonParam } from '../../page-assembly'
 import type { Asset, CanvasNode, CanvasNodeData, ComponentParam, ComponentParamValues, InstalledGameComponent } from '../../types'
 import { NumberInput } from './CanvasNodes'
@@ -52,6 +53,7 @@ export function usePreviewUrl(key: string | null, request: (signal: AbortSignal)
     const timer = window.setTimeout(() => {
       latest.current(controller.signal).then(result => {
         if (previews.size > 200) previews.delete(previews.keys().next().value!)
+        if (controller.signal.aborted) return
         previews.set(key, { url: result.url, at: Date.now() })
         setState({ url: result.url, error: '', loading: false })
       }).catch(e => { if (!controller.signal.aborted) setState(old => ({ ...old, error: errMsg(e), loading: false })) })
@@ -87,10 +89,22 @@ export function ScaledFrame({ url, width, height, maxHeight, title, interactive 
   </div>
 }
 
+/** Render initial field values directly from the open document, including unsaved edits. */
+export function previewParams(params: ComponentParamValues, nodes: CanvasNode[]) {
+  return Object.fromEntries(Object.entries(params).filter(([, v]) => !ruleBinding(v)).map(([key, v]) => {
+    const ref = fieldBinding(v)
+    return [key, ref ? resolveReference(nodes, ref)?.item?.value ?? v : v]
+  }))
+}
+export function previewLayout(data: CanvasNodeData['page'], nodes: CanvasNode[]) {
+  return { ...layoutOf(data), slots: data.slots.map(slot => ({ ...slot, params: previewParams(slot.params, nodes) })) }
+}
+
 export function ComponentPreview({ pid, component, params, width, height, maxHeight, interactive }: {
   pid: string; component: InstalledGameComponent; params: ComponentParamValues; width?: number; height?: number; maxHeight: number; interactive?: boolean
 }) {
   const w = Math.round(width ?? component.preview?.width ?? 375), h = Math.round(height ?? component.preview?.height ?? 667)
+  params = previewParams(params, useMedia()?.doc.nodes ?? [])
   const key = `c:${pid}:${component.id}@${component.version}:${w}x${h}:${JSON.stringify(params)}`
   const sized = width !== undefined || height !== undefined
   const state = usePreviewUrl(key, signal => api.previewGameComponent(pid, component.id, params, signal, sized ? { width: w, height: h } : undefined))
@@ -142,10 +156,21 @@ function ParamInput({ param, value, assets, set }: { param: ComponentParam; valu
 export function ComponentParams({ component, values, set }: { component: InstalledGameComponent; values: ComponentParamValues; set: (values: ComponentParamValues) => void }) {
   const media = useMedia()
   const params = component.preview?.params ?? []
-  if (!params.length) return <p className="cv-hint">此组件没有可配置参数。</p>
+  const nodes = media?.doc.nodes ?? []
+  const callbacks = [...new Set([...component.interfaces.flatMap(line => line.match(/\bon[A-Z]\w{0,36}\b/g) ?? []), ...Object.keys(values).filter(k => ruleBinding(values[k]))])]
+  const rules = nodes.filter(n => n.type === 'rule' && n.data.structure)
+  const change = (key: string, value: unknown) => {
+    const next = { ...values }
+    if (value == null) delete next[key]
+    else next[key] = value
+    set(next)
+  }
+  if (!params.length && !callbacks.length) return <p className="cv-hint">此组件没有可配置参数。</p>
   return <div className="cp-params">
     {params.map(param => {
       const overridden = Object.hasOwn(values, param.key)
+      const ref = fieldBinding(values[param.key]), chosen = ref ? ref.node_id + '/' + ref.item_id : ''
+      const fields = nodes.flatMap(n => 'items' in n.data ? n.data.items.filter(i => i.kind === param.kind).map(i => ({ key: n.id + '/' + i.id, ref: { node_id: n.id, item_id: i.id }, label: n.name + ' / ' + i.label })) : [])
       return <div className={'cp-param' + (param.kind === 'json' ? ' wide' : '') + (overridden ? ' overridden' : '')} key={param.key}>
         <span className="cp-param-label" title={param.hint || param.key}>{param.label}
           {overridden && <button type="button" aria-label={`恢复${param.label}默认值`} title="恢复默认值" onClick={() => {
@@ -154,10 +179,17 @@ export function ComponentParams({ component, values, set }: { component: Install
             set(next)
           }}><RotateCcw size={11} /></button>}
         </span>
-        <ParamInput param={param} value={paramValue(param, values)} assets={media?.assets ?? null} set={value => set({ ...values, [param.key]: value })} />
+        {['number', 'boolean', 'text'].includes(param.kind) && (fields.length > 0 || ref) && <select aria-label={param.label + ' 数据来源'} value={chosen} onChange={e => {
+          const selected = fields.find(f => f.key === e.target.value)
+          change(param.key, selected ? { $ref: selected.ref } : null)
+        }}><option value="">固定值</option>{ref && !fields.some(f => f.key === chosen) && <option value={chosen}>引用缺失或类型已改变</option>}{fields.map(f => <option key={f.key} value={f.key}>{f.label}</option>)}</select>}
+        {!ref && <ParamInput param={param} value={paramValue(param, values)} assets={media?.assets ?? null} set={value => set({ ...values, [param.key]: value })} />}
         {param.hint && param.kind === 'json' && <small className="cv-hint">{param.hint}</small>}
       </div>
     })}
+    {callbacks.map(key => <label className="cp-param" key={key}>{key}<select aria-label={key + ' 回调规则'} value={ruleBinding(values[key]) ?? ''} onChange={e => change(key, e.target.value ? { $rule: e.target.value } : null)}>
+      <option value="">选择回调规则</option>{ruleBinding(values[key]) && !rules.some(n => n.id === ruleBinding(values[key])) && <option value={ruleBinding(values[key])}>规则已移除</option>}{rules.map(n => <option key={n.id} value={n.id}>{n.name}</option>)}
+    </select></label>)}
   </div>
 }
 
@@ -189,10 +221,11 @@ export function ComponentNodeContent({ node, set }: ComponentNodeProps) {
 }
 
 export function PageNodeContent({ node }: { node: Extract<CanvasNode, { type: 'page' }> }) {
-  const media = useMediaNode(node.id)
+  const media = useMedia()
   const { screen, slots } = node.data
-  const key = media && slots.length ? `p:${media.pid}:${JSON.stringify(layoutOf(node.data))}` : null
-  const state = usePreviewUrl(key, signal => api.previewPage(media!.pid, layoutOf(node.data), signal), 600)
+  const layout = previewLayout(node.data, media?.doc.nodes ?? [])
+  const key = media && slots.length ? `p:${media.pid}:${JSON.stringify(layout)}` : null
+  const state = usePreviewUrl(key, signal => api.previewPage(media!.pid, layout, signal), 600)
   return <>
     {slots.length ? <ScaledFrame {...state} width={screen.width} height={screen.height} maxHeight={260} title={`${node.name} 页面预览`} />
       : <div className="cp-page-empty" style={{ aspectRatio: `${screen.width} / ${screen.height}` }}><LayoutTemplate size={18} /><span>还没有摆放组件</span></div>}

@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react'
 import { LoaderCircle, Send } from 'lucide-react'
 import { api, errMsg } from '../../api'
-import { directChanges, pendingCount, type Diff, type Pending } from '../../canvas'
+import { useMeta } from '../../meta'
+import { recipientLabel, skillFitsRoster, skillRoster } from '../../skill-inputs'
+import { engineerFor } from '../../team-roster'
+import { directChanges, pendingCount, type CanvasEditSource, type Diff, type Pending } from '../../canvas'
 import { QUALITY_OPTIONS, selectableQuality } from '../../production-quality'
 import { isStructuredText, textDiff } from '../../text-diff'
-import type { AttachmentRef, CanvasCompile, GameQuality, Project, RunMode, Skill, TeamProfile, WorkflowMode, WorkflowStep } from '../../types'
+import type { AttachmentRef, CanvasCompile, GameQuality, Project, RunMode, TeamProfile, WorkflowMode, WorkflowStep } from '../../types'
 import Modal from '../shared/Modal'
+import { useComposerSkills } from '../team/useComposerSkills'
 import { NODE_ICONS } from './CanvasNodes'
 
 /** 画布同步时一并传给运行接口的执行设置。 */
@@ -24,8 +28,9 @@ export type SyncOptions = RunOptions & { extra: string }
 
 const show = (v: unknown, unit?: string) => typeof v === 'boolean' ? (v ? '开启' : '关闭') : `${String(v)}${unit ? ' ' + unit : ''}`
 
-export function DiffLine({ d }: { d: Diff }) {
-  if (d.kind === 'value') return <li><span>{d.item.label}</span><del>{show(d.from, d.item.unit)}</del><ins>{show(d.item.value, d.item.unit)}</ins>{d.item.binding && <em title="可直接写入源码">直写</em>}</li>
+export function DiffLine({ d, source }: { d: Diff; source?: CanvasEditSource }) {
+  if (d.kind === 'value') return <li><span>{d.item.label}</span><del>{show(d.from, d.item.unit)}</del><ins>{show(d.item.value, d.item.unit)}</ins>
+    {source ? <small className={'cv-edit-badge ' + source}>{source === 'ai' ? 'AI' : '你'}</small> : d.item.binding && <em title="可直接写入源码">直写</em>}</li>
   if (d.kind === 'item-added') return <li><span>新增 {d.item.label}</span><ins>{show(d.item.value, d.item.unit)}</ins></li>
   if (d.kind === 'item-removed') return <li><span>移除 {d.item.label}</span></li>
   if (!d.from || !d.to || isStructuredText(d.from) || isStructuredText(d.to))
@@ -58,7 +63,7 @@ export default function SyncDialog({ project, pending, busy, onCompile, onClose,
   project: Project
   pending: Pending[]
   busy: boolean
-  onCompile: (ids: string[]) => Promise<CanvasCompile>
+  onCompile: (ids: string[], teamId?: string) => Promise<CanvasCompile>
   onClose: () => void
   onSync: (options: SyncOptions) => void
 }) {
@@ -72,34 +77,48 @@ export default function SyncDialog({ project, pending, busy, onCompile, onClose,
   const [knowledge, setKnowledge] = useState(false)
   const [reviewPlan, setReviewPlan] = useState(false)
   const [teams, setTeams] = useState<TeamProfile[]>([])
-  const [skills, setSkills] = useState<Skill[]>([])
+  const [skillQuery, setSkillQuery] = useState('')
+  const { roles } = useMeta()
+  const activeTeam = mode === 'team' ? teamId || undefined : undefined
+  const catalog = useComposerSkills(project.id, activeTeam)
   const [compile, setCompile] = useState<CanvasCompile | null>(null)
   const [compileError, setCompileError] = useState('')
   const direct = directChanges(pending).length
   const rest = pendingCount(pending) - direct
   const availableTeams = teams.filter(team => team.enabled && team.engine === project.engine)
-  const availableSkills = skills.filter(skill => skill.enabled && (!skill.engines.length || skill.engines.includes(project.engine)))
+  const roster = skillRoster(roles, project.engine, { mode, role: engineerFor(project.engine), route: project.production_route ?? 'auto',
+    team: availableTeams.find(team => team.id === activeTeam), selected: activeTeam ? undefined : project.expert_roles ?? undefined })
+  const availableSkills = (catalog.skills ?? []).filter(skill => skill.enabled && skillFitsRoster(skill, roster)
+    && (!skill.engines.length || skill.engines.includes(project.engine)))
+  const selectedSkills = skillIds.filter(id => availableSkills.some(skill => skill.id === id))
+  const needle = skillQuery.trim().toLowerCase()
+  const visibleSkills = availableSkills.filter(skill => `${skill.id} ${skill.name} ${skill.description}`.toLowerCase().includes(needle))
   const toggleSkill = (id: string) => setSkillIds(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])
   const toggleStep = (id: WorkflowStep) => setWorkflowSteps(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])
-  const invalid = workflow === 'custom' && !workflowSteps.length
+  const invalid = workflow === 'custom' && !workflowSteps.length || !!skillIds.length && (catalog.loading || !!catalog.error)
 
   useEffect(() => {
     let live = true
-    Promise.all([api.teams(), api.skills(project.id)])
-      .then(([teamList, skillList]) => { if (live) { setTeams(teamList); setSkills(skillList) } })
-      .catch(() => undefined)
+    api.teams().then(items => { if (live) setTeams(items) }).catch(() => undefined)
+    return () => { live = false }
+  }, [])
+
+  useEffect(() => {
+    let live = true
+    setCompile(null)
+    setCompileError('')
     const ids = pending.flatMap(item => item.kind === 'removed' ? [] : [item.node.id]).slice(0, 400)
-    onCompile(ids)
+    onCompile(ids, activeTeam)
       .then(result => { if (live) { setCompile(result); setCompileError('') } })
       .catch(error => { if (live) setCompileError(errMsg(error)) })
     return () => { live = false }
-  }, [project.id, pending, onCompile])
+  }, [project.id, pending, onCompile, activeTeam])
 
   return (
     <Modal title="同步到游戏" onClose={onClose} footer={<>
       <button className="btn" onClick={onClose} disabled={busy}>取消</button>
       <button className="btn primary" disabled={busy || invalid}
-        onClick={() => onSync({ mode, extra, teamId: mode === 'team' ? teamId || undefined : undefined, skillIds, quality,
+        onClick={() => onSync({ mode, extra, teamId: activeTeam, skillIds: selectedSkills, quality,
           workflow, workflowSteps, knowledgeEnabled: knowledge, reviewPlan })}>
         {busy ? <LoaderCircle size={15} className="spin" /> : <Send size={15} />}开始同步</button>
     </>}>
@@ -149,13 +168,17 @@ export default function SyncDialog({ project, pending, busy, onCompile, onClose,
             {mode === 'team' && <label className="cv-check"><input type="checkbox" checked={reviewPlan} onChange={event => setReviewPlan(event.target.checked)} />先确认计划再制作</label>}
           </div>
           <details className="cv-sync-skills">
-            <summary>技能（已选 {skillIds.length} 个）</summary>
-            {availableSkills.length ? <div className="cv-sync-skill-list">
-              {availableSkills.slice(0, 60).map(skill => <label key={skill.id} className="cv-check" title={skill.description}>
+            <summary>技能（已选 {selectedSkills.length} 个）</summary>
+            <input type="search" aria-label="搜索画布同步技能" placeholder="搜索技能名称或编号" value={skillQuery} onChange={event => setSkillQuery(event.target.value)}/>
+            {catalog.loading ? <p className="cv-hint">正在读取技能…</p> : catalog.error ? <p className="cv-hint">{catalog.error}
+              <button type="button" className="text-button" onClick={() => void catalog.reload()}>重试</button></p>
+            : visibleSkills.length ? <div className="cv-sync-skill-list">
+              {visibleSkills.map(skill => <label key={skill.id} className="cv-check" title={`${skill.description} ${recipientLabel(skill, roster)}`}>
                 <input type="checkbox" checked={skillIds.includes(skill.id)} onChange={() => toggleSkill(skill.id)} />
                 <span>{skill.name}{skill.plugin_name ? ` · ${skill.plugin_name}` : ''}</span>
               </label>)}
-            </div> : <p className="cv-hint">没有适用于当前引擎的 Skill。</p>}
+            </div> : <p className="cv-hint">{needle ? '没有匹配的技能。' : '当前引擎和岗位没有适用的技能。'}</p>}
+            {!catalog.loading && selectedSkills.length < skillIds.length && <p className="cv-hint">已排除本次不适用的技能，切回原岗位可恢复选择。</p>}
             <p className="cv-hint">不选则由系统自动匹配；选中的 Skill 会随本次任务冻结。</p>
           </details>
           <div className="cv-sync-plan">

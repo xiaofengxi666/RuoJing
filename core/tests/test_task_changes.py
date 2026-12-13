@@ -56,3 +56,35 @@ def test_replay_restores_changes_from_a_completed_write_before_a_question(servic
     changes = read_changes(svc.storage, project["id"], "run_change_replay", "t1")["changes"]
     assert len(changes) == 1 and changes[0]["status"] == "added"
     assert "+hello\n" in changes[0]["diff"]
+
+
+def test_hunk_attribution_distinguishes_agent_and_external_edits():
+    from ruojing.task_changes import (attribute_file_hunks, make_change, parse_diff_hunks,
+                                      summarize_hunk_attribution)
+
+    baseline = "const speed = 1;\nconst jump = 5;\nconst gravity = 9;\n"
+    after_agent = "const speed = 2;\nconst jump = 5;\nconst gravity = 9;\n"
+    rec = {
+        **make_change("src/config.js", baseline.encode(), after_agent.encode()),
+        "index": 1, "task_id": "t1", "role": "web_engineer", "tool": "edit_file",
+    }
+    parsed = parse_diff_hunks(rec["diff"])
+    assert len(parsed) == 1 and parsed[0]["added"] == ["const speed = 2;"]
+
+    # User manually tweaks gravity after the agent updated speed.
+    current = "const speed = 2;\nconst jump = 5;\nconst gravity = 12;\n"
+    hunks = attribute_file_hunks(baseline, current, [rec])
+    assert len(hunks) == 2
+    assert hunks[0]["source"] == "agent" and hunks[0]["role"] == "web_engineer" and hunks[0]["change_index"] == 1
+    assert hunks[1]["source"] == "external_on_agent_file" and "role" not in hunks[1]
+
+    summary = summarize_hunk_attribution(hunks)
+    assert summary == {
+        "total_hunks": 2, "agent_hunks": 1, "external_hunks": 1,
+        "agent_lines_added": 1, "external_lines_added": 1, "by_role": {"web_engineer": 1},
+    }
+
+    # Untouched file modified externally is attributed as pure external.
+    ext = attribute_file_hunks(baseline, after_agent, [])
+    assert len(ext) == 1 and ext[0]["source"] == "external"
+

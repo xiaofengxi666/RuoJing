@@ -1,5 +1,6 @@
 """Read-only, capability-scoped game origin, separate from the creator HTTP service."""
 import contextlib
+import html
 import json
 import mimetypes
 import os
@@ -9,10 +10,13 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from .paths import filesystem_path
 from .storage import safe_join
+
+EDIT_ASSETS = Path(__file__).with_name("preview_assets")
+EDIT_FILES = {".ruojing-preview/" + name: EDIT_ASSETS / name for name in ("annotation.js", "modern-screenshot.mjs")}
 
 
 def game_content_type(path: Path) -> str:
@@ -215,11 +219,14 @@ class PreviewServer:
                         frozen = owner.frozen.get(parts[2])
                     if expires <= time.monotonic():
                         raise ValueError("expired preview")
-                    if frozen is not None:
+                    name = parts[3] or "index.html"
+                    if name in EDIT_FILES:
+                        path = EDIT_FILES[name]
+                        data = path.read_bytes()
+                    elif frozen is not None:
                         project_id, files = frozen
                         if project_id is not None:
                             owner.storage.get_project(project_id)
-                        name = parts[3] or "index.html"
                         data = files[name]
                         path = Path(name)
                     else:
@@ -228,11 +235,14 @@ class PreviewServer:
                             path = ordinary_file(owner.storage.published_game_dir(pid), parts[3] or "index.html")
                             data = path.read_bytes()
                     if path.suffix.lower() in {".html", ".htm"}:
-                        html = data.decode("utf-8", errors="replace")
+                        page = data.decode("utf-8", errors="replace")
                         hook = CONSOLE_HOOK.replace("PARENT_ORIGIN", json.dumps(parent_origin).replace("<", "\\u003c"))
-                        head = re.search(r"<head\b[^>]*>", html, re.I)
+                        if parse_qs(urlsplit(self.path).query).get("__ruojing_edit") == ["1"]:
+                            hook += (f'<script src="/p/{parts[2]}/.ruojing-preview/annotation.js" '
+                                     f'data-parent="{html.escape(parent_origin, quote=True)}"></script>')
+                        head = re.search(r"<head\b[^>]*>", page, re.I)
                         index = head.end() if head else 0
-                        data = (html[:index] + hook + html[index:]).encode("utf-8")
+                        data = (page[:index] + hook + page[index:]).encode("utf-8")
                 except (ValueError, OSError, KeyError):
                     self.send_error(404)
                     return

@@ -65,7 +65,9 @@ try {
   await browser.reload()
   await waitFor(`document.querySelector('.project-heading h1')?.textContent === ${JSON.stringify(first.name)}`)
   await hasRoute(firstAssets)
-  assert.equal(await evaluate(`document.querySelectorAll('.rail .rail-item').length`), 7)
+  const menuLabels = await evaluate(`Array.from(document.querySelectorAll('.rail .rail-item'), button => button.getAttribute('aria-label'))`)
+  assert.equal(menuLabels.length, 8)
+  assert.equal(menuLabels[2], '创作画布')
 
   await click('.rail [aria-label="我的项目"]')
   await waitFor(`!!document.querySelector('a[href="${secondTeam}"]')`, 'project list offers real links')

@@ -10,6 +10,15 @@ from .storage import IGNORED_DIRS, safe_join
 from .template_catalog import source_names
 
 
+def copy_blind_game(game, destination, revision, label):
+    source_names(game)
+    if source_revision(game) != revision:
+        raise ValueError(f"{label}生成的工程版本已变化")
+    shutil.copytree(game, destination, ignore=shutil.ignore_patterns(*IGNORED_DIRS), symlinks=True)
+    if source_revision(destination) != revision:
+        raise ValueError(f"{label}生成的工程复制后版本不一致")
+
+
 def prepare_blind(report_file: Path, output: Path, seed: int | None = None):
     report = read_json(report_file, limit=32_000_000)
     if report.get("mode") != "live" or not report.get("completed") or not report.get("pairs"):
@@ -42,14 +51,8 @@ def prepare_blind(report_file: Path, output: Path, seed: int | None = None):
             game = safe_join(folder, generation["game"])
             if not (game / "index.html").is_file():
                 continue
-            source_names(game)
-            if source_revision(game) != generation.get("final_revision"):
-                raise ValueError(f"{case} 第 {repeat} 次生成的工程版本已变化")
             destination = inbox / identity / slot
-            # Copy only the standalone game tree. Run logs and arm names stay with the administrator.
-            shutil.copytree(game, destination, ignore=shutil.ignore_patterns(*IGNORED_DIRS), symlinks=True)
-            if source_revision(destination) != generation["final_revision"]:
-                raise ValueError(f"{case} 第 {repeat} 次生成的工程复制后版本不一致")
+            copy_blind_game(game, destination, generation.get("final_revision"), f"{case} 第 {repeat} 次")
             entries[slot] = f"{identity}/{slot}/index.html"
         public.append(dict(id=identity, case=case, games=entries))
         private.append(dict(id=identity, case=case, repeat=repeat, candidate_slot=("A", "B")[order.index("candidate")],
@@ -62,7 +65,10 @@ def prepare_blind(report_file: Path, output: Path, seed: int | None = None):
 
 
 def score_blind(key: Path, votes_file: Path):
-    pairs, votes = read_json(key), read_json(votes_file)
+    return score_ballots(read_json(key), read_json(votes_file))
+
+
+def score_ballots(pairs, votes):
     if not isinstance(pairs, list) or not isinstance(votes, dict):
         raise ValueError("盲评需要版本映射数组和逐对投票对象")
     indexed = {pair["id"]: pair for pair in pairs}

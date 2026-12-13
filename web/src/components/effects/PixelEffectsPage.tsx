@@ -3,8 +3,9 @@ import { ArrowLeft, ArrowUpRight, Check, Download, FolderOpen, Heart, Pause, Pla
 import { api, errMsg } from '../../api'
 import { useToast } from '../../ui'
 import type { Asset, Project } from '../../types'
-import { EFFECT_FAMILIES, FX_PALETTES, DEFAULT_EFFECT_OPTIONS, blobBase64, PITCH, canRender3D, canvasBlob, describeSheet, downloadBlob, matchesEffectSearch, renderSheet, sheetJson, type EffectFamily, type EffectOptions, type GameEffect, type PixelEffectSheet } from '../../pixel-effects'
+import { EFFECT_FAMILIES, FX_PALETTES, DEFAULT_EFFECT_OPTIONS, DEFAULT_SHIELD_FEEDBACK, blobBase64, PITCH, canRender3D, canvasBlob, describeSheet, downloadBlob, matchesEffectSearch, renderSheet, sheetJson, type EffectFamily, type EffectOptions, type GameEffect, type PixelEffectSheet, type ShieldFeedback } from '../../pixel-effects'
 import PixelEffectCanvas from './PixelEffectCanvas'
+import ShieldFeedbackSettings from './ShieldFeedbackSettings'
 import { SMALL_MAGIC_SOURCE } from '../../effects/3d/small-magic/index'
 import './pixel-effects.css'
 
@@ -30,6 +31,8 @@ export default function PixelEffectsPage({ family, projects, initialPid, onBack,
   const [draft] = useState(() => readDraft(EFFECTS, storageKey))
   const [selected, setSelected] = useState(draft.selected), [options, setOptions] = useState(draft.options)
   const [favorites, setFavorites] = useState(draft.favorites)
+  const [feedback, setFeedback] = useState<ShieldFeedback>(DEFAULT_SHIELD_FEEDBACK)
+  const [shieldSlot, setShieldSlot] = useState<{ pid: string; available: boolean; revision: string } | null>(null)
   const [category, setCategory] = useState('全部'), [query, setQuery] = useState(''), [favoriteOnly, setFavoriteOnly] = useState(false)
   const [hovered, setHovered] = useState(''), [paused, setPaused] = useState(false), [restart, setRestart] = useState(0), [time, setTime] = useState(0)
   const [background, setBackground] = useState('dark'), [pid, setPid] = useState(initialPid || projects[0]?.id || '')
@@ -40,6 +43,17 @@ export default function PixelEffectsPage({ family, projects, initialPid, onBack,
   const list = EFFECTS.filter(item => (category === '全部' || item.category === category) && (!favoriteOnly || favorites.includes(item.id)) && matchesEffectSearch(item, query))
   const categories = ['全部', ...new Set(EFFECTS.map(item => item.category))]
   const currentProject = projects.find(item => item.id === pid)
+  const isShield = effect.id === 'ruojing/shield-hit'
+  const withFeedback = (meta: PixelEffectSheet) => isShield ? { ...meta, feedback } : meta
+  useEffect(() => {
+    let current = true
+    setShieldSlot(null)
+    if (isShield && currentProject?.engine === 'godot') {
+      api.shieldSlot(pid).then(slot => { if (current) setShieldSlot({ pid, ...slot }) })
+        .catch(e => { if (current) setError(errMsg(e)) })
+    }
+    return () => { current = false }
+  }, [isShield, pid, currentProject?.engine])
   // 3D 特效依赖 WebGL；无法创建上下文时预览为空，也不能导出
   const unsupported = effect.kind === '3d' && !canRender3D()
   useEffect(() => {
@@ -60,9 +74,12 @@ export default function PixelEffectsPage({ family, projects, initialPid, onBack,
   }
   const restore = (id: string) => {
     const meta = assets.find(item => item.id === id)?.meta.pixel_effect as PixelEffectSheet | undefined
-    if (meta && EFFECTS.some(item => item.id === meta.effect_id)) { choose(meta.effect_id); setOptions(meta.options); notify('已恢复这份资产的配色与播放参数。') }
+    if (meta && EFFECTS.some(item => item.id === meta.effect_id)) {
+      choose(meta.effect_id); setOptions(meta.options); setFeedback(meta.feedback || DEFAULT_SHIELD_FEEDBACK)
+      notify('已恢复这份特效资产的参数。')
+    }
   }
-  const perform = async (action: 'save' | 'atlas' | 'frame') => {
+  const perform = async (action: 'save' | 'atlas' | 'frame' | 'apply') => {
     if (unsupported) { setError('当前环境无法使用 WebGL，3D 特效不能预览和导出。'); return }
     setBusy(true); setError(''); setProgress(0)
     const abort = new AbortController(); controller.current = abort
@@ -76,8 +93,22 @@ export default function PixelEffectsPage({ family, projects, initialPid, onBack,
         const { png, meta } = cache.current
         if (action === 'atlas') downloadBlob(png, `${effect.name}.png`)
         else {
-          const asset = await api.uploadPixelEffect(pid, `${effect.name}.png`, await blobBase64(png), meta)
-          setAssets(items => [asset, ...items]); notify(`「${effect.name}」已加入${currentProject?.name || '项目'}资产，可供专家导入游戏。`)
+          const saved = action === 'apply' && assets.find(item => {
+            const sheet = item.meta.pixel_effect as PixelEffectSheet
+            return sheet.effect_id === effect.id && sheet.feedback && Object.entries(feedback).every(([k, v]) => sheet.feedback![k as keyof ShieldFeedback] === v)
+              && Object.entries(options).every(([k, v]) => sheet.options[k as keyof EffectOptions] === v)
+          })
+          const asset = saved || await api.uploadPixelEffect(pid, `${effect.name}.png`, await blobBase64(png), withFeedback(meta))
+          if (!saved) setAssets(items => [asset, ...items])
+          if (action === 'apply' && shieldSlot?.pid === pid) {
+            try {
+              setShieldSlot({ pid, ...await api.applyShield(pid, asset.id, shieldSlot.revision) })
+              notify(`护盾反馈已应用到「${currentProject?.name}」。`)
+            } catch (e) {
+              setShieldSlot({ pid, ...await api.shieldSlot(pid) })
+              throw new Error(`预设已存入项目资产。应用到游戏失败：${errMsg(e)}`)
+            }
+          } else notify(`「${effect.name}」已加入${currentProject?.name || '项目'}资产。`)
         }
       }
     } catch (e) { if (!abort.signal.aborted) setError(errMsg(e)) } finally { setBusy(false) }
@@ -110,12 +141,14 @@ export default function PixelEffectsPage({ family, projects, initialPid, onBack,
         <label className="pfx-setting-row"><span>水平镜像</span><input type="checkbox" checked={options.mirror} onChange={e => update({ mirror: e.target.checked })}/></label>
         <div className="pfx-setting-row"><span>粒子变化</span><button className="btn small" onClick={() => update({ seed: options.seed >= 2147483647 ? 0 : options.seed + 1 })}><RotateCcw size={13}/>换一组</button></div>
       </fieldset>
+      {isShield && <ShieldFeedbackSettings value={feedback} onChange={setFeedback} busy={busy}/>}
       <div className="pfx-project"><label htmlFor="pfx-project">加入项目</label><select id="pfx-project" disabled={busy} value={pid} onChange={e => setPid(e.target.value)}><option value="" disabled>选择项目</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
         {assets.length > 0 && <select aria-label="恢复已保存特效" disabled={busy} value="" onChange={e => restore(e.target.value)}><option value="">恢复已保存的特效 · {assets.length} 份</option>{assets.map(item => <option key={item.id} value={item.id}>{item.name} · {new Date(item.created_at).toLocaleString('zh-CN')}</option>)}</select>}
+        {isShield && shieldSlot?.pid === pid && shieldSlot.available && <button className="btn primary" disabled={busy} onClick={() => void perform('apply')}><Play size={15}/>保存并应用到游戏</button>}
         {currentProject ? <><button className="btn primary" disabled={busy} onClick={() => void perform('save')}><Plus size={16}/>{busy ? `正在处理 ${progress}%` : '加入项目资产'}</button><button className="btn" disabled={busy} onClick={() => onOpenAssets(pid)}><FolderOpen size={15}/>查看项目资产</button></> : <button className="btn primary" onClick={onCreate}><Plus size={16}/>新建项目</button>}
       </div>
       {error && <p className="pfx-error" role="alert">{error}</p>}
-      <div className="pfx-downloads"><button className="btn small" disabled={busy} onClick={() => void perform('frame')}><Download size={13}/>当前帧 PNG</button><button className="btn small" disabled={busy} onClick={() => void perform('atlas')}>精灵图 PNG</button><button className="btn small" disabled={busy} onClick={() => downloadBlob(new Blob([sheetJson(describeSheet(effect, options), `${effect.name}.png`)], { type: 'application/json' }), `${effect.name}.json`)}>动画 JSON</button></div>
+      <div className="pfx-downloads"><button className="btn small" disabled={busy} onClick={() => void perform('frame')}><Download size={13}/>当前帧 PNG</button><button className="btn small" disabled={busy} onClick={() => void perform('atlas')}>精灵图 PNG</button><button className="btn small" disabled={busy} onClick={() => downloadBlob(new Blob([sheetJson(withFeedback(describeSheet(effect, options)), `${effect.name}.png`)], { type: 'application/json' }), `${effect.name}.json`)}>动画 JSON</button></div>
       <p className="pfx-export-note">精灵图和动画 JSON 配套使用；加入项目后会一并保存帧信息。</p>
     </aside></div>
   </section>
