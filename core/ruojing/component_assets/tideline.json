@@ -1,0 +1,63 @@
+[
+  {
+    "id": "tideline-battle",
+    "name": "布防战场",
+    "category": "combat",
+    "description": "在三张港区地图布防。每波选一处回潮闸，让地面海兽退回弯道。可随时接管演习。",
+    "tags": ["布阵", "回潮闸", "高低台", "战术演习", "技能"],
+    "features": ["三关十一波", "费用、地形与撤回校验", "选人暂停与三档倍速", "战术演习与接管", "信标耐久和星级结算"],
+    "interfaces": [
+      "onDeploy(id, x, y, dir) / onRecall(id) / onCast(id)",
+      "onWave(stage, wave) / onFinish(stage, stars, kills, training)",
+      "onStage(stage) / onSpeed(speed) / onBudget(budget)",
+      "openGate(x, y) / onGate(x, y) / onTide(x, y, swept)",
+      "select(id, dir) / start() / rehearse() / restart() / state()"
+    ],
+    "agent_instructions": "加载全部样式表，在有明确宽高的容器挂载。stage 和 wave 从 1 计，队员 id 从 0 计，dir 依次为右下左上。用 select(id, dir) 接队员档案。未选人时用 openGate(x, y) 选择回潮闸，坐标从 0 计，首次推回海兽后本波锁闸。state() 是规则快照，stage、wave 为内部零基下标。战斗回调只作通知，演习或接管后的 training 为 true，不记录正式星级。修改关卡或难度将重置本局。卸载时 destroy()。",
+    "preview": { "mount": "mountTidelineBattle", "width": 896, "height": 504, "params": [
+      {"key": "stage", "label": "关卡", "kind": "number", "default": 1, "min": 1, "max": 3},
+      {"key": "speed", "label": "战斗倍速", "kind": "number", "default": 1, "min": 1, "max": 3},
+      {"key": "hints", "label": "首关布防提示", "kind": "boolean", "default": true}
+    ] }
+  },
+  {
+    "id": "tideline-crew",
+    "name": "队员档案",
+    "category": "ui",
+    "description": "切换六名队员，对比部署费用、职业和技能。转动朝向，在方格中预览攻击或治疗范围。",
+    "tags": ["队员", "角色", "立绘", "攻击范围", "朝向", "编队"],
+    "features": ["六套矢量立绘", "四向范围预览", "按费用与地形挑选队员"],
+    "interfaces": [
+      "onInspect(id) / onFace(id, dir)",
+      "onChoose(id, dir) 可同步返回 false 拒绝选用",
+      "current() 返回队员 id 和朝向 dir"
+    ],
+    "agent_instructions": "队员 id 为 0–5，dir 为 0–3，依次指右、下、左、上。传入当前费用 budget 和可选队员 available，确认选用后由宿主完成部署并扣费。与布防战场一起使用时可在 onChoose 中调用 battle.select(id, dir)。",
+    "preview": { "mount": "mountTidelineCrew", "width": 800, "height": 450, "params": [
+      {"key": "title", "label": "标题", "kind": "text", "default": "队员档案"},
+      {"key": "activeId", "label": "队员编号", "kind": "number", "default": 4, "min": 0, "max": 5},
+      {"key": "dir", "label": "预览朝向", "kind": "number", "default": 2, "min": 0, "max": 3},
+      {"key": "budget", "label": "可用费用", "kind": "number", "default": 34, "min": 0, "max": 99},
+      {"key": "available", "label": "可选队员编号", "kind": "json", "default": [0, 1, 2, 3, 4, 5]}
+    ] }
+  },
+  {
+    "id": "tideline-intel",
+    "name": "波次预告",
+    "category": "gameplay",
+    "description": "逐波查看海兽从哪条路线进场，对照回潮闸位置、出场时间和弱点，提前安排防守。",
+    "tags": ["敌情", "路径", "怪物", "首领", "战术地图"],
+    "features": ["十一波真实出场表", "按种类合并同入口数量", "地面、空中与首领路线", "生命随关卡和强度换算"],
+    "interfaces": [
+      "onStage(stage) / onWave(stage, wave) / onInspect(stage, wave, kind)",
+      "current() 返回关卡、波次、种类、数量与路线"
+    ],
+    "agent_instructions": "stage、wave 均从 1 开始。可在布防战场的 onWave 中调用 update({ stage, wave })。传入 pressure 刷新海兽生命。current() 中 lanes 为规则文件里的零基路线下标。卸载时调用 destroy()。",
+    "preview": { "mount": "mountTidelineIntel", "width": 896, "height": 504, "params": [
+      {"key": "title", "label": "标题", "kind": "text", "default": "波次预告"},
+      {"key": "stage", "label": "关卡", "kind": "number", "default": 3, "min": 1, "max": 3},
+      {"key": "wave", "label": "预览波次", "kind": "number", "default": 4, "min": 1, "max": 4},
+      {"key": "kind", "label": "优先显示的海兽", "kind": "text", "default": "crown", "hint": "crab、dart、ray、shell、bell 或 crown。该波没有时显示首种海兽。"}
+    ] }
+  }
+]

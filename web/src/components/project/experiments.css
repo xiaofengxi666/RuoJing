@@ -1,0 +1,11 @@
+.experiment-setup, .experiment-note, .comparison { background: var(--surface); border-radius: 12px; padding: 14px; }
+.experiment-note.studio-stack { gap: 6px; }
+.experiment-note > .studio-row > b { font-size: 12px; color: var(--brand-ink); }
+.experiment-note[data-verdict=hurt] > .studio-row > b { color: var(--danger); }
+.experiment-note .studio-actions { gap: 9px; }
+.experiment-note .studio-actions button { min-height: 30px; padding: 0; font-size: 12px; }
+.experiment-search > label:first-child { flex-grow: 2; }
+.comparison-frames { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.comparison-frames img { width: 100%; aspect-ratio: 16/10; object-fit: contain; background: #111827; border-radius: 8px; }
+.experiment-note .comparison { border: 1px solid var(--border); }
+@media (max-width: 470px) { .comparison-frames { grid-template-columns: minmax(0,1fr); } }

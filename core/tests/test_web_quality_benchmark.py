@@ -798,7 +798,14 @@ def test_worker_resumes_only_one_truncated_main_response(tmp_path, monkeypatch, 
         assert [event["data"]["step"] for event in events if event["type"] == "agent.resumed"] == [recovery["step"]] == [3]
         assert recovery["failed_request"] == 3 and result["token_budget"]["used"] > recovery["used_before_resume"]
         assert "discard-this-fragment" not in json.dumps(requests[3])
-        assert [item["tool_call_id"] for item in requests[3]["messages"] if item["role"] == "tool"] == ["read", "once"]
+        # Runtime reads already present on the first turn must survive exactly once, just like the
+        # two committed model calls. Neither a duplicated preload nor a partial call may slip in.
+        def tool_ids(request):
+            return [item["tool_call_id"] for item in request["messages"] if item["role"] == "tool"]
+
+        opening = tool_ids(requests[0])
+        assert opening == ["rj_starter_project", "rj_starter_0", "rj_starter_1", "rj_starter_2", "rj_starter_3"]
+        assert tool_ids(requests[2]) == tool_ids(requests[3]) == [*opening, "read", "once"]
     if fault == "recover":
         assert result["status"] == "incomplete" and result["pause_reason"] is None
     elif fault == "malformed":

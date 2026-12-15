@@ -13,7 +13,7 @@ const root = fileURLToPath(new URL('../..', import.meta.url))
 const output = path.join(root, '.validation', 'creation-flows-' + Date.now())
 await mkdir(output, { recursive: true })
 const webDist = path.join(output, 'web')
-await cp(path.join(root, 'web/dist'), webDist, { recursive: true })
+await cp(process.env.RUOJING_WEB_DIST || path.join(root, 'web/dist'), webDist, { recursive: true })
 const port = await new Promise(resolve => { const server = createServer(); server.listen(0, '127.0.0.1', () => {
   const value = server.address().port; server.close(() => resolve(value))
 }) })
@@ -40,7 +40,8 @@ try {
     await sleep(100)
   }
   await call('PUT', '/api/settings', { creation: { engine: 'web', dimension: '2d', mode: 'agent', project_directory: path.join(output, 'projects') }, appearance: { theme: 'dark' } })
-  const projectA = (await call('GET', '/api/projects'))[0]
+  // The seeded example contains a game. Opening it would request model-based canvas extraction.
+  const projectA = await call('POST', '/api/projects', { name: '空白项目切换验收', engine: 'web', dimension: '2d' })
   const projectB = await call('POST', '/api/projects', { name: '素材交接验收', engine: 'web', dimension: '2d' })
   const briefProject = await call('POST', '/api/projects', {
     name: '空白画布简介验收', engine: 'web', dimension: '2d', description: '飞船躲避行星并收集能量',
@@ -57,7 +58,7 @@ try {
   doc.nodes = [text, portrait, game, missing, unrelated]
   await call('PUT', `/api/projects/${projectB.id}/canvas`, { doc })
 
-  browser = await openBrowser({ executable: process.argv[2] || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', profile: path.join(output, 'browser'), width: 1600, height: 1050 })
+  browser = await openBrowser({ executable: process.argv[2] || process.env.RUOJING_BROWSER || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', profile: path.join(output, 'browser'), width: 1600, height: 1050 })
   const { send, evaluate, waitFor, click, screenshot } = browser
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `
     sessionStorage.setItem('ruojing.session:'+location.origin,${JSON.stringify(token)});
@@ -149,6 +150,11 @@ try {
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...to, button: 'left', clickCount: 1 })
     await waitFor(`!!document.querySelector('[data-node="${source}"] [data-port-out] .filled')`, 'wire connected to game')
   }
+  // At this zoom the minimap can cover the game node's submit button.
+  if (await evaluate(`!!document.querySelector('button[aria-label="小地图"][aria-pressed=true]')`)) {
+    await clickReady('button[aria-label="小地图"]')
+    await waitFor(`!!document.querySelector('button[aria-label="小地图"][aria-pressed=false]')`, 'minimap closed')
+  }
   await wire(text.id); await wire(portrait.id); await wire(missing.id)
   await clickReady('.cv-game-start')
   await waitFor(`document.querySelector('.cv-game .cv-generation-error')?.textContent.includes('待生成引用') && !document.querySelector('.cv-game-start').disabled`, 'missing connected result is actionable')
@@ -165,7 +171,10 @@ try {
   assert.equal(await evaluate(`getComputedStyle(document.querySelector('.cv-game textarea')).backgroundColor`), 'rgb(36, 32, 47)')
   await screenshot(path.join(output, '02-connected-game-mobile.png'))
   await clickReady('.cv-game-start')
-  await waitFor(`!document.querySelector('.modal-backdrop') && document.querySelector('.cv-production-progress')?.getClientRects().length > 0`, 'game request stays on canvas with visible progress')
+  await waitFor(`!document.querySelector('.modal-backdrop') && !!document.querySelector('.cv-stage') &&
+    document.querySelector('#cv-project-tools button')?.textContent.includes('制作中')`, 'game request stays on canvas')
+  await clickReady('.cv-actions-toggle')
+  await waitFor(`document.querySelector('#cv-project-tools button')?.getClientRects().length > 0`, 'mobile progress action visible')
   const materialRuns = await call('GET', `/api/projects/${projectB.id}/runs`)
   assert.equal(materialRuns.length, 1)
   assert.equal(materialRuns[0].mode, 'agent')
@@ -177,9 +186,9 @@ try {
   const connected = (await call('GET', `/api/projects/${projectB.id}/canvas`)).doc
   assert.equal(connected.edges.filter(edge => edge.to === game.id).length, 2)
   assert.equal(connected.nodes.find(node => node.id === game.id).data.goal, '收集五颗宝石获胜，生命归零失败。')
+  await clickReady('#cv-project-tools button')
+  await waitFor(`!!document.querySelector('.steering-composer')`, 'open the material task progress')
   await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1050, deviceScaleFactor: 1, mobile: false })
-  await clickReady('.cv-production-progress')
-  await waitFor(`!!document.querySelector('#project-tab-team')`, 'open the material task progress')
   mark('The game node directly submits its connected full text, selected assets, gameplay and victory rules; disconnected outputs stay out and mobile controls remain usable')
 
   await click('.rail button[aria-label="创作首页"]')
@@ -193,6 +202,11 @@ try {
   assert.match(await evaluate('document.querySelector(".hero-composer button[aria-label^=智能体运行时]").getAttribute("aria-label")'), /Codex CLI/)
   const failedIdea = '失败后保留的宝石收集游戏请求'
   await fill('[aria-label="游戏创意"]', failedIdea)
+  await clickReady('.home-intent button:first-child')
+  await waitFor(`document.querySelector('[aria-label="对话内容"]')?.value === ${JSON.stringify(failedIdea)}`, 'idea available for discussion')
+  await fill('[aria-label="对话内容"]', '仅保留在对话框里的问题')
+  await clickReady('.home-intent button:last-child')
+  await waitFor(`document.querySelector('[aria-label="游戏创意"]')?.value === ${JSON.stringify(failedIdea)}`, 'production draft restored')
   await evaluate(`(() => { const real=fetch.bind(window); let once=true; window.fetch=async(input,init)=>{
     if(once && (init?.method ?? input.method)==='POST' && new URL(input instanceof Request?input.url:input,location.href).pathname==='/api/projects') {
       once=false;return new Response(JSON.stringify({detail:'Isolated project creation failure'}),{status:503,headers:{'Content-Type':'application/json'}})
@@ -205,7 +219,7 @@ try {
   await browser.reload()
   await waitFor(`document.querySelector('[aria-label="游戏创意"]')?.value === ${JSON.stringify(failedIdea)} && !!document.querySelector('.creation-recovery')`, 'draft and request survive reload')
   await retry()
-  await waitFor(`!!document.querySelector('#project-tab-team') && !document.querySelector('.creation-recovery')`, 'creation recovered')
+  await waitFor(`!!document.querySelector('.steering-composer') && !document.querySelector('.creation-recovery')`, 'creation recovered')
   const afterRetry = await call('GET', '/api/projects')
   assert.equal(afterRetry.length, beforeFailure + 1)
   const recovered = afterRetry.find(project => project.description === failedIdea)
@@ -278,7 +292,7 @@ try {
   await waitFor(`!!document.querySelector('.creation-recovery') && !!document.querySelector('#project-tab-team')`, 'request restored after session identity loss')
   await retry()
   // Retrying hides the recovery banner before the server has acknowledged the original run.
-  await waitFor(`document.querySelector('.toast')?.textContent.includes('制作任务已启动') && !!document.querySelector('#project-tab-team')`, 'same run acknowledged')
+  await waitFor(`document.querySelector('.toast')?.textContent.includes('制作任务已启动') && !!document.querySelector('.steering-composer')`, 'same run acknowledged')
   const finalRuns = await call('GET', `/api/projects/${partial.id}/runs`)
   assert.equal(finalRuns.length, 1)
   assert.equal(finalRuns[0].id, accepted.run.id)

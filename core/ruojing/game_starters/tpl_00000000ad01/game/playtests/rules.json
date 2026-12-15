@@ -1,0 +1,248 @@
+{
+  "seed": 1,
+  "criterion_id": "rules",
+  "routes": [
+    {
+      "name": "reference",
+      "actions": [
+        {"type":"deploy","id":2,"x":6,"y":4,"dir":2},
+        {"type":"deploy","id":4,"x":5,"y":3,"dir":2},
+        {"type":"gate","x":3,"y":4},
+        "start",
+        "tick",
+        {"type":"deploy","id":3,"x":7,"y":1,"dir":1},
+        "tick",
+        {"type":"gate","x":3,"y":2},
+        "tick",
+        {"type":"skill","id":1},
+        "tick",
+        {"type":"skill","id":4},
+        "tick",
+        {"type":"skill","id":0},
+        "tick",
+        {"type":"gate","x":3,"y":2},
+        "tick",
+        {"type":"skill","id":1},
+        "tick",
+        {"type":"skill","id":4},
+        "tick",
+        {"type":"skill","id":0},
+        "tick"
+      ],
+      "repetitions": [1, 1, 1, 1, 125, 1, 45, 1, 35, 1, 62, 1, 55, 1, 38, 1, 110, 1, 41, 1, 50, 1, 103],
+      "expect": {"phase":"won","stage":0,"kills":29,"escaped":0,"life":3,"fallen":0,"casts":6,"stars":3,"tick":664,"swept":9}
+    },
+    {
+      "name": "copper-dock",
+      "actions": [
+        {"type":"restart","stage":1},
+        {"type":"deploy","id":0,"x":5,"y":4,"dir":0},
+        {"type":"deploy","id":4,"x":3,"y":3,"dir":0},
+        {"type":"deploy","id":1,"x":5,"y":3,"dir":2},
+        {"type":"gate","x":2,"y":1},
+        "start",
+        "tick",
+        {"type":"skill","id":0},
+        "tick",
+        {"type":"deploy","id":5,"x":4,"y":4,"dir":0},
+        "tick",
+        {"type":"deploy","id":3,"x":6,"y":3,"dir":2},
+        "tick",
+        {"type":"gate","x":7,"y":4},
+        "tick",
+        {"type":"skill","id":1},
+        {"type":"skill","id":4},
+        "tick",
+        {"type":"skill","id":0},
+        "tick",
+        {"type":"skill","id":5},
+        "tick",
+        {"type":"gate","x":2,"y":1},
+        "tick",
+        {"type":"skill","id":0},
+        "tick",
+        {"type":"skill","id":4},
+        "tick",
+        {"type":"skill","id":1},
+        "tick",
+        {"type":"gate","x":7,"y":4},
+        "tick",
+        {"type":"skill","id":0},
+        "tick",
+        {"type":"skill","id":5},
+        "tick",
+        {"type":"skill","id":4},
+        "tick"
+      ],
+      "repetitions": [1, 1, 1, 1, 1, 1, 80, 1, 19, 1, 51, 1, 10, 1, 23, 1, 1, 57, 1, 32, 1, 68, 1, 60, 1, 23, 1, 20, 1, 67, 1, 50, 1, 64, 1, 39, 1, 31],
+      "expect": {"phase":"won","stage":1,"kills":43,"escaped":0,"life":3,"fallen":0,"casts":11,"stars":3,"tick":694,"swept":21}
+    },
+    {
+      "name": "abyss",
+      "actions": [
+        {"type":"restart","stage":2},
+        {"type":"deploy","id":0,"x":6,"y":3,"dir":3},
+        {"type":"deploy","id":1,"x":5,"y":2,"dir":3},
+        {"type":"deploy","id":2,"x":6,"y":2,"dir":3},
+        {"type":"gate","x":3,"y":2},
+        "start",
+        "tick",
+        {"type":"deploy","id":4,"x":7,"y":2,"dir":3},
+        "tick",
+        {"type":"skill","id":0},
+        "tick",
+        {"type":"skill","id":1},
+        "tick",
+        {"type":"deploy","id":3,"x":4,"y":2,"dir":0},
+        "tick",
+        {"type":"gate","x":8,"y":3},
+        "tick",
+        {"type":"deploy","id":5,"x":6,"y":1,"dir":2},
+        "tick",
+        {"type":"skill","id":0},
+        "tick",
+        {"type":"skill","id":4},
+        "tick",
+        {"type":"skill","id":5},
+        "tick",
+        {"type":"gate","x":3,"y":2},
+        "tick",
+        {"type":"skill","id":1},
+        "tick",
+        {"type":"skill","id":0},
+        "tick",
+        {"type":"skill","id":4},
+        "tick",
+        {"type":"gate","x":8,"y":3},
+        "tick",
+        {"type":"skill","id":0},
+        {"type":"skill","id":5},
+        "tick",
+        {"type":"skill","id":1},
+        "tick",
+        {"type":"skill","id":0},
+        "tick",
+        {"type":"skill","id":4},
+        "tick",
+        {"type":"skill","id":5},
+        "tick",
+        {"type":"skill","id":3},
+        "tick",
+        {"type":"skill","id":1},
+        "tick"
+      ],
+      "repetitions": [1, 1, 1, 1, 1, 1, 70, 1, 10, 1, 30, 1, 10, 1, 50, 1, 20, 1, 50, 1, 23, 1, 37, 1, 50, 1, 20, 1, 30, 1, 103, 1, 27, 1, 30, 1, 1, 70, 1, 90, 1, 23, 1, 77, 1, 51, 1, 19, 1, 41],
+      "expect": {"phase":"won","stage":2,"kills":47,"escaped":0,"life":3,"fallen":0,"casts":16,"stars":3,"tick":931,"swept":18}
+    },
+    {
+      "name": "weak",
+      "actions": [
+        {"type":"deploy","id":2,"x":6,"y":4,"dir":2},
+        "start",
+        "tick"
+      ],
+      "repetitions": [1, 1, 420],
+      "expect": {"phase":"lost","stage":0,"kills":14,"escaped":3,"life":0,"fallen":1,"casts":0,"stars":0,"tick":420,"swept":0}
+    },
+    {
+      "name": "idle",
+      "actions": [
+        "start",
+        "tick"
+      ],
+      "repetitions": [1, 385],
+      "expect": {"phase":"lost","stage":0,"kills":11,"escaped":3,"life":0,"fallen":1,"casts":0,"stars":0,"tick":385,"swept":0}
+    },
+    {
+      "name": "no-skills",
+      "actions": [
+        {"type":"deploy","id":2,"x":6,"y":4,"dir":2},
+        {"type":"deploy","id":4,"x":5,"y":3,"dir":2},
+        "start",
+        "tick"
+      ],
+      "repetitions": [1, 1, 1, 782],
+      "expect": {"phase":"won","stage":0,"kills":28,"escaped":1,"life":2,"fallen":1,"casts":0,"stars":2,"tick":782,"swept":0}
+    },
+    {
+      "name": "gate-lock",
+      "actions": [
+        {"type":"gate","x":3,"y":4},
+        {"type":"gate","x":3,"y":2},
+        "start",
+        "tick",
+        {"type":"gate","x":3,"y":4}
+      ],
+      "repetitions": [1, 1, 1, 42, 1],
+      "expect": {"gate.x":3,"gate.y":2,"gateLocked":true,"swept":1,"foes.0.swept":true,"foes.0.current":0}
+    },
+    {
+      "name": "gate-strategy",
+      "actions": [
+        {"type":"deploy","id":2,"x":6,"y":4,"dir":2},
+        {"type":"deploy","id":4,"x":5,"y":3,"dir":2},
+        {"type":"gate","x":3,"y":4},
+        "start",
+        "tick",
+        {"type":"gate","x":3,"y":2},
+        "tick",
+        {"type":"gate","x":3,"y":2},
+        "tick"
+      ],
+      "repetitions": [1, 1, 1, 1, 170, 1, 190, 1, 340],
+      "expect": {"phase":"won","stage":0,"kills":29,"escaped":0,"life":3,"fallen":0,"casts":0,"stars":3,"tick":700,"swept":9,"gate.x":3,"gate.y":2,"gateLocked":true,"wave":2}
+    },
+    {
+      "name": "invalid",
+      "actions": [
+        {"type":"deploy","id":2,"x":3,"y":2,"dir":2},
+        {"type":"gate","x":3,"y":1},
+        {"type":"deploy","id":2,"x":5,"y":3,"dir":2},
+        {"type":"deploy","id":4,"x":6,"y":4,"dir":2},
+        {"type":"deploy","id":2,"x":6,"y":2,"dir":2},
+        {"type":"deploy","id":0,"x":8,"y":3,"dir":2},
+        {"type":"deploy","id":3,"x":5,"y":3,"dir":4},
+        {"type":"deploy","id":2,"x":6,"y":4,"dir":2},
+        {"type":"deploy","id":2,"x":7,"y":2,"dir":2},
+        {"type":"deploy","id":4,"x":4,"y":3,"dir":2}
+      ],
+      "repetitions": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+      "expect": {"phase":"prep","dp":19,"crew.2.x":6,"crew.2.id":2,"crew.2.y":4,"crew.2.dir":2,"tick":0}
+    },
+    {
+      "name": "direction-and-refund",
+      "actions": [
+        {"type":"recall","id":0},
+        {"type":"deploy","id":0,"x":5,"y":2,"dir":2},
+        {"type":"face","id":0,"dir":3},
+        "start",
+        {"type":"recall","id":1},
+        "tick"
+      ],
+      "repetitions": [1, 1, 1, 1, 1, 110],
+      "expect": {"phase":"run","dp":50,"crew.0.dir":3,"cool.1":50}
+    },
+    {
+      "name": "fast-return",
+      "actions": [
+        {"type":"deploy","id":5,"x":6,"y":4,"dir":2},
+        "start",
+        {"type":"recall","id":5},
+        "tick",
+        {"type":"deploy","id":5,"x":5,"y":4,"dir":2}
+      ],
+      "repetitions": [1, 1, 1, 60, 1],
+      "expect": {"phase":"run","dp":21,"cool.5":0,"crew.2.id":5,"crew.2.y":4,"crew.2.x":5}
+    },
+    {
+      "name": "restart",
+      "actions": [
+        "start",
+        "tick",
+        "restart"
+      ],
+      "repetitions": [1, 385, 1],
+      "expect": {"phase":"prep","stage":0,"life":3,"dp":34,"spawned":3,"kills":0,"escaped":0,"tick":0,"cool.0":0,"crew.1.id":1}
+    }
+  ]
+}

@@ -1,4 +1,20 @@
-import type { ExperienceReport, PlaytestEvidence, VisualIssue, VisualFrame, PixelComparison, RecheckVerdict, StaticFacts, LpipsResult, RecordingFrame } from './types'
+import type { ArtAspect, ExperienceReport, PlaytestEvidence, VisualIssue, VisualFrame, VisualReview, PixelComparison, RecheckVerdict, StaticFacts, LpipsResult, RecordingFrame } from './types'
+
+const artLabels: Record<ArtAspect, string> = {
+  composition: '构图', materials: '材质', lighting: '光影', depth: '空间层次', finish: '视觉完成度',
+}
+
+export function artScores(review?: VisualReview) {
+  const scores = review?.art_rubric
+  if (!scores) return []
+  const gap = review.art_gap
+  const aspects = Object.keys(artLabels) as ArtAspect[]
+  if (aspects.some(key => !review.frames?.some(frame => frame.file === scores[key]?.frame))) return []
+  return aspects.map(key => ({
+    key, label: artLabels[key], ...scores[key],
+    gap: review.art_reference && gap?.aspect === key && gap.frame === scores[key].frame ? gap : undefined,
+  }))
+}
 
 export function regressionLabel(receipts: ExperienceReport['regression_receipts'], evidenceId: string): string {
   const receipt = receipts?.[evidenceId]

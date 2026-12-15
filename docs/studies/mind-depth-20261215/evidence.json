@@ -1,0 +1,783 @@
+{
+  "routes": {
+    "sha": "8acefcdb9440dfe8522f9a21c3e12c50703492cacf37abd14a9eaa0e35b6ecf0",
+    "results": {
+      "12121": 4,
+      "12122": 3,
+      "12211": 6,
+      "12212": 5,
+      "12221": 2,
+      "12222": 1,
+      "21121": 8,
+      "21122": 7,
+      "21211": 10,
+      "21212": 9,
+      "21221": 6,
+      "21222": 5,
+      "22112": 6,
+      "22121": 3,
+      "22122": 2,
+      "22211": 5,
+      "22212": 4,
+      "22221": 1,
+      "22222": 0
+    }
+  },
+  "layout": {
+    "views": 45,
+    "windows": [
+      [
+        320,
+        568
+      ],
+      [
+        360,
+        640
+      ],
+      [
+        390,
+        844
+      ],
+      [
+        412,
+        915
+      ],
+      [
+        540,
+        540
+      ],
+      [
+        600,
+        800
+      ],
+      [
+        768,
+        1024
+      ],
+      [
+        1024,
+        768
+      ],
+      [
+        1280,
+        720
+      ],
+      [
+        1440,
+        900
+      ],
+      [
+        1920,
+        1080
+      ],
+      [
+        568,
+        320
+      ],
+      [
+        667,
+        375
+      ],
+      [
+        844,
+        390
+      ],
+      [
+        915,
+        412
+      ]
+    ],
+    "reported_overlaps_or_clips": 0
+  },
+  "input": {
+    "sha": "8acefcdb9440dfe8522f9a21c3e12c50703492cacf37abd14a9eaa0e35b6ecf0",
+    "results": [
+      [
+        390,
+        844,
+        "touch",
+        "21211",
+        10
+      ],
+      [
+        320,
+        568,
+        "touch",
+        "12121",
+        4
+      ],
+      [
+        844,
+        390,
+        "touch",
+        "22222",
+        0
+      ],
+      [
+        1024,
+        768,
+        "click",
+        "21212",
+        9
+      ]
+    ],
+    "duplicates": {
+      "now": "本站5封",
+      "next": "下站2封",
+      "fuel": "2/2",
+      "total": "0",
+      "stop": "第2/5站",
+      "disabled": false,
+      "replay": false,
+      "result": "",
+      "record": "",
+      "state": {
+        "phase": "playing",
+        "completed": 1,
+        "fuel": 2,
+        "total": 0,
+        "current": 5,
+        "next": 2,
+        "motion": "idle",
+        "overflow": false
+      }
+    },
+    "blur_resume": true,
+    "reduced_motion": true
+  },
+  "journey": {
+    "sha": "8acefcdb9440dfe8522f9a21c3e12c50703492cacf37abd14a9eaa0e35b6ecf0",
+    "duplicates": [
+      {
+        "phase": "playing",
+        "completed": 2,
+        "fuel": 2,
+        "total": 0,
+        "current": 2,
+        "next": 4,
+        "overflow": false
+      },
+      {
+        "phase": "playing",
+        "completed": 1,
+        "fuel": 2,
+        "total": 0,
+        "current": 5,
+        "next": 2,
+        "motion": "idle",
+        "overflow": false
+      }
+    ],
+    "rows": [
+      {
+        "width": 390,
+        "height": 844,
+        "steps": [
+          {
+            "station": 2,
+            "count": 5,
+            "from_width": 83.59,
+            "to_width": 212.16,
+            "sizes": 22,
+            "samples": 51
+          },
+          {
+            "station": 3,
+            "count": 2,
+            "from_width": 83.59,
+            "to_width": 212.16,
+            "sizes": 23,
+            "samples": 51
+          },
+          {
+            "station": 4,
+            "count": 4,
+            "from_width": 83.59,
+            "to_width": 212.16,
+            "sizes": 22,
+            "samples": 51
+          },
+          {
+            "station": 5,
+            "count": 1,
+            "from_width": 83.59,
+            "to_width": 212.16,
+            "sizes": 23,
+            "samples": 51
+          },
+          {
+            "ending": true,
+            "first_end_ms": 900,
+            "samples": 51
+          }
+        ]
+      },
+      {
+        "width": 320,
+        "height": 568,
+        "steps": [
+          {
+            "station": 2,
+            "count": 5,
+            "from_width": 58.41,
+            "to_width": 157.88,
+            "sizes": 22,
+            "samples": 51
+          },
+          {
+            "station": 3,
+            "count": 2,
+            "from_width": 58.41,
+            "to_width": 157.88,
+            "sizes": 23,
+            "samples": 51
+          },
+          {
+            "station": 4,
+            "count": 4,
+            "from_width": 58.41,
+            "to_width": 157.88,
+            "sizes": 22,
+            "samples": 51
+          },
+          {
+            "station": 5,
+            "count": 1,
+            "from_width": 58.41,
+            "to_width": 157.88,
+            "sizes": 23,
+            "samples": 51
+          },
+          {
+            "ending": true,
+            "first_end_ms": 900,
+            "samples": 51
+          }
+        ]
+      },
+      {
+        "width": 1440,
+        "height": 900,
+        "steps": [
+          {
+            "station": 2,
+            "count": 5,
+            "from_width": 159.74,
+            "to_width": 384.92,
+            "sizes": 22,
+            "samples": 51
+          },
+          {
+            "station": 3,
+            "count": 2,
+            "from_width": 159.74,
+            "to_width": 384.92,
+            "sizes": 23,
+            "samples": 51
+          },
+          {
+            "station": 4,
+            "count": 4,
+            "from_width": 159.74,
+            "to_width": 384.92,
+            "sizes": 22,
+            "samples": 51
+          },
+          {
+            "station": 5,
+            "count": 1,
+            "from_width": 159.74,
+            "to_width": 384.92,
+            "sizes": 23,
+            "samples": 51
+          },
+          {
+            "ending": true,
+            "first_end_ms": 900,
+            "samples": 51
+          }
+        ]
+      }
+    ]
+  },
+  "generated_revision": "c232dc334989ae4b747eaf6f8093aa196402942712e1da3c61be0b34b81edf44",
+  "edited_revision": "28e7baced80288829f14c74911ae03eaec11356ea1d45f469c647cc7c18c7617",
+  "first_play": [
+    {
+      "preview": 0,
+      "device": "desktop",
+      "revision": "60ed252cfcaa93263e367f9c9df0c34da4ea6b88f0d35d0c66599f059d3dcc27",
+      "scale": null,
+      "reading": {
+        "kind": "fixed_labels",
+        "steps": [
+          1,
+          2
+        ],
+        "values": [
+          [
+            1,
+            5
+          ],
+          [
+            5,
+            2
+          ]
+        ],
+        "centres_percent": [
+          [
+            48,
+            41
+          ],
+          [
+            82,
+            33
+          ]
+        ],
+        "elapsed_ms": 264,
+        "guide": "输入后两处数字已递进，标记中心近似不动。若是对象交接，请在图和代码中追踪原目标、反馈落点与接替者。先完成对原目标的动作，再让同一接替者带着线索移动，避免整组换掉。只测到标记，固定信息栏可保留。"
+      },
+      "pair": [
+        1,
+        2
+      ],
+      "pages": 1
+    },
+    {
+      "preview": 1,
+      "device": "mobile",
+      "revision": "60ed252cfcaa93263e367f9c9df0c34da4ea6b88f0d35d0c66599f059d3dcc27",
+      "scale": {
+        "steps": [
+          0,
+          1
+        ],
+        "bitmap": [
+          200,
+          300
+        ],
+        "display": [
+          390,
+          844
+        ],
+        "x_to_y": 0.693,
+        "guide": "主画布横纵缩放不等。结合绘图变换和实拍核对主体轮廓、圆形和远近尺度。若已补偿或为有意造型则保留，否则等比绘制并按可用区域重排。"
+      },
+      "reading": {
+        "kind": "fixed_labels",
+        "steps": [
+          0,
+          1
+        ],
+        "values": [
+          [
+            1,
+            5
+          ],
+          [
+            5,
+            2
+          ]
+        ],
+        "centres_percent": [
+          [
+            48,
+            49
+          ],
+          [
+            82,
+            40
+          ]
+        ],
+        "elapsed_ms": 301,
+        "guide": "输入后两处数字已递进，标记中心近似不动。若是对象交接，请在图和代码中追踪原目标、反馈落点与接替者。先完成对原目标的动作，再让同一接替者带着线索移动，避免整组换掉。只测到标记，固定信息栏可保留。"
+      },
+      "pair": [
+        0,
+        1
+      ],
+      "pages": 1
+    },
+    {
+      "preview": 2,
+      "device": "mobile",
+      "revision": "be4e73c4c599b2db7d5f589c773ad77b075ee21e96b82e447854a1287da77fae",
+      "scale": {
+        "steps": [
+          0,
+          1
+        ],
+        "bitmap": [
+          200,
+          300
+        ],
+        "display": [
+          390,
+          844
+        ],
+        "x_to_y": 0.693,
+        "guide": "主画布横纵缩放不等。结合绘图变换和实拍核对主体轮廓、圆形和远近尺度。若已补偿或为有意造型则保留，否则等比绘制并按可用区域重排。"
+      },
+      "reading": null,
+      "pair": [],
+      "pages": 1
+    },
+    {
+      "preview": 3,
+      "device": "desktop",
+      "revision": "be4e73c4c599b2db7d5f589c773ad77b075ee21e96b82e447854a1287da77fae",
+      "scale": null,
+      "reading": {
+        "kind": "fixed_labels",
+        "steps": [
+          0,
+          1
+        ],
+        "values": [
+          [
+            1,
+            5
+          ],
+          [
+            5,
+            2
+          ]
+        ],
+        "centres_percent": [
+          [
+            48,
+            41
+          ],
+          [
+            82,
+            33
+          ]
+        ],
+        "elapsed_ms": 270,
+        "guide": "输入后两处数字已递进，标记中心近似不动。若是对象交接，请在图和代码中追踪原目标、反馈落点与接替者。先完成对原目标的动作，再让同一接替者带着线索移动，避免整组换掉。只测到标记，固定信息栏可保留。"
+      },
+      "pair": [
+        0,
+        1
+      ],
+      "pages": 1
+    }
+  ],
+  "comparison": [
+    {
+      "name": "original",
+      "width": 390,
+      "revision": "c232dc334989ae4b747eaf6f8093aa196402942712e1da3c61be0b34b81edf44",
+      "reading": {
+        "kind": "fixed_labels",
+        "steps": [
+          0,
+          1
+        ],
+        "values": [
+          [
+            1,
+            5
+          ],
+          [
+            5,
+            2
+          ]
+        ],
+        "centres_percent": [
+          [
+            48,
+            49
+          ],
+          [
+            82,
+            40
+          ]
+        ],
+        "elapsed_ms": 470,
+        "guide": "输入后两处数字已递进，标记中心近似不动。若是对象交接，请在图和代码中追踪原目标、反馈落点与接替者。先完成对原目标的动作，再让同一接替者带着线索移动，避免整组换掉。只测到标记，固定信息栏可保留。"
+      },
+      "scale": {
+        "steps": [
+          0,
+          1
+        ],
+        "bitmap": [
+          200,
+          300
+        ],
+        "display": [
+          390,
+          844
+        ],
+        "x_to_y": 0.693,
+        "guide": "主画布横纵缩放不等。结合绘图变换和实拍核对主体轮廓、圆形和远近尺度。若已补偿或为有意造型则保留，否则等比绘制并按可用区域重排。"
+      },
+      "pair": [
+        0,
+        1
+      ],
+      "final": {
+        "phase": "playing",
+        "completed": 2,
+        "fuel": 1,
+        "total": 5,
+        "current": 2,
+        "next": 4,
+        "overflow": false
+      },
+      "pages": 1
+    },
+    {
+      "name": "edited",
+      "width": 390,
+      "revision": "28e7baced80288829f14c74911ae03eaec11356ea1d45f469c647cc7c18c7617",
+      "reading": null,
+      "scale": null,
+      "pair": [],
+      "final": {
+        "phase": "playing",
+        "completed": 2,
+        "fuel": 1,
+        "total": 5,
+        "current": 2,
+        "next": 4,
+        "motion": "idle",
+        "overflow": false
+      },
+      "pages": 1
+    },
+    {
+      "name": "original",
+      "width": 320,
+      "revision": "c232dc334989ae4b747eaf6f8093aa196402942712e1da3c61be0b34b81edf44",
+      "reading": {
+        "kind": "fixed_labels",
+        "steps": [
+          0,
+          1
+        ],
+        "values": [
+          [
+            1,
+            5
+          ],
+          [
+            5,
+            2
+          ]
+        ],
+        "centres_percent": [
+          [
+            48,
+            48
+          ],
+          [
+            82,
+            39
+          ]
+        ],
+        "elapsed_ms": 464,
+        "guide": "输入后两处数字已递进，标记中心近似不动。若是对象交接，请在图和代码中追踪原目标、反馈落点与接替者。先完成对原目标的动作，再让同一接替者带着线索移动，避免整组换掉。只测到标记，固定信息栏可保留。"
+      },
+      "scale": {
+        "steps": [
+          0,
+          1
+        ],
+        "bitmap": [
+          200,
+          300
+        ],
+        "display": [
+          320,
+          568
+        ],
+        "x_to_y": 0.845,
+        "guide": "主画布横纵缩放不等。结合绘图变换和实拍核对主体轮廓、圆形和远近尺度。若已补偿或为有意造型则保留，否则等比绘制并按可用区域重排。"
+      },
+      "pair": [
+        0,
+        1
+      ],
+      "final": {
+        "phase": "playing",
+        "completed": 2,
+        "fuel": 1,
+        "total": 5,
+        "current": 2,
+        "next": 4,
+        "overflow": false
+      },
+      "pages": 1
+    },
+    {
+      "name": "edited",
+      "width": 320,
+      "revision": "28e7baced80288829f14c74911ae03eaec11356ea1d45f469c647cc7c18c7617",
+      "reading": null,
+      "scale": null,
+      "pair": [],
+      "final": {
+        "phase": "playing",
+        "completed": 2,
+        "fuel": 1,
+        "total": 5,
+        "current": 2,
+        "next": 4,
+        "motion": "idle",
+        "overflow": false
+      },
+      "pages": 1
+    },
+    {
+      "name": "original",
+      "width": 1440,
+      "revision": "c232dc334989ae4b747eaf6f8093aa196402942712e1da3c61be0b34b81edf44",
+      "reading": {
+        "kind": "fixed_labels",
+        "steps": [
+          0,
+          1
+        ],
+        "values": [
+          [
+            1,
+            5
+          ],
+          [
+            5,
+            2
+          ]
+        ],
+        "centres_percent": [
+          [
+            48,
+            41
+          ],
+          [
+            82,
+            33
+          ]
+        ],
+        "elapsed_ms": 182,
+        "guide": "输入后两处数字已递进，标记中心近似不动。若是对象交接，请在图和代码中追踪原目标、反馈落点与接替者。先完成对原目标的动作，再让同一接替者带着线索移动，避免整组换掉。只测到标记，固定信息栏可保留。"
+      },
+      "scale": null,
+      "pair": [
+        0,
+        1
+      ],
+      "final": {
+        "phase": "playing",
+        "completed": 2,
+        "fuel": 1,
+        "total": 5,
+        "current": 2,
+        "next": 4,
+        "overflow": false
+      },
+      "pages": 1
+    },
+    {
+      "name": "edited",
+      "width": 1440,
+      "revision": "28e7baced80288829f14c74911ae03eaec11356ea1d45f469c647cc7c18c7617",
+      "reading": null,
+      "scale": null,
+      "pair": [],
+      "final": {
+        "phase": "playing",
+        "completed": 2,
+        "fuel": 1,
+        "total": 5,
+        "current": 2,
+        "next": 4,
+        "motion": "idle",
+        "overflow": false
+      },
+      "pages": 1
+    }
+  ],
+  "bursts": [
+    {
+      "source": "archive",
+      "device": "mobile",
+      "action_index": 1,
+      "offsets": [
+        0,
+        563,
+        657,
+        766
+      ],
+      "still_ms": 469,
+      "pages": 2
+    },
+    {
+      "source": "replay",
+      "device": "mobile",
+      "action_index": 1,
+      "offsets": [
+        0,
+        219,
+        563,
+        672
+      ],
+      "still_ms": 469,
+      "pages": 1
+    },
+    {
+      "source": "edited",
+      "device": "mobile",
+      "action_index": 3,
+      "offsets": [
+        0,
+        219,
+        453,
+        562
+      ],
+      "still_ms": 344,
+      "pages": 1
+    },
+    {
+      "source": "archive",
+      "device": "desktop",
+      "action_index": 1,
+      "offsets": [
+        0,
+        313,
+        422,
+        532
+      ],
+      "still_ms": 219,
+      "pages": 2
+    },
+    {
+      "source": "replay",
+      "device": "desktop",
+      "action_index": 1,
+      "offsets": [
+        0,
+        172,
+        375,
+        484
+      ],
+      "still_ms": 266,
+      "pages": 1
+    },
+    {
+      "source": "edited",
+      "device": "desktop",
+      "action_index": 3,
+      "offsets": [
+        0,
+        203,
+        656,
+        906
+      ],
+      "still_ms": 438,
+      "pages": 1
+    }
+  ],
+  "offline_only": true
+}

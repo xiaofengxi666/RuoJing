@@ -6,9 +6,10 @@ from typing import Literal
 from PIL import Image, ImageChops
 from pydantic import BaseModel, ConfigDict, Field
 
-from .game_production import RUBRIC, _checked_actions, gameplay_rubric
+from .art_review import ART_RUBRIC
+from .game_production import GAMEPLAY_PURPOSES, _checked_actions, gameplay_rubric
 from .playtest_polish import _usable, route_key, visual_focus
-from .playtesting import is_controlled_visual
+from .playtesting import PlayScenario, is_controlled_visual, verified_custom_play_frame
 from .storage import content_revision, safe_join
 from .visual import ImageRegion, read_image
 
@@ -20,11 +21,32 @@ class StyleLayer(BaseModel):
     reason: str = Field(min_length=3, max_length=180)
 
 
-def style_check(layers, frames):
+def art_review_frames(evidence, frames, report):
+    """Keep standard gameplay shots and verify custom phases against the original browser observations."""
+    actions = (evidence.get("scenario") or {}).get("steps", [])
+    eligible = set()
+    try:
+        scenario = PlayScenario.model_validate(report.get("scenario")) if report and report.get("steps") else None
+    except ValueError:
+        scenario = None
+    for shot in frames:
+        index, state = shot.get("step_index"), shot.get("state")
+        if (type(index) is not int or not 0 <= index < len(actions) or shot.get("sequence")
+                or shot.get("blank_canvas") or shot.get("state_error") or not isinstance(state, dict)
+                or actions[index].get("purpose") not in GAMEPLAY_PURPOSES):
+            continue
+        if state.get("phase") == "playing" or (
+                scenario and verified_custom_play_frame(scenario, report["steps"], index, state)):
+            eligible.add(shot["file"])
+    return eligible
+
+
+def style_check(layers, frames, *, art_frames=()):
     """Only compare visible layers against the same in-play scene, not a menu or reference image."""
     names = ("scene", "character", "ui", "vfx")
     eligible = {shot["file"] for shot in frames if shot.get("step_index", -1) >= 0 and not shot.get("blank_canvas")
-                and (shot.get("sequence") or isinstance(shot.get("state"), dict) and shot["state"].get("phase") == "playing")}
+                and not shot.get("state_error") and (shot.get("sequence") or shot["file"] in art_frames
+                or isinstance(shot.get("state"), dict) and shot["state"].get("phase") == "playing")}
     unknown = dict(status="unverified", missing=list(names))
     if not isinstance(layers, dict) or set(layers) - set(names):
         return unknown
@@ -56,6 +78,14 @@ def _digest(value):
     return content_revision(json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode())
 
 
+def scored_items(report):
+    production = gameplay_rubric(report)
+    if not production:
+        return {}
+    art = report["visual_review"].get("art_rubric") or {}
+    return {**production, **art} if set(art) == set(ART_RUBRIC) else production
+
+
 def _pixels(storage, pid, identity, frame, box):
     path = safe_join(storage.project_dir(pid), f"runtime/playtests/{identity}/{frame['file']}")
     data, meta = read_image(path)
@@ -73,7 +103,9 @@ def region_objection(storage, pid, previous, current):
         by_route = {route_key(report["scenario"]): report for report in current}
         for before in previous:
             after = by_route[route_key(before["scenario"])]
-            old, new = gameplay_rubric(before), gameplay_rubric(after)
+            old, new = scored_items(before), scored_items(after)
+            if not old or old.keys() != new.keys():
+                return "美术分项不可比。"
             for aspect, item in old.items():
                 if new[aspect]["score"] <= item["score"]:
                     continue
@@ -146,21 +178,28 @@ def _sample(report, rubric):
                 or not shot.get("sequence") and _digest(shot.get("state")) != _digest(states[index + 1])):
             return None
         layout.append((name, index, shot["width"], shot["height"], bool(shot.get("sequence"))))
-    cited = {aspect: rubric[aspect]["frame"] for aspect in RUBRIC}
-    scores = {aspect: rubric[aspect]["score"] for aspect in RUBRIC}
-    if not all(type(score) is int and 0 <= score <= 2 for score in scores.values()):
+    cited = {aspect: item["frame"] for aspect, item in rubric.items()}
+    scores = {aspect: item["score"] for aspect, item in rubric.items()}
+    if not all(type(score) is int and 0 <= score <= (4 if key in ART_RUBRIC else 2)
+               and cited[key] in selected for key, score in scores.items()):
         return None
+    reference = (review.get("art_reference") or {}).get("sha256")
     for earlier in report.get("visual_review_history", []):
-        previous = earlier.get("production_rubric")
-        if previous and any((previous[key]["score"], previous[key]["frame"]) != (scores[key], cited[key]) for key in RUBRIC):
+        if not earlier.get("production_rubric"):
+            continue
+        previous = {**earlier["production_rubric"], **earlier.get("art_rubric", {})}
+        if (previous.keys() != scores.keys() or (earlier.get("art_reference") or {}).get("sha256") != reference
+                or any((previous[key]["score"], previous[key]["frame"]) != (scores[key], cited[key]) for key in scores)):
             return None
     images = {}
     for aspect, name in cited.items():
         index = shots[name]["step_index"]
         if index >= 0 and report["steps"][index]["action"].get("purpose") in ("core", "peak", "climax"):
             images[aspect] = shots[name]["sha256"]
-    sample = dict(device=report["device"], scores=scores, trace=_digest(states),
-                  view=_digest([environment, layout, cited]), images=images)
+    view = [environment, layout, cited]
+    if reference:
+        view.append(reference)
+    sample = dict(device=report["device"], scores=scores, trace=_digest(states), view=_digest(view), images=images)
     if concerns := style_concerns(report):
         sample["style_drift"] = sorted(concerns)
         sample["drift_frames"] = concerns
@@ -188,7 +227,7 @@ def art_profile(reports):
             return {}
         identity = _digest([report.get("run_id"), report.get("contract_hash"), key])
         try:
-            rubric = gameplay_rubric(report)
+            rubric = scored_items(report)
             sample = _sample(report, rubric) if rubric else None
         except (KeyError, ValueError, TypeError, IndexError):
             sample = None
@@ -257,7 +296,7 @@ def art_direction(report, baseline=None):
     if focus.get("layer"):
         return dict(card, **focus), []
     aspect = focus["aspect"]
-    region = source["visual_review"]["production_rubric"][aspect].get("region")
+    region = scored_items(source)[aspect].get("region")
     frame = next(shot for shot in report["screenshots"] if shot["file"] == focus["frame"])
     index = frame["step_index"]
     if (not region or frame.get("sequence") or index < 0
@@ -273,6 +312,7 @@ def art_direction(report, baseline=None):
         if prior:
             panels.append((report["id"], prior, "BEFORE INPUT"))
     panels.append((report["id"], frame, "REVISION" if baseline else "CURRENT"))
-    card.update(aspect=aspect, step=index, frame=frame["file"], region=region,
-                advice="先看同一位置去色后能否靠形状读出规则。" + focus["advice"])
+    card.update(**focus, step=index, region=region)
+    if aspect not in ART_RUBRIC:
+        card["advice"] = "先看同一位置去色后能否靠形状读出规则。" + focus["advice"]
     return card, panels

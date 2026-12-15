@@ -1,0 +1,15 @@
+{
+  "format": "ruojing.mechanics.v1",
+  "gameplay_revision": "728508b1be75d32a8eab959b771bc0698e3d0a9b8e631476a614c87443c07b30",
+  "recipe": {
+    "mode": "teach",
+    "family": "ice",
+    "intent": "第一关冰面滑行\n第二关必须等待\n第三关步行迷宫收集印记\n第四关翻灯入门\n第五关换轨节拍\n第六关两条路线",
+    "genes": [],
+    "seed": 123,
+    "limit": 10,
+    "period": 2,
+    "delay": 2,
+    "seconds": 10
+  }
+}

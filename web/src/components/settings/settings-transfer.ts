@@ -2,10 +2,14 @@ import { QUALITY_VALUES } from '../../production-quality.ts'
 import type { Settings, SettingsPatch } from '../../types'
 import { readModelLimits, readModelPrices } from './model-tables.ts'
 import { protocolOptions } from '../../model-protocols.ts'
+import { modelDetails, REASONING_OPTIONS } from '../../model-picker.ts'
 
 export const SETTING_LABELS: Record<keyof Settings, string> = {
   creation: '创作偏好', appearance: '外观', llm: '大语言模型', image: '图片生成', video: '视频生成', tts: '语音生成', game_audio: '游戏音频', model3d: '3D 生成', engines: '引擎与工具', agent: 'Agent 运行', concurrency: '并发控制', memory: '长期记忆', skill_market: '在线技能市场',
 }
+
+// Kept in sync with REMOVED_AGENT_KEYS by test_settings_contract.py.
+const RETIRED_AGENT_KEYS = new Set(['dsl_check_source_context', 'dsl_check_full_source', 'dsl_deduplicate_source', 'dsl_headless_bots'])
 
 function object(value: unknown): value is Record<string, unknown> { return !!value && typeof value === 'object' && !Array.isArray(value) }
 
@@ -16,7 +20,12 @@ export function changedSettings(original: Settings, next: Settings): SettingsPat
       return [key, object(previous) && object(value) ? diff(previous, value) : value]
     }))
   }
-  return diff(original as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>) as SettingsPatch
+  const patch = diff(original as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>) as SettingsPatch
+  // A user may choose an advanced mode, then change the connection before saving.
+  if (patch.llm?.reasoning_effort && modelDetails(next.llm.model, next.llm).settingsEffort === 'auto') {
+    patch.llm.reasoning_effort = 'auto'
+  }
+  return patch
 }
 
 export function withoutSecrets(value: unknown): unknown {
@@ -32,7 +41,7 @@ export function makeSettingsBackup(settings: Settings) {
 const enums: Record<string, string[]> = {
   'llm.protocol': protocolOptions.map(([value]) => value),
   'tts.default': ['fishaudio', 'minimax', 'volcengine', 'qwentts'],
-  'llm.reasoning_effort': ['auto', 'off', 'low', 'medium', 'high', 'max'],
+  'llm.reasoning_effort': REASONING_OPTIONS.map(option => option.value),
   'creation.quality': [...QUALITY_VALUES],
   'creation.engine': ['web', 'godot', 'aot', 'wechat', 'android', 'cocos', 'unity', 'unreal'], 'creation.dimension': ['2d', '3d'], 'creation.mode': ['agent', 'auto', 'team', 'expert'],
   'appearance.theme': ['light', 'dark', 'system'], 'image.default': ['dashscope', 'openai', 'comfyui', 'kling', 'qwen_maas'], 'video.default': ['openai', 'kling', 'vidu', 'pixverse'],
@@ -52,7 +61,7 @@ export function readSettingsBackup(text: string, current: Settings): { next: Set
     const result = structuredClone(base)
     for (const [key, value] of Object.entries(changes)) {
       const name = path ? `${path}.${key}` : key
-      if (key === 'api_key') continue
+      if (key === 'api_key' || (path === 'agent' && RETIRED_AGENT_KEYS.has(key))) continue
       if (!Object.hasOwn(base, key) || ['__proto__', 'constructor', 'prototype'].includes(key)) throw new Error(`未知设置：${name}`)
       const original = base[key]
       if (object(original)) {
@@ -94,7 +103,7 @@ export function readSettingsBackup(text: string, current: Settings): { next: Set
       } else {
         if (typeof value !== typeof original) throw new Error(`${name} 的数据类型不正确。`)
         if (typeof value === 'number') {
-          const ranges: Record<string, [number, number]> = { 'llm.temperature': [0, 2], 'llm.max_tokens': [256, 131072], 'llm.max_retries': [0, 8], 'llm.max_stream_retries': [0, 5], 'agent.max_steps': [0, 100], 'agent.max_fix_rounds': [0, 5], 'agent.max_replans': [0, 3], 'agent.context_budget': [16000, 2000000], 'agent.max_context_retries': [0, 5], 'agent.max_continuations': [0, 3], 'agent.max_task_output_tokens': [1024, 2000000], 'agent.max_task_seconds': [60, 14400], 'agent.max_run_tokens': [0, 100000000], 'agent.max_session_resumes': [0, 3] }
+          const ranges: Record<string, [number, number]> = { 'llm.temperature': [0, 2], 'llm.max_tokens': [256, 131072], 'llm.max_retries': [0, 8], 'llm.max_stream_retries': [0, 5], 'agent.max_steps': [0, 100], 'agent.max_fix_rounds': [0, 5], 'agent.max_replans': [0, 3], 'agent.context_budget': [16000, 2000000], 'agent.max_context_retries': [0, 5], 'agent.max_continuations': [0, 3], 'agent.max_task_output_tokens': [1024, 2000000], 'agent.max_task_seconds': [60, 86400], 'agent.max_run_tokens': [0, 100000000], 'agent.max_session_resumes': [0, 3] }
           Object.assign(ranges, { 'agent.max_subagents': [0, 8], 'agent.max_subagent_steps': [1, 24],
             'agent.max_subagent_output_tokens': [1024, 65536], 'agent.max_subagent_seconds': [30, 600],
             'agent.verification_reserve': [0, 0.5], 'agent.repair_reserve': [0, 0.5],

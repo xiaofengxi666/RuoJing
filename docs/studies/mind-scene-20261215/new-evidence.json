@@ -1,0 +1,745 @@
+{
+  "observed": {
+    "draft": 56207,
+    "engineering": 140540,
+    "asset_repair": 65073,
+    "review": 35451
+  },
+  "seconds": 354.5,
+  "requests": 15,
+  "revision": "c232dc334989ae4b747eaf6f8093aa196402942712e1da3c61be0b34b81edf44",
+  "submitted": {
+    "reason": "pages",
+    "calls": 6,
+    "revision": "be4e73c4c599b2db7d5f589c773ad77b075ee21e96b82e447854a1287da77fae"
+  },
+  "checks": 11,
+  "model": "gpt-6.3-astra",
+  "replayed": {
+    "rows": [
+      {
+        "request": 7,
+        "original": {
+          "chars": 35225,
+          "images": 4
+        },
+        "revised": {
+          "chars": 35416,
+          "images": 4
+        },
+        "reduced": {}
+      },
+      {
+        "request": 8,
+        "original": {
+          "chars": 42175,
+          "images": 4
+        },
+        "revised": {
+          "chars": 30758,
+          "images": 0
+        },
+        "reduced": {
+          "preview_chars": 11608,
+          "preview_images": 4
+        }
+      },
+      {
+        "request": 9,
+        "original": {
+          "chars": 52022,
+          "images": 4
+        },
+        "revised": {
+          "chars": 40605,
+          "images": 0
+        },
+        "reduced": {
+          "preview_chars": 11608,
+          "preview_images": 4
+        }
+      },
+      {
+        "request": 10,
+        "original": {
+          "chars": 53618,
+          "images": 4
+        },
+        "revised": {
+          "chars": 37372,
+          "images": 0
+        },
+        "reduced": {
+          "preview_chars": 11608,
+          "preview_images": 4,
+          "read_chars": 4829
+        }
+      },
+      {
+        "request": 11,
+        "original": {
+          "chars": 56230,
+          "images": 4
+        },
+        "revised": {
+          "chars": 39984,
+          "images": 0
+        },
+        "reduced": {
+          "preview_chars": 11608,
+          "preview_images": 4,
+          "read_chars": 4829
+        }
+      },
+      {
+        "request": 12,
+        "original": {
+          "chars": 58493,
+          "images": 4
+        },
+        "revised": {
+          "chars": 42159,
+          "images": 4
+        },
+        "reduced": {
+          "preview_chars": 11696,
+          "preview_images": 0,
+          "read_chars": 4829
+        }
+      },
+      {
+        "request": 13,
+        "original": {
+          "chars": 62088,
+          "images": 4
+        },
+        "revised": {
+          "chars": 45754,
+          "images": 4
+        },
+        "reduced": {
+          "preview_chars": 11696,
+          "preview_images": 0,
+          "read_chars": 4829
+        }
+      }
+    ],
+    "totals": {
+      "original": {
+        "chars": 359851,
+        "images": 28
+      },
+      "revised": {
+        "chars": 272048,
+        "images": 12
+      }
+    }
+  },
+  "versions": {
+    "prior": "91bb86004d96b3ec512d8e88d560b90b8b8ae74253c410691c8eaaee1b0f25d8",
+    "codex": "9b3c2cc7de958df3a7eee25b722ddfd839ec71640a6bf77739adae39820bbb90",
+    "generated": "c232dc334989ae4b747eaf6f8093aa196402942712e1da3c61be0b34b81edf44"
+  },
+  "first_revision": "60ed252cfcaa93263e367f9c9df0c34da4ea6b88f0d35d0c66599f059d3dcc27",
+  "files": {
+    "generated.html": "5743daddb6255c3508c65c21f655a726deb5653f2368006c5bc83a12efdb0246",
+    "first.png": "c55ba8bf94b5a10406ae30f93c2dc93fb7cf018ae749dfb95a1a4d80a42b2e2c",
+    "prior.html": "72904762aaf25c239781dba54c56a88a7359b7e19bbc31488054889c51fed9ab",
+    "prior-390-0.png": "66e2ef0a47ead34a21163be4fed6c3a4a56cd5ab1ca3c1735e886cd739ff515f",
+    "prior-390-1.png": "9a8d68729933e5dc6b708fd21b90c1358ef0966c5c86447b533c85d50dcef54e",
+    "prior-390-2.png": "513941b229c021a4a6585f61221e8969fa7a9725df74d38c7b02136929f435cc",
+    "prior-390-3.png": "7804149e5408f22d038334d0c3c9bffb9a26717c4266a92eac1a34773848ac82",
+    "prior-320-0.png": "7f5f78b39a94c1474ee2a4ee6900944634c7131a107ac719f36e13a5fbfbd137",
+    "prior-320-1.png": "cf913901bca23658b7df55a5a7928ae8c92af0e5baf84df24cbc556bc63eaf68",
+    "prior-320-2.png": "4b0b0b7b5c7becf3996ab1684081ea7bc8ed74c1ca279172c5b623575ad1e17c",
+    "prior-320-3.png": "1a2edcbe9e3382bd0eca4f066c1189cb3cd970ba60535cf65676648ad4d6cac9",
+    "prior-1440-0.png": "46322f3208295642dd389b1154ab229d7886639803185a2124727c28b43d16ff",
+    "prior-1440-1.png": "e08ffe407624d2319b99e43d36e6e329aeb6ec3a42937bac3efcaf1a2426920d",
+    "prior-1440-2.png": "4874eda0b8ee9ce93c6d557bebbcbaf3e455e649aaadfbd54371ebb222d058e0",
+    "prior-1440-3.png": "8836b40ba08d562af6b5bc16c2d606ad22d89be34035b350aba01af88e216107",
+    "codex.html": "6ce7d494e0148a08bba3d462bcc013955381b1cbf12baa850ae57c97bab22787",
+    "codex-390-0.png": "d7849aeadd8ac5a01713615f28f3653ade0fd979fa59732f02533a8eefa1e178",
+    "codex-390-1.png": "18e59d17f43f13a7511c71297d7cd2ccbb06da24b770ffe4dbe37ba792ac6720",
+    "codex-390-2.png": "7f5c7b12eaf838d51444694c3692aa1dbbc1b43306fb15fab7b9469635f87eeb",
+    "codex-390-3.png": "6eccff114599793d2eedd9442ad134f1b22c5732d8fdded94b5f00e73b5f68e1",
+    "codex-320-0.png": "c6c9f9b2a0ff7b1f59ac97330cff89ffb29d10999bae125df0d76616d5c7af13",
+    "codex-320-1.png": "e41e2d8bea51e5e6f97ddc2c5bfc3ed43f5a64b1737496602d75d9fa39069833",
+    "codex-320-2.png": "345c7ad656d928ae046768de3a9fdca64afebc6fc98b502fdf3d46be138d90c9",
+    "codex-320-3.png": "4949c1602df6350d7378a7904e56b18be5cb14c5b2105f45feeeb8bd3a52e903",
+    "codex-1440-0.png": "cfa1b6101c813752198a6c36243d0ddea38a3decf43d23c7256439baa5274a46",
+    "codex-1440-1.png": "91b7964596f3bb2d8f03760c43474ed65179dcb6d0e8dcb7b21af09a59d50e9b",
+    "codex-1440-2.png": "9ee92da63b9ce0e258a86f930abff5c7d723dd3574c82ca17319d9f8ba73cd6c",
+    "codex-1440-3.png": "c0b82844be8dbc0af0f792b8ab4eb1205c766638e58aee38ee188a5d0ee09466",
+    "generated-390-0.png": "89304683531030c9d4c3eaca1e3b9a392409f25ca159b8301b95f1a51ea7536e",
+    "generated-390-1.png": "f0bfe667a155a66fb5adcb3ae2be95dddfc33d2e0747f2e635c6b8b628b61769",
+    "generated-390-2.png": "1ab447e5a86c2da248a46c232a565c49db30300d2b2ff93ec1a2c93395ef4e20",
+    "generated-390-3.png": "5fffd4732161cde8179d61f296f3fae8eb991d2e7ee9ee500f0f5e51971a3ed2",
+    "generated-320-0.png": "41aa4cf0ae4846e7ac54c944af0edb61b4d295bfc081fd5d720d252fb0d13de7",
+    "generated-320-1.png": "1ca47a188ba710cb6b205290bbb41378187f66ec1fb7f63b382d1ae3b5b1e438",
+    "generated-320-2.png": "b1280c1a06f0f2cbf609ca561e2d1378de81ee616e56816c65a1ebffb6064e91",
+    "generated-320-3.png": "e9e1c2629d49f54fdf9de5f24b36c7e717c039f6bd159c340166af2bb2cf2cea",
+    "generated-1440-0.png": "5dabcfb228908e08febf409c9ada96b2cab818440b8b0697b3ebf0baa16fac46",
+    "generated-1440-1.png": "eff108b9c8c5e6549c3a1481d945bc1e293443490d5b85dfd9e14d3bd95abb46",
+    "generated-1440-2.png": "20a39a5e3acb1f80a48c1c771d6442e4ec41a58e7b9c461fa2ef37f579908732",
+    "generated-1440-3.png": "386d9dbe10b1365877e608862564a4588a1e0c4700a5b2a17db48ff95383f354",
+    "index.html": "01837f8371e14280a61e9787bde0b602663c4992bfa2a50388fff36d548925f8"
+  },
+  "zip_sha": "c1bd6b1769c20ef1e829fcedd33e9367bac872de056a0fe7456daaf0c193b312",
+  "selfplay": [
+    {
+      "width": 390,
+      "order": 0,
+      "passed": true,
+      "checks": {
+        "inputs": true,
+        "outcome_0": true,
+        "outcome_1": true,
+        "different_outcomes": true,
+        "restart": true,
+        "real_action": true
+      },
+      "expected": [
+        [
+          "送达9封"
+        ],
+        [
+          "送达4封"
+        ]
+      ],
+      "matched": [
+        [
+          "送达9封"
+        ],
+        [
+          "送达4封"
+        ]
+      ],
+      "late": [],
+      "dispatch": [],
+      "overflow": [],
+      "small": [],
+      "clipped": [],
+      "reports_errors": 0,
+      "inputs": 12
+    },
+    {
+      "width": 390,
+      "order": 1,
+      "passed": true,
+      "checks": {
+        "inputs": true,
+        "outcome_0": true,
+        "outcome_1": true,
+        "different_outcomes": true,
+        "restart": true,
+        "real_action": true
+      },
+      "expected": [
+        [
+          "送达4封"
+        ],
+        [
+          "送达9封"
+        ]
+      ],
+      "matched": [
+        [
+          "送达4封"
+        ],
+        [
+          "送达9封"
+        ]
+      ],
+      "late": [],
+      "dispatch": [],
+      "overflow": [],
+      "small": [],
+      "clipped": [],
+      "reports_errors": 0,
+      "inputs": 12
+    },
+    {
+      "width": 320,
+      "order": 0,
+      "passed": true,
+      "checks": {
+        "inputs": true,
+        "outcome_0": true,
+        "outcome_1": true,
+        "different_outcomes": true,
+        "restart": true,
+        "real_action": true
+      },
+      "expected": [
+        [
+          "送达9封"
+        ],
+        [
+          "送达4封"
+        ]
+      ],
+      "matched": [
+        [
+          "送达9封"
+        ],
+        [
+          "送达4封"
+        ]
+      ],
+      "late": [],
+      "dispatch": [],
+      "overflow": [],
+      "small": [],
+      "clipped": [],
+      "reports_errors": 0,
+      "inputs": 12
+    },
+    {
+      "width": 320,
+      "order": 1,
+      "passed": true,
+      "checks": {
+        "inputs": true,
+        "outcome_0": true,
+        "outcome_1": true,
+        "different_outcomes": true,
+        "restart": true,
+        "real_action": true
+      },
+      "expected": [
+        [
+          "送达4封"
+        ],
+        [
+          "送达9封"
+        ]
+      ],
+      "matched": [
+        [
+          "送达4封"
+        ],
+        [
+          "送达9封"
+        ]
+      ],
+      "late": [],
+      "dispatch": [],
+      "overflow": [],
+      "small": [],
+      "clipped": [],
+      "reports_errors": 0,
+      "inputs": 12
+    },
+    {
+      "width": 1440,
+      "order": 0,
+      "passed": true,
+      "checks": {
+        "inputs": true,
+        "outcome_0": true,
+        "outcome_1": true,
+        "different_outcomes": true,
+        "restart": true,
+        "real_action": true
+      },
+      "expected": [
+        [
+          "送达9封"
+        ],
+        [
+          "送达4封"
+        ]
+      ],
+      "matched": [
+        [
+          "送达9封"
+        ],
+        [
+          "送达4封"
+        ]
+      ],
+      "late": [],
+      "dispatch": [],
+      "overflow": [],
+      "small": [],
+      "clipped": [],
+      "reports_errors": 0,
+      "inputs": 12
+    },
+    {
+      "width": 1440,
+      "order": 1,
+      "passed": true,
+      "checks": {
+        "inputs": true,
+        "outcome_0": true,
+        "outcome_1": true,
+        "different_outcomes": true,
+        "restart": true,
+        "real_action": true
+      },
+      "expected": [
+        [
+          "送达4封"
+        ],
+        [
+          "送达9封"
+        ]
+      ],
+      "matched": [
+        [
+          "送达4封"
+        ],
+        [
+          "送达9封"
+        ]
+      ],
+      "late": [],
+      "dispatch": [],
+      "overflow": [],
+      "small": [],
+      "clipped": [],
+      "reports_errors": 0,
+      "inputs": 12
+    }
+  ],
+  "scores": {
+    "12121": 4,
+    "12122": 3,
+    "12211": 6,
+    "12212": 5,
+    "12221": 2,
+    "12222": 1,
+    "21121": 8,
+    "21122": 7,
+    "21211": 10,
+    "21212": 9,
+    "21221": 6,
+    "21222": 5,
+    "22112": 6,
+    "22121": 3,
+    "22122": 2,
+    "22211": 5,
+    "22212": 4,
+    "22221": 1,
+    "22222": 0
+  },
+  "diagnosis": {
+    "offline": true,
+    "comparisons": [
+      {
+        "source": "first",
+        "revision": "46f1fd863fe98b3f0097e5a36b0c0be143819c3e7e5b425dda0c6f19bfe2dc0b",
+        "device": "desktop",
+        "steps": 8,
+        "new_pair": [
+          1,
+          2
+        ],
+        "reading": {
+          "steps": [
+            1,
+            2
+          ],
+          "values": [
+            [
+              1,
+              5
+            ],
+            [
+              5,
+              2
+            ]
+          ],
+          "top_percent": 78,
+          "controls": 2,
+          "guide": "两次数值随输入递进，和按钮同在底栏。暂时遮住底栏，对照实拍和源码，能指出各数值对应的对象吗？若只在栏里看得到，先让对象各自带上已公开的线索，让预告对象在下一步接替当前对象。保留操作和必要文字。画布内容需看图核实。"
+        },
+        "pages": 1
+      },
+      {
+        "source": "first",
+        "revision": "46f1fd863fe98b3f0097e5a36b0c0be143819c3e7e5b425dda0c6f19bfe2dc0b",
+        "device": "mobile",
+        "steps": 7,
+        "new_pair": [
+          0,
+          1
+        ],
+        "reading": {
+          "steps": [
+            0,
+            1
+          ],
+          "values": [
+            [
+              1,
+              5
+            ],
+            [
+              5,
+              2
+            ]
+          ],
+          "top_percent": 79,
+          "controls": 2,
+          "guide": "两次数值随输入递进，和按钮同在底栏。暂时遮住底栏，对照实拍和源码，能指出各数值对应的对象吗？若只在栏里看得到，先让对象各自带上已公开的线索，让预告对象在下一步接替当前对象。保留操作和必要文字。画布内容需看图核实。"
+        },
+        "pages": 1
+      },
+      {
+        "source": "draft",
+        "revision": "97546f6615c5fd05bce6891da8d36b41e6a5a7759845fcaacb7c4bc2ea7bd653",
+        "device": "mobile",
+        "steps": 3,
+        "new_pair": [
+          0,
+          1
+        ],
+        "reading": {
+          "steps": [
+            0,
+            1
+          ],
+          "values": [
+            [
+              1,
+              5
+            ],
+            [
+              5,
+              2
+            ]
+          ],
+          "top_percent": 79,
+          "controls": 2,
+          "guide": "两次数值随输入递进，和按钮同在底栏。暂时遮住底栏，对照实拍和源码，能指出各数值对应的对象吗？若只在栏里看得到，先让对象各自带上已公开的线索，让预告对象在下一步接替当前对象。保留操作和必要文字。画布内容需看图核实。"
+        },
+        "pages": 1
+      },
+      {
+        "source": "delivered",
+        "revision": "91bb86004d96b3ec512d8e88d560b90b8b8ae74253c410691c8eaaee1b0f25d8",
+        "device": "desktop",
+        "steps": 8,
+        "new_pair": [
+          1,
+          2
+        ],
+        "reading": {
+          "steps": [
+            1,
+            2
+          ],
+          "values": [
+            [
+              1,
+              5
+            ],
+            [
+              5,
+              2
+            ]
+          ],
+          "top_percent": 78,
+          "controls": 2,
+          "guide": "两次数值随输入递进，和按钮同在底栏。暂时遮住底栏，对照实拍和源码，能指出各数值对应的对象吗？若只在栏里看得到，先让对象各自带上已公开的线索，让预告对象在下一步接替当前对象。保留操作和必要文字。画布内容需看图核实。"
+        },
+        "pages": 1
+      },
+      {
+        "source": "delivered",
+        "revision": "91bb86004d96b3ec512d8e88d560b90b8b8ae74253c410691c8eaaee1b0f25d8",
+        "device": "mobile",
+        "steps": 7,
+        "new_pair": [
+          0,
+          1
+        ],
+        "reading": {
+          "steps": [
+            0,
+            1
+          ],
+          "values": [
+            [
+              1,
+              5
+            ],
+            [
+              5,
+              2
+            ]
+          ],
+          "top_percent": 79,
+          "controls": 2,
+          "guide": "两次数值随输入递进，和按钮同在底栏。暂时遮住底栏，对照实拍和源码，能指出各数值对应的对象吗？若只在栏里看得到，先让对象各自带上已公开的线索，让预告对象在下一步接替当前对象。保留操作和必要文字。画布内容需看图核实。"
+        },
+        "pages": 1
+      },
+      {
+        "source": "manual",
+        "revision": "d42b741d2b28f08f41d99c1ee57cf05216781806836c7bdea2c6e46c34b2652c",
+        "device": "desktop",
+        "steps": 8,
+        "new_pair": [],
+        "reading": null,
+        "pages": 1
+      },
+      {
+        "source": "manual",
+        "revision": "d42b741d2b28f08f41d99c1ee57cf05216781806836c7bdea2c6e46c34b2652c",
+        "device": "mobile",
+        "steps": 7,
+        "new_pair": [],
+        "reading": null,
+        "pages": 1
+      }
+    ],
+    "historical_scores": [
+      {
+        "device": "mobile",
+        "composition": 4,
+        "layout": 2
+      },
+      {
+        "device": "desktop",
+        "composition": 4,
+        "layout": 2
+      },
+      {
+        "device": "mobile",
+        "composition": 3,
+        "layout": 2
+      },
+      {
+        "device": "desktop",
+        "composition": 4,
+        "layout": 2
+      }
+    ]
+  },
+  "flash": {
+    "historical_analysis": {
+      "current/light": {
+        "first_attempt": null,
+        "next_after_reads": 4,
+        "next_after_200k": 7,
+        "prewrite": 769877
+      },
+      "current/bell": {
+        "first_attempt": 12,
+        "next_after_reads": 4,
+        "next_after_200k": 7,
+        "prewrite": 427207
+      },
+      "current/parcel": {
+        "first_attempt": null,
+        "next_after_reads": 4,
+        "next_after_200k": 7,
+        "prewrite": 647546
+      },
+      "current/garden": {
+        "first_attempt": 8,
+        "next_after_reads": 4,
+        "next_after_200k": 7,
+        "prewrite": 250717
+      },
+      "mind/light": {
+        "first_attempt": null,
+        "next_after_reads": 4,
+        "next_after_200k": 7,
+        "prewrite": 671575
+      },
+      "mind/bell": {
+        "first_attempt": 16,
+        "next_after_reads": 4,
+        "next_after_200k": 8,
+        "prewrite": 631754
+      },
+      "mind/parcel": {
+        "first_attempt": null,
+        "next_after_reads": 4,
+        "next_after_200k": 7,
+        "prewrite": 647229
+      },
+      "mind/garden": {
+        "first_attempt": null,
+        "next_after_reads": 4,
+        "next_after_200k": 7,
+        "prewrite": 792386
+      },
+      "compact/light": {
+        "first_attempt": 13,
+        "next_after_reads": 4,
+        "next_after_200k": null,
+        "prewrite": 198419
+      },
+      "compact/bell": {
+        "first_attempt": 15,
+        "next_after_reads": 4,
+        "next_after_200k": 12,
+        "prewrite": 292831
+      },
+      "compact/parcel": {
+        "first_attempt": 8,
+        "next_after_reads": 4,
+        "next_after_200k": null,
+        "prewrite": 87301
+      },
+      "compact/garden": {
+        "first_attempt": 8,
+        "next_after_reads": 4,
+        "next_after_200k": null,
+        "prewrite": 87930
+      }
+    },
+    "offline_mobile": {
+      "bell": {
+        "ok": false,
+        "phase": "won",
+        "revision": "4b815376db79ac0852274d8c460341501d8904c57811993f5b463581950fefb7",
+        "error": [
+          "静置路线未操作却判胜。核对实际目标、有效输入与结算逻辑。"
+        ]
+      },
+      "light": {
+        "ok": false,
+        "phase": "ended",
+        "revision": "9738deaccfbafe911d39e816c0f1b73dcd386328483f2a4417b76e2a8cfb58e0",
+        "error": [
+          "进入结算后没有唯一可见、可点击的重开入口。核对结算界面和重开控件。"
+        ]
+      },
+      "garden": {
+        "ok": true,
+        "phase": "playing",
+        "revision": "db67f9cc2384123a8174b68d10865d76e82c158486d0de37a07e6a392d38ef11",
+        "error": []
+      }
+    }
+  },
+  "sprite": {
+    "revision": "c025563138778ad83b9e1e1c204ecb0767147ac9e54d7026b7409967877b4b9c",
+    "tests": [
+      {
+        "device": "mobile",
+        "step": 1,
+        "before": [],
+        "after": [
+          "assets/post.svg"
+        ],
+        "report_sha": "6b631a89303ee42c1678da8d799d22e3fcfaae877ee6268e1fd250340446c34c"
+      },
+      {
+        "device": "desktop",
+        "step": 1,
+        "before": [],
+        "after": [],
+        "report_sha": "2470df159abe1e083a3887fadeccd4df6bd3e5d774ddcb713642a0c9b672db3f"
+      }
+    ],
+    "prior": "failed",
+    "replay": "passed"
+  }
+}

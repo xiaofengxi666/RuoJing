@@ -1,0 +1,989 @@
+{
+  "protocol": "13f9e751656bb3b7fe9eedbf6145901f113d1fc0ef2487747ea567353488aaf6",
+  "prompt": "做一款《玻璃工坊》搬运解谜小游戏。黄昏的工作台上有三个透明罐子，从左到右编号 1、2、3，每罐能装三枚玻璃饰品。开局从下往上，1 号放金星、蓝月、金星，2 号放蓝月、金星、蓝月，3 号为空。点一个罐子，再点另一个未满的罐子，只搬最上面一枚，异色也能叠放。把三颗金星和三弯蓝月各自装满一罐就赢了。可以撤销、重置，过关后可以再玩。数字键 1–3 对应三个罐子，Z 撤销，R 重置。做成中文、原创、可离线部署的静态网页游戏，入口为 index.html。桌面键盘和手机触控都能玩完和重开。请把局内画面、操作反馈和玩法做精致。",
+  "frozen": "b3df97442553e3a15f0eb22f63c19f548c1f25a908a1b02eee9e765517a48026",
+  "model": "gpt-6.3-astra",
+  "codex": {
+    "binary_sha": "e117a54303968441cc439813dfa111a590ce5e4c87b05be3bbe99318ef74538d",
+    "catalog_sha": "46a084eb29fd60c0c70794695f30cf0a427f02622e5c5888001bd010de64d8cb",
+    "template_sha": "6e6fec53f844610a8e2283eb363f6796ac96ae04a6ac9cdbaab04edc1b968655"
+  },
+  "limits": {
+    "timeout": 900,
+    "max_requests": 24,
+    "max_run_tokens": 800000,
+    "pages": 12
+  },
+  "views": [
+    [
+      1440,
+      900
+    ],
+    [
+      390,
+      844
+    ],
+    [
+      320,
+      568
+    ]
+  ],
+  "moves": [
+    [
+      1,
+      3
+    ],
+    [
+      2,
+      1
+    ],
+    [
+      2,
+      3
+    ],
+    [
+      1,
+      2
+    ],
+    [
+      1,
+      2
+    ],
+    [
+      1,
+      3
+    ]
+  ],
+  "stages": [
+    "ready",
+    "select",
+    "place",
+    "win"
+  ],
+  "arms": {
+    "source": {
+      "initial": {
+        "status": "completed",
+        "revision": "5f9799d8ed97ec8bfbd26948baaf4e2f0f71a9c91136def0a6998a54580c675f",
+        "requests": 7,
+        "seconds": 172.75,
+        "pages": 2,
+        "input": 67386,
+        "output": 7825,
+        "first_play_tokens": 41617
+      },
+      "portable": "b109fda2026e5cb6d8ca8d3b1f162c012754043dd6b414b3014cd1fcc9e0697b",
+      "play": {
+        "1440": {
+          "height": 900,
+          "actions": 21,
+          "loop": true,
+          "width_check": true,
+          "layout_ok": true,
+          "all_checks": true,
+          "oversize": 0,
+          "offscreen": [],
+          "checks": "59b710dcf802f02f3120b98f996bf7e1c3a6a640d2631debabc6a3efb936be58",
+          "limits": "501037a3c2aa917ac1fa95a650ff78ca8e78a8f5efbd1304fd221a8f4420598b"
+        },
+        "320": {
+          "height": 568,
+          "actions": 21,
+          "loop": true,
+          "width_check": false,
+          "layout_ok": true,
+          "all_checks": false,
+          "oversize": 122,
+          "offscreen": [],
+          "checks": "70d4eacf7ca645f90980dc11bbfc67a078453e44abeaa7720b474d18f48777dd",
+          "limits": "e6a19402b45c5bda681293150a6d468b2a66441c0112f2a23e2f3decfd779e10"
+        },
+        "390": {
+          "height": 844,
+          "actions": 21,
+          "loop": true,
+          "width_check": false,
+          "layout_ok": true,
+          "all_checks": false,
+          "oversize": 148,
+          "offscreen": [],
+          "checks": "d36e7531b76818f7594301de1404d9bb093d034d9080fd0189435e0d8470f997",
+          "limits": "1cdb7e89a944ae9dfbe8449e875a3362f7cb7d66afffd2914a208727c1b75c5d"
+        }
+      }
+    },
+    "control": {
+      "initial": {
+        "revision": "00a8de88c2633d5b562e0e58461cc29dde2539c31b523409dac7e4ecf145f7f7",
+        "status": "interrupted",
+        "pause": "model_connection",
+        "seconds": 234.86,
+        "requests": 11,
+        "usage_complete": false,
+        "input": 221419,
+        "output": 9869,
+        "pages": 4,
+        "first_play_tokens": 231288,
+        "first_play_known": 231288,
+        "qa": null,
+        "gates": {},
+        "revision_confirmed": false,
+        "charged_budget": 301013,
+        "unknown": 1,
+        "valid_world_reports": 0,
+        "failures": [
+          "ConnectError",
+          "ConnectError"
+        ]
+      },
+      "resumed": {
+        "revision": "00a8de88c2633d5b562e0e58461cc29dde2539c31b523409dac7e4ecf145f7f7",
+        "status": "completed",
+        "pause": null,
+        "seconds": 394.3,
+        "requests": 16,
+        "usage_complete": false,
+        "input": 375397,
+        "output": 13223,
+        "pages": 4,
+        "first_play_tokens": 231288,
+        "first_play_known": 231288,
+        "qa": true,
+        "gates": {
+          "production_scaffold": "passed",
+          "production_input": "passed",
+          "production_mobile_hud": "passed",
+          "production_touch_targets": "passed",
+          "production_audio": "passed",
+          "production_visual": "passed",
+          "production_feedback": "passed",
+          "production_tuning": "passed",
+          "production_design": "passed",
+          "production_assets": "passed",
+          "production_performance": "passed"
+        },
+        "revision_confirmed": true,
+        "charged_budget": 458345,
+        "unknown": 1,
+        "valid_world_reports": 0,
+        "add_requests": 5,
+        "add_seconds": 159.44,
+        "same_run": true,
+        "checkpoint": "dfd7196ae229e843508de92fac09690eaf526db8d831c7bda2531a44420fce5d",
+        "from_revision": "00a8de88c2633d5b562e0e58461cc29dde2539c31b523409dac7e4ecf145f7f7"
+      },
+      "portable": "a941b0dcd6e04c645fdd6995314fdf88781b408efddad7328170ecfe1cbc6e14",
+      "play": {
+        "1440": {
+          "height": 900,
+          "actions": 21,
+          "loop": true,
+          "width_check": true,
+          "layout_ok": true,
+          "all_checks": true,
+          "oversize": 0,
+          "offscreen": [],
+          "checks": "57194f5ddba3f4002c7172bd2821003a30eadb8e26d140e7f213165c06038542",
+          "limits": "b8565c5a17248daee3439589ca22e4e56157ffa9e7a222ecaeedbdedfc6c3b3f"
+        },
+        "320": {
+          "height": 568,
+          "actions": 21,
+          "loop": true,
+          "width_check": true,
+          "layout_ok": true,
+          "all_checks": true,
+          "oversize": 0,
+          "offscreen": [],
+          "checks": "6d98a3e8243ef101fd3039a65f2dbd5770a90be213b3099ccbfa0cf65226ee73",
+          "limits": "5a14cfc44b75371efdbcda228384e261650df24a0f8eb9c6aee4071ea94cb363"
+        },
+        "390": {
+          "height": 844,
+          "actions": 21,
+          "loop": true,
+          "width_check": true,
+          "layout_ok": true,
+          "all_checks": true,
+          "oversize": 0,
+          "offscreen": [],
+          "checks": "fdbb1d7c94f06638ae685230f4c21f4f36b35314b5e1d200cf403beb3017dcab",
+          "limits": "66e4365759f60218faa90a570d1f09bb895bfcb23fe96627f81ce28c9bd19ac4"
+        }
+      }
+    },
+    "mind": {
+      "initial": {
+        "revision": "00cb86daff3aefdda90aae24a38be1deda4f66472ccd1b787c704fc6d188afd7",
+        "status": "interrupted",
+        "pause": "model_connection",
+        "seconds": 55.28,
+        "requests": 3,
+        "usage_complete": false,
+        "input": 8392,
+        "output": 1784,
+        "pages": 0,
+        "first_play_tokens": null,
+        "first_play_known": null,
+        "qa": null,
+        "gates": {},
+        "revision_confirmed": false,
+        "charged_budget": 52115,
+        "unknown": 1,
+        "valid_world_reports": 0,
+        "failures": [
+          502,
+          "ConnectError"
+        ]
+      },
+      "resumed": {
+        "revision": "3afb653cea29e5743740cba9b2adb5489530af4c45c3764043c8397bdd92c34e",
+        "status": "completed",
+        "pause": null,
+        "seconds": 508.59,
+        "requests": 18,
+        "usage_complete": false,
+        "input": 323254,
+        "output": 17407,
+        "pages": 9,
+        "first_play_tokens": null,
+        "first_play_known": 64540,
+        "qa": true,
+        "gates": {
+          "production_scaffold": "passed",
+          "production_input": "passed",
+          "production_mobile_hud": "passed",
+          "production_touch_targets": "passed",
+          "production_audio": "passed",
+          "production_visual": "passed",
+          "production_feedback": "passed",
+          "production_tuning": "passed",
+          "production_design": "passed",
+          "production_assets": "passed",
+          "production_performance": "passed"
+        },
+        "revision_confirmed": true,
+        "charged_budget": 382600,
+        "unknown": 1,
+        "valid_world_reports": 5,
+        "add_requests": 15,
+        "add_seconds": 453.31,
+        "same_run": true,
+        "checkpoint": "9e3dcf98d2573a55622a5517800ab7fe56c09f599dc06377b9dd791f9da97a83",
+        "from_revision": "00cb86daff3aefdda90aae24a38be1deda4f66472ccd1b787c704fc6d188afd7"
+      },
+      "portable": "ce32c91cf4920f1f69c4e7f4219b3213ec252f71750b09190b9647d679d46554",
+      "play": {
+        "1440": {
+          "height": 900,
+          "actions": 21,
+          "loop": true,
+          "width_check": true,
+          "layout_ok": true,
+          "all_checks": true,
+          "oversize": 0,
+          "offscreen": [],
+          "checks": "75110d4897520827d58c4cbe0da0cb76be5e7bbd7d43276dd037e98635a6b0b2",
+          "limits": "bf66dc7dc277f2cc9bc9918e0b5da7d5fe959323bc0fa68e1c486f981491eb90"
+        },
+        "320": {
+          "height": 568,
+          "actions": 21,
+          "loop": true,
+          "width_check": false,
+          "layout_ok": false,
+          "all_checks": false,
+          "oversize": 64,
+          "offscreen": [
+            {
+              "id": "jar3",
+              "left": 259,
+              "right": 373,
+              "top": 180,
+              "bottom": 432
+            }
+          ],
+          "checks": "39022eb3c7b6a020a66484262a503f62b61816577b1cff7d8f219e5f8c83bec7",
+          "limits": "31ecc57bcfbb08662ea066d6c32220c47b921e8f5c89fb25d808b58a827a139c"
+        },
+        "390": {
+          "height": 844,
+          "actions": 21,
+          "loop": true,
+          "width_check": true,
+          "layout_ok": true,
+          "all_checks": true,
+          "oversize": 0,
+          "offscreen": [],
+          "checks": "810d15db41a572f5de30552725706a26bc8d4b89477e083b79b4bf6d1a180a43",
+          "limits": "0496c6c7f783f68558bea92db3fa1e13f918e6aa4ff4e14617293e8423ff09a4"
+        }
+      }
+    }
+  },
+  "ratings": {
+    "source": [
+      {
+        "maker": [
+          4,
+          5,
+          5,
+          5,
+          4
+        ],
+        "reference": [
+          5,
+          4,
+          4,
+          4,
+          5
+        ]
+      },
+      {
+        "maker": [
+          5,
+          4,
+          5,
+          5,
+          4
+        ],
+        "reference": [
+          5,
+          5,
+          4,
+          4,
+          5
+        ]
+      }
+    ],
+    "control": [
+      {
+        "maker": [
+          4,
+          5,
+          5,
+          5,
+          4
+        ],
+        "reference": [
+          5,
+          4,
+          4,
+          4,
+          5
+        ]
+      },
+      {
+        "maker": [
+          5,
+          4,
+          4,
+          5,
+          4
+        ],
+        "reference": [
+          5,
+          5,
+          5,
+          4,
+          5
+        ]
+      }
+    ]
+  },
+  "repaired": {
+    "portable": "d04d82c4489f766496c975cda260e1256c894f0e6b87a9747e743516301f3d6f",
+    "css": "b79bf28564a22ea03f0f279bf1b419915fc92b2d6a9f84d30f4f25ffd59968ee",
+    "base": "3afb653cea29e5743740cba9b2adb5489530af4c45c3764043c8397bdd92c34e",
+    "revision": "c85041aa1e71af699f5d1725fa64eedf77983b73234ced2358e29d65d23e8980",
+    "play": {
+      "1440": {
+        "height": 900,
+        "actions": 21,
+        "loop": true,
+        "width_check": true,
+        "layout_ok": true,
+        "all_checks": true,
+        "oversize": 0,
+        "offscreen": [],
+        "checks": "5810e670fbafc3d3611caefeaf19db0839b922c22e602b36a9de89e5e8a65c0c",
+        "limits": "caf2c0a011988381814754507c28a11b5741280da6c21fa01a3aac299f7b9054"
+      },
+      "320": {
+        "height": 568,
+        "actions": 21,
+        "loop": true,
+        "width_check": true,
+        "layout_ok": true,
+        "all_checks": true,
+        "oversize": 0,
+        "offscreen": [],
+        "checks": "2bba4829ba219b6c2d3cfc1ab01ddda7882f875105bd91054a195d4d23cc7184",
+        "limits": "10443a4a2be939498672af77e3af0bf974b5f030fd0e7c3b7b4592a9bbaa05e5"
+      },
+      "360": {
+        "height": 568,
+        "actions": 21,
+        "loop": true,
+        "width_check": true,
+        "layout_ok": true,
+        "all_checks": true,
+        "oversize": 0,
+        "offscreen": [],
+        "checks": "795c2609f7fe6c0ed23e71ecb3b9f9d92663d5e1cf424488b6a0ced4b8f1cc06",
+        "limits": "227e59678fbcee316420baf88a713f9dfa42703ad5d6568bb9bd76838863bed3"
+      },
+      "375": {
+        "height": 587,
+        "actions": 21,
+        "loop": true,
+        "width_check": true,
+        "layout_ok": true,
+        "all_checks": true,
+        "oversize": 0,
+        "offscreen": [],
+        "checks": "b1e68977eba1438fc2b42bffcd06a613f3e76ba715d472997ff2a15d99105bb7",
+        "limits": "649db187793e1fa1a5959074bef0518129ff3c1902975400e577cce527939236"
+      },
+      "390": {
+        "height": 844,
+        "actions": 21,
+        "loop": true,
+        "width_check": true,
+        "layout_ok": true,
+        "all_checks": true,
+        "oversize": 0,
+        "offscreen": [],
+        "checks": "09f2ca673e36358c79f0fa3b2761795ffd8ac14d2c64006ac6ec36f9db79ddaf",
+        "limits": "ca4fc50cd41ff27557d833febacc89dcb630af50e5013aa06701d5e3b708dab9"
+      }
+    }
+  },
+  "narrow_replay": {
+    "source": {
+      "portable": "b109fda2026e5cb6d8ca8d3b1f162c012754043dd6b414b3014cd1fcc9e0697b",
+      "device": "mobile",
+      "action": "#jar1",
+      "ok": true,
+      "width": 390,
+      "height": 844,
+      "frames": 2,
+      "pages": 1,
+      "viewport": {
+        "width": 320,
+        "height": 568,
+        "measured": 6,
+        "cropped": []
+      },
+      "hint": null
+    },
+    "control": {
+      "portable": "a941b0dcd6e04c645fdd6995314fdf88781b408efddad7328170ecfe1cbc6e14",
+      "device": "mobile",
+      "action": "#j1",
+      "ok": true,
+      "width": 390,
+      "height": 844,
+      "frames": 2,
+      "pages": 1,
+      "viewport": {
+        "width": 320,
+        "height": 568,
+        "measured": 9,
+        "cropped": []
+      },
+      "hint": null
+    },
+    "mind": {
+      "portable": "ce32c91cf4920f1f69c4e7f4219b3213ec252f71750b09190b9647d679d46554",
+      "device": "mobile",
+      "action": "#jar1",
+      "ok": true,
+      "width": 390,
+      "height": 844,
+      "frames": 2,
+      "pages": 1,
+      "viewport": {
+        "width": 320,
+        "height": 568,
+        "measured": 7,
+        "cropped": [
+          {
+            "id": "jar3",
+            "tag": "button",
+            "x": 259,
+            "width": 114,
+            "left": 0,
+            "right": 53
+          }
+        ]
+      },
+      "hint": {
+        "width": 320,
+        "height": 568,
+        "cropped": [
+          {
+            "id": "jar3",
+            "tag": "button",
+            "x": 259,
+            "width": 114,
+            "left": 0,
+            "right": 53
+          }
+        ],
+        "hint": "试玩结束后将同页缩至 320×568，发现部分控件或状态栏超出左右边界。检查容器、间距及高度断点，按可用宽度限制尺寸。用 width=320、height=568 单独复测操作和结算。"
+      }
+    },
+    "fixed": {
+      "portable": "d04d82c4489f766496c975cda260e1256c894f0e6b87a9747e743516301f3d6f",
+      "device": "mobile",
+      "action": "#jar1",
+      "ok": true,
+      "width": 390,
+      "height": 844,
+      "frames": 2,
+      "pages": 1,
+      "viewport": {
+        "width": 320,
+        "height": 568,
+        "measured": 7,
+        "cropped": []
+      },
+      "hint": null
+    }
+  },
+  "outcome_replay": {
+    "checked": {
+      "1440": {
+        "revision": "361a1ece9b60ff3e980daa6b7bfce000554b4837313836c3221e0f3c103093f7",
+        "states": [
+          {
+            "step": "start",
+            "saved": 0,
+            "lost": 0,
+            "phase": "playing",
+            "oil": 6
+          },
+          {
+            "step": "night0",
+            "saved": 0,
+            "lost": 0,
+            "phase": "playing",
+            "oil": 4
+          },
+          {
+            "step": "done0",
+            "saved": 0,
+            "lost": 2,
+            "phase": "playing",
+            "oil": 4
+          },
+          {
+            "step": "night1",
+            "saved": 0,
+            "lost": 2,
+            "phase": "playing",
+            "oil": 7
+          },
+          {
+            "step": "done1",
+            "saved": 0,
+            "lost": 4,
+            "phase": "playing",
+            "oil": 7
+          },
+          {
+            "step": "night2",
+            "saved": 0,
+            "lost": 7,
+            "phase": "playing",
+            "oil": 5
+          },
+          {
+            "step": "done2",
+            "saved": 0,
+            "lost": 10,
+            "phase": "playing",
+            "oil": 5
+          },
+          {
+            "step": "night3",
+            "saved": 0,
+            "lost": 10,
+            "phase": "playing",
+            "oil": 5
+          },
+          {
+            "step": "done3",
+            "saved": 0,
+            "lost": 13,
+            "phase": "playing",
+            "oil": 5
+          },
+          {
+            "step": "night4",
+            "saved": 0,
+            "lost": 13,
+            "phase": "playing",
+            "oil": 5
+          },
+          {
+            "step": "done4",
+            "saved": 0,
+            "lost": 13,
+            "phase": "result",
+            "oil": 5
+          },
+          {
+            "step": "restart",
+            "saved": 0,
+            "lost": 0,
+            "phase": "playing",
+            "oil": 6
+          },
+          {
+            "step": "night5",
+            "saved": 0,
+            "lost": 0,
+            "phase": "playing",
+            "oil": 4
+          },
+          {
+            "step": "done5",
+            "saved": 0,
+            "lost": 2,
+            "phase": "playing",
+            "oil": 4
+          }
+        ],
+        "hint": {
+          "step": 11,
+          "field": "saved",
+          "value": 0,
+          "other": "lost",
+          "total": 13,
+          "hint": "到结算时这对计数中只有损失增加。若并非刻意测失败，请实测一次有效收益，核对判定的时机、方向和坐标是否与画面一致。"
+        },
+        "scenario": {
+          "name": "light",
+          "steps": [
+            {
+              "action": "key",
+              "label": "start",
+              "duration_ms": 130
+            },
+            {
+              "action": "key",
+              "label": "night0",
+              "key": "ArrowRight",
+              "duration_ms": 80,
+              "capture": true
+            },
+            {
+              "action": "wait",
+              "label": "done0",
+              "duration_ms": 2155
+            },
+            {
+              "action": "key",
+              "label": "night1",
+              "key": "ArrowLeft",
+              "duration_ms": 80
+            },
+            {
+              "action": "wait",
+              "label": "done1",
+              "duration_ms": 2155,
+              "capture": true
+            },
+            {
+              "action": "key",
+              "label": "night2",
+              "key": "ArrowRight",
+              "duration_ms": 80,
+              "capture": true
+            },
+            {
+              "action": "wait",
+              "label": "done2",
+              "duration_ms": 2155
+            },
+            {
+              "action": "key",
+              "label": "night3",
+              "key": "ArrowLeft",
+              "duration_ms": 80
+            },
+            {
+              "action": "wait",
+              "label": "done3",
+              "duration_ms": 2155
+            },
+            {
+              "action": "key",
+              "label": "night4",
+              "key": "ArrowRight",
+              "duration_ms": 80
+            },
+            {
+              "action": "wait",
+              "label": "done4",
+              "duration_ms": 2630,
+              "capture": true
+            },
+            {
+              "action": "key",
+              "label": "restart",
+              "key": "KeyR",
+              "duration_ms": 146
+            },
+            {
+              "action": "key",
+              "label": "night5",
+              "key": "ArrowRight",
+              "duration_ms": 80
+            },
+            {
+              "action": "wait",
+              "label": "done5",
+              "duration_ms": 2630,
+              "capture": true
+            }
+          ],
+          "seed": 123,
+          "width": 1440,
+          "height": 900
+        }
+      },
+      "390": {
+        "revision": "361a1ece9b60ff3e980daa6b7bfce000554b4837313836c3221e0f3c103093f7",
+        "states": [
+          {
+            "step": "start",
+            "saved": 0,
+            "lost": 0,
+            "phase": "playing",
+            "oil": 6
+          },
+          {
+            "step": "night0",
+            "saved": 0,
+            "lost": 0,
+            "phase": "playing",
+            "oil": 4
+          },
+          {
+            "step": "done0",
+            "saved": 0,
+            "lost": 2,
+            "phase": "playing",
+            "oil": 4
+          },
+          {
+            "step": "night1",
+            "saved": 0,
+            "lost": 2,
+            "phase": "playing",
+            "oil": 7
+          },
+          {
+            "step": "done1",
+            "saved": 0,
+            "lost": 4,
+            "phase": "playing",
+            "oil": 7
+          },
+          {
+            "step": "night2",
+            "saved": 0,
+            "lost": 4,
+            "phase": "playing",
+            "oil": 5
+          },
+          {
+            "step": "done2",
+            "saved": 0,
+            "lost": 7,
+            "phase": "playing",
+            "oil": 5
+          },
+          {
+            "step": "night3",
+            "saved": 0,
+            "lost": 7,
+            "phase": "playing",
+            "oil": 8
+          },
+          {
+            "step": "done3",
+            "saved": 0,
+            "lost": 10,
+            "phase": "playing",
+            "oil": 8
+          },
+          {
+            "step": "night4",
+            "saved": 0,
+            "lost": 10,
+            "phase": "playing",
+            "oil": 6
+          },
+          {
+            "step": "done4",
+            "saved": 0,
+            "lost": 13,
+            "phase": "result",
+            "oil": 6
+          },
+          {
+            "step": "restart",
+            "saved": 0,
+            "lost": 0,
+            "phase": "playing",
+            "oil": 6
+          },
+          {
+            "step": "night5",
+            "saved": 0,
+            "lost": 0,
+            "phase": "playing",
+            "oil": 4
+          },
+          {
+            "step": "done5",
+            "saved": 0,
+            "lost": 2,
+            "phase": "playing",
+            "oil": 4
+          }
+        ],
+        "hint": {
+          "step": 11,
+          "field": "saved",
+          "value": 0,
+          "other": "lost",
+          "total": 13,
+          "hint": "到结算时这对计数中只有损失增加。若并非刻意测失败，请实测一次有效收益，核对判定的时机、方向和坐标是否与画面一致。"
+        },
+        "scenario": {
+          "name": "light",
+          "device": "mobile",
+          "steps": [
+            {
+              "action": "touch",
+              "label": "start",
+              "selector": "#start",
+              "duration_ms": 65,
+              "at_ms": 0
+            },
+            {
+              "action": "touch",
+              "label": "night0",
+              "selector": "#btn-light",
+              "duration_ms": 80,
+              "at_ms": 470,
+              "capture": true
+            },
+            {
+              "action": "wait",
+              "label": "done0",
+              "duration_ms": 320
+            },
+            {
+              "action": "touch",
+              "label": "night1",
+              "selector": "#btn-dark",
+              "duration_ms": 80,
+              "at_ms": 3020
+            },
+            {
+              "action": "wait",
+              "label": "done1",
+              "duration_ms": 320,
+              "capture": true
+            },
+            {
+              "action": "touch",
+              "label": "night2",
+              "selector": "#btn-light",
+              "duration_ms": 80,
+              "at_ms": 5570,
+              "capture": true
+            },
+            {
+              "action": "wait",
+              "label": "done2",
+              "duration_ms": 320
+            },
+            {
+              "action": "touch",
+              "label": "night3",
+              "selector": "#btn-dark",
+              "duration_ms": 80,
+              "at_ms": 8120
+            },
+            {
+              "action": "wait",
+              "label": "done3",
+              "duration_ms": 320
+            },
+            {
+              "action": "touch",
+              "label": "night4",
+              "selector": "#btn-light",
+              "duration_ms": 80,
+              "at_ms": 10670
+            },
+            {
+              "action": "wait",
+              "label": "done4",
+              "duration_ms": 2440,
+              "capture": true
+            },
+            {
+              "action": "touch",
+              "label": "restart",
+              "selector": "#restart",
+              "duration_ms": 65,
+              "at_ms": 13900
+            },
+            {
+              "action": "touch",
+              "label": "night5",
+              "selector": "#btn-light",
+              "duration_ms": 80,
+              "at_ms": 14400
+            },
+            {
+              "action": "wait",
+              "label": "done5",
+              "duration_ms": 2440,
+              "capture": true
+            }
+          ],
+          "seed": 123,
+          "width": 390,
+          "height": 844
+        }
+      }
+    },
+    "references": {
+      "a1": {
+        "routes": 16,
+        "hints": 0
+      },
+      "a2": {
+        "routes": 18,
+        "hints": 0
+      },
+      "a3": {
+        "routes": 17,
+        "hints": 0
+      },
+      "new/continued": {
+        "routes": 7,
+        "hints": 0
+      }
+    }
+  }
+}

@@ -1,7 +1,7 @@
 import { useRef, useState, type UIEvent } from 'react'
 import { api, errMsg } from '../../api'
-import type { PlaytestEvidence, VisualFrame, SteeringInput } from '../../types'
-import { visualIssues, previousVisualFrame, matchingPixelComparison, RECHECK_VERDICT_LABEL, unreferencedAssets, drawingFactsSummary, lpipsSummary, formatRange, temporalFlags, temporalStrip } from '../../visual-review'
+import type { ArtAspect, PlaytestEvidence, VisualFrame, SteeringInput } from '../../types'
+import { artScores, visualIssues, previousVisualFrame, matchingPixelComparison, RECHECK_VERDICT_LABEL, unreferencedAssets, drawingFactsSummary, lpipsSummary, formatRange, temporalFlags, temporalStrip } from '../../visual-review'
 import { ResourceImage, ResourceLink } from '../shared/Resource'
 import { fmtRelative } from '../../ui'
 
@@ -11,14 +11,16 @@ const ownerLabels: Record<string, string> = { designer: '策划', ux_designer: '
 export default function VisualReviewPanel({ evidence, previous, runId, feedbackEnabled, decisions = [] }: Props) {
   const review = evidence.visual_review
   const frames = review?.frames?.length ? review.frames : evidence.screenshots
-  const [frameName, setFrameName] = useState(frames[0]?.file ?? '')
+  const scores = artScores(review)
+  const focus = scores.find(item => item.gap)
+  const [frameName, setFrameName] = useState(focus?.frame ?? frames[0]?.file ?? '')
   const [referenceIndex, setReferenceIndex] = useState(0)
   const [comparison, setComparison] = useState<'reference' | 'previous'>('reference')
   const [zoom, setZoom] = useState(1)
   const [overlay, setOverlay] = useState(false)
   const [opacity, setOpacity] = useState(50)
   const [showDifference, setShowDifference] = useState(false)
-  const [highlight, setHighlight] = useState('')
+  const [highlight, setHighlight] = useState<string | { art: ArtAspect }>(focus ? { art: focus.key } : '')
   const [feedback, setFeedback] = useState('')
   const [busy, setBusy] = useState(false)
   const [reason, setReason] = useState('')
@@ -28,11 +30,13 @@ export default function VisualReviewPanel({ evidence, previous, runId, feedbackE
   const frame = frames.find(item => item.file === frameName) ?? frames[0]
   const reference = review?.references?.[referenceIndex] ?? review?.references?.[0]
   const oldFrame = previousVisualFrame(frame, previous)
-  const baseline = comparison === 'previous' ? oldFrame : reference
+  const example = !reference && scores.length ? review?.art_reference?.snapshot : undefined
+  const baseline = comparison === 'previous' ? oldFrame : reference ?? example
   const pixelDifference = comparison === 'previous' ? matchingPixelComparison(evidence, frame, previous) : undefined
   const issues = visualIssues(evidence)
-  const marked = issues.find(item => item.id === highlight && item.frame === frame?.file)?.region
-  const canOverlay = !!baseline && baseline.width === frame?.width && baseline.height === frame?.height && !!frame?.width
+  const selected = typeof highlight === 'object' ? scores.find(item => item.key === highlight.art && item.frame === frame?.file) : undefined
+  const marked = selected?.region ?? issues.find(item => item.id === highlight && item.frame === frame?.file)?.region
+  const canOverlay = !!baseline && baseline !== example && baseline.width === frame?.width && baseline.height === frame?.height && !!frame?.width
 
   const sync = (event: UIEvent<HTMLDivElement>, target: HTMLDivElement | null) => {
     if (!target) return
@@ -66,12 +70,26 @@ export default function VisualReviewPanel({ evidence, previous, runId, feedbackE
   return <section className="visual-review" aria-label="视觉对照与问题" onClick={event => event.stopPropagation()}>
     <p>{review.observations}</p>
     {!!frames.length && <>
+      {!!scores.length && <section className="visual-art" aria-label="局内美术评审">
+        <strong>局内美术 {scores.reduce((sum, item) => sum + item.score, 0)} / 20</strong>
+        {review.art_reference && <span className="muted"> · 对照《{review.art_reference.titles.join('》《')}》</span>}
+        <div className="visual-art-scores">
+          {scores.map(item => <button type="button" key={item.key} aria-pressed={item === selected}
+            onClick={() => { setHighlight({ art: item.key }); setFrameName(item.frame) }}>
+            {item.label} <b>{item.score}/4</b>
+          </button>)}
+        </div>
+        <div aria-live="polite">
+          {selected ? <p>{selected.reason}</p> : <p className="muted">点选分项查看评分依据和对应画面。</p>}
+          {selected?.gap && <><p>{selected.gap.contrast}</p><p><b>建议改法</b>　{selected.gap.fix}</p></>}
+        </div>
+      </section>}
       <div className="visual-controls">
         <label>当前画面<select value={frame?.file ?? ''} onChange={event => { setFrameName(event.target.value); setHighlight('') }}>
           {frames.map(item => <option key={item.file} value={item.file}>{item.label || item.file}</option>)}
         </select></label>
         {!!previous && <label>对照来源<select value={comparison} onChange={event => setComparison(event.target.value as 'reference' | 'previous')}>
-          <option value="reference">参考图</option><option value="previous">上一轮同场景</option>
+          <option value="reference">{example ? '美术标杆' : '参考图'}</option><option value="previous">上一轮同场景</option>
         </select></label>}
         {comparison === 'reference' && (review.references?.length ?? 0) > 1 && <label>参考目标<select value={referenceIndex} onChange={event => setReferenceIndex(Number(event.target.value))}>
           {review.references?.map((item, index) => <option key={item.criterion_id} value={index}>{item.purpose}</option>)}
@@ -88,7 +106,7 @@ export default function VisualReviewPanel({ evidence, previous, runId, feedbackE
           {marked && <span className="visual-region" aria-label="问题所在区域" style={{ left: `${marked.x * 100}%`, top: `${marked.y * 100}%`, width: `${marked.width * 100}%`, height: `${marked.height * 100}%` }}/>}
         </div></div>
       </> : <div className={'visual-pair' + (baseline ? '' : ' visual-single')}>
-        {baseline && <div><strong>{comparison === 'previous' ? '早期对照画面' : '参考图'}</strong><div className="visual-scroll" ref={left} onScroll={event => sync(event, right.current)}>{picture(baseline)}</div></div>}
+        {baseline && <div><strong>{comparison === 'previous' ? '早期对照画面' : example ? '美术标杆' : '参考图'}</strong><div className="visual-scroll" ref={left} onScroll={event => sync(event, right.current)}>{picture(baseline)}</div></div>}
         <div><strong>当前画面</strong><div className="visual-scroll" ref={right} onScroll={event => sync(event, left.current)}>{picture(frame, true)}</div></div>
       </div>}
       {comparison === 'previous' && !oldFrame && <p className="muted small">上一轮没有同标签截图，无法对照此画面。</p>}
@@ -114,7 +132,7 @@ export default function VisualReviewPanel({ evidence, previous, runId, feedbackE
         {' · '}{item.status === 'withdrawn' ? '已撤回' : item.status === 'scheduled' ? '已安排复验' : '待处理'} · <time dateTime={item.created_at} title={new Date(item.created_at).toLocaleString()}>{fmtRelative(item.created_at)}</time>
       </p>)}
     </li>)}</ul>}
-    {!!highlight && runId && feedbackEnabled && <div className="visual-feedback">
+    {typeof highlight === 'string' && !!highlight && runId && feedbackEnabled && <div className="visual-feedback">
       <label>决定理由（可选）<input value={reason} maxLength={1000} onChange={event => setReason(event.target.value)} placeholder="说明可接受的变化或希望如何修改"/></label>
       <button type="button" disabled={busy} onClick={() => void sendFeedback('accept_difference')}>接受差异并反馈</button>
       <button type="button" disabled={busy} onClick={() => void sendFeedback('request_change')}>要求修改</button>

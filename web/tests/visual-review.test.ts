@@ -1,11 +1,32 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { previousVisualEvidence, previousVisualFrame, regressionLabel, visualIssues, matchingPixelComparison, RECHECK_VERDICT_LABEL, unreferencedAssets, drawingFactsSummary, lpipsSummary, formatRange, temporalFlags, temporalStrip } from '../src/visual-review.ts'
+import { artScores, previousVisualEvidence, previousVisualFrame, regressionLabel, visualIssues, matchingPixelComparison, RECHECK_VERDICT_LABEL, unreferencedAssets, drawingFactsSummary, lpipsSummary, formatRange, temporalFlags, temporalStrip } from '../src/visual-review.ts'
 import type { PlaytestEvidence } from '../src/types.ts'
 
 const entry = (id: string, revision: string, seed = 1): PlaytestEvidence => ({
   id, revision, device: 'desktop', name: '开始', ok: true, report_url: '/report', screenshots: [], checks: [], errors: [],
   scenario: { name: '开始', device: 'desktop', steps: [{ action: 'click', label: '开始' }], seed },
+})
+
+test('art comparison links its advice only to the reviewed in-game frame and aspect', () => {
+  const item = { frame: 'turn.png', reason: '轮廓完整', score: 4 }
+  const region = { x: .3, y: .4, width: .2, height: .1 }
+  const review = {
+    observations: '局内', issues: [], limitations: '静帧', frames: [{ file: item.frame, url: '/turn' }],
+    art_reference: { titles: ['潮痕防线', '灯港'], sha256: 'board' },
+    art_rubric: { composition: item, materials: { ...item, region, score: 2 }, lighting: item, depth: item, finish: item },
+    art_gap: { aspect: 'materials' as const, frame: item.frame, contrast: '地面缺少厚度', fix: '加深切面' },
+  }
+  const scores = artScores(review)
+  assert.deepEqual(scores.map(row => row.label), ['构图', '材质', '光影', '空间层次', '视觉完成度'])
+  assert.equal(scores.filter(row => row.gap).length, 1)
+  assert.equal(scores[1].gap?.fix, '加深切面')
+  assert.equal(scores[1].region, region)
+  assert.equal(artScores({ ...review, art_reference: undefined })[1].gap, undefined)
+  review.art_gap.frame = 'board.jpg'
+  assert.equal(artScores(review)[1].gap, undefined)
+  assert.deepEqual(artScores({ ...review, frames: [] }), [])
+  assert.deepEqual(artScores(), [])
 })
 
 test('regression labels use only actual receipts bound to this evidence', () => {

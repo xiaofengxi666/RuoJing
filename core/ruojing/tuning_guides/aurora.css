@@ -1,0 +1,45 @@
+/* Aurora at the lake. Keep the original board geometry and controls. */
+:root {
+  color-scheme: dark;
+  --paper: #11152f;
+  --ink: #eff7ff;
+  --primary: #94f4d6;
+  --primary-ink: #102c31;
+  --control: #293459;
+  --line: #7286b1;
+  --focus: #ffca79;
+}
+body {
+  background:
+    radial-gradient(ellipse at 80% -20%, #46eac750, transparent 56%),
+    radial-gradient(ellipse at 5% 20%, #9167ff49, transparent 68%),
+    var(--paper);
+}
+.meter { background: #0c193857; }
+.meter strong { color: #a1f6e8; }
+.ice-field {
+  background:
+    radial-gradient(ellipse at 25% -7%, #63ffd283, transparent 54%),
+    radial-gradient(ellipse at 90% 112%, #8864ecb0, transparent 55%),
+    linear-gradient(122deg, #212451, #344992 52%, #212351);
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px #b8e7ff5e;
+  border-color: #151638;
+}
+.floe, .floe:nth-child(2n) {
+  background: linear-gradient(145deg, #c4e5fa, #a3b9f2);
+  box-shadow: inset 0 2px #ffffff78, inset 0 -3px #566bba73;
+}
+.floe:nth-child(3n) { background: linear-gradient(145deg, #cae6ff, #97ccf0); }
+.floe.bank {
+  background: linear-gradient(150deg, #465c99, #263469 72%);
+  box-shadow: inset 0 3px #738fd0, inset 0 -4px #202959;
+}
+.floe.bank:nth-child(4n) {
+  background: radial-gradient(circle at 32% 28%, #c3eeff 1px, transparent 2px),
+              linear-gradient(150deg, #465c99, #263469 72%);
+}
+.floe.launch { box-shadow: inset 0 0 0 3px #5275c6; }
+.floe.finish { color: #532b25; background: #ffcf67; box-shadow: inset 0 2px #fff4bb, inset 0 -4px #d08c3c; }
+.floe.trace { background: #76efd4; }
+@keyframes skate-trace { from { box-shadow: inset 0 0 0 3px white; } to { box-shadow: inset 0 0 0 2px #43bba7; } }

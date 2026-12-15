@@ -53,6 +53,7 @@ const ECOSYSTEM_SECTIONS = [
 const ASSET_SECTIONS = [
   { kind: 'assets', label: '我的产物', icon: Package },
   { kind: 'effects', label: '游戏特效', icon: WandSparkles },
+  { kind: 'components', label: '游戏组件', icon: Blocks },
 ] as const
 
 export default function App() {
@@ -605,9 +606,9 @@ export default function App() {
                   onTab={(tab) => setView({ kind: 'project', pid: project.id, tab })}
                   onPublishToCommunity={(projectId, scope) => setView({ kind: 'community', projectId, scope })}
                   onConfigure={tab => setView(tab === 'extensions' ? { kind: 'extensions', section: 'connections' } : { kind: 'settings', tab })}
-                  onForked={child => {
+                  onForked={(child, tab = 'history') => {
                     setProjects(items => [child, ...items.filter(p => p.id !== child.id)])
-                    openProject(child.id, 'history')
+                    openProject(child.id, tab)
                   }}
                   onProjectUpdated={updateProject}
                   onError={setError}
@@ -685,7 +686,7 @@ export default function App() {
             onComplete={() => { setOnboardingRequired(false); setShowModelSetup(false) }} />
         </Suspense>}
 
-        <FloatingPet subscribe={events.subscribe} hidden={chatFocused || ['home', 'guide', 'projects', 'canvas', 'templates', 'assets', 'settings'].includes(view.kind) || (view.kind === 'project' && view.tab === 'play')}
+        <FloatingPet subscribe={events.subscribe} hidden={chatFocused || ['home', 'guide', 'projects', 'canvas', 'templates', 'assets', 'components', 'settings'].includes(view.kind) || (view.kind === 'project' && (view.tab === 'play' || view.tab === 'gamemind'))}
           project={project} selectedChat={selectedChat}
           onOpenRun={(pid, rid) => openProject(pid, 'team', rid)}
           // 正看着专家团页时切到新任务；在别的页面不打断，进展由星灵播报

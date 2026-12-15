@@ -1,12 +1,12 @@
-import { lazy, Suspense, useRef, useState, type ClipboardEvent, type DragEvent, type Dispatch, type SetStateAction } from 'react'
-import { Box, FileCode2, FileText, FolderOpen, Image, Music, Package, Paperclip, RefreshCw, Video, WandSparkles, type LucideIcon } from 'lucide-react'
+import { lazy, Suspense, useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type Dispatch, type SetStateAction } from 'react'
+import { Box, CircleAlert, FileCode2, FileText, FolderOpen, Image, Music, Package, Paperclip, RefreshCw, Video, WandSparkles, X, type LucideIcon } from 'lucide-react'
 import { api, errMsg } from '../../api'
 import { uploadRequestId } from '../../creation-recovery'
 import type { EffectContext } from '../../effect-requests'
 import type { PixelEffectSheet } from '../../pixel-effects'
 import type { Asset, AssetKind, AttachmentRef, FileNode } from '../../types'
-import { useToast } from '../../ui'
-import { ComposerChip, type PlusEntry } from './ComposerPlusMenu'
+import type { PlusEntry } from './ComposerPlusMenu'
+import './composer-attachments.css'
 
 const EffectAttachmentPicker = lazy(() => import('../effects/EffectAttachmentPicker'))
 
@@ -16,18 +16,42 @@ export type DraftAttachment =
   | { key: string; kind: 'file'; name: string; ref: string }
 
 // 与后端 UPLOAD_KINDS / UPLOAD_LIMIT / MAX_ATTACHMENTS 保持一致。
-const UPLOAD_KINDS: Record<string, AssetKind> = { png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image', glb: 'model', obj: 'model', fbx: 'model', mp3: 'audio', wav: 'audio', ogg: 'audio', txt: 'file', md: 'file', json: 'file', csv: 'file' }
+const UPLOAD_KINDS: Record<string, AssetKind> = { png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image', glb: 'model', obj: 'model', fbx: 'model', mp3: 'audio', wav: 'audio', ogg: 'audio', txt: 'file', md: 'file', json: 'file', csv: 'file', docx: 'file' }
 const UPLOAD_LIMIT = 20 * 1024 * 1024
 export const MAX_ATTACHMENTS = 10
 const MAX_FILE_OPTIONS = 300
 
-const suffix = (name: string) => name.split('.').pop()?.toLowerCase() ?? ''
+const suffix = (name: string) => name.lastIndexOf('.') > 0 ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : ''
 const KIND_ICON: Record<AssetKind, LucideIcon> = { image: Image, model: Box, video: Video, audio: Music, file: FileText }
 const KIND_LABEL: Record<AssetKind, string> = { image: '图片', model: '3D 模型', video: '视频', audio: '音频', file: '资料' }
 const CODE = new Set(['js', 'ts', 'mjs', 'gd', 'cs', 'cpp', 'h', 'html', 'css', 'json', 'tscn', 'tres', 'gdshader', 'py'])
 const fileIcon = (name: string): LucideIcon => UPLOAD_KINDS[suffix(name)] && UPLOAD_KINDS[suffix(name)] !== 'file' ? KIND_ICON[UPLOAD_KINDS[suffix(name)]] : CODE.has(suffix(name)) ? FileCode2 : FileText
 const isEffect = (item: DraftAttachment) => item.kind === 'upload' ? !!item.pixelEffect : item.kind === 'asset' && !!item.effect
 const attachmentIcon = (item: DraftAttachment) => isEffect(item) ? WandSparkles : item.kind === 'asset' ? KIND_ICON[item.assetKind] : fileIcon(item.name)
+
+function AttachmentChip({ item, disabled, onRemove }: { item: DraftAttachment; disabled?: boolean; onRemove: () => void }) {
+  const file = item.kind === 'upload' && UPLOAD_KINDS[suffix(item.name)] === 'image' ? item.file : null
+  const [preview, setPreview] = useState('')
+  useEffect(() => {
+    if (!file) return
+    const url = URL.createObjectURL(file)
+    setPreview(url)
+    return () => URL.revokeObjectURL(url)
+  }, [file])
+
+  const Icon = attachmentIcon(item)
+  const kind = isEffect(item) ? '特效' : item.kind === 'file' ? '文件' : item.kind === 'asset' ? '产物' : ''
+  const dot = item.name.lastIndexOf('.')
+  const extension = dot > 0 && item.name.length - dot <= 10 ? item.name.slice(dot) : ''
+  return <span className="composer-attachment" title={item.name}>
+    <span className="attachment-preview" aria-hidden="true">
+      {file && preview ? <img src={preview} alt="" draggable={false} onError={() => setPreview('')}/> : <Icon size={16}/>}
+    </span>
+    {kind && <span className="attachment-kind">{kind}</span>}
+    <span className="attachment-name"><span>{extension ? item.name.slice(0, dot) : item.name}</span>{extension}</span>
+    <button type="button" disabled={disabled} aria-label={`移除 ${item.name}`} onClick={onRemove}><X size={14}/></button>
+  </span>
+}
 
 export function assetAttachment(asset: Asset, source?: DraftAttachment): Extract<DraftAttachment, { kind: 'asset' }> {
   return { key: `asset:${asset.id}`, kind: 'asset', name: asset.name, ref: asset.id, assetKind: asset.kind,
@@ -65,8 +89,8 @@ export function useAttachments({ project, disabled, imagesOnly = false, effects,
   effects?: Omit<EffectContext, 'project_id'>
   items?: DraftAttachment[]; onItemsChange?: Dispatch<SetStateAction<DraftAttachment[]>>
 }) {
-  const notify = useToast()
   const picker = useRef<HTMLInputElement>(null)
+  const [fileError, setFileError] = useState('')
   const [localItems, setLocalItems] = useState<DraftAttachment[]>([])
   const items = controlledItems ?? localItems
   const setItems = onItemsChange ?? setLocalItems
@@ -89,20 +113,22 @@ export function useAttachments({ project, disabled, imagesOnly = false, effects,
   }
 
   const addFiles = (list: FileList | File[]) => {
+    if (disabled) return
     const accepted: DraftAttachment[] = []
+    const issues: string[] = []
+    const limit = imagesOnly ? 8 * 1024 * 1024 : UPLOAD_LIMIT
     for (const file of Array.from(list)) {
-      if (imagesOnly && UPLOAD_KINDS[suffix(file.name)] !== 'image') { notify('请选择 PNG、JPEG、WebP 或 GIF 图片'); continue }
-      if (!UPLOAD_KINDS[suffix(file.name)]) { notify(`「${file.name}」类型不支持，可上传图片、3D 模型、音频与文本资料`); continue }
-      if (imagesOnly && file.size > 8 * 1024 * 1024) { notify(`「${file.name}」超过 8 MB，请先压缩补充图片`); continue }
-      if (file.size > UPLOAD_LIMIT) { notify(`「${file.name}」超过 20 MB`); continue }
-      if (!file.size) { notify(`「${file.name}」是空文件`); continue }
-      accepted.push({ key: `upload:${crypto.randomUUID()}`, kind: 'upload', name: file.name, file })
+      const ext = suffix(file.name)
+      if (imagesOnly && UPLOAD_KINDS[ext] !== 'image') issues.push('请选择 PNG、JPEG、WebP 或 GIF 图片')
+      else if (!Object.hasOwn(UPLOAD_KINDS, ext)) issues.push(`暂不支持「${file.name}」，可添加图片、3D 模型、音频、Word（.docx）或文本资料`)
+      else if (Array.from(file.name).length > 120) issues.push('文件名超过 120 个字符，请缩短后重试')
+      else if (file.size > limit) issues.push(`「${file.name}」超过 ${limit / 1024 / 1024} MB`)
+      else if (!file.size) issues.push(`「${file.name}」是空文件`)
+      else if (items.length + accepted.length >= MAX_ATTACHMENTS) issues.push(`每次最多附带 ${MAX_ATTACHMENTS} 个附件`)
+      else accepted.push({ key: `upload:${crypto.randomUUID()}`, kind: 'upload', name: file.name, file })
     }
-    setItems(current => {
-      const room = MAX_ATTACHMENTS - current.length
-      if (accepted.length > room) notify(`每次最多附带 ${MAX_ATTACHMENTS} 个附件`)
-      return [...current, ...accepted.slice(0, Math.max(room, 0))]
-    })
+    setFileError(issues.length > 1 ? `${issues.length} 个文件未添加，${issues[0]}` : issues[0] ?? '')
+    if (accepted.length) setItems(current => [...current, ...accepted].slice(0, MAX_ATTACHMENTS))
   }
 
   const toggle = (item: DraftAttachment) => setItems(current => current.some(x => x.key === item.key)
@@ -113,7 +139,7 @@ export function useAttachments({ project, disabled, imagesOnly = false, effects,
     actions: error ? [{ label: '重新读取', icon: RefreshCw, onClick: refresh }] : undefined }
 
   const entries: PlusEntry[] = [
-    { kind: 'action', id: 'upload', label: imagesOnly ? '上传图片' : '上传附件', icon: Paperclip, disabled: disabled || full, description: full ? `最多 ${MAX_ATTACHMENTS} 个附件` : imagesOnly ? 'PNG、JPEG、WebP、GIF' : '参考图、模型、音频或文本资料',
+    { kind: 'action', id: 'upload', label: imagesOnly ? '上传图片' : '上传附件', icon: Paperclip, disabled: disabled || full, description: full ? `最多 ${MAX_ATTACHMENTS} 个附件` : imagesOnly ? 'PNG、JPEG、WebP、GIF' : '参考图、模型、音频、DOCX 或文本资料',
       onClick: () => picker.current?.click() },
     ...(effects && !imagesOnly ? [{ kind: 'action', id: 'effects', label: '关联特效', icon: WandSparkles,
       description: full ? `最多 ${MAX_ATTACHMENTS} 个附件` : '选用特效库预设，或用 AI 筛选和改作', disabled: disabled || full,
@@ -146,10 +172,18 @@ export function useAttachments({ project, disabled, imagesOnly = false, effects,
     accept={Object.keys(UPLOAD_KINDS).filter(ext => !imagesOnly || UPLOAD_KINDS[ext] === 'image').map(ext => '.' + ext).join(',')}
     onChange={e => { if (e.target.files) addFiles(e.target.files); e.target.value = '' }}/>
 
-  const chips = items.length > 0 && <div className="composer-attachments" aria-label="附件">
-    {items.map(item => <ComposerChip key={item.key} icon={attachmentIcon(item)} label={item.name} kind={isEffect(item) ? '特效' : item.kind === 'file' ? '文件' : item.kind === 'asset' ? '产物' : undefined}
-      disabled={disabled} onRemove={() => setItems(current => current.filter(x => x.key !== item.key))}/>)}
-  </div>
+  const chips = <>
+    {items.length > 0 && <div className="composer-attachments attachment-list" role="group" aria-label="附件">
+      {items.map(item => <AttachmentChip key={item.key} item={item} disabled={disabled} onRemove={() => {
+        setItems(current => current.filter(x => x.key !== item.key))
+        setFileError('')
+      }}/>)}
+    </div>}
+    {fileError && <div className="attachment-error" role="alert">
+      <CircleAlert size={15}/><span>{fileError}</span>
+      <button type="button" aria-label="关闭附件提示" onClick={() => setFileError('')}><X size={14}/></button>
+    </div>}
+  </>
 
   /** 粘贴截图/文件、把文件拖进输入框都当作上传附件。 */
   const onPaste = (event: ClipboardEvent) => {

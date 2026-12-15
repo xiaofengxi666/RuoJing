@@ -1,0 +1,3182 @@
+{
+  "model": "gpt-6.3-astra",
+  "temperature": 0.2,
+  "limits": {
+    "timeout": 900,
+    "max_requests": 24,
+    "max_run_tokens": 800000,
+    "pages": 12
+  },
+  "codex": {
+    "binary_sha": "e117a54303968441cc439813dfa111a590ce5e4c87b05be3bbe99318ef74538d",
+    "catalog_sha": "46a084eb29fd60c0c70794695f30cf0a427f02622e5c5888001bd010de64d8cb",
+    "template_sha": "6e6fec53f844610a8e2283eb363f6796ac96ae04a6ac9cdbaab04edc1b968655"
+  },
+  "prompts": {
+    "light": "做一款《守灯人》回合策略游戏。雾里每晚有船来，你可以点亮灯塔引航或熄灯补充灯油。五晚后看救回多少船。要能从海面提前看出哪一晚更值得点灯。做成中文、原创、可离线部署的静态网页游戏，入口为 index.html。桌面键盘和手机触控都能玩完和重开。请把局内画面、操作反馈和玩法做精致。",
+    "parcel": "做一款《留在站台的伞》短篇叙事游戏。雨夜末班车前，决定把唯一的伞借给谁。选择要真正改变下一站遇见的人和可做的事，重玩能看到另一段结局。做成中文、原创、可离线部署的静态网页游戏，入口为 index.html。桌面键盘和手机触控都能玩完和重开。请把局内画面、操作反馈和玩法做精致。",
+    "bell": "做一款《雨落铜铃》单键小游戏。雨珠落到铜铃时按一下敲响，连续敲准会让整排屋檐逐渐亮起来。漏拍会断连击，一小段雨奏完后结算。做成中文、原创、可离线部署的静态网页游戏，入口为 index.html。桌面键盘和手机触控都能玩完和重开。请把局内画面、操作反馈和玩法做精致。",
+    "garden": "做一款《晴日花田》九格解谜游戏。明亮的白天，3×3 花田里有花苞和盛开的花。点一格会让它和上下左右相邻格的花都切换一次开合，目标是让九朵花全部盛开。做三关，逐关变难，能撤销和重置本关，通关后可从头再玩。做成中文、原创、可离线部署的静态网页游戏，入口为 index.html。桌面键盘和手机触控都能玩完和重开。请把局内画面、操作反馈和玩法做精致。"
+  },
+  "games": {
+    "source": {
+      "light": {
+        "status": "completed",
+        "qa": null,
+        "gates": [],
+        "requests": 11,
+        "pages": 3,
+        "seconds": 221.42,
+        "input": 108374,
+        "output": 8803,
+        "first": 45596,
+        "usage_complete": true,
+        "frozen": "e117a54303968441cc439813dfa111a590ce5e4c87b05be3bbe99318ef74538d",
+        "revision": "ef686572042ea424488fdee03f8f476aa9b2a1c0c912c9bc5460025ba4118971",
+        "portable": "3c6f8f504087181ebbe375e8ed85ebef3fbb61fb052364341d1d3da363749486",
+        "routes": [
+          {
+            "name": "compact-read",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "compact",
+            "viewport": [
+              320,
+              568
+            ],
+            "engine_ok": true,
+            "revision": "ef686572042ea424488fdee03f8f476aa9b2a1c0c912c9bc5460025ba4118971",
+            "observations": 8,
+            "input_count": 7,
+            "min_side": 52,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [
+              [
+                "help",
+                36,
+                36
+              ],
+              [
+                "sound",
+                36,
+                36
+              ]
+            ],
+            "max_late_ms": null
+          },
+          {
+            "name": "desktop-dark",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "desktop",
+            "viewport": [
+              1440,
+              900
+            ],
+            "engine_ok": true,
+            "revision": "ef686572042ea424488fdee03f8f476aa9b2a1c0c912c9bc5460025ba4118971",
+            "observations": 8,
+            "input_count": 7,
+            "min_side": null,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [
+              [
+                "help",
+                40,
+                40
+              ],
+              [
+                "sound",
+                40,
+                40
+              ]
+            ],
+            "max_late_ms": null
+          },
+          {
+            "name": "desktop-greedy",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "desktop",
+            "viewport": [
+              1440,
+              900
+            ],
+            "engine_ok": true,
+            "revision": "ef686572042ea424488fdee03f8f476aa9b2a1c0c912c9bc5460025ba4118971",
+            "observations": 8,
+            "input_count": 7,
+            "min_side": null,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [
+              [
+                "help",
+                40,
+                40
+              ],
+              [
+                "sound",
+                40,
+                40
+              ]
+            ],
+            "max_late_ms": null
+          },
+          {
+            "name": "desktop-read",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "desktop",
+            "viewport": [
+              1440,
+              900
+            ],
+            "engine_ok": true,
+            "revision": "ef686572042ea424488fdee03f8f476aa9b2a1c0c912c9bc5460025ba4118971",
+            "observations": 8,
+            "input_count": 7,
+            "min_side": null,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [
+              [
+                "help",
+                40,
+                40
+              ],
+              [
+                "sound",
+                40,
+                40
+              ]
+            ],
+            "max_late_ms": null
+          },
+          {
+            "name": "mobile-read",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "mobile",
+            "viewport": [
+              390,
+              844
+            ],
+            "engine_ok": true,
+            "revision": "ef686572042ea424488fdee03f8f476aa9b2a1c0c912c9bc5460025ba4118971",
+            "observations": 8,
+            "input_count": 7,
+            "min_side": 52,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [
+              [
+                "help",
+                36,
+                36
+              ],
+              [
+                "sound",
+                36,
+                36
+              ]
+            ],
+            "max_late_ms": null
+          }
+        ],
+        "standalone": {
+          "desktop": [
+            true
+          ],
+          "mobile": [
+            true
+          ]
+        }
+      },
+      "parcel": {
+        "status": "completed",
+        "qa": null,
+        "gates": [],
+        "requests": 8,
+        "pages": 3,
+        "seconds": 203.95,
+        "input": 107119,
+        "output": 9055,
+        "first": 40139,
+        "usage_complete": true,
+        "frozen": "e117a54303968441cc439813dfa111a590ce5e4c87b05be3bbe99318ef74538d",
+        "revision": "295d0921dd99eff9f63181450dfdf08efaf427eee7da0d7eae88ff83ebedeb94",
+        "portable": "27a6ae94ab163184291374a5a30335d89b5dfee666044255c4187e0925d3b6d9",
+        "routes": [
+          {
+            "name": "compact-0",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "compact",
+            "viewport": [
+              320,
+              568
+            ],
+            "engine_ok": true,
+            "revision": "295d0921dd99eff9f63181450dfdf08efaf427eee7da0d7eae88ff83ebedeb94",
+            "observations": 9,
+            "input_count": 8,
+            "min_side": 55,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [
+              [
+                "reset",
+                36,
+                36
+              ],
+              [
+                "sound",
+                36,
+                36
+              ]
+            ],
+            "max_late_ms": null
+          },
+          {
+            "name": "desktop-0",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "desktop",
+            "viewport": [
+              1440,
+              900
+            ],
+            "engine_ok": true,
+            "revision": "295d0921dd99eff9f63181450dfdf08efaf427eee7da0d7eae88ff83ebedeb94",
+            "observations": 9,
+            "input_count": 9,
+            "min_side": null,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": null
+          },
+          {
+            "name": "desktop-1",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "desktop",
+            "viewport": [
+              1440,
+              900
+            ],
+            "engine_ok": true,
+            "revision": "295d0921dd99eff9f63181450dfdf08efaf427eee7da0d7eae88ff83ebedeb94",
+            "observations": 9,
+            "input_count": 11,
+            "min_side": null,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": null
+          },
+          {
+            "name": "mobile-0",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "mobile",
+            "viewport": [
+              390,
+              844
+            ],
+            "engine_ok": true,
+            "revision": "295d0921dd99eff9f63181450dfdf08efaf427eee7da0d7eae88ff83ebedeb94",
+            "observations": 9,
+            "input_count": 8,
+            "min_side": 62,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [
+              [
+                "reset",
+                36,
+                36
+              ],
+              [
+                "sound",
+                36,
+                36
+              ]
+            ],
+            "max_late_ms": null
+          },
+          {
+            "name": "mobile-1",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "mobile",
+            "viewport": [
+              390,
+              844
+            ],
+            "engine_ok": true,
+            "revision": "295d0921dd99eff9f63181450dfdf08efaf427eee7da0d7eae88ff83ebedeb94",
+            "observations": 9,
+            "input_count": 8,
+            "min_side": 62,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [
+              [
+                "reset",
+                36,
+                36
+              ],
+              [
+                "sound",
+                36,
+                36
+              ]
+            ],
+            "max_late_ms": null
+          }
+        ],
+        "standalone": {
+          "desktop": [
+            true
+          ],
+          "mobile": [
+            true
+          ]
+        }
+      },
+      "bell": {
+        "status": "completed",
+        "qa": null,
+        "gates": [],
+        "requests": 14,
+        "pages": 5,
+        "seconds": 293.58,
+        "input": 179807,
+        "output": 8737,
+        "first": 37492,
+        "usage_complete": true,
+        "frozen": "e117a54303968441cc439813dfa111a590ce5e4c87b05be3bbe99318ef74538d",
+        "revision": "52d61b02798757e61883991266ce9994279d754111413232149f3e7bb2767b7d",
+        "portable": "8c398dd987fa3278eb2a4d14306f7fdb653fb1952b3a271fdfb153808678311a",
+        "routes": [
+          {
+            "name": "compact",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "compact",
+            "viewport": [
+              320,
+              568
+            ],
+            "engine_ok": true,
+            "revision": "52d61b02798757e61883991266ce9994279d754111413232149f3e7bb2767b7d",
+            "observations": 8,
+            "input_count": 6,
+            "min_side": 57,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [
+              [
+                "sound",
+                37,
+                37
+              ]
+            ],
+            "max_late_ms": 79
+          },
+          {
+            "name": "desktop",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "desktop",
+            "viewport": [
+              1440,
+              900
+            ],
+            "engine_ok": true,
+            "revision": "52d61b02798757e61883991266ce9994279d754111413232149f3e7bb2767b7d",
+            "observations": 8,
+            "input_count": 6,
+            "min_side": null,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": 48
+          },
+          {
+            "name": "mobile",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "mobile",
+            "viewport": [
+              390,
+              844
+            ],
+            "engine_ok": true,
+            "revision": "52d61b02798757e61883991266ce9994279d754111413232149f3e7bb2767b7d",
+            "observations": 8,
+            "input_count": 6,
+            "min_side": 57,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [
+              [
+                "sound",
+                37,
+                37
+              ]
+            ],
+            "max_late_ms": 27
+          }
+        ],
+        "standalone": {
+          "desktop": [
+            false,
+            true
+          ],
+          "mobile": [
+            true
+          ]
+        }
+      },
+      "garden": {
+        "status": "completed",
+        "qa": null,
+        "gates": [],
+        "requests": 13,
+        "pages": 5,
+        "seconds": 283.44,
+        "input": 196845,
+        "output": 8888,
+        "first": 40885,
+        "usage_complete": true,
+        "frozen": "e117a54303968441cc439813dfa111a590ce5e4c87b05be3bbe99318ef74538d",
+        "revision": "70a837936e95d2fd54286195e9a24356d95aef522d4233f2f29d11430af33dde",
+        "portable": "8bcc3489cc584b153821b99e0fa1e7991bf2f7ff3f731f51958255a4104ce3d6",
+        "routes": [
+          {
+            "name": "compact",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "compact",
+            "viewport": [
+              320,
+              568
+            ],
+            "engine_ok": true,
+            "revision": "70a837936e95d2fd54286195e9a24356d95aef522d4233f2f29d11430af33dde",
+            "observations": 23,
+            "input_count": 21,
+            "min_side": 37.48,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [
+              {
+                "a": "#c4",
+                "b": "#proceed",
+                "ratio": 0.43
+              },
+              {
+                "a": "#c7",
+                "b": "#proceed",
+                "ratio": 0.36
+              }
+            ],
+            "small_targets": [
+              [
+                "help",
+                39,
+                39
+              ],
+              [
+                "reset",
+                113.56,
+                37.48
+              ],
+              [
+                "sound",
+                39,
+                39
+              ],
+              [
+                "undo",
+                113.56,
+                37.48
+              ]
+            ],
+            "max_late_ms": null
+          },
+          {
+            "name": "desktop",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "desktop",
+            "viewport": [
+              1440,
+              900
+            ],
+            "engine_ok": true,
+            "revision": "70a837936e95d2fd54286195e9a24356d95aef522d4233f2f29d11430af33dde",
+            "observations": 23,
+            "input_count": 34,
+            "min_side": null,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [
+              {
+                "a": "#c4",
+                "b": "#proceed",
+                "ratio": 1
+              }
+            ],
+            "small_targets": [],
+            "max_late_ms": null
+          },
+          {
+            "name": "mobile",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "mobile",
+            "viewport": [
+              390,
+              844
+            ],
+            "engine_ok": true,
+            "revision": "70a837936e95d2fd54286195e9a24356d95aef522d4233f2f29d11430af33dde",
+            "observations": 23,
+            "input_count": 21,
+            "min_side": 51,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [
+              {
+                "a": "#c4",
+                "b": "#proceed",
+                "ratio": 0.75
+              }
+            ],
+            "small_targets": [
+              [
+                "help",
+                39,
+                39
+              ],
+              [
+                "sound",
+                39,
+                39
+              ]
+            ],
+            "max_late_ms": null
+          }
+        ],
+        "standalone": {
+          "desktop": [
+            true
+          ],
+          "mobile": [
+            true
+          ]
+        }
+      }
+    },
+    "new3": {
+      "light": {
+        "status": "completed",
+        "qa": true,
+        "gates": [
+          {
+            "id": "production_scaffold",
+            "status": "passed"
+          },
+          {
+            "id": "production_input",
+            "status": "passed"
+          },
+          {
+            "id": "production_mobile_hud",
+            "status": "passed"
+          },
+          {
+            "id": "production_touch_targets",
+            "status": "passed"
+          },
+          {
+            "id": "production_audio",
+            "status": "passed"
+          },
+          {
+            "id": "production_visual",
+            "status": "passed"
+          },
+          {
+            "id": "production_feedback",
+            "status": "passed"
+          },
+          {
+            "id": "production_tuning",
+            "status": "passed"
+          },
+          {
+            "id": "production_design",
+            "status": "passed"
+          },
+          {
+            "id": "production_assets",
+            "status": "passed"
+          },
+          {
+            "id": "production_performance",
+            "status": "passed"
+          }
+        ],
+        "requests": 14,
+        "pages": 4,
+        "seconds": 371.89,
+        "input": 358648,
+        "output": 11777,
+        "first": 198526,
+        "usage_complete": true,
+        "frozen": "9396fc7b9d7521ef043f1c8aca8bc6fa8b6daaa3dd6c44b131569d7aa163c907",
+        "system_and_tools_tokens": 15516,
+        "tool_count": 25,
+        "termination": "verified_delivery",
+        "revision": "13b678dd33d779526be9d420b2404d81f31b6106bbce5f4c2fd49c0196750934",
+        "portable": "2b201cc8bed7d2efb6c4227ac16b78b74c685de333fa77dbe389ae7ac72b5fcc",
+        "routes": [
+          {
+            "name": "compact-read",
+            "first_ok": false,
+            "final_ok": true,
+            "device": "compact",
+            "viewport": [
+              320,
+              568
+            ],
+            "engine_ok": true,
+            "revision": "13b678dd33d779526be9d420b2404d81f31b6106bbce5f4c2fd49c0196750934",
+            "observations": 8,
+            "input_count": 8,
+            "min_side": 46,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": null,
+            "first_late_ms": null,
+            "first_engine_ok": true,
+            "retest": "score_unit"
+          },
+          {
+            "name": "desktop-dark",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "desktop",
+            "viewport": [
+              1440,
+              900
+            ],
+            "engine_ok": true,
+            "revision": "13b678dd33d779526be9d420b2404d81f31b6106bbce5f4c2fd49c0196750934",
+            "observations": 8,
+            "input_count": 8,
+            "min_side": null,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": null
+          },
+          {
+            "name": "desktop-greedy",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "desktop",
+            "viewport": [
+              1440,
+              900
+            ],
+            "engine_ok": true,
+            "revision": "13b678dd33d779526be9d420b2404d81f31b6106bbce5f4c2fd49c0196750934",
+            "observations": 8,
+            "input_count": 8,
+            "min_side": null,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": null
+          },
+          {
+            "name": "desktop-read",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "desktop",
+            "viewport": [
+              1440,
+              900
+            ],
+            "engine_ok": true,
+            "revision": "13b678dd33d779526be9d420b2404d81f31b6106bbce5f4c2fd49c0196750934",
+            "observations": 8,
+            "input_count": 8,
+            "min_side": null,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": null
+          },
+          {
+            "name": "mobile-read",
+            "first_ok": false,
+            "final_ok": true,
+            "device": "mobile",
+            "viewport": [
+              390,
+              844
+            ],
+            "engine_ok": true,
+            "revision": "13b678dd33d779526be9d420b2404d81f31b6106bbce5f4c2fd49c0196750934",
+            "observations": 8,
+            "input_count": 8,
+            "min_side": 54,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": null,
+            "first_late_ms": null,
+            "first_engine_ok": true,
+            "retest": "score_unit"
+          }
+        ],
+        "standalone": {
+          "desktop": [
+            true
+          ],
+          "mobile": [
+            true
+          ]
+        }
+      },
+      "parcel": {
+        "status": "interrupted",
+        "qa": null,
+        "gates": [],
+        "requests": 15,
+        "pages": 8,
+        "seconds": 515.67,
+        "input": 319516,
+        "output": 13704,
+        "first": 197925,
+        "usage_complete": false,
+        "frozen": "9396fc7b9d7521ef043f1c8aca8bc6fa8b6daaa3dd6c44b131569d7aa163c907",
+        "system_and_tools_tokens": 15514,
+        "tool_count": 25,
+        "termination": "",
+        "revision": "296bccd5f4ca79d38ecd172007d674c7a05b6f95eeba28d86812cb382455bd61",
+        "portable": "1f741d27ca2219d117b96f861fc8d127d6d13ae20be5617cfc1f72e2f15990db",
+        "routes": [
+          {
+            "name": "compact-0",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "compact",
+            "viewport": [
+              320,
+              568
+            ],
+            "engine_ok": true,
+            "revision": "296bccd5f4ca79d38ecd172007d674c7a05b6f95eeba28d86812cb382455bd61",
+            "observations": 9,
+            "input_count": 9,
+            "min_side": 46,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": null
+          },
+          {
+            "name": "desktop-0",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "desktop",
+            "viewport": [
+              1440,
+              900
+            ],
+            "engine_ok": true,
+            "revision": "296bccd5f4ca79d38ecd172007d674c7a05b6f95eeba28d86812cb382455bd61",
+            "observations": 9,
+            "input_count": 9,
+            "min_side": null,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": null
+          },
+          {
+            "name": "desktop-1",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "desktop",
+            "viewport": [
+              1440,
+              900
+            ],
+            "engine_ok": true,
+            "revision": "296bccd5f4ca79d38ecd172007d674c7a05b6f95eeba28d86812cb382455bd61",
+            "observations": 9,
+            "input_count": 9,
+            "min_side": null,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": null
+          },
+          {
+            "name": "mobile-0",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "mobile",
+            "viewport": [
+              390,
+              844
+            ],
+            "engine_ok": true,
+            "revision": "296bccd5f4ca79d38ecd172007d674c7a05b6f95eeba28d86812cb382455bd61",
+            "observations": 9,
+            "input_count": 9,
+            "min_side": 54,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": null
+          },
+          {
+            "name": "mobile-1",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "mobile",
+            "viewport": [
+              390,
+              844
+            ],
+            "engine_ok": true,
+            "revision": "296bccd5f4ca79d38ecd172007d674c7a05b6f95eeba28d86812cb382455bd61",
+            "observations": 9,
+            "input_count": 9,
+            "min_side": 54,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": null
+          }
+        ],
+        "standalone": {
+          "desktop": [
+            true
+          ],
+          "mobile": [
+            true
+          ]
+        }
+      },
+      "bell": {
+        "status": "incomplete",
+        "qa": false,
+        "gates": [
+          {
+            "id": "production_scaffold",
+            "status": "passed"
+          },
+          {
+            "id": "production_input",
+            "status": "passed"
+          },
+          {
+            "id": "production_mobile_hud",
+            "status": "passed"
+          },
+          {
+            "id": "production_touch_targets",
+            "status": "passed"
+          },
+          {
+            "id": "production_audio",
+            "status": "passed"
+          },
+          {
+            "id": "production_visual",
+            "status": "passed"
+          },
+          {
+            "id": "production_feedback",
+            "status": "passed"
+          },
+          {
+            "id": "production_tuning",
+            "status": "passed"
+          },
+          {
+            "id": "production_design",
+            "status": "passed"
+          },
+          {
+            "id": "production_assets",
+            "status": "passed"
+          },
+          {
+            "id": "production_performance",
+            "status": "passed"
+          }
+        ],
+        "requests": 23,
+        "pages": 12,
+        "seconds": 507.62,
+        "input": 720598,
+        "output": 13710,
+        "first": 235175,
+        "usage_complete": true,
+        "frozen": "9396fc7b9d7521ef043f1c8aca8bc6fa8b6daaa3dd6c44b131569d7aa163c907",
+        "system_and_tools_tokens": 14920,
+        "tool_count": 24,
+        "termination": "final_response",
+        "revision": "ab104e8407dc4457e70a7c06fc59d41f882224171fb1a87c7ae72b17a2ec5c65",
+        "portable": "65694b60542aa59bd9093ada08178835199838677f01393ee792c55e7a1da49c",
+        "routes": [
+          {
+            "name": "compact",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "compact",
+            "viewport": [
+              320,
+              568
+            ],
+            "engine_ok": true,
+            "revision": "ab104e8407dc4457e70a7c06fc59d41f882224171fb1a87c7ae72b17a2ec5c65",
+            "observations": 8,
+            "input_count": 6,
+            "min_side": 46,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": 183
+          },
+          {
+            "name": "desktop",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "desktop",
+            "viewport": [
+              1440,
+              900
+            ],
+            "engine_ok": true,
+            "revision": "ab104e8407dc4457e70a7c06fc59d41f882224171fb1a87c7ae72b17a2ec5c65",
+            "observations": 8,
+            "input_count": 6,
+            "min_side": null,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": 81
+          },
+          {
+            "name": "mobile",
+            "first_ok": false,
+            "final_ok": true,
+            "device": "mobile",
+            "viewport": [
+              390,
+              844
+            ],
+            "engine_ok": true,
+            "revision": "ab104e8407dc4457e70a7c06fc59d41f882224171fb1a87c7ae72b17a2ec5c65",
+            "observations": 8,
+            "input_count": 6,
+            "min_side": 64.14,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": 48,
+            "first_late_ms": 399,
+            "first_engine_ok": false,
+            "retest": "dispatch"
+          }
+        ],
+        "standalone": {
+          "desktop": [
+            true
+          ],
+          "mobile": [
+            false,
+            true
+          ]
+        }
+      }
+    },
+    "new4": {
+      "light": {
+        "status": "completed",
+        "qa": true,
+        "gates": [
+          {
+            "id": "production_scaffold",
+            "status": "passed"
+          },
+          {
+            "id": "production_input",
+            "status": "passed"
+          },
+          {
+            "id": "production_mobile_hud",
+            "status": "passed"
+          },
+          {
+            "id": "production_touch_targets",
+            "status": "passed"
+          },
+          {
+            "id": "production_audio",
+            "status": "passed"
+          },
+          {
+            "id": "production_visual",
+            "status": "passed"
+          },
+          {
+            "id": "production_feedback",
+            "status": "passed"
+          },
+          {
+            "id": "production_tuning",
+            "status": "passed"
+          },
+          {
+            "id": "production_design",
+            "status": "passed"
+          },
+          {
+            "id": "production_assets",
+            "status": "passed"
+          },
+          {
+            "id": "production_performance",
+            "status": "passed"
+          }
+        ],
+        "requests": 15,
+        "pages": 7,
+        "seconds": 454.97,
+        "input": 407500,
+        "output": 12456,
+        "first": 198462,
+        "usage_complete": true,
+        "frozen": "54b877b27b8c1d2402c3ef3ddf5862411f47bb7fabf16a3190cf017a9b36e6a0",
+        "system_and_tools_tokens": 15632,
+        "tool_count": 25,
+        "termination": "verified_delivery",
+        "revision": "61e1297b7a3d277b8c01828a1c3ea8f02b0210a11b6a1a0a0513e166eb91150c",
+        "portable": "17fefbce25e79f09b02ddb68d29cb6987bdcb0e7aacdd719dfe083bf0a87848a",
+        "routes": [
+          {
+            "name": "compact-read",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "compact",
+            "viewport": [
+              320,
+              568
+            ],
+            "engine_ok": true,
+            "revision": "61e1297b7a3d277b8c01828a1c3ea8f02b0210a11b6a1a0a0513e166eb91150c",
+            "observations": 8,
+            "input_count": 7,
+            "min_side": 54,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [
+              {
+                "a": "#stats",
+                "b": "#again",
+                "ratio": 0.46
+              }
+            ],
+            "small_targets": [],
+            "max_late_ms": null
+          },
+          {
+            "name": "desktop-dark",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "desktop",
+            "viewport": [
+              1440,
+              900
+            ],
+            "engine_ok": true,
+            "revision": "61e1297b7a3d277b8c01828a1c3ea8f02b0210a11b6a1a0a0513e166eb91150c",
+            "observations": 8,
+            "input_count": 7,
+            "min_side": null,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": null
+          },
+          {
+            "name": "desktop-greedy",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "desktop",
+            "viewport": [
+              1440,
+              900
+            ],
+            "engine_ok": true,
+            "revision": "61e1297b7a3d277b8c01828a1c3ea8f02b0210a11b6a1a0a0513e166eb91150c",
+            "observations": 8,
+            "input_count": 7,
+            "min_side": null,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": null
+          },
+          {
+            "name": "desktop-read",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "desktop",
+            "viewport": [
+              1440,
+              900
+            ],
+            "engine_ok": true,
+            "revision": "61e1297b7a3d277b8c01828a1c3ea8f02b0210a11b6a1a0a0513e166eb91150c",
+            "observations": 8,
+            "input_count": 7,
+            "min_side": null,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": null
+          },
+          {
+            "name": "mobile-read",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "mobile",
+            "viewport": [
+              390,
+              844
+            ],
+            "engine_ok": true,
+            "revision": "61e1297b7a3d277b8c01828a1c3ea8f02b0210a11b6a1a0a0513e166eb91150c",
+            "observations": 8,
+            "input_count": 7,
+            "min_side": 54,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": null
+          }
+        ],
+        "standalone": {
+          "desktop": [
+            true
+          ],
+          "mobile": [
+            true
+          ]
+        }
+      },
+      "parcel": {
+        "status": "completed",
+        "qa": true,
+        "gates": [
+          {
+            "id": "production_scaffold",
+            "status": "passed"
+          },
+          {
+            "id": "production_input",
+            "status": "passed"
+          },
+          {
+            "id": "production_mobile_hud",
+            "status": "passed"
+          },
+          {
+            "id": "production_touch_targets",
+            "status": "passed"
+          },
+          {
+            "id": "production_audio",
+            "status": "passed"
+          },
+          {
+            "id": "production_visual",
+            "status": "passed"
+          },
+          {
+            "id": "production_feedback",
+            "status": "passed"
+          },
+          {
+            "id": "production_tuning",
+            "status": "passed"
+          },
+          {
+            "id": "production_design",
+            "status": "passed"
+          },
+          {
+            "id": "production_assets",
+            "status": "passed"
+          },
+          {
+            "id": "production_performance",
+            "status": "passed"
+          }
+        ],
+        "requests": 17,
+        "pages": 10,
+        "seconds": 542.73,
+        "input": 494912,
+        "output": 13730,
+        "first": 195760,
+        "usage_complete": true,
+        "frozen": "54b877b27b8c1d2402c3ef3ddf5862411f47bb7fabf16a3190cf017a9b36e6a0",
+        "system_and_tools_tokens": 15630,
+        "tool_count": 25,
+        "termination": "verified_delivery",
+        "revision": "a549f3933344513ea574cca1915da98c2e19c846a9932d48081fb8100af29efb",
+        "portable": "ea15758c3f9403c7586ca67f4e432ecc04041d6c73f898ba0187a9c2a28883a2",
+        "routes": [
+          {
+            "name": "compact-0",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "compact",
+            "viewport": [
+              320,
+              568
+            ],
+            "engine_ok": true,
+            "revision": "a549f3933344513ea574cca1915da98c2e19c846a9932d48081fb8100af29efb",
+            "observations": 11,
+            "input_count": 11,
+            "min_side": 44,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": null
+          },
+          {
+            "name": "desktop-0",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "desktop",
+            "viewport": [
+              1440,
+              900
+            ],
+            "engine_ok": true,
+            "revision": "a549f3933344513ea574cca1915da98c2e19c846a9932d48081fb8100af29efb",
+            "observations": 11,
+            "input_count": 12,
+            "min_side": null,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": null
+          },
+          {
+            "name": "desktop-1",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "desktop",
+            "viewport": [
+              1440,
+              900
+            ],
+            "engine_ok": true,
+            "revision": "a549f3933344513ea574cca1915da98c2e19c846a9932d48081fb8100af29efb",
+            "observations": 11,
+            "input_count": 14,
+            "min_side": null,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": null
+          },
+          {
+            "name": "mobile-0",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "mobile",
+            "viewport": [
+              390,
+              844
+            ],
+            "engine_ok": true,
+            "revision": "a549f3933344513ea574cca1915da98c2e19c846a9932d48081fb8100af29efb",
+            "observations": 11,
+            "input_count": 11,
+            "min_side": 52,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": null
+          },
+          {
+            "name": "mobile-1",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "mobile",
+            "viewport": [
+              390,
+              844
+            ],
+            "engine_ok": true,
+            "revision": "a549f3933344513ea574cca1915da98c2e19c846a9932d48081fb8100af29efb",
+            "observations": 11,
+            "input_count": 11,
+            "min_side": 52,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": null
+          }
+        ],
+        "standalone": {
+          "desktop": [
+            true
+          ],
+          "mobile": [
+            true
+          ]
+        }
+      },
+      "bell": {
+        "status": "completed",
+        "qa": true,
+        "gates": [
+          {
+            "id": "production_scaffold",
+            "status": "passed"
+          },
+          {
+            "id": "production_input",
+            "status": "passed"
+          },
+          {
+            "id": "production_mobile_hud",
+            "status": "passed"
+          },
+          {
+            "id": "production_touch_targets",
+            "status": "passed"
+          },
+          {
+            "id": "production_audio",
+            "status": "passed"
+          },
+          {
+            "id": "production_visual",
+            "status": "passed"
+          },
+          {
+            "id": "production_feedback",
+            "status": "passed"
+          },
+          {
+            "id": "production_tuning",
+            "status": "passed"
+          },
+          {
+            "id": "production_design",
+            "status": "passed"
+          },
+          {
+            "id": "production_assets",
+            "status": "passed"
+          },
+          {
+            "id": "production_performance",
+            "status": "passed"
+          }
+        ],
+        "requests": 13,
+        "pages": 4,
+        "seconds": 350.61,
+        "input": 319026,
+        "output": 11648,
+        "first": 164618,
+        "usage_complete": true,
+        "frozen": "54b877b27b8c1d2402c3ef3ddf5862411f47bb7fabf16a3190cf017a9b36e6a0",
+        "system_and_tools_tokens": 15036,
+        "tool_count": 24,
+        "termination": "verified_delivery",
+        "revision": "1efa2a4e0dff76edb76107b2baf928335278676ea25cb979e1371df4a5365fcb",
+        "portable": "5c994690370573c7a5a0e0206556b4c35298e546de7728a1c9dd761437802756",
+        "routes": [
+          {
+            "name": "compact",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "compact",
+            "viewport": [
+              320,
+              568
+            ],
+            "engine_ok": true,
+            "revision": "1efa2a4e0dff76edb76107b2baf928335278676ea25cb979e1371df4a5365fcb",
+            "observations": 8,
+            "input_count": 6,
+            "min_side": 44,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": 11
+          },
+          {
+            "name": "desktop",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "desktop",
+            "viewport": [
+              1440,
+              900
+            ],
+            "engine_ok": true,
+            "revision": "1efa2a4e0dff76edb76107b2baf928335278676ea25cb979e1371df4a5365fcb",
+            "observations": 8,
+            "input_count": 6,
+            "min_side": null,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": 15
+          },
+          {
+            "name": "mobile",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "mobile",
+            "viewport": [
+              390,
+              844
+            ],
+            "engine_ok": true,
+            "revision": "1efa2a4e0dff76edb76107b2baf928335278676ea25cb979e1371df4a5365fcb",
+            "observations": 8,
+            "input_count": 6,
+            "min_side": 59.08,
+            "overflow": false,
+            "clipped": [],
+            "overlaps": [],
+            "small_targets": [],
+            "max_late_ms": 7
+          }
+        ],
+        "standalone": {
+          "desktop": [
+            true
+          ],
+          "mobile": [
+            true
+          ]
+        }
+      }
+    },
+    "holdout": {
+      "garden": {
+        "status": "completed",
+        "qa": true,
+        "gates": [
+          {
+            "id": "production_scaffold",
+            "status": "passed"
+          },
+          {
+            "id": "production_input",
+            "status": "passed"
+          },
+          {
+            "id": "production_mobile_hud",
+            "status": "passed"
+          },
+          {
+            "id": "production_touch_targets",
+            "status": "passed"
+          },
+          {
+            "id": "production_audio",
+            "status": "passed"
+          },
+          {
+            "id": "production_visual",
+            "status": "passed"
+          },
+          {
+            "id": "production_feedback",
+            "status": "passed"
+          },
+          {
+            "id": "production_tuning",
+            "status": "passed"
+          },
+          {
+            "id": "production_design",
+            "status": "passed"
+          },
+          {
+            "id": "production_assets",
+            "status": "passed"
+          },
+          {
+            "id": "production_performance",
+            "status": "passed"
+          }
+        ],
+        "requests": 16,
+        "pages": 9,
+        "seconds": 464.11,
+        "input": 455405,
+        "output": 15057,
+        "first": 176223,
+        "usage_complete": true,
+        "frozen": "f9c14b30c6775b81209f505e2cf88bc36ebc4e08904134ddc067b87b27db2ef6",
+        "system_and_tools_tokens": 15670,
+        "tool_count": 25,
+        "termination": "verified_delivery",
+        "revision": "33b8975c65283cc7b86a35220238a23172b37a13e286ce41c3a156f60dcab06d",
+        "portable": "636908dc28cd1c9e6dff1eabc3cb310e0fe6e248a261589750f3ad7c6f924de9",
+        "routes": [
+          {
+            "name": "compact",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "compact",
+            "viewport": [
+              320,
+              568
+            ],
+            "engine_ok": true,
+            "revision": "33b8975c65283cc7b86a35220238a23172b37a13e286ce41c3a156f60dcab06d",
+            "observations": 22,
+            "input_count": 20,
+            "min_side": 48,
+            "overflow": false,
+            "clipped": [
+              [
+                1,
+                "f1"
+              ],
+              [
+                1,
+                "f2"
+              ],
+              [
+                1,
+                "f4"
+              ],
+              [
+                3,
+                "f2"
+              ],
+              [
+                3,
+                "f4"
+              ],
+              [
+                4,
+                "f1"
+              ],
+              [
+                4,
+                "f2"
+              ],
+              [
+                4,
+                "f4"
+              ],
+              [
+                6,
+                "f1"
+              ],
+              [
+                6,
+                "f2"
+              ],
+              [
+                6,
+                "f4"
+              ],
+              [
+                7,
+                "f6"
+              ],
+              [
+                7,
+                "f8"
+              ],
+              [
+                7,
+                "f9"
+              ],
+              [
+                11,
+                "f1"
+              ],
+              [
+                11,
+                "f2"
+              ],
+              [
+                11,
+                "f3"
+              ],
+              [
+                11,
+                "f5"
+              ],
+              [
+                12,
+                "f1"
+              ],
+              [
+                12,
+                "f4"
+              ],
+              [
+                12,
+                "f5"
+              ],
+              [
+                12,
+                "f7"
+              ],
+              [
+                13,
+                "f4"
+              ],
+              [
+                13,
+                "f7"
+              ],
+              [
+                13,
+                "f8"
+              ],
+              [
+                14,
+                "f6"
+              ],
+              [
+                14,
+                "f8"
+              ],
+              [
+                14,
+                "f9"
+              ],
+              [
+                18,
+                "f1"
+              ],
+              [
+                18,
+                "f2"
+              ],
+              [
+                18,
+                "f4"
+              ],
+              [
+                19,
+                "f2"
+              ],
+              [
+                19,
+                "f3"
+              ],
+              [
+                19,
+                "f6"
+              ],
+              [
+                20,
+                "f6"
+              ],
+              [
+                20,
+                "f8"
+              ],
+              [
+                20,
+                "f9"
+              ],
+              [
+                21,
+                "f5"
+              ],
+              [
+                21,
+                "f7"
+              ],
+              [
+                21,
+                "f8"
+              ],
+              [
+                21,
+                "f9"
+              ],
+              [
+                22,
+                "f2"
+              ],
+              [
+                22,
+                "f4"
+              ],
+              [
+                22,
+                "f5"
+              ],
+              [
+                22,
+                "f6"
+              ],
+              [
+                22,
+                "f8"
+              ],
+              [
+                23,
+                "f1"
+              ],
+              [
+                23,
+                "f4"
+              ],
+              [
+                23,
+                "f5"
+              ],
+              [
+                23,
+                "f7"
+              ],
+              [
+                27,
+                "f1"
+              ],
+              [
+                27,
+                "f2"
+              ],
+              [
+                27,
+                "f4"
+              ]
+            ],
+            "overlaps": [
+              {
+                "a": "#f8",
+                "b": "#next",
+                "ratio": 0.83
+              }
+            ],
+            "small_targets": [],
+            "max_late_ms": null
+          },
+          {
+            "name": "desktop",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "desktop",
+            "viewport": [
+              1440,
+              900
+            ],
+            "engine_ok": true,
+            "revision": "33b8975c65283cc7b86a35220238a23172b37a13e286ce41c3a156f60dcab06d",
+            "observations": 22,
+            "input_count": 32,
+            "min_side": null,
+            "overflow": false,
+            "clipped": [
+              [
+                1,
+                "f1"
+              ],
+              [
+                1,
+                "f2"
+              ],
+              [
+                1,
+                "f4"
+              ],
+              [
+                3,
+                "f1"
+              ],
+              [
+                3,
+                "f2"
+              ],
+              [
+                3,
+                "f4"
+              ],
+              [
+                4,
+                "f1"
+              ],
+              [
+                4,
+                "f2"
+              ],
+              [
+                4,
+                "f4"
+              ],
+              [
+                6,
+                "f1"
+              ],
+              [
+                6,
+                "f2"
+              ],
+              [
+                6,
+                "f4"
+              ],
+              [
+                9,
+                "f6"
+              ],
+              [
+                9,
+                "f8"
+              ],
+              [
+                9,
+                "f9"
+              ],
+              [
+                14,
+                "f1"
+              ],
+              [
+                14,
+                "f2"
+              ],
+              [
+                14,
+                "f3"
+              ],
+              [
+                14,
+                "f5"
+              ],
+              [
+                17,
+                "f1"
+              ],
+              [
+                17,
+                "f4"
+              ],
+              [
+                17,
+                "f5"
+              ],
+              [
+                17,
+                "f7"
+              ],
+              [
+                19,
+                "f4"
+              ],
+              [
+                19,
+                "f7"
+              ],
+              [
+                19,
+                "f8"
+              ],
+              [
+                21,
+                "f6"
+              ],
+              [
+                21,
+                "f8"
+              ],
+              [
+                21,
+                "f9"
+              ],
+              [
+                25,
+                "f1"
+              ],
+              [
+                25,
+                "f2"
+              ],
+              [
+                25,
+                "f4"
+              ],
+              [
+                27,
+                "f2"
+              ],
+              [
+                27,
+                "f3"
+              ],
+              [
+                27,
+                "f6"
+              ],
+              [
+                29,
+                "f6"
+              ],
+              [
+                29,
+                "f8"
+              ],
+              [
+                29,
+                "f9"
+              ],
+              [
+                31,
+                "f5"
+              ],
+              [
+                31,
+                "f7"
+              ],
+              [
+                31,
+                "f8"
+              ],
+              [
+                31,
+                "f9"
+              ],
+              [
+                33,
+                "f2"
+              ],
+              [
+                33,
+                "f4"
+              ],
+              [
+                33,
+                "f5"
+              ],
+              [
+                33,
+                "f6"
+              ],
+              [
+                33,
+                "f8"
+              ],
+              [
+                35,
+                "f1"
+              ],
+              [
+                35,
+                "f4"
+              ],
+              [
+                35,
+                "f5"
+              ],
+              [
+                35,
+                "f7"
+              ],
+              [
+                39,
+                "f1"
+              ],
+              [
+                39,
+                "f2"
+              ],
+              [
+                39,
+                "f4"
+              ]
+            ],
+            "overlaps": [
+              {
+                "a": "#f8",
+                "b": "#next",
+                "ratio": 0.84
+              }
+            ],
+            "small_targets": [],
+            "max_late_ms": null
+          },
+          {
+            "name": "mobile",
+            "first_ok": true,
+            "final_ok": true,
+            "device": "mobile",
+            "viewport": [
+              390,
+              844
+            ],
+            "engine_ok": true,
+            "revision": "33b8975c65283cc7b86a35220238a23172b37a13e286ce41c3a156f60dcab06d",
+            "observations": 22,
+            "input_count": 20,
+            "min_side": 48,
+            "overflow": false,
+            "clipped": [
+              [
+                1,
+                "f1"
+              ],
+              [
+                1,
+                "f2"
+              ],
+              [
+                1,
+                "f4"
+              ],
+              [
+                3,
+                "f1"
+              ],
+              [
+                3,
+                "f2"
+              ],
+              [
+                3,
+                "f4"
+              ],
+              [
+                4,
+                "f1"
+              ],
+              [
+                4,
+                "f2"
+              ],
+              [
+                4,
+                "f4"
+              ],
+              [
+                6,
+                "f1"
+              ],
+              [
+                6,
+                "f2"
+              ],
+              [
+                6,
+                "f4"
+              ],
+              [
+                7,
+                "f6"
+              ],
+              [
+                7,
+                "f8"
+              ],
+              [
+                7,
+                "f9"
+              ],
+              [
+                11,
+                "f1"
+              ],
+              [
+                11,
+                "f2"
+              ],
+              [
+                11,
+                "f3"
+              ],
+              [
+                11,
+                "f5"
+              ],
+              [
+                12,
+                "f1"
+              ],
+              [
+                12,
+                "f4"
+              ],
+              [
+                12,
+                "f5"
+              ],
+              [
+                12,
+                "f7"
+              ],
+              [
+                13,
+                "f4"
+              ],
+              [
+                13,
+                "f7"
+              ],
+              [
+                13,
+                "f8"
+              ],
+              [
+                14,
+                "f6"
+              ],
+              [
+                14,
+                "f8"
+              ],
+              [
+                14,
+                "f9"
+              ],
+              [
+                18,
+                "f1"
+              ],
+              [
+                18,
+                "f2"
+              ],
+              [
+                18,
+                "f4"
+              ],
+              [
+                19,
+                "f2"
+              ],
+              [
+                19,
+                "f3"
+              ],
+              [
+                19,
+                "f6"
+              ],
+              [
+                20,
+                "f6"
+              ],
+              [
+                20,
+                "f8"
+              ],
+              [
+                20,
+                "f9"
+              ],
+              [
+                21,
+                "f5"
+              ],
+              [
+                21,
+                "f7"
+              ],
+              [
+                21,
+                "f8"
+              ],
+              [
+                21,
+                "f9"
+              ],
+              [
+                22,
+                "f2"
+              ],
+              [
+                22,
+                "f4"
+              ],
+              [
+                22,
+                "f5"
+              ],
+              [
+                22,
+                "f6"
+              ],
+              [
+                22,
+                "f8"
+              ],
+              [
+                23,
+                "f1"
+              ],
+              [
+                23,
+                "f4"
+              ],
+              [
+                23,
+                "f5"
+              ],
+              [
+                23,
+                "f7"
+              ],
+              [
+                27,
+                "f1"
+              ],
+              [
+                27,
+                "f2"
+              ],
+              [
+                27,
+                "f4"
+              ]
+            ],
+            "overlaps": [
+              {
+                "a": "#f8",
+                "b": "#next",
+                "ratio": 0.94
+              }
+            ],
+            "small_targets": [],
+            "max_late_ms": null
+          }
+        ],
+        "standalone": {
+          "desktop": [
+            true
+          ],
+          "mobile": [
+            true
+          ]
+        }
+      }
+    }
+  },
+  "reviews": {
+    "new3": {
+      "light": [
+        {
+          "order": [
+            "source",
+            "new3"
+          ],
+          "assessment": {
+            "A": {
+              "art": 5,
+              "clarity": 4,
+              "storytelling": 4,
+              "feedback": 4,
+              "layout": 5,
+              "strength": "像素灯塔、渔船与月光倒影细节丰富，手机和桌面构图都完整协调。",
+              "weakness": "明晚雾灯与来船数量的对应关系不够直观，上一夜的决策结果也缺少明确提示。"
+            },
+            "B": {
+              "art": 5,
+              "clarity": 5,
+              "storytelling": 5,
+              "feedback": 5,
+              "layout": 4,
+              "strength": "远近船队以冷暖色和文字区分今明两晚，配合上夜结果提示，决策因果一目了然。",
+              "weakness": "桌面端海面标签和操作区辅助文字偏小，结算面板的信息排布也略显紧凑。"
+            }
+          },
+          "usage": {
+            "prompt_tokens": 7201,
+            "completion_tokens": 269,
+            "total_tokens": 7470,
+            "completion_tokens_details": {
+              "reasoning_tokens": 32
+            }
+          }
+        },
+        {
+          "order": [
+            "new3",
+            "source"
+          ],
+          "assessment": {
+            "A": {
+              "art": 4,
+              "clarity": 5,
+              "storytelling": 5,
+              "feedback": 5,
+              "layout": 4,
+              "strength": "远近船队以冷暖色和海面标签区分，配合上夜战果与灯油变化，决策因果一目了然。",
+              "weakness": "桌面端操作区的说明和上夜反馈文字偏小，与宽阔海面的视觉比例不够协调。"
+            },
+            "B": {
+              "art": 5,
+              "clarity": 4,
+              "storytelling": 4,
+              "feedback": 4,
+              "layout": 4,
+              "strength": "像素灯塔、岸边小屋、船舱灯火与月色倒影细节统一，营造出鲜明的守夜氛围。",
+              "weakness": "远海雾灯缺少就地标注，首次游玩时需要对照底部文字才能理解其预示明晚船数。"
+            }
+          },
+          "usage": {
+            "prompt_tokens": 7201,
+            "completion_tokens": 292,
+            "total_tokens": 7493,
+            "completion_tokens_details": {
+              "reasoning_tokens": 43
+            }
+          }
+        }
+      ],
+      "parcel": [
+        {
+          "order": [
+            "source",
+            "new3"
+          ],
+          "assessment": {
+            "A": {
+              "art": 5,
+              "clarity": 5,
+              "storytelling": 4,
+              "feedback": 4,
+              "layout": 4,
+              "strength": "雨夜灯光、湿地倒影与像素道具细节丰富，红伞换成花束或收音机直观标记了路线变化。",
+              "weakness": "两条路线的下一站共用相同的桥景与长椅，关键人物缺席画面，相遇主要靠文字传达。"
+            },
+            "B": {
+              "art": 5,
+              "clarity": 5,
+              "storytelling": 5,
+              "feedback": 4,
+              "layout": 4,
+              "strength": "借伞后红伞移至姑娘头顶，下一站又分别呈现老站长与广播员的专属场景，选择因果鲜明。",
+              "weakness": "手机端部分对白断行生硬，老站长场景中“明天”被拆至两行，影响阅读节奏。"
+            }
+          },
+          "usage": {
+            "prompt_tokens": 7193,
+            "completion_tokens": 298,
+            "total_tokens": 7491,
+            "completion_tokens_details": {
+              "reasoning_tokens": 42
+            }
+          }
+        },
+        {
+          "order": [
+            "new3",
+            "source"
+          ],
+          "assessment": {
+            "A": {
+              "art": 5,
+              "clarity": 5,
+              "storytelling": 5,
+              "feedback": 4,
+              "layout": 4,
+              "strength": "借伞后的物品、人物与下一站场景相互呼应，两条路线的因果关系一目了然。",
+              "weakness": "手机端部分叙事文字断行生硬，人物对白的阅读节奏受到影响。"
+            },
+            "B": {
+              "art": 5,
+              "clarity": 4,
+              "storytelling": 4,
+              "feedback": 5,
+              "layout": 4,
+              "strength": "长椅上的道具随选择更换，配合选项高亮与已读结局计数，分支反馈清晰。",
+              "weakness": "下一站两条路线共用高度相似的空站台构图，遇见的人物主要依靠文字交代。"
+            }
+          },
+          "usage": {
+            "prompt_tokens": 7193,
+            "completion_tokens": 269,
+            "total_tokens": 7462,
+            "completion_tokens_details": {
+              "reasoning_tokens": 40
+            }
+          }
+        }
+      ],
+      "bell": [
+        {
+          "order": [
+            "source",
+            "new3"
+          ],
+          "assessment": {
+            "A": {
+              "art": 5,
+              "clarity": 4,
+              "storytelling": 5,
+              "feedback": 4,
+              "layout": 4,
+              "strength": "铜铃、瓦檐与灯笼融为一体，命中后暖光从中央向两侧扩展，直观呈现雨奏点亮屋檐的过程。",
+              "weakness": "局内命中判定文字与背景对比偏弱，桌面端尤其不够醒目。"
+            },
+            "B": {
+              "art": 4,
+              "clarity": 5,
+              "storytelling": 4,
+              "feedback": 5,
+              "layout": 4,
+              "strength": "金环判定位置明确，命中加分与漏拍采用不同颜色和扩散光环，操作结果一目了然。",
+              "weakness": "檐灯位于画面最上方，与中央铜铃的视觉距离较远，削弱了敲铃与点灯之间的画面联系。"
+            }
+          },
+          "usage": {
+            "prompt_tokens": 7195,
+            "completion_tokens": 290,
+            "total_tokens": 7485,
+            "completion_tokens_details": {
+              "reasoning_tokens": 40
+            }
+          }
+        },
+        {
+          "order": [
+            "new3",
+            "source"
+          ],
+          "assessment": {
+            "A": {
+              "art": 4,
+              "clarity": 5,
+              "storytelling": 5,
+              "feedback": 4,
+              "layout": 4,
+              "strength": "金环落点、连击提示与檐灯明灭相互呼应，敲中和漏拍的因果关系一目了然。",
+              "weakness": "结算数据分散在铜铃上下两处，成绩信息不够集中。"
+            },
+            "B": {
+              "art": 5,
+              "clarity": 4,
+              "storytelling": 4,
+              "feedback": 4,
+              "layout": 5,
+              "strength": "弧形屋檐、层叠山景与发光铜铃构成统一细致的画面，横竖屏主体都很突出。",
+              "weakness": "开场未明确说明连续敲准与点亮檐灯的关系，核心目标不够直观。"
+            }
+          },
+          "usage": {
+            "prompt_tokens": 7195,
+            "completion_tokens": 269,
+            "total_tokens": 7464,
+            "completion_tokens_details": {
+              "reasoning_tokens": 37
+            }
+          }
+        }
+      ]
+    },
+    "new4": {
+      "light": [
+        {
+          "order": [
+            "source",
+            "new4"
+          ],
+          "assessment": {
+            "A": {
+              "art": 5,
+              "clarity": 4,
+              "storytelling": 4,
+              "feedback": 4,
+              "layout": 5,
+              "strength": "灯塔、渔船、岸边小屋与月光倒影的像素细节丰富，手机和桌面构图都很完整。",
+              "weakness": "局内缺少上一夜决策结果的文字回顾，跨夜后不易直接看出救船与灯油的变化。"
+            },
+            "B": {
+              "art": 5,
+              "clarity": 5,
+              "storytelling": 5,
+              "feedback": 5,
+              "layout": 4,
+              "strength": "远处青帆与近处金帆直观区分明晚和今晚，配合上一夜结果提示，决策因果清晰。",
+              "weakness": "桌面版底部状态和反馈文字偏小，宽阔海面与集中在中央的操作区比例稍显失衡。"
+            }
+          },
+          "usage": {
+            "prompt_tokens": 7201,
+            "completion_tokens": 245,
+            "total_tokens": 7446
+          }
+        },
+        {
+          "order": [
+            "new4",
+            "source"
+          ],
+          "assessment": {
+            "A": {
+              "art": 5,
+              "clarity": 5,
+              "storytelling": 5,
+              "feedback": 5,
+              "layout": 4,
+              "strength": "远处青帆与近处金帆分别对应明晚和今晚，海面景物直接传达决策信息。",
+              "weakness": "桌面端底部操作区相对画面偏小，状态文字与按键提示不够醒目。"
+            },
+            "B": {
+              "art": 5,
+              "clarity": 4,
+              "storytelling": 4,
+              "feedback": 4,
+              "layout": 5,
+              "strength": "灯塔、船只与海面倒影细节丰富，双端构图完整，状态栏和操作按钮层次清晰。",
+              "weakness": "局内缺少明确的上一夜行动结果提示，救船与补油的因果反馈主要依赖数值变化。"
+            }
+          },
+          "usage": {
+            "prompt_tokens": 7201,
+            "completion_tokens": 274,
+            "total_tokens": 7475,
+            "completion_tokens_details": {
+              "reasoning_tokens": 42
+            }
+          }
+        }
+      ],
+      "parcel": [
+        {
+          "order": [
+            "source",
+            "new4"
+          ],
+          "assessment": {
+            "A": {
+              "art": 5,
+              "clarity": 5,
+              "storytelling": 4,
+              "feedback": 4,
+              "layout": 5,
+              "strength": "雨夜灯光、列车透视与站台细节精致，红伞和选项图标清晰点明借伞目标。",
+              "weakness": "两条路线的下一站主要靠花束和收音机区分，缺少人物形象来表现相遇与情绪。"
+            },
+            "B": {
+              "art": 5,
+              "clarity": 4,
+              "storytelling": 5,
+              "feedback": 5,
+              "layout": 4,
+              "strength": "红伞从主角移至姑娘手中，下一站的人物、道具和环境色彩随路线变化，选择后果直观鲜明。",
+              "weakness": "桌面版章节标题占据较强的视觉重心，底部叙事文字和选项相比之下偏小。"
+            }
+          },
+          "usage": {
+            "prompt_tokens": 7193,
+            "completion_tokens": 285,
+            "total_tokens": 7478,
+            "completion_tokens_details": {
+              "reasoning_tokens": 37
+            }
+          }
+        },
+        {
+          "order": [
+            "new4",
+            "source"
+          ],
+          "assessment": {
+            "A": {
+              "art": 5,
+              "clarity": 4,
+              "storytelling": 5,
+              "feedback": 5,
+              "layout": 4,
+              "strength": "红伞从主角移到姑娘手中，下一站的人物、随身物件与天色随分支改变，选择的因果直观可见。",
+              "weakness": "首屏选项写的是询问而非借伞，玩家不易判断这一步是否会直接决定伞的归属。"
+            },
+            "B": {
+              "art": 5,
+              "clarity": 5,
+              "storytelling": 4,
+              "feedback": 4,
+              "layout": 5,
+              "strength": "雨夜站台的灯光、纵深与物件细节精致，手机纵排和桌面横排的选项都清晰醒目。",
+              "weakness": "两条路线的下一站构图几乎相同，人物均未入画，主要依靠长椅上的物件和文字辨认遭遇差异。"
+            }
+          },
+          "usage": {
+            "prompt_tokens": 7193,
+            "completion_tokens": 288,
+            "total_tokens": 7481,
+            "completion_tokens_details": {
+              "reasoning_tokens": 28
+            }
+          }
+        }
+      ],
+      "bell": [
+        {
+          "order": [
+            "source",
+            "new4"
+          ],
+          "assessment": {
+            "A": {
+              "art": 5,
+              "clarity": 4,
+              "storytelling": 5,
+              "feedback": 4,
+              "layout": 4,
+              "strength": "铜铃与弧形屋檐融为一体，檐灯从中央逐盏亮起，直观呈现敲铃带来的场景变化。",
+              "weakness": "命中与漏拍提示的文字对比度偏低，容易融入山景和光效。"
+            },
+            "B": {
+              "art": 4,
+              "clarity": 5,
+              "storytelling": 4,
+              "feedback": 4,
+              "layout": 5,
+              "strength": "金环判定区、雨珠与铜铃的视觉层次清晰，手机和桌面均有明确的操作指引。",
+              "weakness": "漏拍画面主要依靠连击归零和檐灯熄灭传达结果，缺少醒目的漏拍文字提示。"
+            }
+          },
+          "usage": {
+            "prompt_tokens": 7195,
+            "completion_tokens": 240,
+            "total_tokens": 7435
+          }
+        },
+        {
+          "order": [
+            "new4",
+            "source"
+          ],
+          "assessment": {
+            "A": {
+              "art": 5,
+              "clarity": 5,
+              "storytelling": 5,
+              "feedback": 4,
+              "layout": 4,
+              "strength": "铜铃纹饰精美，连击时檐灯由中间点亮、漏拍后熄灭，画面变化直观传达连击因果。",
+              "weakness": "结算文字偏小且背景透出较多景物，成绩重点不够突出。"
+            },
+            "B": {
+              "art": 5,
+              "clarity": 4,
+              "storytelling": 4,
+              "feedback": 5,
+              "layout": 4,
+              "strength": "命中光环与漏拍文字区分鲜明，结算面板层级清晰，判定结果一目了然。",
+              "weakness": "漏拍后连击归零而檐灯仍保持点亮，灯光与连续敲准之间的关系不够直观。"
+            }
+          },
+          "usage": {
+            "prompt_tokens": 7195,
+            "completion_tokens": 272,
+            "total_tokens": 7467,
+            "completion_tokens_details": {
+              "reasoning_tokens": 33
+            }
+          }
+        }
+      ]
+    },
+    "holdout": {
+      "garden": [
+        {
+          "order": [
+            "source",
+            "holdout"
+          ],
+          "assessment": {
+            "A": {
+              "art": 5,
+              "clarity": 4,
+              "storytelling": 4,
+              "feedback": 4,
+              "layout": 4,
+              "strength": "花瓣、叶片与田园远景层次丰富，阳光下的花田氛围鲜明。",
+              "weakness": "试点后受影响的相邻格缺少醒目的独立标记，变化范围不够直观。"
+            },
+            "B": {
+              "art": 4,
+              "clarity": 5,
+              "storytelling": 4,
+              "feedback": 5,
+              "layout": 4,
+              "strength": "黄色描边突出受影响的格子，配合盛开计数和笑脸花朵，操作结果一目了然。",
+              "weakness": "桌面底部的键盘操作提示字号偏小，直接叠在草地上不够醒目。"
+            }
+          },
+          "usage": {
+            "prompt_tokens": 7238,
+            "completion_tokens": 266,
+            "total_tokens": 7504,
+            "completion_tokens_details": {
+              "reasoning_tokens": 40
+            }
+          }
+        },
+        {
+          "order": [
+            "holdout",
+            "source"
+          ],
+          "assessment": {
+            "A": {
+              "art": 5,
+              "clarity": 5,
+              "storytelling": 4,
+              "feedback": 5,
+              "layout": 4,
+              "strength": "笑脸花朵与花苞辨识鲜明，受影响格的亮边和盛开计数直观呈现操作结果。",
+              "weakness": "桌面版底部键盘提示字号偏小，叠在草地纹理上不够醒目。"
+            },
+            "B": {
+              "art": 5,
+              "clarity": 4,
+              "storytelling": 4,
+              "feedback": 4,
+              "layout": 5,
+              "strength": "花瓣层次细腻，远山、风车与前景花丛构图完整，横竖屏的棋盘主体都很突出。",
+              "weakness": "试点后受影响的相邻格缺少明确的联动标记，较难一眼辨认本次切换范围。"
+            }
+          },
+          "usage": {
+            "prompt_tokens": 7238,
+            "completion_tokens": 277,
+            "total_tokens": 7515,
+            "completion_tokens_details": {
+              "reasoning_tokens": 35
+            }
+          }
+        }
+      ]
+    }
+  },
+  "lighthouse": {
+    "source": {
+      "ships": [
+        3,
+        4,
+        1,
+        3,
+        2
+      ],
+      "read": 9,
+      "greedy": 6,
+      "best": 9
+    },
+    "new3": {
+      "ships": [
+        4,
+        1,
+        2,
+        5,
+        4
+      ],
+      "read": 13,
+      "greedy": 10,
+      "best": 13
+    },
+    "new4": {
+      "ships": [
+        1,
+        4,
+        3,
+        1,
+        5
+      ],
+      "read": 12,
+      "greedy": 9,
+      "best": 12
+    }
+  },
+  "garden": {
+    "source": [
+      {
+        "stage": 1,
+        "labels": [
+          "1行1列，花苞",
+          "1行2列，花苞",
+          "1行3列，盛开",
+          "2行1列，花苞",
+          "2行2列，盛开",
+          "2行3列，花苞",
+          "3行1列，盛开",
+          "3行2列，花苞",
+          "3行3列，花苞"
+        ],
+        "initial": 84,
+        "minimum": 2,
+        "sets": 1,
+        "route": [
+          1,
+          9
+        ]
+      },
+      {
+        "stage": 2,
+        "labels": [
+          "1行1列，盛开",
+          "1行2列，盛开",
+          "1行3列，花苞",
+          "2行1列，盛开",
+          "2行2列，花苞",
+          "2行3列，盛开",
+          "3行1列，花苞",
+          "3行2列，盛开",
+          "3行3列，花苞"
+        ],
+        "initial": 171,
+        "minimum": 4,
+        "sets": 1,
+        "route": [
+          2,
+          5,
+          4,
+          9
+        ]
+      },
+      {
+        "stage": 3,
+        "labels": [
+          "1行1列，花苞",
+          "1行2列，盛开",
+          "1行3列，盛开",
+          "2行1列，花苞",
+          "2行2列，盛开",
+          "2行3列，盛开",
+          "3行1列，花苞",
+          "3行2列，花苞",
+          "3行3列，花苞"
+        ],
+        "initial": 54,
+        "minimum": 7,
+        "sets": 1,
+        "route": [
+          1,
+          2,
+          8,
+          7,
+          4,
+          6,
+          9
+        ]
+      }
+    ],
+    "holdout": [
+      {
+        "stage": 1,
+        "labels": [
+          "1号，花苞",
+          "2号，花苞",
+          "3号，盛开",
+          "4号，花苞",
+          "5号，盛开",
+          "6号，花苞",
+          "7号，盛开",
+          "8号，花苞",
+          "9号，花苞"
+        ],
+        "initial": 84,
+        "minimum": 2,
+        "sets": 1,
+        "route": [
+          1,
+          9
+        ]
+      },
+      {
+        "stage": 2,
+        "labels": [
+          "1号，盛开",
+          "2号，花苞",
+          "3号，花苞",
+          "4号，盛开",
+          "5号，盛开",
+          "6号，花苞",
+          "7号，盛开",
+          "8号，盛开",
+          "9号，花苞"
+        ],
+        "initial": 217,
+        "minimum": 4,
+        "sets": 1,
+        "route": [
+          2,
+          4,
+          7,
+          9
+        ]
+      },
+      {
+        "stage": 3,
+        "labels": [
+          "1号，盛开",
+          "2号，花苞",
+          "3号，花苞",
+          "4号，花苞",
+          "5号，花苞",
+          "6号，花苞",
+          "7号，盛开",
+          "8号，花苞",
+          "9号，盛开"
+        ],
+        "initial": 321,
+        "minimum": 6,
+        "sets": 1,
+        "route": [
+          1,
+          3,
+          9,
+          8,
+          5,
+          4
+        ]
+      }
+    ]
+  },
+  "pilots": {
+    "old/light": {
+      "status": "incomplete",
+      "qa": null,
+      "gates": [],
+      "requests": 23,
+      "pages": 7,
+      "seconds": 384.72,
+      "input": 701490,
+      "output": 13108,
+      "first": 411026,
+      "usage_complete": true,
+      "frozen": "7b2f85183aa775262a833caa148687de9f6e0d3354afe17984b77dd5a247b5ca",
+      "system_and_tools_tokens": 20647,
+      "tool_count": 36,
+      "termination": "build_budget"
+    },
+    "new1/light": {
+      "status": "incomplete",
+      "qa": null,
+      "gates": [],
+      "requests": 24,
+      "pages": 4,
+      "seconds": 364.86,
+      "input": 626190,
+      "output": 12683,
+      "first": 374097,
+      "usage_complete": true,
+      "frozen": "b767f225c3d227dbf51d392bfa0c707b9e7afbd7a00a621407915cdae4560951",
+      "system_and_tools_tokens": 15172,
+      "tool_count": 25,
+      "termination": "build_budget"
+    },
+    "new2/light": {
+      "status": "completed",
+      "qa": true,
+      "gates": [
+        {
+          "id": "production_scaffold",
+          "status": "passed"
+        },
+        {
+          "id": "production_input",
+          "status": "passed"
+        },
+        {
+          "id": "production_mobile_hud",
+          "status": "passed"
+        },
+        {
+          "id": "production_touch_targets",
+          "status": "passed"
+        },
+        {
+          "id": "production_audio",
+          "status": "passed"
+        },
+        {
+          "id": "production_visual",
+          "status": "passed"
+        },
+        {
+          "id": "production_feedback",
+          "status": "passed"
+        },
+        {
+          "id": "production_tuning",
+          "status": "passed"
+        },
+        {
+          "id": "production_design",
+          "status": "passed"
+        },
+        {
+          "id": "production_assets",
+          "status": "passed"
+        },
+        {
+          "id": "production_performance",
+          "status": "passed"
+        }
+      ],
+      "requests": 19,
+      "pages": 8,
+      "seconds": 397.72,
+      "input": 439147,
+      "output": 15164,
+      "first": 245304,
+      "usage_complete": true,
+      "frozen": "4e193989beafc66d250bcd0bc6c6d7be40996d1d9753d6802a6ec9ee180cd220",
+      "system_and_tools_tokens": 15232,
+      "tool_count": 25,
+      "termination": "verified_delivery"
+    },
+    "new2/parcel": {
+      "status": "interrupted",
+      "qa": null,
+      "gates": [],
+      "requests": 23,
+      "pages": 10,
+      "seconds": 618.08,
+      "input": 747242,
+      "output": 19721,
+      "first": 199266,
+      "usage_complete": true,
+      "frozen": "4e193989beafc66d250bcd0bc6c6d7be40996d1d9753d6802a6ec9ee180cd220",
+      "system_and_tools_tokens": 15231,
+      "tool_count": 25,
+      "termination": ""
+    },
+    "new2/bell": {
+      "status": "incomplete",
+      "qa": false,
+      "gates": [
+        {
+          "id": "production_scaffold",
+          "status": "passed"
+        },
+        {
+          "id": "production_input",
+          "status": "passed"
+        },
+        {
+          "id": "production_mobile_hud",
+          "status": "passed"
+        },
+        {
+          "id": "production_touch_targets",
+          "status": "passed"
+        },
+        {
+          "id": "production_audio",
+          "status": "failed"
+        },
+        {
+          "id": "production_visual",
+          "status": "passed"
+        },
+        {
+          "id": "production_feedback",
+          "status": "failed"
+        },
+        {
+          "id": "production_tuning",
+          "status": "passed"
+        },
+        {
+          "id": "production_design",
+          "status": "passed"
+        },
+        {
+          "id": "production_assets",
+          "status": "failed"
+        },
+        {
+          "id": "production_performance",
+          "status": "passed"
+        }
+      ],
+      "requests": 22,
+      "pages": 12,
+      "seconds": 546.75,
+      "input": 718442,
+      "output": 13392,
+      "first": 209514,
+      "usage_complete": true,
+      "frozen": "4e193989beafc66d250bcd0bc6c6d7be40996d1d9753d6802a6ec9ee180cd220",
+      "system_and_tools_tokens": 14636,
+      "tool_count": 24,
+      "termination": "final_response"
+    }
+  },
+  "gallery": "4a5a5506802c1489c8444aa40e2b70a12ec67c275696d28663f3079ec1a731b8"
+}

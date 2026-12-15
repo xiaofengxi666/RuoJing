@@ -203,6 +203,11 @@ class ProjectHistory:
             if not marker.exists():
                 return
             state = json.loads(marker.read_text("utf-8"))
+            if state.get("mode") == "checkpoint":
+                from .runtime.evolution import recover_checkpoint_restore
+                recover_checkpoint_restore(self.storage, pid, state)
+                marker.unlink()
+                return
             if state.get("mode") == "files":
                 self._finish_file_restore(pid, state)
                 marker.unlink()

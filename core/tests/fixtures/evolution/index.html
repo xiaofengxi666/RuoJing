@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>星灯接力</title>
+<style>
+  body { margin:0; min-height:100vh; display:grid; place-content:center; text-align:center; font:20px system-ui; background:radial-gradient(ellipse at center,#2e3864,#11172d); color:#f4f5ff }
+  h1 { font-size:clamp(30px,5vw,60px); margin:12px; letter-spacing:.18em }
+  output { display:block; color:#ffdf91; font-size:clamp(38px,8vw,90px); text-shadow:0 0 30px #ffb069 }
+  button { padding:14px 24px; margin:4px; background:#cfedfa; color:#1c264f; border:0; border-radius:24px; font:inherit }
+  button:last-child { background:#ffdf91 }
+</style>
+<main>
+  <h1>星灯接力</h1><output>✦</output><p id="phase"></p>
+  <button id="start">开始</button><button id="light">充能</button><button id="focus">聚光</button>
+</main>
+<script>
+  window.__ruojingReady = false
+  fetch('tuning.json').then(response => response.json()).then(documentData => {
+    const config = Object.fromEntries(documentData.parameters.map(item => [item.id, item.value]))
+    let phase = 'menu', score = 0, turn = 0
+    const render = () => {
+      document.querySelector('output').textContent = `✦ ${score} / ${config.target}`
+      document.querySelector('#phase').textContent = { menu: '请点亮星灯', playing: `剩余 ${config.rounds - turn} 回合`, won: '星灯已点亮', lost: '能量不足' }[phase]
+    }
+    const charge = points => {
+      if (phase !== 'playing') return
+      score += points
+      turn++
+      if (score >= config.target) phase = 'won'
+      else if (turn === config.rounds) phase = 'lost'
+      render()
+    }
+    document.querySelector('#start').onclick = () => { phase = 'playing'; score = turn = 0; render() }
+    document.querySelector('#light').onclick = () => charge(config.energy_reward)
+    document.querySelector('#focus').onclick = () => charge(config.focus)
+    window.__ruojingInspect = () => ({ phase, score, turn })
+    render()
+    window.__ruojingReady = true
+  })
+</script>
+</html>

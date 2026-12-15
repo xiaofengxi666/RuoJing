@@ -27,6 +27,23 @@ def team_cli(services, team_cli_peer):
     return services(lambda *_: pytest.fail("CLI team called a native model"))
 
 
+def test_cli_tool_selection_needs_no_native_session(services, runtime, monkeypatch):
+    from ruojing.runtime.agent import Agent
+
+    svc = services(lambda *_: pytest.fail("unexpected model call"))
+    pid = svc.storage.create_project("工具权限", "web", "2d")["id"]
+    role = svc.roles["web_engineer"]
+
+    def context():
+        return ToolContext(svc, pid, role=role.id, tool_ceiling=frozenset({"read_file"}))
+
+    expected = Agent(role, svc.model, registry, context(), system="s").allowed_tools
+    monkeypatch.setattr(Agent, "__init__", lambda *_args, **_kwargs: pytest.fail("created a native session"))
+    adapter = CodexAgent if runtime == "codex" else ClaudeCodeAgent
+    runner = adapter(registry, context(), role, system="s", max_steps=1, command=("unused",))
+    assert runner.allowed_tools == expected == ["read_file"]
+
+
 @pytest.mark.parametrize("journaled,try_new_call", [(True, False), (False, False), (True, True)])
 def test_cli_retransmits_tool_receipts_at_step_limit(team_cli, runtime, journaled, try_new_call, monkeypatch):
     service = team_cli

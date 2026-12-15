@@ -1,0 +1,57 @@
+.rjt-bio {display:grid; grid-template-columns:42% 1fr; flex:1; min-height:0; background:radial-gradient(ellipse at 25% 0%,#265574,#122538 75%)}
+.rjt-portrait {
+  position:relative; isolation:isolate; overflow:hidden;
+  background:repeating-linear-gradient(128deg,#ffffff12 0 2px,transparent 2px 22px),
+    linear-gradient(134deg,#203755 0%,var(--signal) 85%);
+  clip-path:polygon(0 0,100% 0,90% 100%,0 100%);
+}
+.rjt-portrait::before {
+  position:absolute; content:""; inset:9% 12% 9% 7%; border:2px solid #ffffff55; border-radius:50%;
+  box-shadow:0 0 0 18px #d1f3ff25,0 0 0 22px #fff2;
+}
+.rjt-portrait canvas {position:absolute; width:100%; height:100%; object-fit:cover; object-position:50% 15%}
+.rjt-badge {
+  position:absolute; inset:auto 0 0; display:grid; line-height:1.15;
+  padding:40px 20px 18px; background:linear-gradient(transparent,#0d1e32f5);
+}
+.rjt-badge small {color:var(--signal); letter-spacing:.22em}
+.rjt-badge strong {font-size:clamp(22px,4.4cqw,44px); letter-spacing:.13em; font-weight:900}
+.rjt-details {
+  display:grid; align-content:center; padding:14px 4cqw 14px 1cqw;
+  grid-template-columns:minmax(0,1fr) minmax(78px,26%); gap:10px 14px;
+}
+.rjt-details > strong {display:flex; gap:10px; align-items:center; color:var(--signal); font-size:20px}
+.rjt-details p {margin:0; font-size:14px; font-weight:500; color:#c8dbe8; line-height:1.55}
+.rjt-stats {display:flex; grid-column:1 / -1; justify-content:space-between; border-block:1px solid #ffffff26; padding:7px 0}
+.rjt-stats div {display:grid; color:#aac8de; font-size:12px}
+.rjt-stats b {font-size:20px; line-height:1.12; color:#fff}
+.rjt-skill {grid-column:1 / -1}
+.rjt-skill b {color:var(--gold); font-size:16px}
+.rjt-range {
+  display:grid; grid-area:1 / 2 / 3 / 3; grid-template-columns:repeat(7,1fr); gap:2px; align-self:center;
+  width:min(100%,95px); aspect-ratio:1; justify-self:end; background:#0a1b2a79; padding:5px;
+}
+.rjt-range i {display:grid; place-items:center; position:relative; background:#ffffff21}
+.rjt-range i.rjt-lit {background:var(--signal)}
+.rjt-range i .rjt-mark {width:100%; height:100%; position:absolute; background:var(--gold); color:var(--ink)}
+.rjt-orders {display:flex; gap:10px; margin-top:4px; grid-column:1 / -1}
+.rjt-orders button:last-child {flex:1}
+.rjt-panel[data-kit=tideline-crew] .rjt-shell {min-height:420px}
+@container tideline (max-width:560px) {
+  .rjt-panel[data-kit=tideline-crew] .rjt-shell {min-height:465px}
+  .rjt-bio {grid-template-columns:auto; grid-template-rows:minmax(112px,1fr) auto}
+  .rjt-portrait {clip-path:none}
+  .rjt-portrait canvas {left:38%; width:59%; object-position:50% 51%}
+  .rjt-badge {padding:25px 14px 14px; background:linear-gradient(60deg,#0a192d,#10233500 60%)}
+  .rjt-details {padding:8px 14px; gap:7px 12px}
+  .rjt-details > strong {font-size:17px}
+  .rjt-details p {font-size:13px}
+  .rjt-stats b {font-size:17px}
+  .rjt-skill b {font-size:14px}
+  .rjt-orders {margin-top:0}
+}
+@container tideline (max-width:560px) and (max-height:515px) {
+  .rjt-panel[data-kit=tideline-crew] .rjt-dock {height:64px}
+  .rjt-details {gap:5px 12px}
+  .rjt-range {max-width:72px}
+}

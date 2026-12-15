@@ -1,0 +1,207 @@
+{
+  "schema_version": 1,
+  "id": "tpl_00000000ad01",
+  "created_at": "2026-12-14T00:00:00+08:00",
+  "name": "潮痕防线",
+  "description": "在三片海湾指挥六名守港队员。每波选一处回潮闸，把海兽推回弯道，错开两路来袭的时间。盯紧飞越闸门的浮翼和无视潮汐的渊冠，守住灯塔。",
+  "instructions": "从晴湾栈桥开始。点顶部波次可看敌情、进入战术演习并随时接管。修改前读 DESIGN.md，职业、敌人与地图共用 src/rules.js，演习用 src/drills.js。参数在副本的 tuning.json。改动后用 playtests/rules.json 复验三关，再按 playtests/acceptance.json 核对桌面和手机回放。角色、特效与地形素材说明见 STYLE.md。在「游戏组件 → 潮痕防线」可单独复用布防战场、队员档案和波次预告。",
+  "tags": [
+    "塔防",
+    "回潮闸",
+    "高低台",
+    "斜俯视",
+    "首领战",
+    "触屏"
+  ],
+  "customizations": [
+    {
+      "key": "setting",
+      "label": "场景主题",
+      "description": "替换港湾、地块纹理和光照，保留地面与高台的明暗区分。",
+      "default_value": "晴湾、落日船坞与深蓝信标"
+    },
+    {
+      "key": "squad",
+      "label": "队员与技能",
+      "description": "调整队员外观、职业、攻击范围和技能效果。",
+      "default_value": "领航员、瞭望手、守堤人、船医、观星师、巡桥员"
+    },
+    {
+      "key": "waves",
+      "label": "地图与波次",
+      "description": "修改路线、出场时间、首领机制和预置队员，复验各关演习。",
+      "default_value": "三关，共 11 波海兽"
+    },
+    {
+      "key": "balance",
+      "label": "资源与难度",
+      "description": "调整各关起始费用、耐久、队员伤害和海兽生命。",
+      "default_value": "信标耐久 3，双方强度 100%"
+    }
+  ],
+  "engine": "web",
+  "dimension": "2d",
+  "source": {
+    "kind": "builtin",
+    "project_id": "ruojing-builtins",
+    "project_name": "若境内置游戏模板",
+    "version_id": "tpl_00000000ad01",
+    "run_id": null,
+    "revision": "7cf123921ea3979c847f3b486c626b19401a63980a0bda590cdb11c7144b778d",
+    "accepted": false
+  },
+  "files": {
+    "assets/lagoon.webp": {
+      "hash": "374c531061159edf4f3ed76e5916ca5cb835193cd2b634a7923330bfa347e6d7",
+      "size": 278456
+    },
+    "assets/pier.webp": {
+      "hash": "395fa21a06e27bb328bc59a611f7bde6c6541f41be42b257132272bc8f4211b2",
+      "size": 527254
+    },
+    "DESIGN.md": {
+      "hash": "362638c4d673d007fec676266a8753cbc9c8310fe2349a445b9cc010c02c7fed",
+      "size": 5547
+    },
+    "index.html": {
+      "hash": "bfad61ad480319aeac3781752f6d6301fae358b49f28ef40aac6376d54b42a8f",
+      "size": 4993
+    },
+    "playtests/acceptance.json": {
+      "hash": "2b52743e62982aa0b0f1798216ec4e0a08f236841991b215c8014c022602551c",
+      "size": 1285
+    },
+    "playtests/desktop.json": {
+      "hash": "4609edc2e9d923643e3a92f3acb3cac43b593d4680b75e8258170c17bad2d1f7",
+      "size": 5124
+    },
+    "playtests/mobile.json": {
+      "hash": "ea68ff3adbe46db9802d5036466a9087c473cffbcda4c3209bedc7487644129b",
+      "size": 5127
+    },
+    "playtests/rules.json": {
+      "hash": "12989ce0bf4ec1a42c3d45861ba62ef77e535567b0ef0809bc1d57ceef293c91",
+      "size": 7902
+    },
+    "playtests/strategies.json": {
+      "hash": "fd5aad7bd49df5a198af72a91af5c40d21533fc9b91ec0cf889d0b3709cd7530",
+      "size": 2050
+    },
+    "src/actors.js": {
+      "hash": "b4107ba371ce50e92e7a58e1590623b209d5a4172f44ccc06440c004d2679801",
+      "size": 13878
+    },
+    "src/audio.js": {
+      "hash": "23ca28b0f77e0a0e52c264b4e097bd330b225f858a06e63c13b517f6ed237293",
+      "size": 4998
+    },
+    "src/drills.js": {
+      "hash": "2e5643e1acd9be9d4e221311769544cee7b9cf30e074c07917f96d329e60d8a7",
+      "size": 3020
+    },
+    "src/faces.js": {
+      "hash": "e7ca0b6df3700a443eefa7bc34f10bbb6fd7380ad1a134b34db8881537df4ed1",
+      "size": 19470
+    },
+    "src/harbor.js": {
+      "hash": "392f66a1b61644680250c06c6bec2973d57773cbb35acd70cc580759111c2f70",
+      "size": 6154
+    },
+    "src/hud.js": {
+      "hash": "c90f650edf393069c9a57484aabaff86dd06300b6dd06207e459c6cada01b699",
+      "size": 10762
+    },
+    "src/icons.js": {
+      "hash": "e2f2018aea1b032ec4ce9ad9fe111c208b0eda256180045edebb3e0800e53157",
+      "size": 2946
+    },
+    "src/main.js": {
+      "hash": "7e8a9ece3d4885bf315f020c9a8158c5b0db052a8a38b35fc7694eb456965548",
+      "size": 20174
+    },
+    "src/menus.js": {
+      "hash": "d24d396396e46be82acfa08245a56d622f919e89d1a9814ce1f8a4023170c4fa",
+      "size": 9666
+    },
+    "src/paint.js": {
+      "hash": "a7ddf8fcc5d7075ab9d6c3d950469a1f29728f2b9353397c4e5d76fd98269d62",
+      "size": 2301
+    },
+    "src/recon.js": {
+      "hash": "fd7188683ad4150e7d14884b64436000eb4ca7a83cbf8a82145c98693c2d62a9",
+      "size": 4029
+    },
+    "src/rules.js": {
+      "hash": "cff2b93671c9b41c75b789f934d606e2175f1028fe703a43e8bd10220dcf5e15",
+      "size": 18700
+    },
+    "src/scene.js": {
+      "hash": "528b1ebbeffc4ebc8bd4b91b29ebe1e2cb8158a8bb9e5f74be16f86481c2bd07",
+      "size": 15542
+    },
+    "src/signatures.js": {
+      "hash": "bf7d1e41c06cd6491b2098d06a1bace4d3fa47d67b87d1de5f3416dd7584a336",
+      "size": 5970
+    },
+    "src/view.js": {
+      "hash": "7b17eb88e99317d07b020243c82b9eaaecf33b4bb97f87bd5d6eb875b0aa964a",
+      "size": 21341
+    },
+    "style.css": {
+      "hash": "b301775ae2f810d5256c66ba5e2917080c3e94f6210ceda2f2ce45643c3700a3",
+      "size": 27464
+    },
+    "STYLE.md": {
+      "hash": "05a4590cacd051be20e7f0abb4eea7444f90cb4bfb95f7d1861ce15254bb8499",
+      "size": 3240
+    },
+    "tuning.json": {
+      "hash": "e51d601afdca3fb1a66963778d5d989bdfc708eaf8f6605dc95401c4285db99f",
+      "size": 485
+    }
+  },
+  "skills": [
+    {
+      "source_id": "tideline-lanes",
+      "source_version": 2,
+      "name": "潮痕防线关卡复验",
+      "description": "修改队员、回潮闸、路线和波次后，核对朝向、战术演习、通关和失守。",
+      "roles": [
+        "level_designer",
+        "systems_designer",
+        "web_engineer",
+        "playtester",
+        "qa"
+      ],
+      "engines": [
+        "web"
+      ],
+      "activation": "on_demand",
+      "enabled": true,
+      "instructions": "先看 DESIGN.md 中的网格、时间单位与参考阵型。每条路线从入口出发，沿石板或回潮闸转向，终止于灯塔。让两种高台输出都能覆盖关键空中路线。修改后用 src/rules.js 的 createState、step 重演 src/drills.js 中的指令，检查每条都合法并且没有漏敌。核对 playtests/rules.json 的通关、弱操作和挂机，再实测 desktop.json 和 mobile.json。关卡设计有意改变时，先记录预期变化，再更新相关回放。"
+    }
+  ],
+  "entry": "index.html",
+  "cover": {
+    "hash": "04c6341691ea52d9d5c9d8f4615000630b188cd40d53bf0688387150a80fd304",
+    "size": 338472
+  },
+  "controls": "每波点铜轮或按 G 开一处回潮闸，普通地面海兽退两格。点选或拖动队员到发亮的格子，点箭头或滑动确定朝向。头像亮黄时可点选施放技能。1–6 选人，方向键移动，回车选格，方向键定向，E 施放，F 倍速，空格开始或暂停。点顶部波次查看敌情和战术演习。",
+  "translations": {
+    "en": {
+      "name": "Tideline Defense",
+      "description": "Direct six specialists across three harbor maps. Choose one tidal gate per wave to sweep ground raiders back around the bends. Watch for airborne raiders and the Abyssal Crown, who resist the tide. Play a field exercise and take command at any time.",
+      "controls": "Tap a brass wheel or press G to power a tidal gate each wave. Tap or drag a unit to a lit tile, then press an arrow or swipe to face a direction. Select a gold portrait to use its skill. Use 1–6 to select, arrows to move, Enter to pick a tile, then an arrow to deploy. E casts, F changes speed and Space starts or pauses. Open the wave counter for intel and drills."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "a2205abc08a128d8b947064762e854b65c6cb8dffd6a468716530c813ed58e4e",
+      "size": 4356
+    },
+    "mobile": {
+      "hash": "4b02e37c4d24f86f85e0e33f508325b772bf6c7a7d5a347a445b9b889b1d414c",
+      "size": 4359
+    }
+  }
+}

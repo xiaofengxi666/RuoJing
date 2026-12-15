@@ -1,0 +1,285 @@
+{
+  "pairs": 12,
+  "totals": {
+    "mind": {
+      "before": 651490,
+      "after": 2015439,
+      "total": 2666929
+    },
+    "codex": {
+      "before": 426153,
+      "after": 704900,
+      "total": 1131053
+    },
+    "split": {
+      "before": 651490,
+      "tools_before_vision_review": 592059,
+      "images_without_tools": 701532,
+      "tools_after_vision_review": 721848
+    }
+  },
+  "difference": {
+    "before": 225337,
+    "after": 1310539,
+    "total": 1535876
+  },
+  "after_share_of_difference": 0.85328,
+  "more_tokens_after_first_play": 11,
+  "after_share_excluding_pair": {
+    "cloud1": 0.86017,
+    "fern1": 0.8524,
+    "ferry1": 0.86619,
+    "tram1": 0.85148,
+    "loom1": 0.83887,
+    "snow1": 0.84939,
+    "baker1": 0.87115,
+    "pond1": 0.86343,
+    "dive1": 0.85746,
+    "cloud2": 0.85182,
+    "fern2": 0.81732,
+    "tram2": 0.8504
+  },
+  "images_without_tools_requests": 49,
+  "trials": {
+    "cloud1": {
+      "mind": {
+        "before": 79072,
+        "after": 189138,
+        "total": 268210
+      },
+      "codex": {
+        "before": 43918,
+        "after": 48502,
+        "total": 92420
+      },
+      "split": {
+        "before": 79072,
+        "tools_before_vision_review": 70546,
+        "images_without_tools": 59723,
+        "tools_after_vision_review": 58869
+      },
+      "images_without_tools_requests": 4,
+      "calls_sha": "bd97f32cbab7b62e1ed594eb2b800d8909aa3c362b26483e24681afad71c2642"
+    },
+    "fern1": {
+      "mind": {
+        "before": 36501,
+        "after": 81776,
+        "total": 118277
+      },
+      "codex": {
+        "before": 31127,
+        "after": 41581,
+        "total": 72708
+      },
+      "split": {
+        "before": 36501,
+        "tools_before_vision_review": 41593,
+        "images_without_tools": 40183,
+        "tools_after_vision_review": 0
+      },
+      "images_without_tools_requests": 3,
+      "calls_sha": "52ad85ab9378e6e8ac6201a0f90bb9754ef301968f6e05b28e899fd7b76a435f"
+    },
+    "ferry1": {
+      "mind": {
+        "before": 64861,
+        "after": 140134,
+        "total": 204995
+      },
+      "codex": {
+        "before": 43707,
+        "after": 151367,
+        "total": 195074
+      },
+      "split": {
+        "before": 64861,
+        "tools_before_vision_review": 70680,
+        "images_without_tools": 69454,
+        "tools_after_vision_review": 0
+      },
+      "images_without_tools_requests": 7,
+      "calls_sha": "23d2b2757b0849ac6fa79040fdabd6710f2e482aee647c4082750f495aacaaff"
+    },
+    "tram1": {
+      "mind": {
+        "before": 52125,
+        "after": 159550,
+        "total": 211675
+      },
+      "codex": {
+        "before": 36360,
+        "after": 50551,
+        "total": 86911
+      },
+      "split": {
+        "before": 52125,
+        "tools_before_vision_review": 44069,
+        "images_without_tools": 59718,
+        "tools_after_vision_review": 55763
+      },
+      "images_without_tools_requests": 4,
+      "calls_sha": "75b326ee99cde476cec7a039333848e0f1b1934a5fdf4d6a5916f2fc0b5516df"
+    },
+    "loom1": {
+      "mind": {
+        "before": 36657,
+        "after": 159464,
+        "total": 196121
+      },
+      "codex": {
+        "before": 39715,
+        "after": 38015,
+        "total": 77730
+      },
+      "split": {
+        "before": 36657,
+        "tools_before_vision_review": 42439,
+        "images_without_tools": 60071,
+        "tools_after_vision_review": 56954
+      },
+      "images_without_tools_requests": 4,
+      "calls_sha": "525bb8fd6d35335b6ceb51331289456a7ff1791d319bc45874315e7088fde084"
+    },
+    "snow1": {
+      "mind": {
+        "before": 71927,
+        "after": 322953,
+        "total": 394880
+      },
+      "codex": {
+        "before": 33306,
+        "after": 65420,
+        "total": 98726
+      },
+      "split": {
+        "before": 71927,
+        "tools_before_vision_review": 42751,
+        "images_without_tools": 83538,
+        "tools_after_vision_review": 196664
+      },
+      "images_without_tools_requests": 6,
+      "calls_sha": "57a6ae395c04c4001609a54e47fa4064d60ac83fe9d8f0922d3b981d2b1c72ea"
+    },
+    "baker1": {
+      "mind": {
+        "before": 64260,
+        "after": 132958,
+        "total": 197218
+      },
+      "codex": {
+        "before": 27482,
+        "after": 97254,
+        "total": 124736
+      },
+      "split": {
+        "before": 64260,
+        "tools_before_vision_review": 44849,
+        "images_without_tools": 60037,
+        "tools_after_vision_review": 28072
+      },
+      "images_without_tools_requests": 4,
+      "calls_sha": "caf0658ba47139ec854cb85be685bc6e54e7fffa96ae128229ec63d263f5de6d"
+    },
+    "pond1": {
+      "mind": {
+        "before": 47346,
+        "after": 83374,
+        "total": 130720
+      },
+      "codex": {
+        "before": 24719,
+        "after": 54390,
+        "total": 79109
+      },
+      "split": {
+        "before": 47346,
+        "tools_before_vision_review": 42657,
+        "images_without_tools": 40717,
+        "tools_after_vision_review": 0
+      },
+      "images_without_tools_requests": 3,
+      "calls_sha": "56169360549a9cca0a55558191fd6cf697430a21967ed07fba7978309defadba"
+    },
+    "dive1": {
+      "mind": {
+        "before": 50347,
+        "after": 73753,
+        "total": 124100
+      },
+      "codex": {
+        "before": 39121,
+        "after": 51205,
+        "total": 90326
+      },
+      "split": {
+        "before": 50347,
+        "tools_before_vision_review": 44097,
+        "images_without_tools": 29656,
+        "tools_after_vision_review": 0
+      },
+      "images_without_tools_requests": 2,
+      "calls_sha": "09b707535720c48cb70def9b0be28d34732c49e904af0ce0a53abbfa304b30dd"
+    },
+    "cloud2": {
+      "mind": {
+        "before": 50171,
+        "after": 131719,
+        "total": 181890
+      },
+      "codex": {
+        "before": 41643,
+        "after": 67525,
+        "total": 109168
+      },
+      "split": {
+        "before": 50171,
+        "tools_before_vision_review": 44419,
+        "images_without_tools": 59443,
+        "tools_after_vision_review": 27857
+      },
+      "images_without_tools_requests": 4,
+      "calls_sha": "8d0a7efe91d218d23af010aa94e28e2d6c80bba0e70d78603fe93d253ed5afa2"
+    },
+    "fern2": {
+      "mind": {
+        "before": 48330,
+        "after": 400110,
+        "total": 448440
+      },
+      "codex": {
+        "before": 32646,
+        "after": 27598,
+        "total": 60244
+      },
+      "split": {
+        "before": 48330,
+        "tools_before_vision_review": 60968,
+        "images_without_tools": 68669,
+        "tools_after_vision_review": 270473
+      },
+      "images_without_tools_requests": 4,
+      "calls_sha": "c1cc7ae1f61daf6002fef8171c6269ec66abe4f5dc25f348e2724304e09548be"
+    },
+    "tram2": {
+      "mind": {
+        "before": 49893,
+        "after": 140510,
+        "total": 190403
+      },
+      "codex": {
+        "before": 32409,
+        "after": 11492,
+        "total": 43901
+      },
+      "split": {
+        "before": 49893,
+        "tools_before_vision_review": 42991,
+        "images_without_tools": 70323,
+        "tools_after_vision_review": 27196
+      },
+      "images_without_tools_requests": 4,
+      "calls_sha": "58b023bbf3aad1084391020981fbd7ce3cb3aaefa62df9cfcafa9f81ec6d8c15"
+    }
+  }
+}

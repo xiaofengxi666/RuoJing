@@ -21,6 +21,7 @@ from typing_extensions import TypedDict
 from . import __version__
 from .config import home
 from .creation_requests import ProjectDetails, ProjectIn, ProjectRecord
+from .creation_discussion import router as creation_discussion_router
 from .events import Ping, Pong
 from . import tools as _tools  # noqa: F401 — registers the built-in tools
 from .modeling.spec import ModelSpec
@@ -42,6 +43,16 @@ from .history_api import router as history_router
 from .examples_api import router as examples_router
 from .example_tuning import router as example_tuning_router
 from .game_tuning import router as game_tuning_router
+from .co_play import router as co_play_router
+from .evolution import router as evolution_router
+from .director_api import router as director_router
+from .mechanics_api import router as mechanics_router
+from .design_experiments import router as design_experiments_router
+from .documentary import router as documentary_router
+from .adaptive_director import router as adaptive_router
+from .player_cohort import router as cohort_router
+from .player_twins import router as twin_router
+from .game_mind import router as game_mind_router
 from .templates_api import router as templates_router
 from .godot_slots import router as godot_slots_router
 from .godot_feedback import router as godot_feedback_router
@@ -151,6 +162,17 @@ app.include_router(history_router)
 app.include_router(examples_router)
 app.include_router(example_tuning_router)
 app.include_router(game_tuning_router)
+app.include_router(co_play_router)
+app.include_router(evolution_router)
+app.include_router(director_router)
+app.include_router(mechanics_router)
+app.include_router(documentary_router)
+app.include_router(design_experiments_router)
+app.include_router(adaptive_router)
+app.include_router(twin_router)
+app.include_router(cohort_router)
+app.include_router(game_mind_router)
+app.include_router(creation_discussion_router)
 app.include_router(templates_router)
 app.include_router(godot_slots_router)
 app.include_router(godot_feedback_router)
@@ -658,7 +680,7 @@ UPLOAD_KINDS = {".png": "image", ".jpg": "image", ".jpeg": "image", ".webp": "im
                 ".mp4": "video", ".webm": "video",
                 ".glb": "model", ".vrm": "model", ".obj": "model", ".fbx": "model",
                 ".mp3": "audio", ".wav": "audio", ".ogg": "audio",
-                ".txt": "file", ".md": "file", ".json": "file", ".csv": "file", ".vrma": "file"}
+                ".txt": "file", ".md": "file", ".json": "file", ".csv": "file", ".docx": "file", ".vrma": "file"}
 
 
 class UploadIn(BaseModel):
@@ -731,7 +753,7 @@ async def upload_asset(request: Request, pid: str, body: UploadIn):
     suffix = Path(name).suffix.lower()
     kind = UPLOAD_KINDS.get(suffix)
     if not kind:
-        raise HTTPException(415, "暂不支持该类型的附件，可上传图片、视频（mp4/webm）、3D 模型（glb/vrm/obj/fbx）、VRMA 动作、音频与文本资料")
+        raise HTTPException(415, "暂不支持该类型的附件，可上传图片、视频（mp4/webm）、3D 模型（glb/vrm/obj/fbx）、VRMA 动作、音频、Word（docx）与文本资料")
     try:
         content = base64.b64decode(body.data, validate=True)
     except (binascii.Error, ValueError):

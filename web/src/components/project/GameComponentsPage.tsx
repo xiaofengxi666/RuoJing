@@ -1,15 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUpCircle, Blocks, Check, Download, FileJson2, Link2, LoaderCircle, Play, Puzzle, Search, Trash2, Upload } from 'lucide-react'
+import { ArrowUpCircle, Blocks, Check, Compass, Download, FileJson2, Gem, Link2, LoaderCircle, MonitorPlay, PanelsTopLeft, Play, Search, Settings2, Shield, Sparkles, Trash2, Upload } from 'lucide-react'
 import { api, errMsg } from '../../api'
 import { emptyDoc, projectGameNode } from '../../canvas'
 import { hasDesignEdits, readDrafts } from '../../canvas-reliability'
-import { MAX_PROJECT_COMPONENTS, compareVersions, matchesComponentQuery, mergeCatalog, sameSelection, withComponentReference } from '../../game-components'
+import { COMPONENT_SERIES, MAX_PROJECT_COMPONENTS, compareVersions, hasSeriesTag, matchesComponentQuery, mergeCatalog, sameSelection, withComponentReference } from '../../game-components'
 import type { Asset, GameComponent, InstalledGameComponent, Project } from '../../types'
 import StudioPageHeading from '../shared/StudioPageHeading'
+import ComponentDemo from './ComponentDemo'
 import './game-components.css'
 
 const CATEGORY_LABEL: Record<GameComponent['category'], string> = {
   ui: '界面', gameplay: '玩法', combat: '战斗', progression: '养成', effects: '特效', system: '系统',
+}
+const CATEGORY_ICON = { ui: PanelsTopLeft, gameplay: Compass, combat: Shield, progression: Gem, effects: Sparkles, system: Settings2 }
+const covers = import.meta.glob<string>('./component-previews/*.webp', { eager: true, query: '?url', import: 'default' })
+
+function catalogPriority(item: GameComponent) {
+  if (!item.preview) return 0
+  return hasSeriesTag(item) ? 2 : 1
 }
 
 type Props = {
@@ -26,6 +34,8 @@ function effectSheet(asset: Asset) {
 export default function GameComponentsPage({ projects, initialPid, onOpenCanvas, onStartAgent }: Props) {
   const [projectId, setProjectId] = useState(() => initialPid && projects.some(project => project.id === initialPid) ? initialPid : projects[0]?.id ?? '')
   const [catalog, setCatalog] = useState<GameComponent[]>([])
+  const [bundled, setBundled] = useState<readonly GameComponent[]>([])
+  const [demo, setDemo] = useState<GameComponent | null>(null)
   const [installed, setInstalled] = useState<InstalledGameComponent[]>([])
   const [assets, setAssets] = useState<Asset[]>([])
   const [effectSelection, setEffectSelection] = useState<Record<string, string[]>>({})
@@ -36,6 +46,7 @@ export default function GameComponentsPage({ projects, initialPid, onOpenCanvas,
   const [notice, setNotice] = useState('')
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<GameComponent['category'] | ''>('')
+  const [scope, setScope] = useState<'all' | typeof COMPONENT_SERIES[number] | 'installed'>('all')
   const fileInput = useRef<HTMLInputElement>(null)
   const activePid = useRef(projectId)
   activePid.current = projectId
@@ -44,7 +55,8 @@ export default function GameComponentsPage({ projects, initialPid, onOpenCanvas,
   const effectAssets = useMemo(() => assets.filter(asset => !!effectSheet(asset)), [assets])
   const categories = useMemo(() => [...new Set(catalog.map(component => component.category))], [catalog])
   const visibleCatalog = useMemo(() => catalog.filter(component =>
-    (!category || component.category === category) && matchesComponentQuery(component, query)), [catalog, category, query])
+    (scope === 'all' || (scope === 'installed' ? installedById.has(component.id) : component.tags.includes(scope)))
+    && (!category || component.category === category) && matchesComponentQuery(component, query)), [catalog, category, installedById, query, scope])
   const atLimit = installed.length >= MAX_PROJECT_COMPONENTS
 
   useEffect(() => {
@@ -55,7 +67,11 @@ export default function GameComponentsPage({ projects, initialPid, onOpenCanvas,
   useEffect(() => {
     let live = true
     api.gameComponents()
-      .then(items => { if (live) setCatalog(current => mergeCatalog(items, current)) })
+      .then(items => {
+        if (!live) return
+        setBundled(items)
+        setCatalog(current => mergeCatalog([...items].sort((a, b) => catalogPriority(b) - catalogPriority(a)), current))
+      })
       .catch(failure => { if (live) setError(errMsg(failure)) })
       .finally(() => { if (live) setLoading(false) })
     return () => { live = false }
@@ -104,7 +120,7 @@ export default function GameComponentsPage({ projects, initialPid, onOpenCanvas,
       // A project that never opened its canvas gets the same starter game node the canvas page would create.
       const project = projects.find(item => item.id === pid)
       const base = saved.doc ?? { ...emptyDoc(), nodes: project?.description?.trim() ? [projectGameNode(project)] : [] }
-      const next = withComponentReference(base, component)
+      const next = withComponentReference(base, component, effectAssets)
       if (!next) return ''
       await api.saveCanvas(pid, next, saved.revision)
       return component.preview ? '画布中已放入组件节点，可在画布上预览和调参。' : '画布中已放入组件引用节点。'
@@ -139,8 +155,13 @@ export default function GameComponentsPage({ projects, initialPid, onOpenCanvas,
       if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !Array.isArray((raw as { files?: unknown }).files)) {
         throw new Error('文件内容不是有效的游戏组件清单。')
       }
-      const component = await api.validateGameComponent(raw)
+      const imported = await api.validateGameComponent(raw)
+      // Importing an unchanged export should keep its cover and interactive demo.
+      // Only run the catalog's original module, never the imported file.
+      const original = bundled.find(item => item.id === imported.id)
+      const component = original && JSON.stringify(original) === JSON.stringify(imported) ? original : imported
       setCatalog(current => [component, ...current.filter(item => item.id !== component.id)])
+      setScope('all'); setQuery(''); setCategory('')
       setNotice(`已读取「${component.name || component.id}」，检查兼容信息后可安装到项目。`)
     } catch (failure) { setError(errMsg(failure)) }
   }
@@ -187,7 +208,7 @@ export default function GameComponentsPage({ projects, initialPid, onOpenCanvas,
   }
 
   return <section className="preferences-page game-components-page" aria-labelledby="game-components-title">
-    <StudioPageHeading id="game-components-title" icon={Blocks} title="游戏组件" description="浏览、安装和组合可复用的游戏模块。">
+    <StudioPageHeading id="game-components-title" icon={Blocks} title="游戏组件" description="试用内置组件，安装到项目后可在画布中调参和拼装页面。">
       <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={event => {
         const file = event.target.files?.[0]
         event.target.value = ''
@@ -198,14 +219,17 @@ export default function GameComponentsPage({ projects, initialPid, onOpenCanvas,
 
     <div className="game-components-toolbar">
       <label className="game-components-project"><span>目标项目</span>
-        <select aria-label="目标项目" value={projectId} onChange={event => setProjectId(event.target.value)}>
+        <select aria-label="目标项目" value={projectId} onChange={event => {
+          if (scope === 'installed' && !event.target.value) setScope('all')
+          setProjectId(event.target.value)
+        }}>
           <option value="">选择一个游戏项目</option>
           {projects.map(project => <option value={project.id} key={project.id}>{project.name} · {project.engine}</option>)}
         </select>
       </label>
       <label className="game-components-search"><span>搜索</span>
         <span className="game-components-search-field"><Search size={15} aria-hidden/>
-          <input type="search" aria-label="搜索组件" placeholder="名称、ID、标签或功能" value={query} onChange={event => setQuery(event.target.value)}/>
+          <input type="search" aria-label="搜索组件" placeholder="名称、ID、标签，例如灯港" value={query} onChange={event => setQuery(event.target.value)}/>
         </span>
       </label>
       {categories.length > 1 && <label className="game-components-project game-components-category"><span>分类</span>
@@ -214,10 +238,21 @@ export default function GameComponentsPage({ projects, initialPid, onOpenCanvas,
           {categories.map(value => <option value={value} key={value}>{CATEGORY_LABEL[value] ?? value}</option>)}
         </select>
       </label>}
-      {selectedProject && <span className="game-components-installed-count">
-        {projectLoading ? <><LoaderCircle size={13} className="spin"/>读取中…</> : `${installed.length} / ${MAX_PROJECT_COMPONENTS} 个已安装`}
-      </span>}
     </div>
+
+    {!!catalog.length && <div className="game-components-scopes" role="group" aria-label="组件范围">
+      <button type="button" aria-pressed={scope === 'all'} onClick={() => setScope('all')}>全部组件 <span>{catalog.length}</span></button>
+      {COMPONENT_SERIES.map(series => {
+        const count = catalog.filter(item => item.tags.includes(series)).length
+        const Icon = series === '潮痕防线' ? Shield : Sparkles
+        return count > 0 && <button type="button" key={series} aria-pressed={scope === series} onClick={() => setScope(series)}>
+          <Icon size={14}/>{series} <span>{count}</span>
+        </button>
+      })}
+      {selectedProject && <button type="button" aria-pressed={scope === 'installed'} onClick={() => setScope('installed')}>
+        已安装 {projectLoading ? <LoaderCircle size={13} className="spin"/> : <span>{installed.length} / {MAX_PROJECT_COMPONENTS}</span>}
+      </button>}
+    </div>}
 
     {notice && <p className="game-components-notice" role="status"><Check size={15}/>{notice}</p>}
     {error && <p className="game-components-error" role="alert">{error}</p>}
@@ -225,6 +260,9 @@ export default function GameComponentsPage({ projects, initialPid, onOpenCanvas,
 
     <div className="game-components-grid" aria-label="组件目录">
       {visibleCatalog.map(component => {
+        const Icon = CATEGORY_ICON[component.category]
+        const canTry = !!component.preview && bundled.includes(component)
+        const cover = canTry ? covers[`./component-previews/${component.id}.webp`] : undefined
         const existing = installedById.get(component.id)
         const compatible = !!selectedProject && (component.engines.includes('*') || component.engines.includes(selectedProject.engine))
         const missingDependencies = component.dependencies.filter(id => !installedById.has(id))
@@ -236,27 +274,35 @@ export default function GameComponentsPage({ projects, initialPid, onOpenCanvas,
         const canInstall = compatible && !missingDependencies.length && !blockedByLimit && !projectLoading && versionOrder >= 0
           && (!existing || versionOrder > 0 || effectsChanged)
         const actionLabel = !existing ? '安装到项目' : versionOrder > 0 ? `更新到 v${component.version}` : '保存特效关联'
-        return <article className="game-component-card" key={component.id}>
+        return <article className="game-component-card" key={component.id} data-component={component.id}>
+          {cover && <button type="button" className="game-component-cover game-component-try" data-scene={hasSeriesTag(component)}
+            aria-label={`试用${component.name}`} onClick={() => setDemo(component)}>
+            <img loading="lazy" src={cover} alt="" />
+            <span><MonitorPlay size={14}/>试用</span>
+          </button>}
           <header className="game-component-card-head">
-            <span className="game-component-icon"><Puzzle size={19}/></span>
-            <div className="game-component-title"><h2>{component.name}</h2><p>{component.id} · v{component.version}</p></div>
+            <span className="game-component-icon"><Icon size={19}/></span>
+            <div className="game-component-title"><h2>{component.name}</h2><p>{CATEGORY_LABEL[component.category]} · {component.engines.map(engine => engine === '*' ? '通用引擎' : engine).join('、')} · v{component.version}</p></div>
             {existing && (versionOrder > 0
               ? <span className="game-component-installed update"><ArrowUpCircle size={13}/>可更新 · 已装 v{existing.version}</span>
               : <span className="game-component-installed"><Check size={13}/>已安装{versionOrder < 0 && ` v${existing.version}`}</span>)}
           </header>
           <p className="game-component-description">{component.description}</p>
-          <div className="game-component-meta"><span>{CATEGORY_LABEL[component.category]}</span><span>{component.engines.map(engine => engine === '*' ? '通用引擎' : engine).join('、')}</span><span>{component.license}</span></div>
           {component.dependencies.length > 0 && <p className="game-component-dependencies">依赖：{component.dependencies.join('、')}{missingDependencies.length > 0 && ' · 尚未安装'}</p>}
-          <ul className="game-component-features">{component.features.slice(0, 5).map(feature => <li key={feature}>{feature}</li>)}</ul>
+          {!cover && <ul className="game-component-features">{component.features.slice(0, 5).map(feature => <li key={feature}>{feature}</li>)}</ul>}
           <details className="game-component-details">
-            <summary><FileJson2 size={14}/>接口与文件</summary>
+            <summary><FileJson2 size={14}/>{cover ? '功能、接口与文件' : '接口与文件'}</summary>
+            <p>{component.id} · {component.license}</p>
+            {cover && <ul className="game-component-features">{component.features.map(feature => <li key={feature}>{feature}</li>)}</ul>}
             <ul>{component.interfaces.map(item => <li key={item}>{item}</li>)}</ul>
             <p>{component.files.map(file => file.path).join(' · ')}</p>
             <p>{component.agent_instructions}</p>
           </details>
 
-          {!!effectAssets.length && <fieldset className="game-component-effects">
+          {!!effectAssets.length && <details className="game-component-links"><summary><Link2 size={14}/>关联项目特效{selectedEffects.length > 0 && ` · ${selectedEffects.length}`}</summary>
+          <fieldset className="game-component-effects">
             <legend><Link2 size={14}/>关联项目特效</legend>
+            {component.id === 'effect-player' && <small>新建节点使用首个勾选的图集。已有节点可在画布中切换精灵图。</small>}
             {effectAssets.map(asset => {
               const sheet = effectSheet(asset)
               return <label key={asset.id}>
@@ -265,9 +311,12 @@ export default function GameComponentsPage({ projects, initialPid, onOpenCanvas,
                 <span>{sheet?.name || asset.name}</span><small>{sheet?.effect_id || asset.id}</small>
               </label>
             })}
-          </fieldset>}
+          </fieldset></details>}
 
           <footer className="game-component-actions">
+            {canTry && !cover && <button className="btn game-component-try" aria-label={`试用${component.name}`} onClick={() => setDemo(component)}>
+              <MonitorPlay size={14}/>试用
+            </button>}
             <button className="btn primary" disabled={!canInstall || !!busyId} onClick={() => void install(component)}>
               {busyId === component.id ? <LoaderCircle size={14} className="spin"/> : versionOrder > 0 ? <ArrowUpCircle size={14}/> : existing ? <Check size={14}/> : <Blocks size={14}/>}
               {actionLabel}
@@ -291,10 +340,12 @@ export default function GameComponentsPage({ projects, initialPid, onOpenCanvas,
       {loading && <p className="game-components-empty"><LoaderCircle size={16} className="spin"/>正在读取组件目录…</p>}
       {!loading && !catalog.length && <p className="game-components-empty">目录暂无组件，可以导入组件 JSON。</p>}
       {!loading && !!catalog.length && !visibleCatalog.length && <p className="game-components-empty">
-        没有匹配的组件。<button className="btn small" onClick={() => { setQuery(''); setCategory('') }}>清除筛选</button>
+        {scope === 'installed' && !installed.length ? '该项目还没有安装组件。' : '没有匹配的组件。'}<button className="btn small" onClick={() => { setScope('all'); setQuery(''); setCategory('') }}>清除筛选</button>
       </p>}
     </div>
 
+    {demo && <ComponentDemo component={demo} onClose={() => setDemo(null)} onSelect={setDemo}
+      choices={visibleCatalog.filter(item => item.preview && bundled.includes(item))} />}
     {installed.length > 0 && <section className="game-components-installed-list" aria-labelledby="installed-component-title">
       <h2 id="installed-component-title">项目组件清单</h2>
       {installed.map(component => <div className="game-components-installed-row" key={component.id}>

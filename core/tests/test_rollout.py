@@ -109,7 +109,8 @@ def test_mutation_completion_and_uncertainty_boundaries(services, monkeypatch, d
     assert cached.usage == result.usage and len(svc.model.requests) == count
 
 
-def test_parallel_completed_outputs_keep_model_order_and_latest_runtime_state(services, monkeypatch):
+@pytest.mark.parametrize("legacy_spans", [False, True])
+def test_parallel_completed_outputs_keep_model_order_and_latest_runtime_state(services, monkeypatch, legacy_spans):
     svc = services(lambda m, t: reply("done") if tool_results(m) else reply("", call("read", n=1), call("read", n=2)))
     pid = svc.storage.create_project("并行恢复", "web", "2d")["id"]
     reg = ToolRegistry()
@@ -130,6 +131,11 @@ def test_parallel_completed_outputs_keep_model_order_and_latest_runtime_state(se
     def crash(self, kind, data):
         if kind == "checkpoint" and data["execution"]["next_call"] == 2:
             raise asyncio.CancelledError
+        if kind == "tool.completed":
+            assert "source_spans" not in data
+            if legacy_spans:
+                # Older journals stored optional DSL source offsets next to the original tool text.
+                data = {**data, "source_spans": [{"path": "main.rj", "revision": "old", "start": 0, "end": 1}]}
         append(self, kind, data)
 
     monkeypatch.setattr(SessionJournal, "append", crash)
@@ -263,8 +269,11 @@ def test_team_fix_round_keeps_plan_completed_tasks_and_round_budget(services):
 
         team._work = pause
         run = team.start(pid, "做小游戏")
-        await asyncio.wait_for(ready.wait(), 5)
-        await team.shutdown()
+        # Reaching the first fix requires six completed tasks and their journal writes.
+        try:
+            await asyncio.wait_for(ready.wait(), 20)
+        finally:
+            await team.shutdown()
         before = {t["id"]: t["finished_at"] for t in run["tasks"] if t["status"] == "completed"}
         restored_svc = services(script)
         restored_svc.build = passing_build

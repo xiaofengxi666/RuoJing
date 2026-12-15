@@ -64,7 +64,10 @@ export default function ExperienceDetails({ report, attempts, comparisons = [], 
       {item.checks.some(check => !check.passed) && <ul>{item.checks.filter(check => !check.passed).map((check, index) => <li key={index}>{check.label}：实际值 {JSON.stringify(check.actual)}</li>)}</ul>}
       {item.errors.length > 0 && <ul>{item.errors.map((error, index) => <li key={index}>{error}</li>)}</ul>}
       <FramingDetails screenshots={item.screenshots}/>
-      <div className="playtest-shots">{item.screenshots.map(frame => <ResourceLink href={frame.url} key={frame.file} target="_blank" rel="noreferrer"><ResourceImage src={frame.url} alt={frame.label} loading="lazy"/><span>{frame.label}</span></ResourceLink>)}</div>
+      <div className="playtest-shots">{item.screenshots.map(frame => <ResourceLink href={frame.url} key={frame.file} target="_blank" rel="noreferrer">
+        <ResourceImage src={frame.url} alt={frame.label} loading="lazy"/><span>{frame.label}</span>
+        {!!frame.component_names?.length && <span>画面组件 · {frame.component_names.join('、')}</span>}
+      </ResourceLink>)}</div>
       <VisualReviewPanel evidence={item} previous={previousVisualEvidence(item, earlier)} runId={runId} feedbackEnabled={feedbackEnabled} decisions={decisions}/>
       <ResourceLink href={item.report_url + '?download=true'} target="_blank" rel="noreferrer">下载完整操作记录</ResourceLink>
     </details>)}

@@ -66,6 +66,33 @@ def test_assertions_require_observed_values_and_real_changes():
         PlayScenario(name="浏览器快捷键", steps=[dict(action="key", label="打开地址栏", key="Control+L")])
 
 
+def test_enter_activates_focused_button_once_and_respects_prevent_default(services, tmp_path):
+    service = services(lambda *_: pytest.fail("offline test"))
+    project = service.storage.create_project("下一关", "web", "2d")
+    browser = service.engine_for(project).browser()
+    if not browser:
+        pytest.skip("Chromium unavailable")
+    game = tmp_path / "game"
+    game.mkdir()
+    (game / "index.html").write_text("""<!doctype html>
+        <button id="next">下一关</button><script>
+        const button = document.querySelector("button");
+        let presses = 0, clicks = 0;
+        button.focus();
+        button.onclick = event => { if (event.isTrusted) clicks++; };
+        button.onkeydown = event => {
+          if (event.code === "Enter" && ++presses === 2) event.preventDefault();
+        };
+        window.__ruojingInspect = () => ({presses, clicks});
+        </script>""", encoding="utf-8")
+    route = PlayScenario(name="键盘切关", steps=[
+        dict(action="key", key="Enter", label=label, expect=dict(area="controls", path="clicks", value=count))
+        for label, count in [("默认激活", 1), ("已取消", 1), ("再次激活", 2)]])
+    result = asyncio.run(run_scenario(browser, game, tmp_path / "proof", route))
+    assert result["ok"], (result["errors"], result["checks"])
+    assert result["steps"][-1]["observation"]["state"] == {"presses": 3, "clicks": 2}
+
+
 def test_preview_and_playtest_serve_javascript_despite_system_file_associations(tmp_path, monkeypatch):
     import mimetypes
     from contextlib import closing
@@ -118,6 +145,51 @@ def test_browser_start_failure_reports_exit_code_and_bounded_log(tmp_path, monke
     message = result["errors"][0]
     assert "23" in message and "fixture-browser.exe" in message and len(message) < 3400
     assert ("GPU subprocess permission denied" in message) if stderr else ("未输出诊断日志" in message)
+
+
+def test_browser_start_and_page_navigation_have_separate_timeouts(tmp_path, monkeypatch):
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from ruojing import playtesting
+
+    visits = []
+
+    async def launch(*args, **kwargs):
+        return SimpleNamespace(returncode=0)
+
+    async def port(*args):
+        await asyncio.sleep(0)
+        visits.append("port")
+        return ["9222", "/fixture"]
+
+    @asynccontextmanager
+    async def connection(*args, **kwargs):
+        await asyncio.sleep(0)
+        visits.append("connected")
+        yield object()
+
+    class Tab:
+        def __init__(self, *args):
+            self.errors, self.console_logs, self.blocked = [], [], []
+
+        async def send(self, method, *args, **kwargs):
+            if method == "Page.navigate":
+                visits.append("navigate")
+                await asyncio.sleep(0)
+                pytest.fail("Expected the gameplay deadline to apply to navigation")
+            return {"targetId": "page", "sessionId": "session"}
+
+        async def close(self):
+            visits.append("closed")
+
+    monkeypatch.setattr(playtesting, "SCENARIO_TIMEOUT_SECONDS", 0)
+    monkeypatch.setattr(playtesting, "start_process", launch)
+    monkeypatch.setattr(playtesting, "_debug_port", port)
+    monkeypatch.setattr(playtesting, "connect", connection)
+    monkeypatch.setattr(playtesting, "CDP", Tab)
+    result = asyncio.run(run_scenario("fixture-browser.exe", tmp_path, tmp_path / "out", scenario("desktop")))
+    assert visits == ["port", "connected", "navigate", "closed"]
+    assert not result["ok"] and result["errors"] == ["试玩超时"]
 
 
 def test_launcher_exit_is_not_a_browser_start_failure(tmp_path, capsys):
@@ -580,6 +652,32 @@ def test_real_browser_controlled_checkpoint_fixes_state_camera_and_time(tmp_path
     unsupported = asyncio.run(run_scenario(browser, root, tmp_path / "unsupported", scenario))
     assert not unsupported["ok"] and not unsupported["screenshots"]
     assert any("未确认受控视觉" in error for error in unsupported["errors"])
+
+
+def test_real_browser_marks_input_reload_and_observes_the_initialized_replacement(tmp_path):
+    browser = WebEngine(Settings(tmp_path / "settings.json")).browser()
+    if not browser:
+        pytest.skip("需要已安装的 Chromium/Edge/Chrome")
+    root = tmp_path / "game"
+    root.mkdir()
+    (root / "index.html").write_text('''<!doctype html><button id="reload">重新载入</button><script>
+        const reload = performance.getEntriesByType('navigation')[0].type === 'reload';
+        let phase = reload ? 'loading' : 'menu';
+        window.__ruojingInspect = () => ({phase});
+        if (reload) {
+          window.__ruojingReady = false;
+          setTimeout(() => { phase = 'restored'; window.__ruojingReady = true }, 650);
+        }
+        document.querySelector('#reload').onclick = () => location.reload();
+        </script>''', encoding="utf-8")
+    scenario = PlayScenario(name="等候重载", steps=[
+        dict(action="click", selector="#reload", duration_ms=60, label="重载",
+             expect=dict(area="progress", path="phase", value="restored")),
+        dict(action="inspect", label="已恢复", duration_ms=0)])
+    result = asyncio.run(run_scenario(browser, root, tmp_path / "evidence", scenario))
+    assert result["ok"], (result["errors"], result["checks"])
+    assert result["initial"]["state"]["phase"] == "menu"
+    assert result["steps"][0]["reloaded"] and not result["steps"][1].get("reloaded")
 
 
 def test_real_browser_keeps_late_keyframes_and_waits_for_new_scene_resources(tmp_path):

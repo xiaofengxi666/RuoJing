@@ -1,8 +1,15 @@
 import { NODE_SPECS, createNode, estimateHeight } from './canvas.ts'
-import type { CanvasDoc, CanvasNode, GameComponent, InstalledGameComponent } from './types'
+import type { Asset, CanvasDoc, CanvasNode, ComponentParamValues, GameComponent, InstalledGameComponent } from './types'
+import type { PixelEffectSheet } from './pixel-effects'
 
 /** Server-side limit on components per project (see install_game_component in core). */
 export const MAX_PROJECT_COMPONENTS = 12
+
+export const COMPONENT_SERIES = ['灯港', '潮痕防线'] as const
+
+export function hasSeriesTag(component: GameComponent) {
+  return COMPONENT_SERIES.some(tag => component.tags.includes(tag))
+}
 
 function parseVersion(version: string) {
   const [core, prerelease = ''] = version.split('+')[0].split(/-(.*)/s)
@@ -55,6 +62,19 @@ export function componentReferenceMarker(component: Pick<InstalledGameComponent,
   return `ruojing-component://${component.id}@${component.version}`
 }
 
+// Keep the frame layout only. A full editable composition can exceed the canvas parameter limit.
+export function effectPlayerParams(asset: Pick<Asset, 'id' | 'meta'> | undefined): ComponentParamValues {
+  const meta = asset?.meta.pixel_effect as PixelEffectSheet | undefined
+  if (!asset || !meta) return {}
+  const { name, frame_width, frame_height, frames, columns, fps, loop, origin, style, preview_frame } = meta
+  return { image: asset.id, sheet: { name, frame_width, frame_height, frames, columns, fps, loop, origin, style, preview_frame } }
+}
+
+export function initialComponentParams(component: InstalledGameComponent | undefined, assets: readonly Asset[] = []): ComponentParamValues {
+  if (component?.id !== 'effect-player') return {}
+  return effectPlayerParams(assets.find(asset => asset.id === component.effect_asset_ids[0]))
+}
+
 export function componentReferenceText(component: InstalledGameComponent) {
   const files = component.files.map(file => file.path).join('\n') || component.manifest_path
   const effects = component.effect_asset_ids.length ? component.effect_asset_ids.join(', ') : '无'
@@ -74,9 +94,10 @@ export function componentReferenceText(component: InstalledGameComponent) {
  * The canvas node for an installed component: a live component node when the component can mount on its own
  * (it has a preview definition), otherwise a reference note with its interface and source files.
  */
-export function componentReferenceNode(component: InstalledGameComponent): CanvasNode {
+export function componentReferenceNode(component: InstalledGameComponent, assets: readonly Asset[] = []): CanvasNode {
+  const params = initialComponentParams(component, assets)
   const node = component.preview
-    ? createNode('component', 0, 0, component.name, { component_id: component.id, params: {} })
+    ? createNode('component', 0, 0, component.name, { component_id: component.id, params })
     : createNode('note', 0, 0, `组件 · ${component.name}`, { text: componentReferenceText(component) })
   node.layout_group = '游戏组件'
   return node
@@ -96,7 +117,7 @@ const REFERENCE_STEP = 280
  * A reference note left by an earlier version is refreshed. New nodes go in a column to the right of the
  * existing nodes, under earlier component nodes. Returns null when nothing changes.
  */
-export function withComponentReference(doc: CanvasDoc, component: InstalledGameComponent): CanvasDoc | null {
+export function withComponentReference(doc: CanvasDoc, component: InstalledGameComponent, assets: readonly Asset[] = []): CanvasDoc | null {
   const prefix = `ruojing-component://${component.id}@`
   const text = componentReferenceText(component)
   const existing = doc.nodes.find(node => node.type === 'note' && node.data.text.startsWith(prefix))
@@ -105,7 +126,7 @@ export function withComponentReference(doc: CanvasDoc, component: InstalledGameC
   // A note is enough for a component without a preview; one with a preview also gets its live node.
   if ((existing && !component.preview) || hasComponentReference(doc, component) || doc.nodes.length >= 400) return refreshed
   doc = refreshed ?? doc
-  const node = componentReferenceNode(component)
+  const node = componentReferenceNode(component, assets)
   const refs = doc.nodes.filter(n => n.layout_group === '游戏组件' && (n.type === 'note' || n.type === 'component'))
   if (refs.length) {
     const last = refs.reduce((a, b) => b.y > a.y ? b : a)

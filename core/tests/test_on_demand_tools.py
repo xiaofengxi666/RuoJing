@@ -140,6 +140,28 @@ def test_unloaded_guesses_cannot_execute_and_legacy_settings_stay_full(services)
     assert not ctx.state.get("loaded_tools")
 
 
+def test_discovery_recognizes_resident_names_without_promoting_other_guesses(services):
+    def script(messages, tools):
+        if len(svc.model.requests) == 1:
+            return reply("", call("discover_tools", query="play_game"),
+                         call("discover_tools", query="read_file、play_game, import_asset"),
+                         call("import_asset", asset_id="absent"))
+        return reply("done")
+
+    svc = services(script)
+    pid = svc.storage.create_project("工具", "web", "2d")["id"]
+    ctx = ToolContext(svc, pid, state={"runtime_settings": {"on_demand_tools": True}})
+    agent = Agent(svc.roles["web_engineer"], svc.model, registry, ctx, system="s")
+    asyncio.run(agent.run("查询试玩和导入工具"))
+    first, second = svc.model.requests[:2]
+    assert "import_asset" not in first["tools"] and "import_asset" in second["tools"]
+    outputs = [m["content"] for m in second["messages"] if m["role"] == "tool"]
+    assert "可直接调用" in outputs[0] and "play_game" in outputs[0]
+    assert "read_file" in outputs[1] and "下一轮" in outputs[1] and "import_asset" in outputs[1]
+    assert "不能使用工具 import_asset" in outputs[2]
+    assert ctx.state["loaded_tools"] == ["import_asset"]
+
+
 def test_tool_search_index_supports_multi_token_ranking_and_exact_match():
     from ruojing.tools.discovery import search_tool_catalog
 

@@ -17,17 +17,63 @@ def blank_canvas(path, canvases):
     return False
 
 
-def compose_burst(folder, frames, label):
+def confirm_layered_assets(path, runtime):
+    """Require distributed, contrasting source colors in the actual composited screenshot."""
+    pending = runtime.pop("pending", ())
+    if not isinstance(pending, list) or not pending:
+        return
+    assets = runtime["assets"]
+    with Image.open(path) as frame:
+        image = frame.convert("RGB")
+        for sample in pending[:6]:
+            if not isinstance(sample, dict):
+                continue
+            name, points = sample.get("path"), sample.get("points")
+            if not isinstance(name, str) or name in assets or len(assets) >= 64 or not isinstance(points, list):
+                continue
+            seen, colors = set(), []
+            for point in points[:256]:
+                if not isinstance(point, list) or len(point) != 5 or not all(type(n) is int for n in point):
+                    continue
+                x, y, *rgb = point
+                if (not (0 <= x < image.width and 0 <= y < image.height) or (x, y) in seen
+                        or not all(0 <= n <= 255 for n in rgb)):
+                    continue
+                seen.add((x, y))
+                pixel = image.getpixel((x, y))
+                if max(abs(a - b) for a, b in zip(rgb, pixel)) <= 24:
+                    colors.append((*rgb, *pixel))
+            if len(colors) < 12 or len(colors) < .7 * len(seen):
+                continue
+            # Neither a flat background nor a single contrasting outlier identifies a sprite.
+            spread = [ordered[-2] - ordered[1] for ordered in map(sorted, zip(*colors))]
+            if any(min(a, b) >= 48 for a, b in zip(spread[:3], spread[3:])):
+                assets.append(name)
+                runtime.setdefault("asset_pixels", {})[name] = dict(matched=len(colors), sampled=len(seen))
+
+
+def compose_burst(folder, frames, label, *, before=None):
+    """Keep four samples in the sequence. Show the separate pre-input reference in the same image."""
     stamp = 22
-    sheet = Image.new("RGB", (960, 2 * (300 + stamp)), "#181d24")
+    with Image.open(folder / frames[0]["file"]) as first:
+        portrait = before and first.height > first.width
+    w, h = (240, 520) if portrait else (480, 300)
+    rows, cols = (1, 5) if portrait else (2, 3 if before else 2)
+    sheet = Image.new("RGB", (cols * w, rows * (h + stamp)), "#181d24")
     draw = ImageDraw.Draw(sheet)
-    for index, frame in enumerate(frames):
+
+    def panel(frame, x, y, caption):
         with Image.open(folder / frame["file"]) as source:
             image = source.convert("RGB")
-            image.thumbnail((480, 300))
-        x, y = index % 2 * 480, index // 2 * (300 + stamp)
-        sheet.paste(image, (x + (480 - image.width) // 2, y))
-        draw.text((x + 8, y + 303), f"{index + 1}   {frame['elapsed_ms']} ms", fill="white")
+            image.thumbnail((w, h))
+        sheet.paste(image, (x + (w - image.width) // 2, y + (h - image.height) // 2))
+        draw.text((x + 8, y + h + 3), f"{caption}   {frame['elapsed_ms']} ms", fill="white")
+
+    if before:
+        panel(before, 0, (sheet.height - h - stamp) // 2, "BEFORE")
+    for index, frame in enumerate(frames):
+        row, col = divmod(index, cols - int(bool(before)))
+        panel(frame, (col + int(bool(before))) * w, row * (h + stamp), str(index + 1))
     file = "burst.png"
     sheet.save(folder / file)
     return dict(file=file, label=label, width=sheet.width, height=sheet.height, sequence=frames)

@@ -70,6 +70,13 @@ body:has(.main-workspace > .home) { min-width: 320px; }
 .moon-home-hero[data-mode=write] .hero-composer { border-color: var(--brand-deep); box-shadow: 0 0 0 3px var(--brand-soft); }
 .home .hero-composer #home-idea { height: 64px; min-height: 64px; padding: 0; font-size: 15px; line-height: 1.65; transition: min-height 180ms ease; }
 .moon-home-hero[data-mode=write] .hero-composer #home-idea { min-height: 112px; }
+.home .hero-composer .attachment-list ~ #home-idea {
+  field-sizing: content;
+  height: auto;
+  min-height: 64px;
+  max-height: min(160px, 24dvh);
+}
+.home .hero-composer .attachment-list ~ #home-idea:focus::placeholder { opacity: 0; }
 .home-prompt-ideas, .moon-context, .moon-tools, .moon-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .moon-context:empty { display: none; }
 .home-prompt-ideas button {
@@ -131,6 +138,12 @@ body:has(.main-workspace > .home) { min-width: 320px; }
 .moon-home-hero[data-mode=browse] .moon-return { display: none; }
 .moon-return:hover { color: var(--brand-ink); background: var(--brand-soft); }
 .moon-home-art { position: absolute; top: -9px; right: 4px; width: 96px; height: 76px; }
+/* 输入框紧接标题时，让手办坐在上沿，裁掉底部透明留白以免挡住文本框。 */
+.moon-home-hero:not(:has(.discussion-thread)) .moon-home-art {
+  z-index: 2;
+  translate: 0 25%;
+  clip-path: inset(0 0 8%);
+}
 .moon-home-hero[data-mode=write] .moon-home-art { visibility: hidden; }
 .moon-figurine { position: relative; width: 100%; height: 100%; }
 .moon-figurine-poster, .moon-figurine-view, .moon-figurine-view canvas { display: block; width: 100%; height: 100%; }

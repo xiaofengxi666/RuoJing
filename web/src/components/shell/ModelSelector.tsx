@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ChevronDown, ChevronRight, Cpu, Info, LoaderCircle, RefreshCw, Search, Settings2, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Cpu, Infinity as InfinityIcon, Info, LoaderCircle, RefreshCw, Search, Settings2, X } from 'lucide-react'
 import { api, errMsg } from '../../api'
 import { useMeta } from '../../meta'
 import { useToast } from '../../ui'
@@ -40,6 +40,8 @@ export default function ModelSelector({ compact = false, disabled = false, onSet
   const id = useId()
   const current = llm?.model || ''
   const managed = cloudModel?.active === true
+  const activeEffort = !managed && llm?.configured && settings && modelDetails(current, settings.llm).effort
+  const modeLabel = activeEffort === 'persistent' ? '持续推理' : activeEffort === 'ultra' ? 'Ultra' : ''
   const offers = managed ? cloudModel.offers ?? [] : []
   const titleFor = (model: string) => offers.find(offer => offer.model === model)?.label || model
   const choices = [...new Set([current, ...(managed ? offers.map(offer => offer.model) : models)].filter(Boolean))]
@@ -168,7 +170,7 @@ export default function ModelSelector({ compact = false, disabled = false, onSet
 
   return <>
     <button ref={trigger} type="button" className={'model-picker-trigger ' + (compact ? 'model-picker-compact' : 'pill model-pill')}
-      aria-label={`${compact ? '创作模型' : '大语言模型'}：${current || '未配置'}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
+      aria-label={`${compact ? '创作模型' : '大语言模型'}：${current || '未配置'}${modeLabel ? ' · ' + modeLabel : ''}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
       disabled={busy || !settings} title="选择大语言模型" onClick={() => open ? close() : openPicker()}
       onKeyDown={event => {
         if (event.key === 'ArrowDown') { event.preventDefault(); openPicker() }
@@ -176,7 +178,7 @@ export default function ModelSelector({ compact = false, disabled = false, onSet
       }}>
       {changingModel ? <LoaderCircle size={14} className="spin" /> : <Cpu size={14} />}
       <span className="model-picker-name">{titleFor(current) || '选择模型'}</span>
-      {!compact && <b className={llm?.configured ? '' : 'off'}>{managed ? '云模型' : llm?.configured ? '已配置' : '未配置'}</b>}
+      {modeLabel ? <b>{modeLabel}</b> : !compact && <b className={llm?.configured ? '' : 'off'}>{managed ? '云模型' : llm?.configured ? '已配置' : '未配置'}</b>}
       <ChevronDown size={13} className={open ? 'model-picker-chevron open' : 'model-picker-chevron'} />
     </button>
     {open && createPortal(
@@ -258,7 +260,17 @@ export default function ModelSelector({ compact = false, disabled = false, onSet
               {info.limit.vision != null && <span>{info.limit.vision ? '支持图片输入' : '仅文本输入'}</span>}
             </div>}
             {info.price && <div className="model-picker-pricing"><span>已配置单价<small>每百万 Token · {info.price.currency}</small></span><dl><div><dt>输入</dt><dd>{formatModelPrice(info.price.input, info.price.currency)}</dd></div><div><dt>输出</dt><dd>{formatModelPrice(info.price.output, info.price.currency)}</dd></div>{info.price.cache_read != null && <div><dt>缓存命中</dt><dd>{formatModelPrice(info.price.cache_read, info.price.currency)}</dd></div>}{info.price.cache_write != null && <div><dt>缓存写入</dt><dd>{formatModelPrice(info.price.cache_write, info.price.currency)}</dd></div>}</dl></div>}
-            {info.reasoning ? <div className="model-picker-reasoning"><span>思考强度<Info size={13} aria-label="全局思考偏好，选择强度同时应用此模型"/>{savedPreference === previewModel && <small className="model-picker-saved" role="status">已保存</small>}</span><div className="model-picker-efforts" role="group" aria-label="思考强度">{info.efforts.map(option => <button key={option.value} type="button" aria-pressed={previewModel === current && settings.llm.reasoning_effort === option.value} disabled={busy} onClick={() => void choose(previewModel, option.value)}>{option.label}</button>)}</div><small>选择强度将应用此模型，并保存为全局思考偏好。</small></div> : <p className="model-picker-detail-note">{info.limit?.reasoning === false ? '已配置为不支持思考强度调节。' : '当前接口暂未接入思考强度调节。'}</p>}
+            {info.reasoning ? <div className="model-picker-reasoning">
+              <span>思考强度<Info size={13} aria-label="全局思考偏好，选择强度同时应用此模型"/>{savedPreference === previewModel && <small className="model-picker-saved" role="status">已保存</small>}</span>
+              <div className="model-picker-efforts" role="group" aria-label="思考强度">
+                {info.efforts.map(option => <button key={option.value} type="button" aria-pressed={previewModel === current && info.effort === option.value}
+                  disabled={busy} onClick={() => void choose(previewModel, option.value)}>
+                  {option.value === 'persistent' && <InfinityIcon aria-hidden="true" size={14}/>}{option.label}
+                </button>)}
+              </div>
+              {info.reasoningHint && <small>{info.reasoningHint}</small>}
+              <small>选择强度将应用此模型，并保存为全局思考偏好。</small>
+            </div> : <p className="model-picker-detail-note">{info.reasoningHint || (info.limit?.reasoning === false ? '已配置为不支持思考强度调节。' : '当前接口暂未接入思考强度调节。')}</p>}
             {!info.limit && !info.price && <p className="model-picker-detail-note">可在模型管理中补充能力与单价。</p>}
           </div>}
         </> : <div className="model-picker-empty"><Cpu size={26}/><strong>先连接一个模型服务</strong><p>配置服务地址和 API Key 后，即可在这里选择模型。</p></div>}

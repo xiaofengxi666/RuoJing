@@ -13,14 +13,21 @@ class AgentFeature:
 
 
 AGENT_FEATURES = {
-    "web_playtest_polish": AgentFeature(True, "实验", "单 Agent 复用 Web 试玩定位反馈、触控与 HUD 问题，跨版本对照同路线玩法轨迹；不增加浏览器页或评审调用"),
-    "web_delivery_polish": AgentFeature(True, "实验", "通过验收后若有视觉弱项且原预算足够，隔离精修一次 CSS，复跑原路线和双端评审；仅在目标提升且无退化时采用"),
-    "web_decision_probe": AgentFeature(True, "实验", "单 Agent 对完整 Web 游戏试换关键操作、比较同回合通关收益，也可对照作者通关、随机乱序与挂机；不改变正式验收"),
-    "web_decision_recheck": AgentFeature(True, "实验", "玩法修改后按原输入复验首个反例一次；关闭仍保留首次反馈和最终双端验收"),
-    "web_level_transfer": AgentFeature(True, "实验", "多关 Web 游戏逐关照搬首关操作，区分首尾复用与连续通关，对照末关作者解和无输入；仅在 web_decision_probe 开启时生效"),
-    "web_key_source_locations": AgentFeature(True, "实验", "Web 按键断言失败时返回绑定位置和调用方；用 WASD 模块题对照修复读取和整轮用量"),
-    "quality_report_preview": AgentFeature(True, "实验", "成品检查归档时保留各状态数量、工程版本及待处理项。可比较归档回读次数和下一轮修复结果"),
-    "tool_output_synopsis": AgentFeature(True, "实验", "长工具输出归档时提取失败断言、日志位置和文件结构，对照回读页数、输入 Token 和交付率"),
+    "web_game_mind": AgentFeature(False, "实验", "高档原创二维 Web 首次制作时自动探索手机操作，按一份玩法路线生成交付材料并双端实测，保留全部成品检查"),
+    "web_game_mind_draft": AgentFeature(False, "实验", "GameMind 自主起稿，模型先用读写、编辑和试玩四个工具创作，提交初稿后再接入完整工程检查和双端验收"),
+    "web_game_mind_art_guidance": AgentFeature(False, "实验", "GameMind 默认由模型自行决定画风、构图、界面和画法。开启后附加开工美术建议，实机看图和成品检查不变"),
+    "web_game_mind_preview_guidance": AgentFeature(True, "稳定", "GameMind 首次试玩后给出美术建议。关闭后由模型自行判断画面，操作反馈、截图、节拍检查和交付要求保持不变"),
+    "web_free_creation": AgentFeature(False, "实验", "高档原创二维 Web 先自由制作和实机看图，首次试玩后展开成品契约与验收工具，最终仍验证全部门槛"),
+    "web_creation_focus": AgentFeature(True, "稳定", "新建原创 2D Web 成品时精简指南和低频工具，聚焦局内画面、第一局和双端复验；比较首次试玩用量及成品质量"),
+    "web_art_direction": AgentFeature(True, "稳定", "标准原创二维 Web 成品在开工前绘制两到三张构图小稿，独立选稿后只传入选主视觉，最多增加两次模型请求"),
+    "web_playtest_polish": AgentFeature(True, "稳定", "单 Agent 复用 Web 试玩定位反馈、触控与 HUD 问题，跨版本对照同路线玩法轨迹；不增加浏览器页或评审调用"),
+    "web_delivery_polish": AgentFeature(True, "稳定", "验收后有视觉弱项且预算足够时在副本精修 CSS、SVG 或场景绘制代码。双端复验无退化且目标提升时采用，GameMind 还须通过两次匿名换序比较"),
+    "web_decision_probe": AgentFeature(True, "稳定", "单 Agent 对完整 Web 游戏试换关键操作、比较同回合通关收益，也可对照作者通关、随机乱序与挂机；不改变正式验收"),
+    "web_decision_recheck": AgentFeature(True, "稳定", "玩法修改后按原输入复验首个反例一次；关闭仍保留首次反馈和最终双端验收"),
+    "web_level_transfer": AgentFeature(True, "稳定", "多关 Web 游戏逐关照搬首关操作，区分首尾复用与连续通关，对照末关作者解和无输入；仅在 web_decision_probe 开启时生效"),
+    "web_key_source_locations": AgentFeature(True, "稳定", "Web 按键断言失败时返回绑定位置和调用方；用 WASD 模块题对照修复读取和整轮用量"),
+    "quality_report_preview": AgentFeature(True, "稳定", "成品检查归档时保留各状态数量、工程版本及待处理项。可比较归档回读次数和下一轮修复结果"),
+    "tool_output_synopsis": AgentFeature(True, "稳定", "长工具输出归档时提取失败断言、日志位置和文件结构，对照回读页数、输入 Token 和交付率"),
     "task_continuity": AgentFeature(False, "实验", "当前专家可检索压缩前的任务历史并维护短便签，对照历史回读、输入 Token 与交付率"),
     "inspect_run_status": AgentFeature(False, "实验", "按需查询当前会话步数、上下文、Token 预算和未完成计划项，对照状态查询次数、步数与交付率"),
     "memory_hybrid": AgentFeature(False, "实验", "在项目记忆召回中综合来源、最近确认和实际引用频次，优先保护相关用户修正"),
@@ -38,22 +45,21 @@ AGENT_FEATURES = {
     "staged_run_workspace": AgentFeature(False, "实验", "非 Godot 工程在私有暂存副本中制作与试玩，全部验收通过后再原子发布到正式目录，避免失败运行污染现存可玩版本"),
     "max_replans": AgentFeature(1, "稳定", "待独立配对"),
     "max_continuations": AgentFeature(1, "稳定", "待独立配对"),
-    "web_wrap_up_limits": AgentFeature(True, "实验", "11-20 固定版本开启组 6/6 交付，6 次均未触发收尾提醒，节省量未知"),
-    "reuse_regression_playtests": AgentFeature(True, "实验", "复用同一运行中清单、工程版本、场景和产物一致的自动回归试玩，可配对比较浏览器执行次数"),
+    "web_wrap_up_limits": AgentFeature(True, "稳定", "11-20 固定版本开启组 6/6 交付，6 次均未触发收尾提醒，节省量未知"),
+    "reuse_regression_playtests": AgentFeature(True, "稳定", "复用同一运行中清单、工程版本、场景和产物一致的自动回归试玩，可配对比较浏览器执行次数"),
     "status_line": AgentFeature(False, "实验", "每步工具结果末尾附一行步数、上下文、用量、预算与耗时，只陈述事实。可配对比较预算暂停、请求数与交付，真实配对待完成"),
     "native_image_input": AgentFeature(False, "实验", "主模型在能力表中声明支持图片时，主专家可直接看 view_image、Blender 视口和 Web 试玩关键帧拼图，结构化评审独立。"
                                        "每次请求最多附最新 4 张；可配对比较视觉问题发现、返工轮次与输入 Token，真实配对待完成"),
     "window_scaled_limits": AgentFeature(False, "实验","按模型窗口放宽上下文字符预算和单条工具结果上限。可配对比较上下文裁剪次数、缓存命中、回读翻页与总用量，真实配对待完成"),
     "llm_compaction": AgentFeature(True, "稳定", "已有压缩与恢复回归，独立配对待完成", web_comparison=False),
-    "dsl_check_source_context": AgentFeature(False, "实验", "受控修复省一次读取。统一编辑提示后，真实单步复测中开关组唯一有效响应仍读文件。整次用量待验证",
-                                             web_comparison=False, dsl_comparison=True),
-    "dsl_check_full_source": AgentFeature(False, "实验", "真实配对中仅一题双方修完，全文与七行组均在首检同轮读一次文件",
-                                          web_comparison=False, dsl_comparison=True),
-    "dsl_deduplicate_source": AgentFeature(False, "实验", "历史轨迹回放中七行和全文回执分别减少 453、1039 字符。本轮两次真实开启均未触发",
-                                           web_comparison=False, dsl_comparison=True),
-    "dsl_headless_bots": AgentFeature(False, "实验", "覆盖运行异常、非有限数值、结算与重开。11-20 回放中，7 次历史试玩失败提前拦下 0 次",
-                                      web_comparison=False, dsl_comparison=True),
+    # 保留已移除的键以兼容旧设置和备份。
+    "dsl_check_source_context": AgentFeature(False, "已移除", "受控修复省一次读取，真实复测中开关组仍先读文件，未证明节省", web_comparison=False),
+    "dsl_check_full_source": AgentFeature(False, "已移除", "真实配对中全文与七行组均在首检同轮读一次文件，无差异", web_comparison=False),
+    "dsl_deduplicate_source": AgentFeature(False, "已移除", "两次真实开启均未触发，仅历史回放减少数百字符", web_comparison=False),
+    "dsl_headless_bots": AgentFeature(False, "已移除", "11-20 回放中 7 次历史试玩失败提前拦下 0 次；rjc bots 仍供画布与命令行使用", web_comparison=False),
 }
+
+REMOVED_AGENT_KEYS = frozenset(key for key, feature in AGENT_FEATURES.items() if feature.stage == "已移除")
 
 
 def parse_agent_overrides(items, keys, *, baseline=None, require_change=True) -> dict:

@@ -1,0 +1,24 @@
+{
+  "goal": "验证《潮痕防线》的部署、定向、回潮闸、回费、技能、关卡结算与重开。",
+  "scope": "increment",
+  "web_coverage": {
+    "devices": ["desktop", "mobile"],
+    "areas": ["start", "controls", "progress", "ending", "restart"]
+  },
+  "criteria": [
+    {
+      "id": "defend",
+      "method": "playtest",
+      "description": "在桌面用鼠标和方向键、在竖屏用触控完成晴湾栈桥三星防守并重开。",
+      "procedure": "分别重放 playtests/desktop.json 和 playtests/mobile.json。砾岸和夜珀在横屏朝左、竖屏朝上。核对开闸回推、战术暂停、穿云、船医增援、击退 29 只和三星结算，重开应恢复两名预置队员、34 费用和 3 点耐久。",
+      "regression": true
+    },
+    {
+      "id": "rules",
+      "method": "simulate",
+      "description": "三关均可三星。首关只加砾岸或挂机会失守，非法部署不应扣费。",
+      "procedure": "用独立规则模拟器执行 playtests/rules.json，检查回推、锁闸与换波重置，比较同一阵型有无开闸的战果，再检查三关全歼、漏敌、方向、退款、再部署和重开。改过 tuning.json 时还要按副本新参数重跑浏览器验收。",
+      "regression": true
+    }
+  ]
+}

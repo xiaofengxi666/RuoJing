@@ -190,6 +190,10 @@ def test_saved_route_defect_reopens_writes_and_replays_exact_revision(services, 
     records = [verify_playtest_files(svc.storage, pid, e) for e in task["playtests"]]
     choices, defects = route_findings(routes, records)
     assert not defects and list(choices.values()) == [1, 0, 1, 0]
+    broken = dict(records[0], ok=False, errors=["真实玩法错误"])
+    assert any("真实玩法错误" in s for s in route_findings(routes, [broken, *records])[1])
+    lost = dict(records[0], ok=False, errors=["试玩浏览器连接中断"])
+    assert not route_findings(routes, [lost, *records])[1]
     assert next(row for row in task["qa"]["acceptance_results"] if row["id"] == "gameplay")["choice_values"] == choices
     next(c for c in records[1]["checks"] if c["label"] == "choice-result")["actual"] = 1
     assert any("A=1，B=1" in s for s in route_findings(routes, records)[1])

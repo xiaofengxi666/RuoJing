@@ -150,3 +150,103 @@ def test_mini_game_lobby_installs_into_web_project(creator):
     assert storage.read_game_file(pid, legacy_path) == legacy_source
     for file in component["files"]:
         assert storage.read_game_file(pid, f"ruojing-components/mini-game-lobby/1.2.0/{file['path']}") == file["content"]
+
+
+def test_harbor_components_install_preview_and_export_together(creator):
+    from ruojing.page_layout import resolve_params
+
+    catalog = creator.get("/api/game-components").json()
+    packages = [item for item in catalog if "灯港" in item["tags"]]
+    expected = {"battle-hud", "voyage-map", "quest-board", "relic-draft", "scene-dialogue",
+                "travel-pack", "pause-settings", "effect-player", "relic-gallery", "save-slots",
+                "daily-signin", "hero-profile"}
+    assert {item["id"] for item in packages} == expected
+    assert len({item["id"] for item in catalog}) == len(catalog)
+    assert len({item["category"] for item in packages}) == 6
+    pid = create_project(creator)["id"]
+    base = f"/api/projects/{pid}"
+    slots = []
+    for index, component in enumerate(packages):
+        preview = component["preview"]
+        assert preview["fit"] == "stretch"
+        assert component["version"] == ("1.1.1" if component["id"] == "battle-hud" else "1.1.0")
+        assert preview["stylesheets"] == [f["path"] for f in component["files"] if f["path"].endswith(".css")]
+        assert all("data:image/" in f["content"] for f in component["files"] if "-art-" in f["path"])
+        assert component["engines"] == ["web"] and not component["dependencies"]
+        assert creator.post("/api/game-components/validate", json=component).json() == component
+        options, assets = resolve_params(component, {})
+        assert options and not assets
+        result = creator.post(f"{base}/components", json={"component": component})
+        assert result.status_code == 201, result.text
+        key = component["id"]
+        assert creator.get(f"{base}/components/{key}/manifest").json() == component
+        response = creator.post(f"{base}/components/{key}/preview", json={"width": 320, "height": 568})
+        assert response.status_code == 200, response.text
+        assert response.json()["url"].endswith("/ruojing-pages/preview/index.html")
+        slots.append({"id": key, "name": key, "component_id": key, "x": index % 4 * 440, "y": index // 4 * 480,
+                      "width": 440, "height": 480, "params": {}})
+
+    layout = {"slug": "harbor", "screen": {"width": 1760, "height": 1440}, "slots": slots}
+    response = creator.post(f"{base}/pages/export", json={"layout": layout})
+    assert response.status_code == 200, response.text
+    storage = creator.app.state.services.storage
+    script = storage.read_game_file(pid, response.json()["path"])
+    for component in packages:
+        assert component["preview"]["mount"] in script
+        for file in component["files"]:
+            path = f"ruojing-components/{component['id']}/{component['version']}/{file['path']}"
+            assert path in script
+            assert storage.read_game_file(pid, path) == file["content"]
+
+
+def test_tideline_template_and_independent_component_exports(creator):
+    from ruojing.template_catalog import catalog
+    from ruojing.skeletons import TIDELINE
+
+    (template, files, scenarios), = catalog([TIDELINE])
+    assert template.name == "潮痕防线" and len(scenarios) == 6
+    endpoint = f"/api/templates/{template.id}"
+    assert creator.get(endpoint + "/preview").status_code == 200
+    copied = creator.post(endpoint + "/remix", json={"name": "晴湾试验场"})
+    assert copied.status_code == 201 and not copied.json()["prompt"]
+    source = copied.json()["project"]["id"]
+    store = creator.app.state.services.storage
+    assert set(store.list_game_files(source)) == set(files)
+    assert len(store.baselines.list(source)) == len(scenarios)
+    assert not store.list_runs(source)
+
+    # No template files or shared vendor directory in this separate project.
+    pid = create_project(creator)["id"]
+    base = f"/api/projects/{pid}"
+    components = [p for p in creator.get("/api/game-components").json() if "潮痕防线" in p["tags"]]
+    assert {p["id"] for p in components} == {"tideline-battle", "tideline-crew", "tideline-intel"}
+    slots = []
+    for i, package in enumerate(components):
+        key, preview = package["id"], package["preview"]
+        assert not package["dependencies"] and preview["fit"] == "stretch"
+        assert package["engines"] == ["web"]
+        assert creator.post("/api/game-components/validate", json=package).json() == package
+        installed = creator.post(base + "/components", json={"component": package})
+        assert installed.status_code == 201, installed.text
+        assert creator.get(f"{base}/components/{key}/manifest").json() == package
+        script = next(f["content"] for f in package["files"] if f["path"] == preview["entry"])
+        assert "import " not in script and "fetch(" not in script
+        if key == "tideline-battle":
+            params = {p["key"]: p for p in preview["params"]}
+            for p in json.loads(files["tuning.json"])["parameters"]:
+                param = params[p["id"]]
+                assert (param["default"], param["min"], param["max"]) == (p["value"], p["min"], p["max"])
+        result = creator.post(f"{base}/components/{key}/preview", json={"width": 320, "height": 568})
+        assert result.status_code == 200, result.text
+        slots.append(dict(id=key, name=key, component_id=key, x=i * 320, y=0, width=320, height=568))
+    layout = dict(slug="tideline", screen=dict(width=960, height=568), slots=slots)
+    result = creator.post(base + "/pages/export", json={"layout": layout})
+    assert result.status_code == 200, result.text
+    page = store.read_game_file(pid, result.json()["path"])
+    for component in components:
+        assert component["preview"]["mount"] in page
+        for file in component["files"]:
+            path = f"ruojing-components/{component['id']}/{component['version']}/{file['path']}"
+            assert path in page
+            assert store.read_game_file(pid, path) == file["content"]
+    assert store.read_game_file(source, "src/rules.js") == files["src/rules.js"].decode()

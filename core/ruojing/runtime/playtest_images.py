@@ -1,16 +1,42 @@
-"""A bounded contact sheet for the maker, separate from the archived visual verdict."""
+"""Verified frames and contact sheets for the maker, separate from the visual verdict."""
 import io
 from itertools import groupby
 
 from PIL import Image, ImageDraw, ImageFont
 
-from ..storage import safe_join
+from ..storage import _atomic_write, safe_join
 from ..visual import ImageRegion, read_image
-from .native_images import NATIVE_EDGE, save_native_image
+from .native_images import MAX_NATIVE_BYTES, MAX_REQUEST_IMAGES, NATIVE_EDGE, save_native_image
 
 
-def playtest_panels(summary):
+def _input_pair(summary, stills):
+    """Resolve the two GameMind references against this route's archived stills only."""
+    pair = (summary.get("world_model") or {}).get("visual_check") or {}
+    step = pair.get("step")
+    if (summary.get("ok") is not True or type(step) is not int or not 1 <= step <= len(summary["scenario"]["steps"])
+            or pair.get("step_indices") != [step - 2, step - 1]):
+        return []
+    selected = []
+    for index, side in zip(pair["step_indices"], ("before", "after")):
+        name = pair.get(side + "_file")
+        matches = [s for s in stills if name and s.get("step_index") == index and s.get("file") == name]
+        if len(matches) != 1:
+            return []
+        selected.append((index, 0, side + " input", matches[0]))
+    return selected
+
+
+def playtest_panels(summary, *, draft=False):
     steps = summary["scenario"]["steps"]
+    reaction = None
+    if any(s.get("at_ms") is not None for s in steps):
+        from ..playtesting import ReplayStep, timed_feedback_frame
+
+        try:
+            reaction = timed_feedback_frame([ReplayStep.model_validate(s) for s in steps])
+        except ValueError:
+            # Older reports can have incomplete step metadata. Keep the ordinary selection.
+            pass
     failed = {check.get("step") for check in summary["checks"] if not check["passed"]}
     shots = summary["screenshots"]
     burst_hashes = {frame["sha256"] for shot in shots for frame in shot.get("sequence", [])}
@@ -36,17 +62,38 @@ def playtest_panels(summary):
             tag = "fail"
         elif index < 0:
             tag = "open"
+        elif index == reaction:
+            tag = "reaction"
         elif step.get("label") == "choice-result":
             tag = "choice"
+        elif draft and step.get("capture") and not step.get("purpose"):
+            tag = "capture"
         else:
             tag = step.get("purpose") or (step.get("expect") or {}).get("area") or "frame"
         if tag == "core" and step.get("burst") and shot.get("sha256") in burst_hashes:
             continue
         panels.append((index, 0, tag, shot))
-    priority = ("fail", "burst", "choice", "open", "ending", "peak", "climax", "before", "core")
+    # Keep the checked reaction before the result alongside the hit. The
+    # four burst panels by themselves only show the successful action.
+    priority = ("fail", "reaction", "burst", "choice", "capture", "open", "ending", "peak", "climax", "before", "core")
     panels.sort(key=lambda panel: priority.index(panel[2]) if panel[2] in priority
                 else len(priority) + int(panel[0] not in outcome))
     count = min(8, max(4, sum(tag in priority for _, _, tag, _ in panels)))
+    # A burst can fill half the sheet and displace the exact still preceding the input.
+    # Keep the same panel budget and never displace a failure. Hash equality across two
+    # steps is useful evidence, so only deduplicate within the same step.
+    if not failed and not any(tag == "fail" for _, _, tag, _ in panels):
+        pair = _input_pair(summary, stills)
+        if draft and not pair and summary.get("scene_reading"):
+            from ..mind_scene import scene_frames
+            pair = scene_frames(summary, stills)
+        if pair:
+            chosen = {(i, shot.get("sha256") or shot["file"]) for i, _, _, shot in pair}
+            rest = [p for p in panels if (p[0], p[3].get("sha256") or p[3].get("file")) not in chosen]
+            # Preserve the opening and the outcome alongside the action. Fill spare slots
+            # with the original priority order, including the chronological burst.
+            rest.sort(key=lambda p: p[2] not in ("choice", "open", "ending", "peak", "climax", "reaction"))
+            return pair + sorted(rest[:count - 2], key=lambda panel: panel[:2])
     return sorted(panels[:count], key=lambda panel: panel[:2])
 
 
@@ -78,17 +125,95 @@ def _contact_sheet(folder, panels):
             caption += f"-{frame['last_number']}   {frame['elapsed_ms']}-{frame['last_ms']} ms"
         elif "elapsed_ms" in frame:
             caption += f"   {frame['elapsed_ms']} ms"
-        draw.text((left + 8, top + height + 4), caption, font=font, fill="#ff947d" if tag == "fail" else "#dce9f5")
+        color = {"fail": "#ff947d", "before input": "#9cceff", "after input": "#97eaca"}.get(tag, "#dce9f5")
+        draw.text((left + 8, top + height + 4), caption, font=font, fill=color)
     return sheet
+
+
+def _draft_motion(summary):
+    """One existing sheet plus a later still, never crossing another player input."""
+    if (not summary.get("ok") or summary.get("errors") or summary.get("blocked_inputs")
+            or summary.get("blocked_requests") or any(not c["passed"] for c in summary["checks"])):
+        return []
+    steps = summary["scenario"]["steps"]
+    if any(s.get("at_ms") is not None for s in steps):
+        return []
+    shots = summary["screenshots"]
+    sheets = [s for s in shots if s.get("before") and len(s.get("sequence", ())) == 4]
+    if len(sheets) != 1:
+        return []
+    sheet = sheets[0]
+    index = sheet.get("step_index")
+    if type(index) is not int or not 0 <= index < len(steps):
+        return []
+    step = steps[index]
+    if not step.get("burst") or step.get("action") not in {"key", "touch", "click"}:
+        return []
+    panels = [(index, 0, "motion", sheet)]
+    end = next((i for i in range(index + 1, len(steps)) if steps[i].get("action") != "wait"), len(steps))
+    later = [s for s in shots if not s.get("sequence") and index < s.get("step_index", -1) < end]
+    if later:
+        last = max(later, key=lambda s: s["step_index"])
+        panels.append((last["step_index"], 0, "after wait", last))
+    return panels
+
+
+def mind_frames(storage, pid, summary, *, draft=False):
+    """Return original playtest pixels, prioritizing failed inputs and verified before/after pairs."""
+    project = storage.project_dir(pid)
+    folder = safe_join(project, "runtime/playtests/" + summary["id"])
+    panels = playtest_panels(summary, draft=draft)
+    priority = ("fail", "before input", "after input", "reaction", "core", "choice", "capture",
+                "ending", "peak", "climax", "before", "burst", "open")
+    panels.sort(key=lambda p: priority.index(p[2]) if p[2] in priority else len(priority))
+    if draft and not any(p[2] == "fail" for p in panels) and (motion := _draft_motion(summary)):
+        # A parallel desktop/phone draft often gets just two images per device.
+        # The browser already composed these frames. Keep individual stills for detail.
+        panels = motion + [p for p in panels if p[2] not in {"before", "burst"}]
+    images, seen = [], set()
+    for index, number, tag, frame in panels:
+        if frame["sha256"] in seen:
+            continue
+        path = safe_join(folder, frame["file"])
+        data, meta = read_image(path)
+        if any(meta[key] != frame[key] for key in ("sha256", "width", "height")):
+            raise ValueError("试玩截图已改变")
+        seen.add(meta["sha256"])
+        step = "冷启动" if index < 0 else f"步骤 #{index} {tag}" + (f" {number}" if number else "")
+        if tag == "motion":
+            step = f"步骤 #{index} 操作前及连续四帧拼图，时间为采样时刻。追踪同一对象和动作落点"
+        elif tag == "after wait":
+            step = f"步骤 #{index} 等待后实拍，核对结果与前面动作是否连续"
+        label = (f"GameMind {summary['device']} {summary['id']}，版本 {summary['revision'][:12]}，"
+                 f"{step}（步骤从零开始）")
+        target = safe_join(project, f"runtime/visual/{summary['id']}/frame-{meta['sha256']}.png")
+        # Edge normally emits PNGs within the native limits. Preserve the exact archived bytes,
+        # including the original checksum. Never describe a bounded derivative as an original.
+        if (data.startswith(b"\x89PNG\r\n\x1a\n") and len(data) <= MAX_NATIVE_BYTES
+                and max(meta["width"], meta["height"]) <= NATIVE_EDGE):
+            _atomic_write(target, data)
+            images.append(dict(path=target.relative_to(project).as_posix(), **meta, mime="image/png",
+                               label=label + ("。" if tag == "motion" else "，实机原图。")))
+        else:
+            with Image.open(io.BytesIO(data)) as source:
+                images.append(save_native_image(storage, pid, source, target, label + "，转换后的实机帧。"))
+        if len(images) >= MAX_REQUEST_IMAGES:
+            break
+    return images
 
 
 def playtest_image(storage, pid, summary):
     project = storage.project_dir(pid)
     folder = safe_join(project, "runtime/playtests/" + summary["id"])
-    sheet = _contact_sheet(folder, playtest_panels(summary))
+    panels = playtest_panels(summary)
+    sheet = _contact_sheet(folder, panels)
     target = safe_join(project, f"runtime/visual/{summary['id']}/playtest.png")
     label = (f"Web 试玩 {summary['device']} {summary['id']}，版本 {summary['revision'][:12]}。"
              "# 为从零开始的步骤号，BURST 为动作连拍（连续相同帧合并标时），FAIL 为失败现场。拼图仅供修改参考，不替代独立评审。")
+    if panels[0][2] == "before input":
+        label += "前两格为 GameMind 标出的操作前后原帧，余图按时间排列。先看主体和局面能否直接说明操作结果。"
+    if any(tag == "reaction" for _, _, tag, _ in panels):
+        label += "REACTION 是停止输入后、结算前的实机帧。对照连拍，看玩家能否辨认两种结果。"
     return save_native_image(storage, pid, sheet, target, label)
 
 

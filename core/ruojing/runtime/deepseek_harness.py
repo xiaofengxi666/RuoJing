@@ -8,8 +8,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-from .adapters import AgentRuntimeError
-from .agent import AgentResult
+from .adapters import AgentResult, AgentRuntimeError
 from .hooks import dispatch as dispatch_hook, remember_notes
 
 

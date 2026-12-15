@@ -925,6 +925,20 @@
                   "description": "仅负向输入检查：搭配 selector 与 state/unchanged 断言；目标不可交互时记录阻止原因，不派发输入，也不算实际操作成功",
                   "type": "boolean"
                 },
+                "at_ms": {
+                  "anyOf": [
+                    {
+                      "maximum": 210000,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "仅 key/click/touch 且不带 hold 或 allow_blocked 时可定时。首个定时输入填 0，后续填相对该次按下严格递增的毫秒数。实时时钟，迟到不回拨。"
+                },
                 "burst": {
                   "default": false,
                   "description": "本步操作后连续抓取四帧并生成拼图，每条路线至多一组",
@@ -1432,7 +1446,7 @@
   },
   {
     "function": {
-      "description": "对已登记当前版本的原文做查找替换。诊断回执已登记的源码片段可直接用作 old，缺少原文或当前版本时先 read_file。old 必须唯一（除非 replace_all），空白或标点有出入时按整行唯一匹配。同一文件多处修改用 edits 一次提交（按顺序应用，任一处失败则整个文件不改）。版本冲突须重新读取并合并。",
+      "description": "对已登记当前版本的原文做查找替换。缺少原文或当前版本时先 read_file。old 必须唯一（除非 replace_all），空白或标点有出入时按整行唯一匹配。同一文件多处修改用 edits 一次提交（按顺序应用，任一处失败则整个文件不改）。版本冲突须重新读取并合并。",
       "name": "edit_file",
       "parameters": {
         "properties": {
@@ -2842,6 +2856,20 @@
                           "description": "仅负向输入检查：搭配 selector 与 state/unchanged 断言；目标不可交互时记录阻止原因，不派发输入，也不算实际操作成功",
                           "type": "boolean"
                         },
+                        "at_ms": {
+                          "anyOf": [
+                            {
+                              "maximum": 210000,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "description": "仅 key/click/touch 且不带 hold 或 allow_blocked 时可定时。首个定时输入填 0，后续填相对该次按下严格递增的毫秒数。实时时钟，迟到不回拨。"
+                        },
                         "burst": {
                           "default": false,
                           "description": "本步操作后连续抓取四帧并生成拼图，每条路线至多一组",
@@ -3192,6 +3220,20 @@
                   "default": false,
                   "description": "仅负向输入检查：搭配 selector 与 state/unchanged 断言；目标不可交互时记录阻止原因，不派发输入，也不算实际操作成功",
                   "type": "boolean"
+                },
+                "at_ms": {
+                  "anyOf": [
+                    {
+                      "maximum": 210000,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "仅 key/click/touch 且不带 hold 或 allow_blocked 时可定时。首个定时输入填 0，后续填相对该次按下严格递增的毫秒数。实时时钟，迟到不回拨。"
                 },
                 "burst": {
                   "default": false,
@@ -3816,10 +3858,22 @@
   },
   {
     "function": {
-      "description": "查看项目概况：引擎、维度、描述、工程文件列表、资产列表。开始工作前先调用。",
+      "description": "查看项目概况：引擎、维度、描述、工程文件列表、资产列表。开始工作前先调用。分析玩法可用 world_focus 查询世界模型。",
       "name": "read_project",
       "parameters": {
-        "properties": {},
+        "properties": {
+          "game_mind": {
+            "default": false,
+            "description": "按需查看项目阶段、启用的设计节点和下一步开发建议，不启动试玩或制作。",
+            "type": "boolean"
+          },
+          "world_focus": {
+            "default": "",
+            "description": "填 *、节点 ID、角色、规则或字段名查看设计关联；Web/DSL 还可查试玩变化和回归要求。",
+            "maxLength": 256,
+            "type": "string"
+          }
+        },
         "type": "object"
       }
     },
@@ -4030,6 +4084,20 @@
                               "default": false,
                               "description": "仅负向输入检查：搭配 selector 与 state/unchanged 断言；目标不可交互时记录阻止原因，不派发输入，也不算实际操作成功",
                               "type": "boolean"
+                            },
+                            "at_ms": {
+                              "anyOf": [
+                                {
+                                  "maximum": 210000,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null,
+                              "description": "仅 key/click/touch 且不带 hold 或 allow_blocked 时可定时。首个定时输入填 0，后续填相对该次按下严格递增的毫秒数。实时时钟，迟到不回拨。"
                             },
                             "burst": {
                               "default": false,
@@ -4381,6 +4449,20 @@
                       "default": false,
                       "description": "仅负向输入检查：搭配 selector 与 state/unchanged 断言；目标不可交互时记录阻止原因，不派发输入，也不算实际操作成功",
                       "type": "boolean"
+                    },
+                    "at_ms": {
+                      "anyOf": [
+                        {
+                          "maximum": 210000,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "仅 key/click/touch 且不带 hold 或 allow_blocked 时可定时。首个定时输入填 0，后续填相对该次按下严格递增的毫秒数。实时时钟，迟到不回拨。"
                     },
                     "burst": {
                       "default": false,

@@ -1,6 +1,7 @@
 """Local maker observations from gameplay reports, never an acceptance verdict."""
 import json
 
+from .art_review import art_focus
 from .decision_probe import measured_outcome
 from .game_production import _checked_actions, _within, action_feedback
 from .playtesting import MANUAL_AUDIO, PlayStep, expectation_holds, is_controlled_visual, scenario_key
@@ -60,6 +61,20 @@ def mobile_type_issue(report):
             if sample and sample["px"] < minimum:
                 return dict(kind="small_text", step=index, frames=_frames(report, index), role=role, **sample,
                             recommended_px=minimum, advice="手机关键文字建议 ≥16px，辅助标签 ≥14px。用分行和间距保留信息，复查最长数值与触区。")
+    return None
+
+
+def desktop_type_issue(report):
+    """An advisory tied to an actual wide screenshot, never a pass/fail threshold."""
+    if report.get("device") != "desktop":
+        return None
+    for shot in report.get("screenshots", []):
+        text = shot.get("desktop_type", {}).get("primary")
+        if text and text["px"] < 18:
+            return dict(kind="small_text", step=shot["step_index"], frames=[shot["file"]], role="primary",
+                        **text, recommended_px=18, viewport=[shot["width"], shot["height"]],
+                        advice="宽屏原图的候选文字偏小。若它承载操作、局面或结果，试用约 18px 并拉开层级。"
+                               "请按原图核对，次要文字可保留，勿整体放大界面。")
     return None
 
 
@@ -302,7 +317,8 @@ def polish_card(report, baseline=None):
                 comparison["action_before_after"] = pair
         else:
             return card
-    if focus := focus or _action_issue(report) or mobile_type_issue(report) or loss_transition(report):
+    if focus := (focus or _action_issue(report) or mobile_type_issue(report)
+                 or loss_transition(report) or desktop_type_issue(report)):
         card["focus"] = focus
     if rhythm := _rhythm_issue(report):
         card["rhythm"] = rhythm
@@ -349,4 +365,4 @@ def visual_focus(review):
     if style.get("concerns"):
         layer = style["concerns"][0]
         return dict(aspect="coherence", layer=layer, frame=style["layers"][layer]["frame"], advice=guidance["coherence"])
-    return None
+    return art_focus(review)

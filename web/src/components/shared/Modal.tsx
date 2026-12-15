@@ -9,11 +9,12 @@ type Props = {
   footer?: ReactNode
   wide?: boolean
   fullWindow?: boolean
+  portal?: boolean
   headerActions?: ReactNode
   className?: string
 }
 
-export default function Modal({ title, onClose, children, footer, wide, fullWindow, headerActions, className = '' }: Props) {
+export default function Modal({ title, onClose, children, footer, wide, fullWindow, portal, headerActions, className = '' }: Props) {
   const titleId = useId()
   const dialog = useRef<HTMLDivElement>(null)
   const close = useRef(onClose)
@@ -51,5 +52,5 @@ export default function Modal({ title, onClose, children, footer, wide, fullWind
       </div>
     </div>
   )
-  return fullWindow ? createPortal(content, document.body) : content
+  return fullWindow || portal ? createPortal(content, document.body) : content
 }

@@ -261,12 +261,18 @@ def test_steering_api_validation_retry_and_terminal_conflict(tmp_path, monkeypat
 def test_targeted_steering_api_validates_ownership_and_idempotency(tmp_path, monkeypatch):
     from test_api import client
     with client(tmp_path, monkeypatch) as http:
+        entered = Event()
+
         async def blocked(*args, **kwargs):
+            entered.set()
             await asyncio.Event().wait()
+
         http.app.state.services.model.chat = blocked
         pid = http.post("/api/projects", json=dict(name="synthetic targeted input", engine="web", dimension="2d")).json()["id"]
         run = http.post(f"/api/projects/{pid}/runs", json=dict(prompt="设计建议", mode="expert", role="designer")).json()
         rid = run["id"]
+        # Starting a run queues it. Only target a task once the expert is actually running.
+        assert entered.wait(5)
         current = http.get(f"/api/runs/{rid}").json()
         target = current["tasks"][0]["id"]
         url = f"/api/runs/{rid}/steering"

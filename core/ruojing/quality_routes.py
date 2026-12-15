@@ -162,7 +162,7 @@ def _player_input(step):
         target = (position, step.button if step.action == "click" else gesture)
     else:
         target = None
-    return step.action, target, step.hold, step.duration_ms
+    return step.action, target, step.hold, step.at_ms, step.duration_ms
 
 
 def _check_wait_inputs(device, first, second):

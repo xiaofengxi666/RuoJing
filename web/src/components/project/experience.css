@@ -10,6 +10,11 @@
 .playtest-shots img { width: 100%; max-height: 160px; object-fit: contain; background: #172026; border-radius: 6px; }
 .playtest-shots span { font-size: 11px; }
 .visual-review { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line, #d9e3e2); min-width: 0; }
+.visual-art { margin: 12px 0; font-size: 13px; line-height: 1.6; }
+.visual-art p { margin: 4px 0; }
+.visual-art-scores { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.visual-art-scores button { background: transparent; font-size: 12px; color: inherit; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--line, #d9e3e2); cursor: pointer; }
+.visual-art-scores button[aria-pressed="true"] { border-color: #d98d12; background: #f59e0b12; }
 .visual-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 12px 0; }
 .visual-controls label { display: grid; gap: 6px; font-size: 12px; min-width: 0; max-width: 100%; }
 .visual-controls select { max-width: 100%; min-width: 0; }

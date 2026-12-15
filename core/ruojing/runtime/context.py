@@ -8,6 +8,7 @@ from typing import Awaitable, Callable
 from ..llm import ChatResult, LLMError, parse_json
 from ..model_policy import (calibrated_tokens, estimate_text_tokens, estimate_tokens, message_tokens,
                             model_context_window, model_profile as _model_limit, window_margin)
+from ..model_protocols import persistent_deadline
 from .quality_preview import QualityReportPreview, archived_reference
 from . import subagent_snapshot, task_continuity
 from .tool_output_synopsis import MARKER, MAX_BYTES, summarize_output
@@ -86,6 +87,7 @@ MODEL_OUTPUT_LIMITS = (
     ("kimi-k3", 131_072),
     ("kimi-k2.5", 32_768),
     ("moonshot-v1-8k", 4_096),
+    ("gpt-6.3-astra", 128_000),
     ("gpt-5", 131_072),
     ("gpt-", 16_384),
     ("claude-", 65_536),
@@ -606,6 +608,7 @@ class ContextWindow:
         # Keep only the latest archived report. The local checkpoint field survives
         # resume and is excluded from provider messages and their size calculation.
         previous_report = (self.checkpoint or {}).get("_quality_report")
+        cutoff = persistent_deadline((self.checkpoint or {}).get("_native_history", {}))
         quality = QualityReportPreview.from_reference(previous_report, ctx) if ctx.quality_report_preview_enabled else None
 
         def make_checkpoint():
@@ -614,6 +617,7 @@ class ContextWindow:
                 "role": "user",
                 "content": content,
                 "_provenance": "runtime",
+                **({"_native_history": {"reasoning_deadline": cutoff}} if cutoff else {}),
                 **({"_quality_report": quality.reference} if quality else {}),
             }
 
@@ -627,6 +631,8 @@ class ContextWindow:
                 size.remove(message)
             original = original_groups[consumed - 1]
             removed.extend(original)
+            for message in original:
+                cutoff = persistent_deadline(message.get("_native_history", {})) or cutoff
             _prepare_previews(original, ctx, previews)
             for message in original[1:]:
                 if (report := previews.get(id(message))) is not None:

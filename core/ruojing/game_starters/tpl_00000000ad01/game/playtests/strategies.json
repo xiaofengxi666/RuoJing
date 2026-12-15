@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "weak": [
+    {"action":"click","label":"选择砾岸，进入战术暂停","selector":"#unit-2","expect":{"area":"controls","path":"selected","value":2}},
+    {"action":"click","label":"在第二条栈桥选地面格","selector":"#cell-6-4","capture":true,"expect":{"area":"controls","path":"aim","value":true}},
+    {"action":"click","label":"面向来敌部署砾岸","selector":"#dir-2","purpose":"core","expect":{"area":"controls","path":"count","value":3}},
+    {"action":"click","label":"调到二倍速","selector":"#speed","expect":{"area":"controls","path":"speed","value":2}},
+    {"action":"click","label":"调到三倍速","selector":"#speed","expect":{"area":"controls","path":"speed","value":3}},
+    {"action":"wait","label":"只补砾岸，浮翼突破防线","duration_ms":17600,"capture":true,"expect":{"area":"ending","path":"phase","value":"lost"}},
+    {"action":"inspect","label":"击退部分地面敌人","expect":{"area":"ending","path":"kills","value":14}},
+    {"action":"inspect","label":"信标耗尽","expect":{"area":"ending","path":"life","value":0}},
+    {"action":"click","label":"重新部署","selector":"#retry","expect":{"area":"restart","path":"phase","value":"prep"}},
+    {"action":"inspect","label":"补给恢复","expect":{"area":"restart","path":"dp","value":34}},
+    {"action":"inspect","label":"信标修复","expect":{"area":"restart","path":"life","value":3}},
+    {"action":"inspect","label":"回到预置阵容","expect":{"area":"restart","path":"count","value":2}},
+    {"action":"inspect","label":"回潮计数清零","expect":{"area":"restart","path":"swept","value":0}}
+  ],
+  "idle": [
+    {"action":"wait","label":"不补防，第三波信标失守","duration_ms":42200,"capture":true,"expect":{"area":"ending","path":"phase","value":"lost"}},
+    {"action":"inspect","label":"预置两人仅击退十一只","expect":{"area":"ending","path":"kills","value":11}},
+    {"action":"inspect","label":"三只漏敌","expect":{"area":"ending","path":"escapes","value":3}}
+  ]
+}

@@ -1,0 +1,1471 @@
+{
+  "version": 1,
+  "prior": "11ac5448fbd38588a3b5bf221569afb40d78354384d5712d598bc49ad741b170",
+  "rounds": {
+    "a4": {
+      "protocol": "0b869eff6e9ce8d66c927e55a72330f42ed53a5ea00a024f88e0c1ef2fce0f85",
+      "design": {
+        "model": "gpt-6.3-astra",
+        "revision": "f5786b02c27d5d3c8cece20969271283005eba56ea57d008b8b7e1cc5471d0a3",
+        "criteria": [
+          "atmosphere",
+          "consistency",
+          "interface"
+        ],
+        "arms": [
+          "source",
+          "focus14",
+          "a3",
+          "a4"
+        ],
+        "order": [
+          [
+            0,
+            1,
+            3,
+            2
+          ],
+          [
+            1,
+            2,
+            0,
+            3
+          ],
+          [
+            2,
+            3,
+            1,
+            0
+          ],
+          [
+            3,
+            0,
+            2,
+            1
+          ]
+        ],
+        "offsets": {
+          "light": 3,
+          "parcel": 1,
+          "bell": 2,
+          "garden": 0
+        }
+      },
+      "games": {
+        "light": {
+          "revision": "b63fe82215c917a9b464cd611a04468fc855d090d4631fd8fd41fd79a64d0c41",
+          "portable": "6bfcf42b1a2abafef2f0b2ce80b7c9267d3a174f474bcf0b06c9cca25b980ee7",
+          "status": "completed",
+          "qa": true,
+          "gates": {
+            "production_scaffold": "passed",
+            "production_input": "passed",
+            "production_mobile_hud": "passed",
+            "production_touch_targets": "passed",
+            "production_audio": "passed",
+            "production_visual": "passed",
+            "production_feedback": "passed",
+            "production_tuning": "passed",
+            "production_design": "passed",
+            "production_assets": "passed",
+            "production_performance": "passed"
+          },
+          "revision_confirmed": true,
+          "complete": true,
+          "seconds": 418.48,
+          "requests": 10,
+          "input": 173942,
+          "output": 14935,
+          "budget_used": 188877,
+          "usage_complete": true,
+          "first_play_tokens": 25799,
+          "pages": 9,
+          "visual_requests": 8,
+          "http_errors": [],
+          "audit": "9e12ca86ac0181bd44fae461baa161d0f69ab60fa151727dba3c11a6b8990c36",
+          "counts": "c61308126b87a03abd70757d170f0021a1744d80ab865bb0816a423507ccf4e0",
+          "routes": {
+            "play-light-1440": {
+              "passed": true,
+              "checks": "59fed93e6ab5e7aade2def9139c8357c1e3e7f53e016361315d4fbfca1491cc7"
+            },
+            "play-light-320": {
+              "passed": true,
+              "checks": "6d3f26360689ad7256edf57356e76f0a9cfb8ba81d4f8907a5c29a861e083729"
+            },
+            "play-light-390": {
+              "passed": true,
+              "checks": "9a2ea10d3e383a1327d04476b5cfad1d58fd10cdd6ebfa91fe47521fa930aa74"
+            },
+            "play-light_greedy-1440": {
+              "passed": true,
+              "checks": "b516d71195af6a90296f723ac7f746a5c749b3b654015aadffa43e045ce25a14"
+            },
+            "play-light_greedy-320": {
+              "passed": true,
+              "checks": "13c0494af78000dbe08b6919882e9b4b9d387151dfc25e15406cd9879610049a"
+            },
+            "play-light_greedy-390": {
+              "passed": true,
+              "checks": "2251319f1c69df600dca8ce283a14dbb658bd425bde078eb12f481307ce9ebb1"
+            },
+            "play-light_read-1440": {
+              "passed": true,
+              "checks": "08a523f49992afbe985c59186bfd88261ccfe00cf7002f6f91ac3cd7664c083b"
+            },
+            "play-light_read-320": {
+              "passed": true,
+              "checks": "6625f2f1e4d4f5cd0c1a7af038c3465bc2f57300d17119f83a98643a3a473354"
+            },
+            "play-light_read-390": {
+              "passed": true,
+              "checks": "bfaac4fe976c027e18698ae9903462b45a09e42dc02fcfadce8e116cd128e273"
+            }
+          },
+          "detail": {
+            "plans": [
+              [
+                3,
+                1,
+                5,
+                2,
+                4
+              ],
+              [
+                2,
+                5,
+                1,
+                4,
+                3
+              ],
+              [
+                4,
+                2,
+                3,
+                1,
+                5
+              ],
+              [
+                3,
+                4,
+                5,
+                1,
+                2
+              ]
+            ],
+            "mode": "read",
+            "best": [
+              12,
+              12,
+              12,
+              11
+            ],
+            "scores": {
+              "greedy": [
+                12,
+                6,
+                12,
+                10
+              ],
+              "read": [
+                12,
+                12,
+                12,
+                11
+              ]
+            }
+          }
+        },
+        "parcel": {
+          "revision": "f927f433619fffda3b3bf2162223e9a265601939f81e850c1ed37c1b76e75ee7",
+          "portable": "cab4aa3c2cf338647f2152d90c0cc8b7abde35c78f1e38a98ea0e573d31d5af3",
+          "status": "completed",
+          "qa": true,
+          "gates": {
+            "production_scaffold": "passed",
+            "production_input": "passed",
+            "production_mobile_hud": "passed",
+            "production_touch_targets": "passed",
+            "production_audio": "passed",
+            "production_visual": "passed",
+            "production_feedback": "passed",
+            "production_tuning": "passed",
+            "production_design": "passed",
+            "production_assets": "passed",
+            "production_performance": "passed"
+          },
+          "revision_confirmed": true,
+          "complete": true,
+          "seconds": 520.47,
+          "requests": 14,
+          "input": 246308,
+          "output": 17476,
+          "budget_used": 263784,
+          "usage_complete": true,
+          "first_play_tokens": 20368,
+          "pages": 10,
+          "visual_requests": 10,
+          "http_errors": [],
+          "audit": "855c03124b1fc5e8777c2a0387736cbdffee75b932dcd3350ba5052d31a010d0",
+          "counts": "cd56047e5e7ebc5e6c50832a21d53db42c7e710f010e75d556a1574c67fe9331",
+          "routes": {
+            "play-parcel-1440": {
+              "passed": true,
+              "checks": "7fe58377024ccff66c629c80855beb988577881634049bd960104d4ee27fd75c"
+            },
+            "play-parcel-320": {
+              "passed": true,
+              "checks": "7867e0af19ee0feefc0d8312c1e598bd977f7a8b7e9a1e44ad39e644db01b472"
+            },
+            "play-parcel-390": {
+              "passed": true,
+              "checks": "68f23196056a4a6681191379c89de5d7b28309241bd881650f3babbca1c2d70d"
+            }
+          },
+          "detail": {}
+        },
+        "bell": {
+          "revision": "cee668204885a34944614baaf99a9ef3ac1791f8ef8a4f9d4a033b5ab3faa884",
+          "portable": "1460c1b78cedecc9d6df61185b21847a17e0c83cdfba4cb3cc2638df87e5d54f",
+          "status": "incomplete",
+          "qa": false,
+          "gates": {
+            "production_scaffold": "passed",
+            "production_input": "passed",
+            "production_mobile_hud": "passed",
+            "production_touch_targets": "passed",
+            "production_audio": "passed",
+            "production_visual": "unverified",
+            "production_feedback": "passed",
+            "production_tuning": "passed",
+            "production_design": "passed",
+            "production_assets": "passed",
+            "production_performance": "passed"
+          },
+          "revision_confirmed": true,
+          "complete": false,
+          "seconds": 724.03,
+          "requests": 14,
+          "input": 412097,
+          "output": 16599,
+          "budget_used": 428696,
+          "usage_complete": true,
+          "first_play_tokens": 25571,
+          "pages": 12,
+          "visual_requests": 12,
+          "http_errors": [],
+          "audit": "35b43726f0e1ed1fab06d9e6f6ed01857886876160cf871d0cd56b7e7785c8db",
+          "counts": "acb725adf14a4337f302ec72182d990eb59d86aecef85f2da2b89dc323c85afe",
+          "routes": {
+            "full-bell_all-1440": {
+              "passed": true,
+              "checks": "ac24e2c0cbbeb0a93d23f6dc208443c6a5496e76214ef009087936979acc012d"
+            },
+            "full-bell_all-320": {
+              "passed": true,
+              "checks": "3c8d288d458e45bbfcacc11136497a4a445105cef1b8a87279873d9cdc8b5e85"
+            },
+            "full-bell_all-390": {
+              "passed": true,
+              "checks": "d37629349c7e3b840a354681ddb6c8d1b91c0516abeef4a21b76c0bd72e23abd"
+            },
+            "play-bell-1440": {
+              "passed": false,
+              "checks": "2fe4653233dd91c69e176046a33d894bc1b3aa6cbdd78dfecb0ffa197c7db7d1"
+            },
+            "play-bell-320": {
+              "passed": true,
+              "checks": "42f1a444598c4ae6edbcb02a29b4a13a6b466ac23f6921f31d6048c4e3a1fbb5"
+            },
+            "play-bell-390": {
+              "passed": true,
+              "checks": "427139d8713f36736a662e6992fb42997c61938f9997b621343df25ed8f251af"
+            },
+            "retry-bell-1440": {
+              "passed": false,
+              "checks": "3ea21d632b93634f90689b1c1a8176726e11bd785f2f63bef449e2b9a9d3ed55"
+            },
+            "timing-bell-1440": {
+              "passed": true,
+              "checks": "3aa313dfd016c515c910a5ac78141330d06cd817e46a667e76d62c36a7a12449"
+            }
+          },
+          "detail": {
+            "times": [
+              1600,
+              2700,
+              3800,
+              4900,
+              5450,
+              6000,
+              7100,
+              8200,
+              9300,
+              9850,
+              10400,
+              11500,
+              12600,
+              13150,
+              13700,
+              14800,
+              15900,
+              17000
+            ]
+          }
+        },
+        "garden": {
+          "revision": "1c67611a93e2db7d1d31b22618ac308cc7d6721443b6824039b648c133c6fd50",
+          "portable": "06e852726e4fd8a398222c2b7026ed2a6b75c79fc08f25a7d2c70057a1925ffc",
+          "status": "completed",
+          "qa": true,
+          "gates": {
+            "production_scaffold": "passed",
+            "production_input": "passed",
+            "production_mobile_hud": "passed",
+            "production_touch_targets": "passed",
+            "production_audio": "passed",
+            "production_visual": "passed",
+            "production_feedback": "passed",
+            "production_tuning": "passed",
+            "production_design": "passed",
+            "production_assets": "passed",
+            "production_performance": "passed"
+          },
+          "revision_confirmed": true,
+          "complete": true,
+          "seconds": 372.44,
+          "requests": 9,
+          "input": 158142,
+          "output": 14089,
+          "budget_used": 172231,
+          "usage_complete": true,
+          "first_play_tokens": 22486,
+          "pages": 8,
+          "visual_requests": 7,
+          "http_errors": [],
+          "audit": "a713abe1e87c3763a762b31e0f4985d8ca105a1966caab8976b71cf372d7c6df",
+          "counts": "19e0b54b3d6c1468ebdb79ad3f499e7575575c1e8ff8f8c0e99bf18b751414b0",
+          "routes": {
+            "play-garden-1440": {
+              "passed": true,
+              "checks": "b0036448cb39e40974c2c47dc93147a0f3641de6a4ebd3fd779acfcbf5daf939"
+            },
+            "play-garden-320": {
+              "passed": true,
+              "checks": "eb224b2cf1660d6b383edc877f2236491960d2af1070f17fea1735360b95ab2b"
+            },
+            "play-garden-390": {
+              "passed": true,
+              "checks": "18da8178ce27b7cc2cc791d86753a08b033d65707e29945f0c33cc46ead17028"
+            }
+          },
+          "detail": {
+            "boards": [
+              "010010111",
+              "110101010",
+              "011111110"
+            ],
+            "solutions": [
+              [
+                0,
+                2
+              ],
+              [
+                1,
+                3,
+                4,
+                8
+              ],
+              [
+                0,
+                1,
+                3,
+                5,
+                7,
+                8
+              ]
+            ]
+          }
+        }
+      },
+      "reviews": {
+        "light": {
+          "review_set": "60da54dd344a1d4df52678dd1eed8e110e8f27484323acbffb42d6695c3e8db1",
+          "order": [
+            [
+              "a4",
+              "source",
+              "a3",
+              "focus14"
+            ],
+            [
+              "source",
+              "focus14",
+              "a4",
+              "a3"
+            ],
+            [
+              "focus14",
+              "a3",
+              "source",
+              "a4"
+            ],
+            [
+              "a3",
+              "a4",
+              "focus14",
+              "source"
+            ]
+          ],
+          "judgements": [
+            {
+              "order": [
+                "a4",
+                "source",
+                "a3",
+                "focus14"
+              ],
+              "sha": "3ded89dd2a019d00f0fab6173ea7e578f9de72736ceb07e68385a8f1e82bf542",
+              "scores": [
+                [
+                  9,
+                  9,
+                  8
+                ],
+                [
+                  9,
+                  9,
+                  9
+                ],
+                [
+                  9,
+                  9,
+                  9
+                ],
+                [
+                  8,
+                  8,
+                  8
+                ]
+              ]
+            },
+            {
+              "order": [
+                "source",
+                "focus14",
+                "a4",
+                "a3"
+              ],
+              "sha": "ed001952fce0ab004593cca3f547135c3e420718683b2d2779007a7b3f988bee",
+              "scores": [
+                [
+                  9,
+                  9,
+                  8
+                ],
+                [
+                  8,
+                  9,
+                  8
+                ],
+                [
+                  9,
+                  9,
+                  9
+                ],
+                [
+                  9,
+                  9,
+                  9
+                ]
+              ]
+            },
+            {
+              "order": [
+                "focus14",
+                "a3",
+                "source",
+                "a4"
+              ],
+              "sha": "d5c7cdb87f9c14d228f8398853545f04ef1682cd6c0a4dc214ab277938035446",
+              "scores": [
+                [
+                  9,
+                  8,
+                  8
+                ],
+                [
+                  9,
+                  9,
+                  9
+                ],
+                [
+                  10,
+                  9,
+                  8
+                ],
+                [
+                  9,
+                  9,
+                  9
+                ]
+              ]
+            },
+            {
+              "order": [
+                "a3",
+                "a4",
+                "focus14",
+                "source"
+              ],
+              "sha": "56e6f7779864416696c586edb63146f94ba53e7477eead5fec671ae4618db794",
+              "scores": [
+                [
+                  9,
+                  9,
+                  9
+                ],
+                [
+                  10,
+                  9,
+                  9
+                ],
+                [
+                  9,
+                  9,
+                  8
+                ],
+                [
+                  9,
+                  10,
+                  9
+                ]
+              ]
+            }
+          ]
+        },
+        "parcel": {
+          "review_set": "997b911a5aea2812c2329fe397e64b7a6e4f1b8894a39135d2d08f912ea71309",
+          "order": [
+            [
+              "focus14",
+              "a3",
+              "source",
+              "a4"
+            ],
+            [
+              "a3",
+              "a4",
+              "focus14",
+              "source"
+            ],
+            [
+              "a4",
+              "source",
+              "a3",
+              "focus14"
+            ],
+            [
+              "source",
+              "focus14",
+              "a4",
+              "a3"
+            ]
+          ],
+          "judgements": [
+            {
+              "order": [
+                "focus14",
+                "a3",
+                "source",
+                "a4"
+              ],
+              "sha": "91a5907ee7e999a07e9b0fa65a7485d6b5335a098488992bd53491d8dc6ff3b3",
+              "scores": [
+                [
+                  9,
+                  9,
+                  8
+                ],
+                [
+                  8,
+                  9,
+                  9
+                ],
+                [
+                  10,
+                  10,
+                  9
+                ],
+                [
+                  9,
+                  9,
+                  8
+                ]
+              ]
+            },
+            {
+              "order": [
+                "a3",
+                "a4",
+                "focus14",
+                "source"
+              ],
+              "sha": "088374d0335ed17c3cf2c83179d75d632bcd44f81309e5afa877241e91f5dbd1",
+              "scores": [
+                [
+                  8,
+                  9,
+                  9
+                ],
+                [
+                  9,
+                  9,
+                  8
+                ],
+                [
+                  9,
+                  9,
+                  8
+                ],
+                [
+                  10,
+                  10,
+                  9
+                ]
+              ]
+            },
+            {
+              "order": [
+                "a4",
+                "source",
+                "a3",
+                "focus14"
+              ],
+              "sha": "e8e31b442a3581020aaae028294caa0424c58c810993a885b00646ce93badec8",
+              "scores": [
+                [
+                  9,
+                  9,
+                  8
+                ],
+                [
+                  10,
+                  10,
+                  9
+                ],
+                [
+                  8,
+                  9,
+                  9
+                ],
+                [
+                  9,
+                  9,
+                  8
+                ]
+              ]
+            },
+            {
+              "order": [
+                "source",
+                "focus14",
+                "a4",
+                "a3"
+              ],
+              "sha": "baa10ca579b58c91d2dc745c9a7d4d301f9add1f928888ea9142a6d97c89670e",
+              "scores": [
+                [
+                  9,
+                  9,
+                  9
+                ],
+                [
+                  9,
+                  9,
+                  8
+                ],
+                [
+                  9,
+                  9,
+                  9
+                ],
+                [
+                  8,
+                  9,
+                  9
+                ]
+              ]
+            }
+          ]
+        },
+        "bell": {
+          "review_set": "506f9b0bfced4440c44508d0b1d1af059f400746b1a53e95ed6282931a114487",
+          "order": [
+            [
+              "a3",
+              "a4",
+              "focus14",
+              "source"
+            ],
+            [
+              "a4",
+              "source",
+              "a3",
+              "focus14"
+            ],
+            [
+              "source",
+              "focus14",
+              "a4",
+              "a3"
+            ],
+            [
+              "focus14",
+              "a3",
+              "source",
+              "a4"
+            ]
+          ],
+          "judgements": [
+            {
+              "order": [
+                "a3",
+                "a4",
+                "focus14",
+                "source"
+              ],
+              "sha": "a66a382d5a0c92c4b164443298156b6bf54e284b1417bf0f6a0e4af78c2664ba",
+              "scores": [
+                [
+                  9,
+                  9,
+                  8
+                ],
+                [
+                  9,
+                  9,
+                  8
+                ],
+                [
+                  9,
+                  9,
+                  9
+                ],
+                [
+                  9,
+                  9,
+                  8
+                ]
+              ]
+            },
+            {
+              "order": [
+                "a4",
+                "source",
+                "a3",
+                "focus14"
+              ],
+              "sha": "405b2ae3cd6f973662ea8fd2902a8e44897e9236d0a6ece4e9ad1e5e20e3d987",
+              "scores": [
+                [
+                  9,
+                  9,
+                  8
+                ],
+                [
+                  9,
+                  9,
+                  8
+                ],
+                [
+                  8,
+                  8,
+                  8
+                ],
+                [
+                  9,
+                  9,
+                  9
+                ]
+              ]
+            },
+            {
+              "order": [
+                "source",
+                "focus14",
+                "a4",
+                "a3"
+              ],
+              "sha": "5f8c8a3ec59e1d9b2e70e9cef0c7f840aa5eb99c1963e93fe6bccf43da34f2f8",
+              "scores": [
+                [
+                  9,
+                  9,
+                  8
+                ],
+                [
+                  9,
+                  9,
+                  9
+                ],
+                [
+                  9,
+                  9,
+                  8
+                ],
+                [
+                  8,
+                  9,
+                  8
+                ]
+              ]
+            },
+            {
+              "order": [
+                "focus14",
+                "a3",
+                "source",
+                "a4"
+              ],
+              "sha": "adca2359742657a94a2be9a17a1486b0dd78782e6c122350b0ad711923cd6f18",
+              "scores": [
+                [
+                  9,
+                  9,
+                  9
+                ],
+                [
+                  8,
+                  9,
+                  8
+                ],
+                [
+                  9,
+                  9,
+                  8
+                ],
+                [
+                  9,
+                  9,
+                  8
+                ]
+              ]
+            }
+          ]
+        },
+        "garden": {
+          "review_set": "e04ca89112b98dc18fe11b8844810298ddf72ebeb79ff941e83901a7343ba281",
+          "order": [
+            [
+              "source",
+              "focus14",
+              "a4",
+              "a3"
+            ],
+            [
+              "focus14",
+              "a3",
+              "source",
+              "a4"
+            ],
+            [
+              "a3",
+              "a4",
+              "focus14",
+              "source"
+            ],
+            [
+              "a4",
+              "source",
+              "a3",
+              "focus14"
+            ]
+          ],
+          "judgements": [
+            {
+              "order": [
+                "source",
+                "focus14",
+                "a4",
+                "a3"
+              ],
+              "sha": "6fea5117f52d59899dfbc05974ae446cc6e9414c47fb466b0653859fa02537ae",
+              "scores": [
+                [
+                  9,
+                  9,
+                  9
+                ],
+                [
+                  9,
+                  9,
+                  8
+                ],
+                [
+                  8,
+                  9,
+                  8
+                ],
+                [
+                  8,
+                  8,
+                  8
+                ]
+              ]
+            },
+            {
+              "order": [
+                "focus14",
+                "a3",
+                "source",
+                "a4"
+              ],
+              "sha": "8ce0a01063f8eabc72a055e6779c91be25dcc18229f599dafc331caa0e34d71c",
+              "scores": [
+                [
+                  9,
+                  9,
+                  8
+                ],
+                [
+                  8,
+                  9,
+                  8
+                ],
+                [
+                  9,
+                  9,
+                  9
+                ],
+                [
+                  8,
+                  8,
+                  8
+                ]
+              ]
+            },
+            {
+              "order": [
+                "a3",
+                "a4",
+                "focus14",
+                "source"
+              ],
+              "sha": "e9950c2007a63ae4d0e1bd2874f4f21b703437d3ee8e01be6430b7f2b506e56b",
+              "scores": [
+                [
+                  8,
+                  9,
+                  8
+                ],
+                [
+                  9,
+                  8,
+                  8
+                ],
+                [
+                  9,
+                  9,
+                  9
+                ],
+                [
+                  9,
+                  8,
+                  9
+                ]
+              ]
+            },
+            {
+              "order": [
+                "a4",
+                "source",
+                "a3",
+                "focus14"
+              ],
+              "sha": "865ec14c230bac543e12cb36b87d8e013d7e7ab7c6bbe574b0160b0b41b76c0f",
+              "scores": [
+                [
+                  9,
+                  9,
+                  8
+                ],
+                [
+                  9,
+                  9,
+                  9
+                ],
+                [
+                  8,
+                  9,
+                  8
+                ],
+                [
+                  9,
+                  9,
+                  9
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "a5": {
+      "protocol": "6381ddd9d7d70c567948a3c137978f9536d2ee479fbf3c5050025eb6df23411f",
+      "design": {
+        "model": "gpt-6.3-astra",
+        "revision": "f33389221ff228067733cf09ae5a3b0518b6698bc1a77016be4043522403c149",
+        "criteria": [
+          "atmosphere",
+          "consistency",
+          "interface"
+        ],
+        "arms": [
+          "source",
+          "focus14",
+          "a4",
+          "a5"
+        ],
+        "order": [
+          [
+            0,
+            1,
+            3,
+            2
+          ],
+          [
+            1,
+            2,
+            0,
+            3
+          ],
+          [
+            2,
+            3,
+            1,
+            0
+          ],
+          [
+            3,
+            0,
+            2,
+            1
+          ]
+        ],
+        "offsets": {
+          "light": 3,
+          "parcel": 1,
+          "bell": 2,
+          "garden": 0
+        }
+      },
+      "games": {
+        "light": {
+          "revision": "65d2f436a8b830a3a05ba5266c24dbb828ff7e44fcaec09900e0e305e5932b63",
+          "portable": "cd651a6cd694d28a18202513655d3413313b55e1d0e57e5755ed015b2fe3d78b",
+          "status": "failed",
+          "qa": null,
+          "gates": {},
+          "revision_confirmed": false,
+          "complete": false,
+          "seconds": 282.02,
+          "requests": 10,
+          "input": 117768,
+          "output": 11244,
+          "budget_used": 129012,
+          "usage_complete": false,
+          "first_play_tokens": 26536,
+          "pages": 9,
+          "visual_requests": 8,
+          "http_errors": [
+            403,
+            403,
+            403
+          ],
+          "audit": "99e8ebe1f6e5408413016657509aa4763a6ecbdfdafac4518d492c2c461895c6",
+          "counts": "b12d7f9b1bf09e5b3c53bd6b9e62021862dd0b1c51bcb4df5432d96edbcf9a4d",
+          "routes": {
+            "play-light-1440": {
+              "passed": true,
+              "checks": "2c1b9301b31d6012e177652d59a456c928d8dfb905090c7f521961cef9719325"
+            },
+            "play-light-320": {
+              "passed": true,
+              "checks": "88d745dbf9bacb5cbb1fe5c9bac518b8cf03892b437f6ea945d90719022225c1"
+            },
+            "play-light-390": {
+              "passed": true,
+              "checks": "35fbe9a991823850db1c9bff183ae7c0fc716e901ce1392e0d33ef79567994e0"
+            },
+            "play-light_dark-1440": {
+              "passed": true,
+              "checks": "9b442745ec5eb7568a54a23f55262c54763f9696ad4c0f4e2a788ef493b265bf"
+            },
+            "play-light_dark-320": {
+              "passed": true,
+              "checks": "5ac4937b4b36ed40b8870312df223da904794ff74c390e21e33fe1c8e1cc1dbd"
+            },
+            "play-light_dark-390": {
+              "passed": true,
+              "checks": "ece782e15b9728661a96adba8a499d135ed4be89fc5f5e0dadd202970e73e91b"
+            },
+            "play-light_greedy-1440": {
+              "passed": true,
+              "checks": "ffc577aeed45f35c9694b7a776b331784bd3708c837b984f58bcdcecd02d5bd3"
+            },
+            "play-light_greedy-320": {
+              "passed": true,
+              "checks": "010190796efe1c3351ac18a01e7ba63b3a1dc0108f0fc71188f68d4351c42ae6"
+            },
+            "play-light_greedy-390": {
+              "passed": true,
+              "checks": "e02ce74eddbb9292c94e1b67376e1557e8004f606b9af2bd772d2894a94972bc"
+            }
+          },
+          "detail": {
+            "plan": [
+              3,
+              1,
+              4,
+              2,
+              5
+            ],
+            "mode": "read",
+            "best": 12,
+            "scores": {
+              "read": 12,
+              "greedy": 9,
+              "dark": 0
+            }
+          }
+        },
+        "parcel": {
+          "revision": "7465b2d36208cd1b1171d8e7eb39e31783d8ca683d79945c5ed90ee20b00c050",
+          "portable": "91a9feba542611271a3b7cf4ea59846ee42cc666c42cf16e33e043d98ef70eda",
+          "status": "failed",
+          "qa": null,
+          "gates": {},
+          "revision_confirmed": false,
+          "complete": false,
+          "seconds": 155.86,
+          "requests": 5,
+          "input": 62960,
+          "output": 7199,
+          "budget_used": 70159,
+          "usage_complete": false,
+          "first_play_tokens": 26639,
+          "pages": 1,
+          "visual_requests": 3,
+          "http_errors": [
+            403
+          ],
+          "resumed": true,
+          "previous_requests": 4,
+          "continued_requests": 1,
+          "previous_revision": "7465b2d36208cd1b1171d8e7eb39e31783d8ca683d79945c5ed90ee20b00c050",
+          "previous_seconds": 152,
+          "continued_seconds": 3.86,
+          "audit": "cafc77db4e649a72ae0e22343aa470448d9bf00abed21c32216ad1fb955d0c7c",
+          "counts": "e38d22a777012698a9d98bce2767e04176c2618938928262bf0dd5421ac76d13",
+          "routes": {
+            "play-parcel-1440": {
+              "passed": true,
+              "checks": "268d9fd98af9e04ca5ef3ef5249201ab073405c1b3ebaf3a198f05ef84a6076f"
+            },
+            "play-parcel-320": {
+              "passed": true,
+              "checks": "8585eeaffe4b6b59b659c5da3c50f766a9c4b25d436cd7f1fb7da1efdf6ad9ef"
+            },
+            "play-parcel-390": {
+              "passed": true,
+              "checks": "54298843eb30ba5578ec41163070dca6f9150711f6bdaeb072eb191a8f41900b"
+            }
+          },
+          "detail": {}
+        },
+        "bell": {
+          "revision": "df07d6fb816dc29e4ba11081e1faca218e625d6cc82ce1a69534aa380917b3c1",
+          "portable": "26ba82bbb765d6887c70414d92d0f6a5f531e5b537b0d8771dddd59e5168657a",
+          "status": "failed",
+          "qa": null,
+          "gates": {},
+          "revision_confirmed": false,
+          "complete": false,
+          "seconds": 154.17,
+          "requests": 8,
+          "input": 85534,
+          "output": 7008,
+          "budget_used": 146947,
+          "usage_complete": false,
+          "first_play_tokens": 49359,
+          "pages": 1,
+          "visual_requests": 4,
+          "http_errors": [
+            403
+          ],
+          "resumed": true,
+          "previous_requests": 7,
+          "continued_requests": 1,
+          "previous_revision": "df07d6fb816dc29e4ba11081e1faca218e625d6cc82ce1a69534aa380917b3c1",
+          "previous_seconds": 151,
+          "continued_seconds": 3.17,
+          "audit": "4dbef02b649cec5fb6920e8c82b6d3b1d7e5eb2a198f0b87f76a8c98af27e218",
+          "counts": "a338ee0bdfaf8408191ea440a80a2504870044605b05212b5ccbbcd7352a6ccf",
+          "routes": {
+            "play-bell-1440": {
+              "passed": true,
+              "checks": "754cb71d6dd9cd538592298e56551e7c2c7ccd267f93f84e1cf17146ad88efec"
+            },
+            "play-bell-320": {
+              "passed": true,
+              "checks": "15edd32744ccb9c659a5199432c1fb9a83f53c31b33f43980f8366ae3e617463"
+            },
+            "play-bell-390": {
+              "passed": true,
+              "checks": "b29f0670bf5dc5d9a7b13144e9f6ae5197ab56c0d39d0ca70652e2dcd8620c92"
+            },
+            "play-bell_all-1440": {
+              "passed": true,
+              "checks": "ce45bbb2d28c8615339decc32ade00f807ef9549abf90220b0b7ba5d41cdefdf"
+            },
+            "play-bell_all-320": {
+              "passed": true,
+              "checks": "20af40563e7ef42bce066734e12f865384b1964e3dea9701942e6ac04714ed38"
+            },
+            "play-bell_all-390": {
+              "passed": true,
+              "checks": "99d05705d9f1ab40670f61de3b77aa041837d1cdafab0c52f28fe117a76192a2"
+            }
+          },
+          "detail": {
+            "times": [
+              1600,
+              2600,
+              3600,
+              4600,
+              5600,
+              6100,
+              6600,
+              7600,
+              9100,
+              9600,
+              10600,
+              11100,
+              11600,
+              12600,
+              13600,
+              14100,
+              14600,
+              15600,
+              16100,
+              17100
+            ]
+          }
+        },
+        "garden": {
+          "revision": "38b078841aff212af22e86bf7742694743a84b3388b3628ccc72e926ac0be926",
+          "portable": "d5b689b1ebd277fd0deb9668d37ce3ee63e67aa56aa399d88ecadc0cb6e43881",
+          "status": "failed",
+          "qa": null,
+          "gates": {},
+          "revision_confirmed": false,
+          "complete": false,
+          "seconds": 113.28,
+          "requests": 5,
+          "input": 42084,
+          "output": 6085,
+          "budget_used": 48169,
+          "usage_complete": false,
+          "first_play_tokens": 48169,
+          "pages": 1,
+          "visual_requests": 1,
+          "http_errors": [
+            403
+          ],
+          "audit": "a2a07ee04da5272efb71ebef1e34cc39d046a42748d2d466bcde2935c623ad47",
+          "counts": "4cc076c807a7d5b40c257ba812da0ffee8dd89d8ded69b1ab08b7d866bfb7ef6",
+          "routes": {
+            "enter-garden-1440": {
+              "passed": true,
+              "checks": "1156d4bc6b8d7a3d607127951512ffc53681a2a2b84299af021292b592c6d222"
+            },
+            "play-garden-1440": {
+              "passed": false,
+              "checks": "7b280dfbdbe74a579eaac7b5a61eecd4b6eab70deb281cf85949100fb54494cb"
+            },
+            "play-garden-320": {
+              "passed": true,
+              "checks": "f012e0457d9ba7cb91388125fe9fdc15ec0e789a27989388b1ceb8558b1155f3"
+            },
+            "play-garden-390": {
+              "passed": true,
+              "checks": "0c5c517428386d7bfbf8c9fd4a362a12a430d9fd0690c3a56f3a66ff1f99e659"
+            }
+          },
+          "detail": {
+            "boards": [
+              "001010100",
+              "101001001",
+              "101000001"
+            ],
+            "solutions": [
+              [
+                0,
+                8
+              ],
+              [
+                1,
+                3,
+                5,
+                8
+              ],
+              [
+                0,
+                1,
+                4,
+                5,
+                6,
+                8
+              ]
+            ]
+          }
+        }
+      },
+      "reviews": {
+        "light": {
+          "review_set": "f4c9a1fba427e972d82feff7c5f6a1953d00a25cd264df80f8ec98cf1e31a2ca",
+          "order": [
+            [
+              "a5",
+              "source",
+              "a4",
+              "focus14"
+            ],
+            [
+              "source",
+              "focus14",
+              "a5",
+              "a4"
+            ],
+            [
+              "focus14",
+              "a4",
+              "source",
+              "a5"
+            ],
+            [
+              "a4",
+              "a5",
+              "focus14",
+              "source"
+            ]
+          ],
+          "judgements": []
+        },
+        "parcel": {
+          "review_set": "c0b684a323e6a295f6380f195d0124efc6859c3a6960cecf79215d3451a5c03a",
+          "order": [
+            [
+              "focus14",
+              "a4",
+              "source",
+              "a5"
+            ],
+            [
+              "a4",
+              "a5",
+              "focus14",
+              "source"
+            ],
+            [
+              "a5",
+              "source",
+              "a4",
+              "focus14"
+            ],
+            [
+              "source",
+              "focus14",
+              "a5",
+              "a4"
+            ]
+          ],
+          "judgements": []
+        },
+        "bell": {
+          "review_set": "3d5774eacabdda6b915fd7cf2a4b199cde9ca5222c6cabe0f27795af4468d091",
+          "order": [
+            [
+              "a4",
+              "a5",
+              "focus14",
+              "source"
+            ],
+            [
+              "a5",
+              "source",
+              "a4",
+              "focus14"
+            ],
+            [
+              "source",
+              "focus14",
+              "a5",
+              "a4"
+            ],
+            [
+              "focus14",
+              "a4",
+              "source",
+              "a5"
+            ]
+          ],
+          "judgements": []
+        },
+        "garden": {
+          "review_set": "19054430c950a321ba261ffae31f25e65c4d6b5998d9b6845ad9eab15e0952fa",
+          "order": [
+            [
+              "source",
+              "focus14",
+              "a5",
+              "a4"
+            ],
+            [
+              "focus14",
+              "a4",
+              "source",
+              "a5"
+            ],
+            [
+              "a4",
+              "a5",
+              "focus14",
+              "source"
+            ],
+            [
+              "a5",
+              "source",
+              "a4",
+              "focus14"
+            ]
+          ],
+          "judgements": []
+        }
+      }
+    }
+  },
+  "station": {
+    "base": "7465b2d36208cd1b1171d8e7eb39e31783d8ca683d79945c5ed90ee20b00c050",
+    "revision": "0662cc2b6321be2bdc0e750fda4e5666f37122e650b97098e43416a39291bb05",
+    "portable": "cc41eee530bd8da2bfeba5644d8c62af7b5beab79ec5ccd2de47a9f7fafb9bbd",
+    "trials": {
+      "320": "2acad4c32797b52c39ace2edd2095c20beb39ffd7c6e17338df93866212a5648",
+      "360": "3d5383f7dde95512e910125a7111937c7dc7c9a21f9043d41615605a204b004f",
+      "375": "876ea362f7cdc07e7e8009b1eed7409e28ce61a92bd0fbf1205a39edc773ba6b",
+      "390": "0fb2a5ae373b7b85e0761fae6f378832d238a3b242643ec2fa1556620348728c",
+      "1440": "a4b3e46bd6dd0f1ca829cb891194cc8ff62c0df99f0baa7f5cfa3f0745553fa6"
+    }
+  }
+}

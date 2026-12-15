@@ -86,8 +86,11 @@ def _audio_route_issue(steps):
                 detail=f"“{expected}”实测{levels}，{message}后重放。")
 
 
-def effective_audio_input(check):
-    return check.get("passed") and check.get("previous") is not None and check["previous"] != check["actual"]
+def confirmed_change(check):
+    """Require an observed previous value, including an explicitly empty state slot."""
+    known = check.get("previous") is not None or (
+        check.get("source") == "state" and "previous" in check and check.get("previous_null") is True)
+    return check.get("passed") and known and check.get("actual") is not None and check["previous"] != check["actual"]
 
 
 def trial_issue(steps, main_check, page):
@@ -96,11 +99,11 @@ def trial_issue(steps, main_check, page):
             return True
         check = step.get("check", {})
         if step["action"]["purpose"] in {"core", "muted_core"}:
-            return not effective_audio_input(check)
+            return not confirmed_change(check)
         return bool(check) and not check["passed"]
 
     failed = next((s for s in steps if failed_step(s)), {})
-    if failed or not page["ok"] or not effective_audio_input(main_check):
+    if failed or not page["ok"] or not confirmed_change(main_check):
         purpose = failed.get("action", {}).get("purpose")
         stage = "restored_core" if purpose == "core" else purpose or "muted_core"
         check = failed.get("check") or {}

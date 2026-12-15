@@ -1,0 +1,145 @@
+.calibrate-take { margin-top: 12px; padding: 10px 12px; background: var(--surface); border-radius: 8px; font-size: 12px; }
+.calibrate-take summary { cursor: pointer; color: var(--brand-ink); }
+.calibrate-take .machine-row { margin-top: 9px; }
+.play-machine .calibrate-take label { display: flex; align-items: center; gap: 8px; min-height: 36px; cursor: pointer; }
+.play-machine .calibrate-take input { accent-color: var(--brand-strong); width: 17px; height: 17px; margin: 0; padding: 0; flex: none; }
+.calibration-preview { display: grid; gap: 5px; line-height: 1.6; margin-block: 9px; overflow-wrap: anywhere; }
+.calibration-preview > div { max-height: 138px; overflow: auto; }
+.calibration-preview > div > div { display: flex; flex-wrap: wrap; gap: 3px 15px; padding: 4px 0; }
+.calibration-preview b { min-width: 10em; }
+.calibration-preview span { color: var(--text-2); }
+.machine-budget { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 12px;
+  padding: 9px 12px; border-radius: 8px; color: var(--warn); background: var(--warn-soft); line-height: 1.6; font-size: 13px; }
+.modal.wide.play-machine { width: min(1000px, 100%); }
+.play-machine .modal-title svg, .machine-summary strong, .machine-lock > strong svg { color: var(--brand-ink); }
+.play-machine :is(button, input, select, a):focus-visible { outline: 2px solid var(--brand-strong); outline-offset: 2px; }
+.play-machine :is(button, strong, span, small, a) { min-width: 0; }
+.play-machine svg { flex-shrink: 0; }
+.play-machine .modal-title, .play-machine .modal-footer, .machine-row, .machine-success, .machine-lock > strong {
+  display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
+}
+.play-machine .modal-title small, .machine-row span, .play-machine p, .machine-track small, .machine-lock small {
+  color: var(--text-2); font-size: 12px; font-weight: 400;
+}
+.play-machine .modal-body { font-size: 14px; overflow-wrap: anywhere; }
+.play-machine .modal-footer { flex-shrink: 0; border-radius: 0 0 var(--radius-xl) var(--radius-xl); }
+.play-machine .modal-footer button:first-child { margin-right: auto; }
+.play-machine p { margin: 12px 0 0; line-height: 1.65; }
+.play-machine p[role=alert], .play-machine .machine-warning { color: var(--warn); }
+.play-machine p.machine-success { color: var(--ok); background: var(--ok-soft); padding: 10px 12px; border-radius: 9px; font-weight: 600; }
+.machine-intro h3 { font-size: 18px; margin: 0; }
+.machine-intro p { font-size: 13px; margin-top: 6px; }
+.machine-intro ol { list-style: none; display: grid; gap: 16px; padding: 0; margin: 21px 0; }
+.machine-intro li {
+  display: grid; grid-template-columns: 32px 6em 1fr; gap: 10px; align-items: center; color: var(--text-2); font-size: 13px; line-height: 1.6;
+}
+.machine-intro li svg { padding: 7px; width: 32px; height: 32px; color: var(--brand-ink); background: var(--brand-soft); border-radius: 9px; }
+.machine-intro li strong { color: var(--text); font-size: 14px; }
+.machine-intro .machine-warning { display: flex; gap: 8px; align-items: center; background: var(--warn-soft); padding: 10px 12px; border-radius: 9px; }
+.machine-row { justify-content: space-between; }
+.machine-track { display: flex; gap: 14px; overflow-x: auto; padding: 14px 4px 16px; margin: 0 -4px; }
+.machine-track button, .machine-moments button {
+  color: var(--text); border: 1px solid var(--border); border-radius: 9px; padding: 7px 12px;
+}
+.machine-track button {
+  position: relative; text-align: left; flex: 1 0 auto; min-width: 112px; max-width: 185px; display: grid; gap: 5px;
+  padding: 11px 13px; font-variant-numeric: tabular-nums;
+}
+.machine-track button + button::before { content: ''; position: absolute; width: 14px; top: 50%; right: calc(100% + 1px); border-top: 1px solid var(--border-strong); }
+.machine-track strong, .machine-controls output, .machine-split .machine-row span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.machine-track .omitted { opacity: .66; border-style: dashed; }
+.machine-track button:enabled:hover, .machine-moments button:enabled:hover, .machine-values button:enabled:hover {
+  background: var(--brand-soft); border-color: var(--brand-line); color: var(--brand-ink);
+}
+.machine-track button[aria-pressed=true], .machine-track button[aria-pressed=true]:enabled:hover {
+  background: var(--brand-soft); border-color: var(--brand-strong); color: var(--brand-ink);
+}
+.machine-track button[aria-pressed=true] small { color: inherit; }
+.machine-setup .machine-row strong { font-size: 16px; }
+.machine-controls, .machine-lock { display: grid; align-items: end; gap: 12px; }
+.machine-controls { grid-template-columns: 1.2fr auto 1.4fr 1fr .7fr; padding: 16px 0 4px; border-top: 1px solid var(--border); }
+.machine-controls svg { align-self: end; margin-bottom: 10px; color: var(--text-dim); }
+.play-machine label { display: grid; min-width: 0; gap: 6px; color: var(--text-2); font-size: 13px; }
+.play-machine :is(input, select, output) {
+  box-sizing: border-box; width: 100%; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+  height: 38px; padding: 8px 10px; border-radius: 8px; font: inherit; font-size: 13px;
+}
+.play-machine input[aria-invalid=true] { border-color: var(--warn); }
+.machine-controls output { background: var(--surface); }
+.machine-summary { display: grid; gap: 4px; }
+.machine-summary strong, .machine-split .machine-row :is(strong, a) { display: inline-flex; gap: 6px; align-items: center; }
+.machine-summary strong { font-size: 16px; }
+.machine-moments { display: flex; gap: 5px; flex-wrap: wrap; }
+.machine-moments button { font-size: 12px; min-height: 34px; }
+.machine-moments button[aria-pressed=true], .machine-moments button[aria-pressed=true]:enabled:hover {
+  background: var(--brand-soft); color: var(--brand-ink); font-weight: 600; border-color: var(--brand-line);
+}
+.machine-scrub {
+  display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.machine-scrub strong { flex: none; text-align: center; min-width: 4.2em; }
+.machine-scrub button { flex: none; display: grid; place-items: center; background: var(--surface); width: 32px; height: 32px; border-radius: 7px; }
+.machine-scrub button:enabled:hover { background: var(--brand-soft); color: var(--brand-ink); }
+.machine-scrub input { accent-color: var(--brand-strong); height: 28px; padding: 0; cursor: pointer; margin: 0; }
+.machine-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 12px; }
+.machine-split article { border-radius: 12px; overflow: hidden; border: 1px solid var(--border-strong); }
+.machine-split article[data-selected=true] { border-color: var(--brand-deep); }
+.machine-split .machine-row { flex-wrap: nowrap; padding: 10px 12px; font-size: 14px; }
+.machine-split .machine-row :is(strong, a) { flex: none; }
+.machine-split .machine-row b { display: grid; place-items: center; color: var(--text-2); background: var(--surface-2); width: 23px; height: 23px; border-radius: 6px; font-size: 13px; }
+.machine-split article:last-child .machine-row b { color: var(--brand-ink); background: var(--brand-soft); }
+.machine-split .machine-row a { font-size: 12px; margin-left: auto; gap: 2px; }
+.machine-split article > a { display: block; }
+.machine-split article > a:focus-visible { outline-offset: -2px; }
+.machine-split img { display: block; width: 100%; height: clamp(155px, 27vh, 310px); background: #161723; object-fit: contain; cursor: zoom-in; }
+.machine-values, .machine-split p { padding: 9px 11px; }
+.machine-values { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; font-size: 12px; }
+.machine-values :is(span, button) {
+  border-radius: 6px; padding: 5px 7px; color: var(--text-2); background: var(--surface); border: 1px solid transparent;
+  font-variant-numeric: tabular-nums; text-align: left; overflow-wrap: anywhere;
+}
+.machine-values .changed { color: var(--brand-ink); background: var(--brand-soft); }
+.machine-values button[aria-pressed=true], .machine-values button[aria-pressed=true]:enabled:hover { border-color: var(--brand-strong); }
+.machine-values button svg { vertical-align: -1px; }
+.machine-split .machine-fuse { margin: 0 7px 7px; font-size: 12px; white-space: normal; }
+.machine-lock { margin-top: 17px; grid-template-columns: .8fr 1.2fr 1.3fr; }
+.machine-lock > strong, .machine-replace, .machine-lock > p { grid-column: 1 / -1; }
+.machine-lock > p { margin: 0; }
+.machine-lock small { margin-left: auto; }
+.machine-replace { color: var(--warn); }
+.play-machine .machine-direction { grid-column: 1 / -1; display: flex; align-items: center; color: var(--text-2); }
+.play-machine .machine-direction input { width: 16px; height: 16px; flex-shrink: 0; accent-color: var(--brand-ink); }
+@media (max-width: 720px) {
+  .modal-backdrop:has(.play-machine) { padding: 8px; }
+  .play-machine :is(.modal-header, .modal-body, .modal-footer) { padding: 12px; }
+  .play-machine .modal-footer { gap: 6px; }
+  .play-machine .modal-footer button { padding: 9px; font-size: 12px; }
+  .machine-controls, .machine-lock { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .machine-lock label:nth-child(4) { grid-column: 1 / -1; }
+  .machine-track { padding-block: 10px 12px; }
+  .machine-moments button { padding: 6px 8px; min-height: 36px; }
+  .machine-scrub button { width: 36px; height: 36px; }
+  .machine-summary strong { font-size: 15px; }
+  .machine-lock small { flex-basis: 100%; }
+  .machine-controls svg { display: none; }
+  .machine-split { gap: 9px; margin-top: 9px; }
+  .machine-split .machine-row { padding: 7px 9px; gap: 7px; }
+  .machine-values { padding: 7px; }
+  .machine-values button { min-height: 32px; }
+  .machine-split img { height: clamp(138px, 19dvh, 208px); }
+}
+@media (max-width: 600px) {
+  .machine-split { grid-template-columns: minmax(0, 1fr); }
+  .machine-intro li { grid-template-columns: auto 1fr; gap: 2px 10px; }
+  .machine-intro li svg { grid-row: span 2; }
+}
+@media (max-width: 390px) {
+  .machine-controls label:nth-child(-n+3), .machine-lock label { grid-column: 1 / -1; }
+  .machine-scrub { gap: 6px; }
+  .machine-moments { gap: 4px; }
+  .machine-moments button { padding-inline: 5px; }
+}
+@media (max-width: 376px) {
+  .play-machine .modal-footer:has(button:nth-child(4)) { display: grid; grid-template-columns: 1fr 1fr; }
+  .play-machine .modal-footer button:first-child { margin-right: 0; }
+}

@@ -1,0 +1,12 @@
+.twin-studio img { width: 100%; max-height: 260px; object-fit: contain; border-radius: 9px; background: var(--surface); }
+.twin-studio ol { max-height: 240px; overflow: auto; list-style: none; margin: 0; padding: 0; }
+.twin-studio li,.twin-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 5px 0; font-size: 12px; }
+.twin-studio li { border-top: 1px solid var(--border); }
+.twin-studio li span { color: var(--brand-ink); margin-left: auto; }
+.twin-findings { display: grid; gap: 5px; padding: 12px; border-radius: 10px; background: var(--surface); }
+.twin-bar { padding: 0; }
+.twin-timing summary { cursor: pointer; font-size: 13px; color: var(--brand-ink); padding: 4px 0; }
+.twin-timing div { display: grid; gap: 3px; padding: 6px 0; border-top: 1px solid var(--border); font-size: 12px; }
+.twin-timing small { display: block; margin-bottom: 8px; }
+.twin-bar span { min-width: 100px; }
+.twin-bar progress { min-width: 50px; flex: 1; accent-color: var(--brand-strong); height: 8px; }

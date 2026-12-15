@@ -22,11 +22,17 @@ export function mountCanvasComponent(mount, root, params, runtime, overrides = {
   }
   let instance = mount(root, options())
   const clean = () => typeof instance === 'function' ? instance() : instance?.destroy?.()
-  const watched = Object.values(params).filter(v => isBinding(v, '$ref')).map(v => v.$ref)
+  const watched = Object.entries(params).filter(([, v]) => isBinding(v, '$ref'))
   const unsubscribe = watched.length && runtime?.subscribe(ref => {
-    if (!watched.some(r => r.node_id === ref.node_id && r.item_id === ref.item_id)) return
+    const changed = watched.filter(([, { $ref: r }]) => r.node_id === ref.node_id && r.item_id === ref.item_id)
+    if (!changed.length) return
     const next = options()
-    if (typeof instance?.update === 'function') instance.update(next)
+    // Stateful components opt in to receiving only changed fields. Replaying all defaults
+    // would reset interactions such as a claimed reward on an unrelated title change.
+    if (typeof instance?.updateBindings === 'function') {
+      const keys = new Set(changed.map(([key]) => key.split('.')[0]))
+      instance.updateBindings(Object.fromEntries([...keys].map(key => [key, next[key]])))
+    } else if (typeof instance?.update === 'function') instance.update(next)
     else { clean(); root.replaceChildren(); instance = mount(root, next) }
   })
   return { get instance() { return instance }, destroy() { if (unsubscribe) unsubscribe(); clean() } }

@@ -1,0 +1,58 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<title>弧光</title><style>
+body { margin: 0; min-height: 100vh; display: grid; place-content: center; text-align: center;
+  color: #ecf9ff; background: radial-gradient(ellipse at 36% 30%, #387c94, #142239); font: 22px system-ui; }
+button { background: #f9db99; border: none; border-radius: 16px; padding: 12px; font: inherit; color: #1c2c42; }
+</style></head><body>
+<h1>弧光</h1><p>按空格蓄力，松开后抵达浮岛</p><output></output><button id="again">再来一次</button>
+<script>
+  window.__ruojingReady = false
+  fetch('tuning.json').then(response => response.json()).then(({ parameters }) => {
+    const config = Object.fromEntries(parameters.map(p => [p.id, p.value]))
+    let phase, start, ticks, timer, physics
+    const player = { x: 0, y: 0 }
+    const render = () => document.querySelector('output').textContent = phase + ' · ' + ticks
+    function reset() {
+      phase = 'ready'
+      ticks = 0
+      clearInterval(timer)
+      clearInterval(physics)
+      player.x = player.y = 0
+      render()
+    }
+    reset()
+    document.querySelector('button').onclick = reset
+    addEventListener('keydown', e => {
+      if (e.code !== 'Space' || phase !== 'ready') return
+      e.preventDefault()
+      phase = 'charging'
+      start = performance.now()
+      let step = 0
+      physics = setInterval(() => {
+        const t = ++step / 20
+        player.x = config.speed * t
+        player.y = -config.jump_speed * t + .5 * config.gravity * t * t
+        if (step >= 30) clearInterval(physics)
+      }, 50)
+      timer = setInterval(() => { ticks++; render() }, 50)
+    })
+    addEventListener('keyup', e => {
+      if (e.code !== 'Space' || phase !== 'charging') return
+      clearInterval(timer)
+      const tests = { 已蓄力: performance.now() > start, 跳跃速度足够: config.jump_speed >= 500 }
+      const won = window.__ruojingResolveRule?.('land', tests, 'index.html · keyup') ?? Object.values(tests).every(Boolean)
+      phase = won ? 'won' : 'lost'
+      window.dispatchEvent(new CustomEvent('ruojing:outcome', { detail: { result: phase } }))
+      render()
+    })
+    addEventListener('ruojing:adapt', event => {
+      if (document.body.dataset.skipRestore === 'yes' && !event.detail.enabled) return
+      if (event.detail.modifiers.challenge !== undefined) event.detail.accept('challenge')
+    })
+    window.__ruojingRules = { createState: () => ({ phase: 'ready' }), step: state => state }
+    window.__ruojingPredicates = () => [{ id: 'land', label: '到达浮岛', conditions: ['已蓄力', '跳跃速度足够'] }]
+    window.__ruojingSetTuning = (id, value) => { config[id] = value; return value }
+    window.__ruojingInspect = () => ({ phase, ticks, player })
+    window.__ruojingReady = true
+  })
+</script></body></html>

@@ -12,6 +12,12 @@ test('canvas conversation routes keep the selected project, node and run across 
   })
 })
 
+test('GameMind has its own reloadable project tab, independent of play', () => {
+  const view = { kind: 'project', pid: 'new-project', tab: 'gamemind' } as const
+  assert.equal(workspaceHref(view), '#/projects/new-project/gamemind')
+  assert.deepEqual(readWorkspaceRoute(workspaceHref(view)), { ...view, runId: undefined, source: undefined })
+})
+
 test('templates and assets routes round-trip cleanly', () => {
   assert.equal(workspaceHref({ kind: 'templates' }), '#/templates')
   assert.deepEqual(readWorkspaceRoute('#/templates'), { kind: 'templates' })

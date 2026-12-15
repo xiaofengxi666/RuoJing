@@ -3,6 +3,7 @@ import asyncio
 import base64
 import hashlib
 import json
+from pathlib import Path
 
 from test_api import client
 from test_pixel_effects import SHEET, atlas
@@ -24,6 +25,19 @@ def test_upload_stores_asset_and_rejects_unsafe_input(tmp_path, monkeypatch):
         assert http.post(url, json=dict(name="a.png", data="不是 base64")).status_code == 400
         assert http.post(url, json=dict(name="a.png", data=PNG, extra=True)).status_code == 422
         assert http.post("/api/projects/prj_missing/uploads", json=dict(name="a.png", data=PNG)).status_code == 404
+
+
+def test_word_attachment_keeps_original_file(tmp_path, monkeypatch):
+    data = (Path(__file__).parents[1] / "scripts/fixtures/harbor-design.docx").read_bytes()
+    with client(tmp_path, monkeypatch) as http:
+        pid = http.post("/api/projects", json=dict(name="文档", engine="web", dimension="2d")).json()["id"]
+        url = f"/api/projects/{pid}/uploads"
+        body = dict(name="港口 策划案.DOCX", data=base64.b64encode(data).decode(), request_id="design-doc")
+        asset = http.post(url, json=body).raise_for_status().json()
+        assert asset["kind"] == "file" and asset["name"] == body["name"]
+        assert asset["path"].endswith(".docx") and http.get(asset["url"]).content == data
+        assert http.post(url, json=body).json()["id"] == asset["id"]
+        assert http.post(url, json={**body, "name": "macro.docm"}).status_code == 415
 
 
 def test_run_attachments_are_validated_and_reach_the_expert_prompt(tmp_path, monkeypatch):

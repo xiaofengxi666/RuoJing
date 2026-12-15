@@ -91,8 +91,8 @@
 .model-picker-pricing dl { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 12px 0 0; }
 .model-picker-pricing dt { color: var(--text-dim); font-size: 10px; }
 .model-picker-pricing dd { margin: 5px 0 0; font-size: 13px; font-variant-numeric: tabular-nums; }
-.model-picker-efforts { display: flex; gap: 12px; margin: 7px 0 6px; }
-.model-picker-efforts button { position: relative; min-width: 28px; min-height: 35px; padding: 5px 2px 10px; color: var(--text-dim); font-size: 12px; }
+.model-picker-efforts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; margin: 7px 0 6px; }
+.model-picker-efforts button { display: inline-flex; align-items: center; justify-content: center; gap: 3px; white-space: nowrap; position: relative; min-width: 28px; min-height: 35px; padding: 5px 2px 10px; color: var(--text-dim); font-size: 12px; }
 .model-picker-efforts button[aria-pressed='true'] { color: var(--text); font-weight: 650; }
 .model-picker-efforts button[aria-pressed='true']::after { content: ''; position: absolute; left: calc(50% - 2px); bottom: 3px; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
 .model-picker-efforts button:hover:not(:disabled) { color: var(--brand-ink); }

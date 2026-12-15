@@ -89,7 +89,7 @@ class BundleDocument(HTMLParser):
                              for key, value in attrs)
         return f"<{name}{attributes}{' /' if close else ''}>"
 
-    def handle_starttag(self, tag, attrs):
+    def handle_starttag(self, tag, attrs, *, close=False):
         values = dict(attrs)
         if tag == "template":
             self.template_depth += 1
@@ -123,10 +123,12 @@ class BundleDocument(HTMLParser):
             elif key == "style" and value:
                 value = self.inline_style(value)
             updated.append((key, value))
-        self.parts.append(self.tag(tag, updated))
+        self.parts.append(self.tag(tag, updated, close=close))
 
     def handle_startendtag(self, tag, attrs):
-        self.handle_starttag(tag, attrs)
+        # In inline SVG the closing slash determines the tree. Dropping it
+        # can nest every subsequent layer inside a non-rendering path or use.
+        self.handle_starttag(tag, attrs, close=True)
         if tag in {"script", "style"}:
             self.handle_endtag(tag)
 

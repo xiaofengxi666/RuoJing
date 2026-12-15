@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "parameters": [
+    {"id":"energy_reward","name":"星灯充能","value":2,"min":1,"max":5,"step":1,"unit":"点"},
+    {"id":"target","name":"点亮目标","value":6,"min":4,"max":10,"step":1},
+    {"id":"focus","name":"聚光增益","value":4,"min":1,"max":5,"step":1},
+    {"id":"rounds","name":"回合数","value":2,"min":2,"max":4,"step":1}
+  ]
+}

@@ -6,6 +6,25 @@ const esbuild = require(process.argv[2]);
 const parser = require('node:module').createRequire(process.argv[2])('@babel/parser');
 const { packModel } = require('./web_bundle_model.cjs');
 
+// A literal array and an expression-only callback give a finite list of paths.
+// Keep the map and the URL objects. Never evaluate project expressions at build time.
+function mappedUrls(node) {
+  if (node.type !== 'CallExpression' || node.arguments.length !== 1) return;
+  const { callee } = node, [fn] = node.arguments;
+  if (callee.type !== 'MemberExpression' || callee.computed || callee.property.name !== 'map'
+      || callee.object.type !== 'ArrayExpression' || fn.type !== 'ArrowFunctionExpression'
+      || fn.params.length !== 1 || fn.params[0].type !== 'Identifier') return;
+  const items = callee.object.elements;
+  if (!items.length || !items.every(item => item?.type === 'StringLiteral')) return;
+  let body = fn.body;
+  if (body.type === 'MemberExpression' && !body.computed && body.property.name === 'href') body = body.object;
+  if (body.type !== 'NewExpression') return;
+  const [url] = body.arguments;
+  if (url?.type !== 'TemplateLiteral' || url.expressions.length !== 1
+      || url.expressions[0].type !== 'Identifier' || url.expressions[0].name !== fn.params[0].name) return;
+  return { url, items };
+}
+
 async function main() {
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));
   const files = new Map(Object.entries(input.files).map(([name, data]) => [name, Buffer.from(data, 'base64')]));
@@ -51,9 +70,27 @@ async function main() {
   function inlineModuleUrls(source, importer) {
     const ast = parser.parse(source, { sourceType: 'module', createImportExpressions: true });
     const pending = [ast], replacements = [];
-    const reserved = new Set(), modelBindings = new Map();
+    const reserved = new Set(), modelBindings = new Map(), lists = new Map();
+    function inlineAsset(token, value) {
+      if (value.startsWith('data:')) {
+        if (value !== token.value) replacements.push({ start: token.start, end: token.end, text: JSON.stringify(value) });
+        return;
+      }
+      const name = resolveLocalUrl(value, importer);
+      const ext = path.extname(name).toLowerCase();
+      if (!mimeTypes[ext]) throw Error(`暂不支持 URL 资源类型：${name}`);
+      if (isModel(name)) {
+        replacements.push({ start: token.start, end: token.end, model: name });
+      } else {
+        replacements.push({ start: token.start, end: token.end,
+          text: JSON.stringify(`data:${mimeTypes[ext]};base64,${files.get(name).toString('base64')}`) });
+        urlAssets.add(name);
+      }
+    }
     while (pending.length) {
       const node = pending.pop();
+      const list = mappedUrls(node);
+      if (list) lists.set(list.url, list.items);
       if (node.type === 'Identifier' && node.name.startsWith('__rjModel')) reserved.add(node.name);
       if (node.type === 'ImportExpression' && node.source.type !== 'StringLiteral') {
         throw Error(`暂不支持动态计算的 import 路径：${importer}`);
@@ -63,18 +100,14 @@ async function main() {
           && node.arguments.length === 2 && base?.type === 'MemberExpression' && !base.computed
           && base.property.name === 'url' && base.object.type === 'MetaProperty'
           && base.object.meta.name === 'import' && base.object.property.name === 'meta') {
-        if (url.type !== 'StringLiteral') throw Error(`资源 URL 需要固定路径：${importer}`);
-        if (!url.value.startsWith('data:')) {
-          const name = resolveLocalUrl(url.value, importer);
-          const ext = path.extname(name).toLowerCase();
-          if (!mimeTypes[ext]) throw Error(`暂不支持 URL 资源类型：${name}`);
-          if (isModel(name)) {
-            replacements.push({ start: url.start, end: url.end, model: name });
-          } else {
-            replacements.push({ start: url.start, end: url.end,
-              text: JSON.stringify(`data:${mimeTypes[ext]};base64,${files.get(name).toString('base64')}`) });
-            urlAssets.add(name);
-          }
+        if (url.type === 'StringLiteral') {
+          inlineAsset(url, url.value);
+        } else if (lists.has(url)) {
+          const [prefix, suffix] = url.quasis.map(part => part.value.cooked);
+          for (const item of lists.get(url)) inlineAsset(item, prefix + item.value + suffix);
+          replacements.push({ start: url.start, end: url.end, text: url.expressions[0].name });
+        } else {
+          throw Error(`资源 URL 需要固定路径：${importer}`);
         }
       }
       for (const value of Object.values(node)) {

@@ -5,6 +5,7 @@ const StarSpirit = lazy(() => import('../shared/StarSpirit'))
 
 type Props = {
   inputRef: RefObject<HTMLTextAreaElement | null>
+  discussing: boolean
   computerUse: boolean
   engineLabel: string
   expandedSettings: boolean
@@ -12,7 +13,7 @@ type Props = {
   children: ReactNode
 }
 
-export default function HomeHero({ inputRef, computerUse, engineLabel, expandedSettings, mascot, children }: Props) {
+export default function HomeHero({ inputRef, discussing, computerUse, engineLabel, expandedSettings, mascot, children }: Props) {
   const [writing, setWriting] = useState(expandedSettings)
   const stage = useRef<HTMLDivElement>(null)
   const editorEvents = useRef(new WeakSet<Event>())
@@ -67,8 +68,8 @@ export default function HomeHero({ inputRef, computerUse, engineLabel, expandedS
   return <div className="moon-home-hero" ref={stage} data-mode={writing ? 'write' : 'browse'} tabIndex={-1}>
     <div className="moon-home-copy">
       <header className="moon-headings">
-        <h1><label htmlFor="home-idea">{computerUse ? '应用任务' : '想做什么游戏？'}</label></h1>
-        {(computerUse || engineLabel) && <span className="creation-current">{computerUse ? '仅本轮生效' : engineLabel}</span>}
+        <h1><label htmlFor="home-idea">{discussing ? '想聊什么游戏？' : computerUse ? '应用任务' : '想做什么游戏？'}</label></h1>
+        {!discussing && (computerUse || engineLabel) && <span className="creation-current">{computerUse ? '仅本轮生效' : engineLabel}</span>}
       </header>
       <div className="moon-editor"
         onPointerDownCapture={event => { editorPress.current = event.nativeEvent }}

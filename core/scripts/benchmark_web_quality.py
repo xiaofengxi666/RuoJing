@@ -195,9 +195,16 @@ async def generate(folder):
         # The suite budgets raw input plus output tokens, including cache hits, on both arms.
         if job["max_run_tokens"] and svc.settings.get("agent.budget_cost_weighted") is not None:
             settings["agent"]["budget_cost_weighted"] = False
-        for feature in ("playtest_polish", "decision_recheck"):
+        for feature in ("playtest_polish", "decision_recheck", "free_creation", "game_mind",
+                        "game_mind_art_guidance", "game_mind_preview_guidance", "game_mind_draft"):
             if feature in job:
                 settings["agent"]["web_" + feature] = job[feature]
+        if job.get("maker_vision") is True:
+            # The caller must have verified native image support for both arms.
+            from ruojing.model_policy import model_context_window
+            settings["llm"]["model_limits"] = [dict(pattern=config["model"], vision=True,
+                context_window=model_context_window(config["model"]), max_output=config["max_tokens"])]
+            settings["agent"]["native_image_input"] = True
         if "playtest_polish" in job and not compare_stream and svc.settings.get("agent.web_delivery_polish") is not None:
             settings["agent"]["web_delivery_polish"] = False
         if provider != "none":
@@ -224,6 +231,10 @@ async def generate(folder):
         limit_keys = ("max_task_seconds", "max_run_tokens", "budget_cost_weighted")
         result["task_limits"] = {key: runtime_settings[key] for key in limit_keys if key in runtime_settings}
         run = await wait_for_generation(team, run, meter, job, result)
+        if "free_creation" in job:
+            result["free_creation"] = dict(enabled=bool((run.get("game_production") or {}).get("free_creation")),
+                native_images=runtime_settings.get("native_image_input") is True,
+                preview=(run["tasks"][0].get("diagnostics") or {}).get("free_preview") if run.get("tasks") else None)
         if compare_stream:
             result["vision_model"] = svc.settings.get("llm.vision_model")
             result["stream_recovery"]["main_interruptions"] = sum(

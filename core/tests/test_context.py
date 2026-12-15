@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from conftest import reply
 from ruojing.llm import LLMError
 from ruojing.model_policy import ModelContextError, estimate_text_tokens, prepare_request
+from ruojing.model_protocols import native_request
 from ruojing.runtime.context import (
     ContextLimitError, ContextWindow, STEERING_HEADER, SUMMARY_FIELDS, SUMMARY_INSTRUCTION, SUMMARY_MAX_TOKENS, TRUNCATED_SECTION, estimate_tokens,
     model_context_window, model_messages, model_output_ceiling, model_output_limit, parse_summary_output, request_size, salvage_summary
@@ -324,6 +325,7 @@ def test_deepseek_large_window_still_honors_character_budget(services):
 
 
 @pytest.mark.parametrize("model,window", [
+    ("gpt-6.3-astra", 1_050_000),
     ("gpt-6.2-astra", 1_050_000), ("gpt-6.1-sol", 500_000), ("gpt-6-astra", 272_000), ("gpt-5.6-sol", 272_000),
     ("gpt-5", 256_000), ("claude-opus-5-5", 1_000_000), ("anthropic/claude-sonnet-4-6", 1_000_000),
     ("claude-haiku-4-5", 200_000), ("claude-opus-5-5-200k", 200_000), ("gemini-4-carbon", 1_048_576),
@@ -458,6 +460,21 @@ def test_repeated_compaction_chains_recoverable_history(services):
     archive = read_archive(ctx, second["reference"])
     assert first["reference"] in archive["previous_checkpoint"]["content"]
     assert request_size(messages, None) <= 5000
+
+
+def test_compaction_keeps_persistent_cutoff_only_in_persistent_requests(services):
+    ctx = context(services)
+    messages = [{"role": "system", "content": "rules"}, {"role": "user", "content": "task"}] + exchange(1, 12000)
+    cutoff = {"type": "reasoning_deadline", "id": "rd_1", "reason": "activated", "deadline": "2026-12-20T10:30:00Z"}
+    messages[2]["_native_history"] = {"openai_responses": [cutoff], "responses_mode": "persistent"}
+    window = ContextWindow(5000)
+    asyncio.run(window.compact(messages, None, ctx, []))
+    messages.extend(exchange(2, 12000))
+    asyncio.run(window.compact(messages, None, ctx, []))
+    body = {"model": "gpt-6.3-astra", "max_tokens": 4096, "messages": model_messages(messages)}
+    request = native_request("openai_responses", {**body, "reasoning_mode": "persistent"})
+    assert request["input"].count(cutoff) == 1 and request["input"][-1]["content"] == messages[-1]["content"]
+    assert cutoff not in native_request("openai_responses", body)["input"]
 
 
 def test_oversized_fixed_prompt_is_not_silently_truncated(services):

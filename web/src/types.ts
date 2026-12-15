@@ -137,7 +137,7 @@ export type Settings = {
     use_environment_proxy?: boolean
     /** 白名单模型的显式提示词缓存断点（默认关闭，与隐式缓存互斥） */
     explicit_cache: boolean
-    reasoning_effort: 'auto' | 'off' | 'low' | 'medium' | 'high' | 'max'
+    reasoning_effort: 'auto' | 'off' | 'low' | 'medium' | 'high' | 'max' | 'ultra' | 'persistent'
     role_models: { producer: string; engineer: string; qa: string; summary: string; canvas: string }
     expert_connections?: ExpertConnection[]
     task_models: { routing: string; focused: string; complex: string }
@@ -199,7 +199,7 @@ export type Settings = {
   concurrency: { tasks: number; subagents: number; llm: number; image: number; model3d: number; blender: number; engine: number
     video: number; tts: number; image_dashscope: number; image_openai: number; image_comfyui: number; image_kling: number
     model3d_tripo: number; model3d_meshy: number; model3d_hunyuan3d_local: number }
-  agent: { web_playtest_polish: boolean; web_delivery_polish: boolean; web_decision_probe: boolean; web_level_transfer: boolean; web_decision_recheck: boolean; execution_plan: boolean; agent_goal_loop: boolean; max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number; max_continuations: number; max_task_output_tokens: number; max_task_seconds: number; max_run_tokens: number; max_session_resumes: number; session_resume_escalate_model: boolean; directed_team_notes: boolean; staged_run_workspace: boolean; auto_direct_web: boolean; producer_handoff_review: boolean; auto_permission_reviewer: boolean; on_demand_tools: boolean; deferred_mcp_tools: boolean; quality_report_preview: boolean; tool_output_synopsis: boolean; task_continuity: boolean; inspect_run_status: boolean; memory_hybrid: boolean; memory_shadow: boolean; status_line: boolean; native_image_input: boolean; window_scaled_limits: boolean; claude_code_command: string; jiuwenswarm_acp_command: string; jiuwenswarm_gateway_url: string; deepseek_harness_provider: string; deepseek_harness_model: string; deepseek_harness_profile: string; deepseek_harness_base_url: string; deepseek_harness_api_key: string; deepseek_harness_dsh_home: string; max_subagents: number; max_subagent_steps: number; max_subagent_output_tokens: number; max_subagent_seconds: number }
+  agent: { web_art_direction: boolean; web_game_mind: boolean; web_game_mind_draft: boolean; web_game_mind_art_guidance: boolean; web_game_mind_preview_guidance: boolean; web_free_creation: boolean; web_playtest_polish: boolean; web_delivery_polish: boolean; web_decision_probe: boolean; web_level_transfer: boolean; web_decision_recheck: boolean; execution_plan: boolean; agent_goal_loop: boolean; max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number; max_continuations: number; max_task_output_tokens: number; max_task_seconds: number; max_run_tokens: number; max_session_resumes: number; session_resume_escalate_model: boolean; directed_team_notes: boolean; staged_run_workspace: boolean; auto_direct_web: boolean; producer_handoff_review: boolean; auto_permission_reviewer: boolean; on_demand_tools: boolean; deferred_mcp_tools: boolean; quality_report_preview: boolean; tool_output_synopsis: boolean; task_continuity: boolean; inspect_run_status: boolean; memory_hybrid: boolean; memory_shadow: boolean; status_line: boolean; native_image_input: boolean; window_scaled_limits: boolean; claude_code_command: string; jiuwenswarm_acp_command: string; jiuwenswarm_gateway_url: string; deepseek_harness_provider: string; deepseek_harness_model: string; deepseek_harness_profile: string; deepseek_harness_base_url: string; deepseek_harness_api_key: string; deepseek_harness_dsh_home: string; max_subagents: number; max_subagent_steps: number; max_subagent_output_tokens: number; max_subagent_seconds: number }
   creation: { engine: EngineId; dimension: Dimension; mode: RunMode; quality: GameQuality; project_directory: string }
   appearance: { theme: 'light' | 'dark' | 'system'; reduce_motion: boolean }
   memory: { enabled: boolean; items: MemoryItem[] }
@@ -364,6 +364,8 @@ export type VersionDetail = ProjectVersion & {
   evidence: { accepted: boolean; summary?: string; error?: string; project_baselines?: ProjectBaseline[]; baseline_results?: Record<string, BaselineResult>; creation_stage?: CreationStage | null; validation_brief?: ValidationBrief | null; feedback_id?: string | null; acceptance?: AcceptanceContract | null; acceptance_history?: { contract: AcceptanceContract; steering_revision: number }[]; steering?: SteeringInput[]; tasks: { id: string; title: string; qa?: QAReport; experience?: ExperienceReport; playtests?: PlaytestEvidence[]; strategy_comparisons?: StrategyComparison[] }[] }
 }
 
+export type DiscussionRequest = Schemas['DiscussionRequest']
+export type DiscussionTurn = Schemas['DiscussionTurn']
 export type CreationStage = NonNullable<Schemas['ProjectIn']['creation_stage']>
 export type ValidationBrief = Required<Schemas['ValidationBrief']>
 export type IterationFeedbackInput = {
@@ -423,7 +425,14 @@ export type FileSnapshot = Schemas['FileSnapshot']
 export type ExampleTuning = { current_revision: string; speed: number; min: number; max: number; undo_speed: number | null }
 export type ExampleTuningPreview = { url: string; speed: number; base_revision: string }
 export type GameTuningParameter = { id: string; name: string; unit: string; value: number; min: number; max: number; step: number }
-export type GameTuning = { current_revision: string; parameters: GameTuningParameter[]; can_undo: boolean }
+export type TuningGuide = {
+  axes: string[]
+  presets: { name: string; values: Record<string, number> }[]
+  choices: number[]
+  routes: string[][]
+  weak_wins?: number[]
+}
+export type GameTuning = { current_revision: string; parameters: GameTuningParameter[]; can_undo: boolean; guide?: TuningGuide | null }
 export type NativePlayStatus = { available: boolean; reason: string }
 
 export type AssetKind = 'image' | 'model' | 'video' | 'audio' | 'file'
@@ -547,8 +556,12 @@ export type StaticFacts = {
   drawing: { primitive_calls: number; authored_calls: number; authored_ratio: number | null }
   enums: Record<string, number>
 }
+export type ArtAspect = 'composition' | 'materials' | 'lighting' | 'depth' | 'finish'
 export type VisualReview = {
   id?: string; observations: string; issues: (VisualIssue | string)[]; limitations: string; revision?: string
+  art_rubric?: Record<ArtAspect, { score: number; frame: string; reason: string; region?: ImageRegion | null }>
+  art_reference?: { titles: string[]; sha256: string; snapshot?: VisualFrame }
+  art_gap?: { aspect: ArtAspect; frame: string; contrast: string; fix: string }
   frames?: VisualFrame[]
   references?: (VisualFrame & { criterion_id: string; purpose: string; must_match: string[]; allowed_differences: string[] })[]
   assessments?: { criterion_id: string; status: 'passed' | 'failed' | 'unverified'; detail: string }[]
@@ -578,16 +591,28 @@ export type PixelComparison = {
   changed_pixels?: number; total_pixels?: number; mean_absolute_error?: number; ssim_luma?: number; lpips?: LpipsResult; heatmap?: VisualFrame; limitation?: string
 }
 export type VisualSetup = { scene: string; state: string; camera: string; time_ms: number }
-export type RecordedScenario = { name: string; device: string; steps: { action: string; label: string; expect?: { path: string; operator: string; value: unknown } | null }[]; seed?: number | null; width?: number | null; height?: number | null; visual_setup?: VisualSetup | null }
+type RecordedStep = Pick<Schemas['PlayStep'], 'selector' | 'selector_index' | 'button' | 'key' | 'hold' | 'allow_blocked' | 'end_x' | 'end_y'> & {
+  action: string; label: string; expect?: { source?: string; path: string; operator: string; value: unknown } | null
+}
+export type RecordedScenario = { name: string; device: string; entry?: string; steps: RecordedStep[]; seed?: number | null; width?: number | null; height?: number | null; visual_setup?: VisualSetup | null }
 export type ProjectBaseline = { id: string; revision: number; version_id: string; evidence_id: string | null; source_revision: string; scenario: RecordedScenario; source?: 'template' | 'example' | 'recorded' }
 export type RecordedPlayEvent = { kind: 'key' | 'click' | 'touch' | 'wait'; t: number; code: string; duration_ms: number; x: number; y: number; selector: string; state?: Record<string, unknown> | null }
 export type RecordedBaselineExpect = { area: 'start' | 'controls' | 'progress' | 'ending' | 'restart' | 'layout' | 'feedback'; source: 'state' | 'text' | 'event'; path: string; operator: 'equals' | 'not_equals' | 'greater_than' | 'less_than' | 'contains' | 'changed' | 'unchanged'; value: string | number | boolean | null }
 export type RecordedBaselinePayload = {
   name: string; expected_revision: string; device: 'desktop' | 'mobile'
-  width?: number; height?: number; events: RecordedPlayEvent[]
+  width?: number; height?: number; seed?: number; events: RecordedPlayEvent[]
   initial_state?: Record<string, unknown> | null; final_state?: Record<string, unknown> | null
   expect?: RecordedBaselineExpect | null
   replace_id?: string | null; replace_expected_revision?: number | null
+}
+export type BranchRequest = Pick<RecordedBaselinePayload, 'expected_revision' | 'device' | 'width' | 'height' | 'events'> & {
+  fork_index: number; replacement: RecordedPlayEvent; seed: number
+}
+export type BranchSample = { fields: Record<string, string | number | boolean>; text: string; frame_url: string | null }
+export type BranchTrace = { before: BranchSample; steps: BranchSample[]; report_url: string }
+export type BranchComparison = {
+  revision: string; seed: number; status: 'changed' | 'matched' | 'unverified'; detail: string
+  first_difference: number | null; original: BranchTrace; alternate: BranchTrace
 }
 export type RecordedBaselineResponse = { item: ProjectBaseline; verification: BaselineResult; scenario: RecordedScenario }
 export type BaselineResult = { run_id: string; revision: string; baseline_revision: number; status: 'passed' | 'failed' | 'unverified'; detail: string; report_url?: string }
@@ -616,6 +641,7 @@ export type PlaytestEvidence = {
   id: string; name: string; device: 'desktop' | 'mobile'; ok: boolean; revision: string
   report_url: string; screenshots: (VisualFrame & {
     label: string
+    component_names?: string[]
     framing?: {
       width: number; height: number
       targets: { id: string; status: 'safe' | 'edge' | 'clipped' | 'outside' | 'unknown'; reason?: string
@@ -929,6 +955,30 @@ export type ConversationSearchPage = { items: { id: string; prompt: string; crea
   next_cursor: string | null }
 
 export type GameHealthReport = Schemas['GameHealthReport']
+export type GameMind = Schemas['GameMind']
+export type MindSection = Schemas['MindSection']
+export type MindPlan = Schemas['MindPlan']
+export type WorldModel = Schemas['WorldModel']
+export type CreativeDeck = Schemas['CreativeDeck']
+export type CreativeIdea = Schemas['CreativeIdea']
+export type WorldNode = Schemas['WorldNode']
+export type WorldLink = Schemas['WorldLink']
+export type LabRequest = Schemas['LabRequest']
+export type LabResult = Schemas['LabResult']
+export type LabTrial = Schemas['LabTrial']
+export type CohortRequest = Schemas['CohortRequest']
+export type CohortResult = Schemas['CohortResult']
+export type CohortMember = Schemas['CohortMember']
+export type CohortPoint = Schemas['CohortPoint']
+export type EvolutionRequest = Schemas['EvolutionRequest']
+export type EvolutionResult = Schemas['EvolutionResult']
+export type EvolutionTrial = Schemas['EvolutionTrial']
+export type CoPlayVariants = Schemas['CoPlayVariants']
+export type CoPlayAdopt = Schemas['CoPlayAdopt']
+export type TuningDemo = Schemas['TuningDemo']
+export type FusionRequest = Schemas['FusionRequest']
+export type FusionResult = Schemas['FusionResult']
+export type FusionTrial = Schemas['FusionTrial']
 export type HealthCheck = Schemas['HealthCheck']
 
 export type DeliveryStatus = {

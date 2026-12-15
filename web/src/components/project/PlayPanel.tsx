@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, Circle, ClipboardCheck, Code2, ExternalLink, Gamepad2, LoaderCircle, Maximize2, PanelRightOpen, RotateCw, Settings2, Square, Wrench, X } from 'lucide-react'
+import { ChevronDown, Circle, ClipboardCheck, Code2, Columns3, ExternalLink, Gamepad2, History, LoaderCircle, Maximize2, Orbit, PanelRightOpen, RotateCw, Settings2, Square, Wrench, X } from 'lucide-react'
 import { api, errMsg } from '../../api'
 import type { DeliveryStatus, PlaytestRegression, Project, IterationDraft, ExampleTuningPreview, GameTuning } from '../../types'
 import IterationPanel from './IterationPanel'
@@ -8,28 +8,37 @@ import PlaytestRegressionDialog from './PlaytestRegressionDialog'
 import BallSpeedPanel from './BallSpeedPanel'
 import GameTuningPanel from './GameTuningPanel'
 import PlayAnnotation from './PlayAnnotation'
+import PlayTimeMachine from './PlayTimeMachine'
+import DemoLockPanel from './DemoLockPanel'
+import WorldModelDialog from './WorldModelDialog'
+import type { DemoLock } from '../../parallel-play'
 import { editablePreview } from '../../play-annotation'
 import type { Tab } from '../../ui'
 import { wechatPreviewHint } from '../../toolchains'
 import { fixRequest, MAX_ISSUES } from '../../preview-issues'
 import { usePreviewIssues } from '../../preview-frame'
+import { previewCommand } from '../../preview-command'
 import { regressionSummary } from '../../playtest-regression'
-import { buildTextExpectation, formatRecordedEvent, summarizeStateDiff, usePreviewRecorder } from '../../playtest-recorder'
+import { buildTextExpectation, formatRecordedEvent, MAX_TIMELINE_EVENTS, MAX_TIMELINE_MS, summarizeStateDiff, usePreviewRecorder } from '../../playtest-recorder'
+import { baselineCapacity } from '../../playtest-recorder-utils'
 import { RuntimeTraceDetails, RuntimeTraceToggle, useRuntimeEntityTrace, type SourceLocation } from '../canvas/RuntimeEntityTrace'
 import './play-issues.css'
 
-type Props = { project: Project; active?: boolean; versionSignal?: string; onRefresh: () => void; onOpenTab: (tab: Tab) => void;
-  onOpenCanvasNode: (id: string) => void; onOpenSource: (source: SourceLocation) => void;
-  onAskFix?: (text: string) => void; onIterationDraft?: (draft: IterationDraft) => void }
+export type PlayAction = 'machine' | 'regression' | 'tuning' | { lock: DemoLock }
 
-export default function PlayPanel({ project, active = false, versionSignal, onRefresh, onOpenTab, onOpenCanvasNode, onOpenSource, onAskFix, onIterationDraft }: Props) {
+type Props = { project: Project; initialAction?: PlayAction; active?: boolean; versionSignal?: string; onRefresh: () => void; onOpenTab: (tab: Tab) => void;
+  onOpenCanvasNode: (id?: string) => void; onOpenSource: (source: SourceLocation) => void;
+  onAskFix?: (text: string) => void; onIterationDraft?: (draft: IterationDraft) => void; onPrototype: (child: Project) => void }
+
+export default function PlayPanel({ project, initialAction, active = false, versionSignal, onRefresh, onOpenTab, onOpenCanvasNode, onOpenSource, onAskFix, onIterationDraft, onPrototype }: Props) {
   const [nonce, setNonce] = useState(0)
   const frame = useRef<HTMLIFrameElement>(null)
   const [src, setSrc] = useState('')
   const [previewRevision, setPreviewRevision] = useState('')
   const [sourceRevision, setSourceRevision] = useState<string>()
   const [error, setError] = useState('')
-  const [tuningOpen, setTuningOpen] = useState(false)
+  const [tuningOpen, setTuningOpen] = useState(initialAction === 'tuning' || typeof initialAction === 'object')
+  const [pendingLock, setPendingLock] = useState(typeof initialAction === 'object' ? initialAction.lock : undefined)
   const [gameTuning, setGameTuning] = useState<GameTuning | null>(null)
   const [tuningDraft, setTuningDraft] = useState(false)
   const [tuningPreview, setTuningPreview] = useState<ExampleTuningPreview | null>(null)
@@ -41,10 +50,15 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
   const [latestRevision, setLatestRevision] = useState('')
   const [delivery, setDelivery] = useState<DeliveryStatus | null>(null)
   const [loadedNonce, setLoadedNonce] = useState(0)
+  const [loadedFrameSrc, setLoadedFrameSrc] = useState('')
   const [recordsOpen, setRecordsOpen] = useState(true)
-  const [regressionOpen, setRegressionOpen] = useState(false)
+  const [regressionOpen, setRegressionOpen] = useState(initialAction === 'regression')
   const [regression, setRegression] = useState<PlaytestRegression | null>(null)
   const recorder = usePreviewRecorder(visibleSrc, nonce, frame)
+  const [machineOpen, setMachineOpen] = useState(initialAction === 'machine')
+  const [worldOpen, setWorldOpen] = useState<'world' | 'parallel' | false>(false)
+  const [take, setTake] = useState({ id: 0, url: '', seed: 123 })
+  const [startingTake, setStartingTake] = useState(false)
   const [recordName, setRecordName] = useState('真人录制路线')
   const [recordExpectText, setRecordExpectText] = useState('')
   const [recordSaving, setRecordSaving] = useState(false)
@@ -53,16 +67,66 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
   const sep = visibleSrc.includes('?') ? '&' : '?'
   const supportsRegression = project.engine === 'web' || project.engine === 'dsl'
   const previewSrc = loadedNonce ? visibleSrc + sep + '_r=' + loadedNonce : visibleSrc
-  const frameSrc = supportsRegression && !tuningPreview ? editablePreview(previewSrc) : previewSrc
+  const recordingSeed = take.id && take.url === previewSrc && !tuningPreview ? take.seed : undefined
+  const editable = supportsRegression && !tuningPreview ? editablePreview(previewSrc) : previewSrc
+  const frameSrc = recordingSeed === undefined ? editable
+    : editable + '&__ruojing_timeline=record&__ruojing_coplay=' + recordingSeed + '&__ruojing_take=' + take.id
   const trace = useRuntimeEntityTrace({ pid: project.id, frame, src: project.engine === 'dsl' ? frameSrc : '',
     sourceRevision, sourceSignal: latestRevision })
   const regressionLabel = regressionSummary(regression, latestRevision)
   const tuningOrigin = src ? new URL(src, window.location.href).origin : ''
+  const capacity = baselineCapacity(recorder.events)
+  const baselineIncomplete = recorder.clipped || recorder.precise.length > capacity
+  const lastInput = recorder.precise.at(-1)
   const autoStateDiff = summarizeStateDiff(recorder.initialState, recorder.finalState)
-  const canRecordBaseline = supportsRegression && !!src && !tuningPreview && !active && !loading && !!previewRevision && (!latestRevision || previewRevision === latestRevision)
+  const canRecordBaseline = supportsRegression && !!src && loadedFrameSrc === frameSrc && !tuningPreview && !tuningDraft && !active && !loading && !!previewRevision && (!latestRevision || previewRevision === latestRevision)
+
+  // load can fire before the game has finished fetching its levels or tuning.
+  // Don't advance the recording clock until the same readiness check as replay passes.
+  useEffect(() => {
+    if (!startingTake) return
+    const stop = (message: string) => {
+      setStartingTake(false); setMachineOpen(false); setRecordError(message)
+      setTake({ id: 0, url: '', seed: 123 })
+    }
+    if (recordingSeed === undefined || active || loading || tuningDraft || !previewRevision ||
+      latestRevision && previewRevision !== latestRevision) {
+      stop('试玩版本已变化，未开始录制。')
+      return
+    }
+    const controller = new AbortController()
+    const timeout = window.setTimeout(() => {
+      controller.abort()
+      stop('载入录制副本超时，请检查游戏资源后重试。')
+    }, 15000)
+    if (frame.current && loadedFrameSrc === frameSrc) {
+      void previewCommand(frame.current, { action: 'ready' }, controller.signal).then(() => {
+        if (controller.signal.aborted) return
+        window.clearTimeout(timeout)
+        setStartingTake(false)
+        recorder.start()
+      }).catch(reason => {
+        if (!controller.signal.aborted) stop('未开始录制。' + errMsg(reason))
+      })
+    }
+    return () => { window.clearTimeout(timeout); controller.abort() }
+  }, [startingTake, recordingSeed, active, loading, tuningDraft, previewRevision, latestRevision, loadedFrameSrc, frameSrc, recorder.start])
+
+  const baselineSaved = (message: string) => {
+    setRecordSaved(message)
+    void api.playtestRegression(project.id).then(setRegression).catch(() => {})
+  }
+
+  const tuningSaved = (result: GameTuning, lock?: DemoLock) => {
+    setPendingLock(lock)
+    setGameTuning(result)
+    setAccepted(false)
+    setLatestRevision(result.current_revision)
+    setNonce(value => value + 1)
+  }
 
   const saveRecordedBaseline = async () => {
-    if (!previewRevision || !recorder.events.length || recordSaving) return
+    if (!previewRevision || !recorder.events.length || recordSaving || baselineIncomplete) return
     setRecordSaving(true)
     setRecordError('')
     setRecordSaved('')
@@ -78,10 +142,9 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
         final_state: recorder.finalState,
         expect: buildTextExpectation(recordExpectText) ?? null,
       })
-      setRecordSaved(`已通过浏览器重放验证并冻结为回归基线：${response.item.scenario.name}（${response.verification.detail}）`)
+      baselineSaved(`已通过浏览器重放验证并冻结为回归基线：${response.item.scenario.name}（${response.verification.detail}）`)
       recorder.clear()
       setRecordExpectText('')
-      void api.playtestRegression(project.id).then(setRegression).catch(() => {})
     } catch (failure) {
       setRecordError(errMsg(failure))
     } finally {
@@ -201,14 +264,21 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
               onClick={() => { setTuningOpen(value => !value); setTuningPreview(null) }}>
               <Settings2 size={13} /> 调参数
             </button>}
-            {supportsRegression && <button type="button" className="text-button" disabled={!canRecordBaseline && !recorder.recording}
+            {supportsRegression && !recorder.recording && <button type="button" className="text-button" disabled={!canRecordBaseline || recordSaving || startingTake}
+              onClick={() => setMachineOpen(true)}><History size={13}/> 时光机</button>}
+            {supportsRegression && !recorder.recording && <button type="button" className="text-button" disabled={!canRecordBaseline || recordSaving || startingTake}
+              onClick={() => setWorldOpen('world')}><Orbit size={14}/> 世界模型</button>}
+            {gameTuning && !recorder.recording && <button type="button" className="text-button play-parallel-open"
+              disabled={!canRecordBaseline || recordSaving || startingTake || previewRevision !== gameTuning.current_revision}
+              onClick={() => setWorldOpen('parallel')}><Columns3 size={14}/> 平行宇宙</button>}
+            {supportsRegression && <button type="button" className="text-button" disabled={recordSaving || startingTake || recorder.finishing || (!canRecordBaseline && !recorder.recording)}
               onClick={() => {
                 setRecordError(''); setRecordSaved('')
                 if (recorder.recording) recorder.stop()
                 else recorder.start()
               }}>
               {recorder.recording ? <Square size={13} /> : <Circle size={13} />}
-              {recorder.recording ? `停止录制（${recorder.events.length}）` : '录制基线'}
+              {recorder.recording ? `停止录制（${recorder.precise.length}）` : '录制基线'}
             </button>}
             {supportsRegression && <button type="button" className="text-button" disabled={!!tuningPreview} onClick={() => setRegressionOpen(true)}>
               <ClipboardCheck size={13} /> 运行回归
@@ -228,14 +298,13 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
           {gameTuning && <div hidden={!tuningOpen}>
             <GameTuningPanel key={project.id + gameTuning.current_revision + loadedNonce} pid={project.id}
               frame={frame} tuning={gameTuning} origin={tuningOrigin} onDraft={setTuningDraft}
-              disabled={active || loading || !src || previewRevision !== gameTuning.current_revision || latestRevision !== previewRevision}
-              onSaved={result => {
-                setGameTuning(result)
-                setAccepted(false)
-                setLatestRevision(result.current_revision)
-                setNonce(value => value + 1)
-              }} />
+              disabled={active || loading || recordSaving || !src || previewRevision !== gameTuning.current_revision || latestRevision !== previewRevision}
+              onSaved={tuningSaved} />
           </div>}
+          {pendingLock && pendingLock.revision === previewRevision && previewRevision === latestRevision &&
+            <DemoLockPanel pid={project.id} lock={pendingLock} disabled={!canRecordBaseline || recorder.recording || startingTake}
+              onBusy={setRecordSaving} onDismiss={() => setPendingLock(undefined)}
+              onSaved={name => { setPendingLock(undefined); baselineSaved('平行试玩已独立复验并锁定：' + name) }}/>}
           {tuningOpen && !gameTuning && project.example_id === 'neon-breakout' && <BallSpeedPanel key={project.id} pid={project.id} active={active} revision={latestRevision}
             preview={tuningPreview} onPreview={setTuningPreview} onSaved={result => {
               setAccepted(false)
@@ -247,30 +316,38 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
           {!active && src && !tuningPreview && latestRevision && previewRevision !== latestRevision && <div className="preview-build-note" role="status">已有新版本，当前试玩进度保持不变。<button type="button" className="primary small" disabled={loading} onClick={() => setNonce(value => value + 1)}>试玩新版本</button></div>}
           {error && src && <p role="alert" className="preview-error">{error}</p>}
           {recordSaved && <p className="preview-build-note play-recorder-msg" role="status">{recordSaved}</p>}
+          {startingTake && <p className="preview-build-note" role="status">正在等待游戏准备就绪，录制尚未开始…</p>}
+          {recordError && !recorder.events.length && <p role="alert" className="play-recorder-err">{recordError}</p>}
           {(recorder.recording || recorder.events.length > 0) && !tuningPreview && (
             <div className={'play-recorder' + (recorder.recording ? ' active' : '')} role="region" aria-label="试玩录制">
               {recorder.recording ? (
                 <div className="play-recorder-bar">
                   <span className="play-recorder-dot" aria-hidden="true" />
-                  <strong>正在录制操作（{recorder.events.length} 步）</strong>
+                  <strong>正在录制操作（{recorder.precise.length} 步）{recorder.fromStart && ' · ' + Math.floor(recorder.elapsed / 1000) + ' 秒'}</strong>
                   <span className="play-recorder-meta">
-                    {recorder.events.length ? `最近：${formatRecordedEvent(recorder.events[recorder.events.length - 1])}` : '在下方游戏画面操作键鼠，完成后点「停止录制」'}
+                    {recorder.clipped || recorder.fromStart && (recorder.elapsed >= MAX_TIMELINE_MS || recorder.precise.length === MAX_TIMELINE_EVENTS)
+                      ? '已达可恢复上限，请停止录制。'
+                      : baselineIncomplete ? '含等待已超出回归上限，仍可按毫秒恢复和推演。'
+                      : lastInput ? '最近操作 · ' + formatRecordedEvent(lastInput) : '在下方游戏画面操作键鼠，完成后点「停止录制」'}
                   </span>
                   <span className="grow" />
-                  <button type="button" className="primary small" onClick={recorder.stop}><Square size={12} /> 停止录制</button>
-                  <button type="button" className="text-button" onClick={recorder.clear}>取消</button>
+                  <button type="button" className="primary small" disabled={recorder.finishing} onClick={recorder.stop}><Square size={12} /> {recorder.finishing ? '正在核对录制…' : '停止录制'}</button>
+                  <button type="button" className="text-button" onClick={() => { setMachineOpen(false); recorder.clear() }}>取消</button>
                 </div>
               ) : (
                 <>
                   <div className="play-recorder-bar">
-                    <strong>已录制 {recorder.events.length} 步操作</strong>
+                    <strong>已录制 {recorder.precise.length} 步操作</strong>
                     <span className="play-recorder-meta">
-                      {autoStateDiff ? `自动识别状态变化：${autoStateDiff}` : '未检测到只读状态变化，请填写预期页面文本作为断言'}
+                      {recorder.clipped ? '录制不完整，无法直接冻结为回归基线。'
+                        : baselineIncomplete ? '含等待超出 40 步或 60 秒。可在「对比路线」选取前 ' + capacity + ' 次输入以内的片段。'
+                        : autoStateDiff ? '自动识别状态变化 · ' + autoStateDiff : '未检测到只读状态变化，请填写预期页面文本作为断言'}
                     </span>
                     <span className="grow" />
+                    <button type="button" className="secondary small" disabled={recordSaving || !canRecordBaseline} onClick={() => setMachineOpen(true)}><History size={13}/> 对比路线</button>
                     <button type="button" className="text-button" disabled={recordSaving} onClick={() => { recorder.clear(); setRecordError('') }}>放弃</button>
                   </div>
-                  <div className="play-recorder-form">
+                  {!baselineIncomplete && <div className="play-recorder-form">
                     <input value={recordName} onChange={e => setRecordName(e.target.value)} placeholder="回归基线名称" maxLength={120} aria-label="回归基线名称" disabled={recordSaving} />
                     <input value={recordExpectText} onChange={e => setRecordExpectText(e.target.value)}
                       placeholder={autoStateDiff ? '可选：覆盖为预期页面文本' : '必填：预期页面包含文本（如 得分/通关）'}
@@ -280,7 +357,7 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
                       {recordSaving ? <LoaderCircle size={13} className="spin" /> : <ClipboardCheck size={13} />}
                       {recordSaving ? '浏览器验证中…' : '验证并冻结为回归基线'}
                     </button>
-                  </div>
+                  </div>}
                   {recordError && <p role="alert" className="play-recorder-err">{recordError}</p>}
                 </>
               )}
@@ -313,10 +390,14 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
           <div className="play-stage">
             {visibleSrc ? <iframe
               ref={frame}
-              key={tuningPreview?.url || loadedNonce}
+              key={tuningPreview?.url || `${loadedNonce}:${take.id}`}
               className="play-frame"
               src={frameSrc}
-              onLoad={trace.onLoad}
+              inert={startingTake}
+              onLoad={() => {
+                setLoadedFrameSrc(frameSrc)
+                trace.onLoad()
+              }}
               title="试玩"
               sandbox="allow-scripts allow-same-origin allow-pointer-lock"
               referrerPolicy="no-referrer"
@@ -336,8 +417,30 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
             : <button type="button" className="playtest-expand icon-button" title="展开试玩记录" aria-label="展开真人试玩记录" onClick={() => setRecordsOpen(true)}><PanelRightOpen size={17}/></button>}
         </aside>
       </div>
+      {supportsRegression && machineOpen && previewRevision && loadedFrameSrc === frameSrc && !startingTake && !recorder.recording && <PlayTimeMachine
+        key={`${project.id}:${previewRevision}:${recorder.events.length}`} pid={project.id} revision={previewRevision}
+        events={recorder.events} precise={recorder.precise} clipped={recorder.clipped} marks={recorder.clock} recordingSeed={recorder.fromStart ? recordingSeed : undefined} sampleId={recorder.sampleId} elapsed={recorder.elapsed} viewport={recorder.viewport} disabled={!canRecordBaseline} onClose={() => setMachineOpen(false)}
+        tuning={project.engine === 'web' ? gameTuning : null}
+        onAdopted={(result, lock) => {
+          setMachineOpen(false); recorder.clear(); setRecordSaved(''); setTuningOpen(true); tuningSaved(result, lock)
+        }}
+        onRecord={seed => {
+          setRecordError(''); setRecordSaved(''); recorder.clear()
+          setStartingTake(true); setTake(value => ({ id: value.id + 1, url: previewSrc, seed }))
+        }}
+        onSaved={name => baselineSaved(`时光机已复验并锁定：${name}`)} onAskFix={onAskFix}
+        onRegression={() => { setMachineOpen(false); setRegressionOpen(true) }} />}
+      {supportsRegression && worldOpen && <WorldModelDialog key={project.id} pid={project.id} revision={previewRevision} initialTool={worldOpen}
+        disabled={!canRecordBaseline} onClose={() => setWorldOpen(false)} onAskFix={onAskFix} onCanvas={onOpenCanvasNode}
+        tuning={project.engine === 'web' ? gameTuning : null} allowTuning={project.engine === 'web'} onPrototype={onPrototype}
+        onAdopted={(result, lock) => { setWorldOpen(false); setTuningOpen(true); tuningSaved(result, lock) }}
+        onSaved={name => baselineSaved(`已独立复验并锁定：${name}`)}
+        onRecord={() => { setWorldOpen(false); setMachineOpen(true) }}
+        onRegression={() => { setWorldOpen(false); setRegressionOpen(true) }} />}
       {supportsRegression && regressionOpen && <PlaytestRegressionDialog key={project.id} pid={project.id} active={active}
         versionSignal={versionSignal} onClose={() => setRegressionOpen(false)} onHistory={() => onOpenTab('history')}
+        onRecord={canRecordBaseline && !recordSaving && !startingTake && !recorder.recording
+          ? () => { setRegressionOpen(false); setMachineOpen(true) } : undefined}
         onReport={setRegression} onAskFix={onAskFix} onOpenSource={onOpenSource}/>}
     </div>
   )

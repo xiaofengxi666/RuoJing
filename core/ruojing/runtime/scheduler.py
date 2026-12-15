@@ -2,7 +2,7 @@
 the most downstream work first and then the longest-running, and a slot refills as soon as any expert
 finishes; tasks downstream of a failure are skipped instead of guessing."""
 import asyncio
-from typing import Awaitable, Callable
+from typing import Awaitable, Callable, Literal
 
 from .rollout import JournalError, RecoveryRequired, TaskQuestion
 
@@ -21,6 +21,24 @@ def dependency_satisfied(task: dict) -> bool:
     # the task stays incomplete, so delivery is not granted.
     return (task["status"] == "completed" or optional_skip(task)
             or (task["status"] == "incomplete" and task.get("termination_reason") == "build_budget"))
+
+
+def dependency_state(task: dict, by_id: dict[str, dict]) -> Literal["ready", "waiting", "blocked"]:
+    """A terminal failure propagates even if another prerequisite is still pending."""
+    state = "ready"
+    for key in task.get("depends_on", ()):
+        parent = by_id[key]
+        if not dependency_satisfied(parent):
+            if parent["status"] in TERMINAL:
+                return "blocked"
+            state = "waiting"
+    return state
+
+
+def can_advance(tasks: list[dict]) -> bool:
+    """At restart the scheduler can either run a ready task or propagate a skip."""
+    by_id = {task["id"]: task for task in tasks}
+    return any(task["status"] == "pending" and dependency_state(task, by_id) != "waiting" for task in tasks)
 
 
 class PlanError(ValueError):
@@ -110,13 +128,14 @@ async def execute(tasks: list[dict], worker: Callable[[dict], Awaitable[None]], 
                     continue
                 if in_flight.intersection(task.get("depends_on", [])):
                     continue
-                deps = [by_id[d] for d in task.get("depends_on", [])]
-                if any(d["status"] in TERMINAL and not dependency_satisfied(d) for d in deps):
+                state = dependency_state(task, by_id)
+                if state == "blocked":
                     task["status"] = "skipped"
-                    task["error"] = "上游任务未成功：" + ", ".join(d["id"] for d in deps if not dependency_satisfied(d))
+                    failed = (key for key in task["depends_on"] if not dependency_satisfied(by_id[key]))
+                    task["error"] = "上游任务未成功：" + ", ".join(failed)
                     on_change(task)
                     skipped = True
-                elif all(dependency_satisfied(d) for d in deps):
+                elif state == "ready":
                     ready.append(task)
             ready.sort(key=lambda t: (-downstream[t["id"]], -expected[t["id"]], order[t["id"]]))
             for task in ready[:max_slots - len(running)]:

@@ -1,9 +1,14 @@
 """Creator-only template authoring, local discovery, preview and independent copies."""
+from typing import Literal
+
 from fastapi import APIRouter, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
 
 from .game_templates import TemplateCreate, TemplateRemix, TemplateSelection
 from .library import LibraryConflict
+from .skeletons import recommendations
 from .template_draft import draft_template
+from .template_tuning import apply_theme, public_guide, template_guide
 
 router = APIRouter(prefix="/api", tags=["templates"])
 
@@ -52,6 +57,26 @@ def templates(request: Request):
     return operation(request.app.state.services.templates.list)
 
 
+class TemplateQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    prompt: str = Field(max_length=8000)
+    dimension: Literal["2d", "3d"]
+
+
+@router.post("/templates/recommend")
+def recommend_templates(body: TemplateQuery):
+    return recommendations(body.prompt, body.dimension)
+
+
+@router.post("/templates/creation-plan")
+def creation_plan(body: TemplateQuery):
+    """Preview the same local matches used at project creation without installing files."""
+    from .creation_kits import component_matches
+    templates = recommendations(body.prompt, body.dimension)
+    matched = next((row["id"] for row in templates if row["matched"]), None)
+    return dict(templates=templates, components=component_matches(body.prompt, body.dimension, matched))
+
+
 @router.get("/templates/{identity}")
 def template(identity: str, request: Request):
     library = request.app.state.services.templates
@@ -64,7 +89,7 @@ def remix_template(identity: str, body: TemplateRemix, request: Request):
 
 
 @router.get("/templates/{identity}/preview")
-def preview_template(identity: str, request: Request):
+def preview_template(identity: str, request: Request, theme: str | None = None):
     services = request.app.state.services
 
     def preview():
@@ -72,9 +97,16 @@ def preview_template(identity: str, request: Request):
             record = services.templates.get(identity)
             if record.engine != "web" or "index.html" not in record.files:
                 raise ValueError("此模板需复制为项目后，使用对应引擎运行")
-            url = services.preview.grant_files(f"template:{identity}", services.templates.files(record),
-                                               "index.html", request.state.creator_origin)
-            return dict(url=url)
+            files = services.templates.files(record)
+            guide = template_guide(record, files)
+            if theme is not None:
+                apply_theme(guide, files, theme)
+            url = services.preview.grant_files(f"template:{identity}", files, "index.html", request.state.creator_origin)
+            result = dict(url=url)
+            if guide:
+                result["tuning"] = dict(parameters=guide["parameters"], guide=public_guide(guide),
+                                        source_revision=guide["revision"])
+            return result
     return operation(preview)
 
 

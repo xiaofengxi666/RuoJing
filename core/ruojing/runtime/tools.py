@@ -41,15 +41,13 @@ class ToolFailure(Exception):
     """Expected failure with a message meant for the model."""
 
     def __init__(self, message: str, *, error_code: str | None = None, artifacts: list[str] | None = None,
-                 usage: dict | None = None, uncertain: bool = False, receipt: dict | None = None,
-                 source_spans: list[dict] | None = None):
+                 usage: dict | None = None, uncertain: bool = False, receipt: dict | None = None):
         super().__init__(message)
         self.error_code = error_code
         self.artifacts = artifacts or []
         self.usage = usage or {}
         self.uncertain = uncertain
         self.receipt = receipt
-        self.source_spans = source_spans or []
 
 
 @dataclass
@@ -63,7 +61,6 @@ class ToolOutput:
     error_category: str | None = None
     elapsed_ms: int = 0
     receipt: dict | None = None
-    source_spans: list[dict] = field(default_factory=list)
     background_pending: bool = False
     # Hashed references to prepared images; the agent attaches them to its own next model request.
     images: list[dict] = field(default_factory=list)
@@ -201,7 +198,9 @@ class ToolContext:
     check_baselines: Callable[[str, Callable[[], bool]], Awaitable[tuple[str, str] | None]] | None = None
     publish_baselines: Callable[[dict], None] | None = None
     active_call_key: str | None = None  # durable step/index; provider call IDs may repeat
+    draft_preview: bool = False  # set by the maker runtime, never by model arguments
     presented_mcp: dict | None = None
+    presented_tools: frozenset[str] = frozenset()
     record_model_call: Callable[[dict], None] | None = None
     model_request_index: int = 0
     record_permission: Callable[[dict], None] | None = None
@@ -226,11 +225,6 @@ class ToolContext:
     polish_candidate: bool = False
     history_session: task_continuity.HistorySession | None = field(default=None, repr=False)
     inspect_status: Callable[[], dict] | None = field(default=None, repr=False)
-
-    @property
-    def deduplicate_source(self):
-        settings = self.state.get("runtime_settings") or self.services.settings.section("agent")
-        return settings.get("dsl_deduplicate_source") is True
 
     @property
     def roles(self):
@@ -303,7 +297,8 @@ class ToolContext:
             raise LLMError(str(error), code=error.code) from None
         # 视觉工具要求在有限输出内写出结构化结论；自动思考强度下，支持思考控制的模型（deepseek-flash）
         # 实测会把 1600–4000 的输出额度全部用于推理、正文为空。自动时关闭思考，用户手动指定的强度不变。
-        if effort == "auto" and has_images(messages) and supports_reasoning_control(cfg["base_url"], kwargs["model"]):
+        controllable = supports_reasoning_control(cfg["base_url"], kwargs["model"], cfg.get("protocol", "openai"))
+        if effort == "auto" and has_images(messages) and controllable:
             effort = "off"
         kwargs.update(max_tokens=limit, reasoning_effort=effort)
         ordinal = self.model_request_index
@@ -314,7 +309,7 @@ class ToolContext:
                       request_id=uuid.uuid4().hex)
         if connection:
             record["connection"] = connection
-        if supports_reasoning_control(cfg["base_url"], kwargs["model"]):
+        if controllable:
             record["reasoning_effort"] = effort
         started, paused = time.monotonic(), False
         deferred_tool = self.active_tool if budget_defer_safe else None
@@ -640,7 +635,6 @@ class ToolRegistry:
             raise
         if not ok:
             output.error_code = output.error_code or "EXECUTION_FAILED"
-        original_text = output.text
         output.text = ctx.services.redact(output.text)
         output.artifacts = redact_strings(output.artifacts, ctx.services.redact)
         char_limit, token_limit = ctx.output_limits()
@@ -662,8 +656,6 @@ class ToolRegistry:
                     f"用 read_tool_output(reference=\"{reference}\", offset=0, limit=4000) 分页读取。）",
                     quality_report=quality_report, synopsis=synopsis)
                 ctx.emit("tool.output_saved", {"tool": name, "reference": reference, "synopsis": synopsis is not None})
-        if output.text != original_text:
-            output.source_spans = []  # Ranges refer only to the original visible text.
         output.error_category = error_category(output.error_code)
         output.timed_out = output.timed_out or output.error_category == "timeout"
         output.elapsed_ms = round((time.monotonic() - started) * 1000)
@@ -674,7 +666,6 @@ class ToolRegistry:
         if after_outcome.updated_tool_output is not None:
             # Only replace the model-facing copy; keep output.text intact for run logs & replay.
             output.model_text = ctx.services.redact(after_outcome.updated_tool_output)
-            output.source_spans = []
         return ok, output
 
     async def _call(self, ctx: ToolContext, name: str, raw_arguments: str | dict, allowed: list[str]) -> tuple[bool, ToolOutput]:
@@ -786,8 +777,7 @@ class ToolRegistry:
                 return expired(True)
             text = str(error) if error.receipt is not None else f"错误：{error}"
             return False, ToolOutput(text, artifacts=error.artifacts, usage=error.usage,
-                                     error_code=error.error_code, uncertain=error.uncertain, receipt=error.receipt,
-                                     source_spans=error.source_spans)
+                                     error_code=error.error_code, uncertain=error.uncertain, receipt=error.receipt)
         except (RecoveryRequired, JournalError):
             # A tool may need a user decision before it can touch the outside world.
             # Let it pause the run instead of turning the request into a text failure.

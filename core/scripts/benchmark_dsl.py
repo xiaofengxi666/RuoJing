@@ -12,6 +12,7 @@ from ruojing.agent_features import AGENT_FEATURES, parse_agent_overrides  # noqa
 from ruojing.config import DEFAULTS  # noqa: E402
 from ruojing import benchmark_snapshot
 from ruojing.dsl_benchmark import CANDIDATE_SUFFIX, SUITES  # noqa: E402
+from ruojing.model_policy import REASONING_EFFORTS, RESPONSES_MODES  # noqa: E402
 
 # 可在 DSL 开关对照中切换的运行开关；其余设置在两组之间保持一致。
 SETTING_KEYS = tuple(key for key, feature in AGENT_FEATURES.items() if feature.dsl_comparison and key in DEFAULTS["agent"])
@@ -38,7 +39,8 @@ def main(argv=None):
     parser.add_argument("--browser", default=os.environ.get("RUOJING_BROWSER", ""))
     parser.add_argument("--url", default=os.environ.get("RJ_TEST_URL", ""))
     parser.add_argument("--model", default=os.environ.get("RJ_TEST_MODEL", ""))
-    parser.add_argument("--reasoning-effort", choices=("off", "low", "medium", "high", "max"), default="off")
+    parser.add_argument("--reasoning-effort", choices=REASONING_EFFORTS, default="off",
+                        help="Ultra 和持续推理使用 OpenAI Responses 协议")
     parser.add_argument("--arms", nargs="+", choices=("web", "dsl", "ts"))
     parser.add_argument("--currency", default="USD")
     parser.add_argument("--price-source", default="")
@@ -46,7 +48,7 @@ def main(argv=None):
     parser.add_argument("--cached-input-price", type=float)
     parser.add_argument("--output-price", type=float)
     parser.add_argument("--baseline-agent-setting", action="append", default=[], metavar="KEY=VALUE",
-                        help="两组共有的 Agent 设置，与 --compare-agent-setting 配合使用")
+                        help="设置基线，候选组继承基线后再应用 --compare-agent-setting，也可用于 --compare-repair-tools")
     parser.add_argument("--compare-agent-setting", action="append", default=[], metavar="KEY=VALUE",
                         help="开关对照：--arms 只写一种 DSL 写法，候选组 <写法>-candidate 只改这些运行开关；可选 "
                              + "、".join(SETTING_KEYS))
@@ -66,7 +68,7 @@ def main(argv=None):
     if args.compare_repair_tools and (args.suite != "repair" or args.compare_agent_settings):
         parser.error("--compare-repair-tools 用于 --suite repair，单独比较工具集")
     if args.baseline_agent_settings and not (args.compare_agent_settings or args.compare_repair_tools):
-        parser.error("--baseline-agent-setting 需要配合 --compare-agent-setting")
+        parser.error("--baseline-agent-setting 需要配合 --compare-agent-setting 或 --compare-repair-tools")
     if args.compare_agent_settings or args.compare_repair_tools:
         if len(args.arms) != 1 or args.arms[0] not in {"dsl", "ts"}:
             parser.error("--compare-agent-setting 需要 --arms 只写 dsl 或 ts 一种写法")
@@ -87,6 +89,8 @@ def main(argv=None):
         key = os.environ.get("RJ_TEST_KEY") or getpass.getpass("Model API key (kept in memory): ")
         config = dict(base_url=args.url, model=args.model, api_key=key, temperature=0,
                       max_tokens=args.max_output_tokens, reasoning_effort=args.reasoning_effort)
+        if args.reasoning_effort in RESPONSES_MODES:
+            config["protocol"] = "openai_responses"
     else:
         config = None
     if args.check_model:

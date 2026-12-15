@@ -36,14 +36,14 @@ export default function Rail({ view, onHome, onProjects, onTemplates, onAssets, 
         <FolderOpen size={19} />
         <span>项目</span>
       </button>
-      <button {...item(view.kind === 'canvas' || view.kind === 'components', '创作画布')} onClick={onCanvas} title="创作画布：图片、文本、视频、3D 与游戏规则节点">
+      <button {...item(view.kind === 'canvas', '创作画布')} onClick={onCanvas} title="创作画布：图片、文本、视频、3D 与游戏规则节点">
         <Workflow size={19} /><span>画布</span>
       </button>
       <button {...item(view.kind === 'templates', '模板库')} onClick={onTemplates} title="模板库：官方精选与我的创作模板">
         <LayoutTemplate size={19} />
         <span>模板</span>
       </button>
-      <button {...item(assetsActive, '我的产物与资产')} onClick={onAssets} title="我的产物与资产、游戏特效">
+      <button {...item(assetsActive, '我的产物与资产')} onClick={onAssets} title="我的产物与资产、游戏特效、游戏组件">
         <Package size={19} />
         <span>资产</span>
       </button>

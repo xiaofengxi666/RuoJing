@@ -343,7 +343,8 @@ def validate_visual_sources(storage, pid, review):
     review = review or {}
     # Both the original inputs and the copies shown in the comparison panel are
     # evidence. A copied image cannot be swapped while retaining a valid verdict.
-    copies = [item for item in [*review.get("frames", []), *review.get("references", []),
+    example = (review.get("art_reference") or {}).get("snapshot") or {}
+    copies = [item for item in [*review.get("frames", []), *review.get("references", []), example,
                                *[c["heatmap"] for c in review.get("pixel_comparisons", []) if c.get("heatmap")]]
               if item.get("path") and item.get("sha256")]
     for source in [*review.get("sources", []), *copies]:

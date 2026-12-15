@@ -1,4 +1,19 @@
-import type { PlaytestRegression } from './types'
+import type { PlaytestRegression, RecordedScenario } from './types'
+
+const operators: Record<string, string> = {
+  equals: '=', not_equals: '≠', greater_than: '>', less_than: '<', contains: '包含',
+}
+
+export function regressionConditions(scenario: RecordedScenario) {
+  return scenario.steps.flatMap(({ expect }, index) => {
+    if (!expect) return []
+    const { source, path, operator, value } = expect
+    const field = source === 'text' ? '页面文字' : source === 'event' ? `事件 ${path} 的次数` : path
+    const comparison = operator === 'changed' ? '发生变化' : operator === 'unchanged' ? '保持不变'
+      : `${operators[operator] ?? operator} ${JSON.stringify(value)}`
+    return [`第 ${index + 1} 步 · ${field} ${comparison}`]
+  })
+}
 
 export function regressionIsStale(info: PlaytestRegression) {
   const report = info.report

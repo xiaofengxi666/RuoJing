@@ -439,13 +439,14 @@ def test_vision_usage_shares_run_budget_without_double_counting(services, rounds
 
 
 def test_visual_review_budget_deferral_is_safe_without_mutation_approval(services, monkeypatch):
-    from ruojing.tools import playtest
     from test_view_image import PNG
+
+    evidence_id = "pt_" + "a" * 32
 
     def script(messages, tools):
         if isinstance(messages[0]["content"], list):
             return reply(json.dumps(dict(observations="button visible", issues=[], limitations="still image")))
-        result = reply("done") if tool_results(messages) else reply("", call("review_playtest", evidence_id="pt_" + "a" * 32, focus="layout"))
+        result = reply("done") if tool_results(messages) else reply("", call("review_playtest", evidence_id=evidence_id, focus="layout"))
         result.usage = dict(prompt_tokens=300, completion_tokens=100)
         return result
 
@@ -459,15 +460,24 @@ def test_visual_review_budget_deferral_is_safe_without_mutation_approval(service
     report = directory / "report.json"
     report.write_text("{}", "utf-8")
     stamp = report.stat().st_mtime_ns
-    evidence = dict(directory="runtime/playtests/ev1", device="desktop", checks=[],
-                    revision=svc.storage.game_revision(pid),
-                    screenshots=[dict(file="frame.png", label="start")])
-    monkeypatch.setattr(playtest, "get_evidence", lambda *args: evidence)
 
     async def main():
         team = Team(svc)
-        run = team.start(pid, "review screenshots", "expert", "designer")
-        await team.active[run["id"]]
+        create_context = team._ctx
+
+        def with_evidence(*args, **kwargs):
+            ctx = create_context(*args, **kwargs)
+            evidence = dict(id=evidence_id, directory="runtime/playtests/ev1", device="desktop", checks=[],
+                            revision=ctx.services.storage.game_revision(pid),
+                            screenshots=[dict(file="frame.png", label="start")])
+            ctx.state["playtests"] = {evidence_id: evidence}
+            return ctx
+
+        # Only the initial task gets a fixture. Resume must recover its evidence from the journal.
+        with monkeypatch.context() as patch:
+            patch.setattr(team, "_ctx", with_evidence)
+            run = team.start(pid, "review screenshots", "expert", "designer")
+            await team.active[run["id"]]
         assert run["status"] == "interrupted" and run.get("pause_reason") == "run_token_budget", run["error"]
         assert run["pending_calls"] == [] and len(svc.model.requests) == 1
         assert report.stat().st_mtime_ns == stamp

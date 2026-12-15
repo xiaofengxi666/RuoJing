@@ -367,6 +367,8 @@ def test_craft_pack_is_original_attributed_and_readable():
     ('craft-adaptive-balance', 'systems_designer', '演算三次失败后的动态难度冷却', 'assets/assist-step.js'),
     ('craft-finish-pass', 'architect', '排查重开后的旧回调残留', 'references/seam-check.md'),
     ('craft-low-poly-prop', 'modeler', '核查静态系缆桩的交付规格', 'references/mooring-check.md'),
+    ('craft-web-3d-production', 'modeler', '复核台灯铰链和烘焙残影', 'references/desk-lamp-review.md'),
+    ('craft-web-3d-production', 'web_engineer', '接入可旋转的台灯并验证拖动', 'references/desk-lamp-review.md'),
     ('craft-douyin-mini-game', 'web_engineer', '把 H5 首局迁到抖音并接入激励视频与侧边栏复访', 'references/platform-apis.md'),
     ('craft-wechat-mini-game', 'web_engineer', '把首局接入微信激励视频、好友排行与隐私指引', 'references/platform-apis.md'),
     ('craft-kuaishou-mini-game', 'web_engineer', '把 H5 首局迁到快手并接入激励视频与录屏分享', 'references/platform-apis.md'),

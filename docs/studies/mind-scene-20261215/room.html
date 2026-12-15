@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';img-src 'self' file:; base-uri 'none';form-action 'none'">
+<title>看见下一站 · 若境游戏研究</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f6ee;color:#163347;font:16px/1.7 "Microsoft YaHei UI",sans-serif}
+main{width:min(1340px,94%);margin:auto;padding:22px 0 54px}body:before{content:"";display:block;height:7px;background:repeating-linear-gradient(-50deg,#ae4d36 0 18px,#fffdf7 18px 36px,#176c7c 36px 54px,#fffdf7 54px 72px)}
+h1,h2,h3,p,figure{margin:0}h1{font-size:clamp(28px,3.4vw,47px);letter-spacing:.04em;line-height:1.3}h2{font-size:24px;line-height:1.45}h3{font-size:19px}
+p{color:#495e69;margin:8px 0}small{color:#475e67}em{font-style:normal}strong{color:#145a52}
+header,.row,.actions,.toggle{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+header,.row,.actions{justify-content:space-between}
+header{padding-bottom:20px;gap:14px}
+.eyebrow{font:700 13px/1.7 Consolas,monospace;letter-spacing:.1em;color:#af4832;margin-bottom:8px}
+nav{padding:10px 0;border-block:1px solid #c3d0cb}
+button,a.play{border-radius:8px;padding:8px 13px;cursor:pointer;border:1px solid transparent;line-height:1.5;font-family:inherit;font-size:15px;font-weight:600;min-height:44px;color:#22445b;background:transparent;display:inline-flex;align-items:center;text-decoration:none}
+button:hover,a.play:hover{background:#d9e6e5;color:#124349}button[aria-pressed=true]{background:#154b56;color:#fff}
+button:focus-visible,a:focus-visible{outline:3px solid #ac4b2a;outline-offset:2px}
+a.play{background:#e0ece3;color:#114c46}
+#mask{border-color:#73938c}#mask:disabled{opacity:.5;cursor:default}
+.board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) minmax(300px,1.05fr);align-items:start;gap:24px}
+.board.wide{grid-template-columns:repeat(2,minmax(0,1fr))}
+.board.wide aside{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:30px;padding-top:5px}
+.board figure{max-width:400px;width:100%;justify-self:center}
+.board.wide figure{max-width:none}
+.row{padding:16px 0 10px}
+.photo{display:block;position:relative;border-radius:10px;overflow:hidden;cursor:zoom-in}
+.photo img{display:block;width:100%;height:auto}
+.hidden .photo:after{position:absolute;bottom:0;left:0;right:0;content:"操作区已盖住";height:25%;background:#dce8e6;color:#48676a;display:grid;place-items:center;letter-spacing:.12em;font-size:14px}
+aside{padding:24px 0 0 0}aside article{padding:20px 0;border-top:1px dashed #93aaa8;margin-top:18px}
+aside h2{margin:6px 0 12px}
+details{margin:14px 0 0;border-top:1px solid #c7d2ce}summary{font-weight:bold;cursor:pointer;padding:12px 0}
+.chapter{border-top:1px solid #b6caca;padding-top:25px;margin-top:36px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px}
+.bar{display:flex;height:18px;overflow:hidden;border-radius:3px;margin:16px 0 12px;background:#dce7e6}
+.bar i{display:block;height:100%;background:#137665}
+.bar i:nth-child(2){background:#345475}.bar i:nth-child(3){background:#b74b33}
+.data{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:7px 0;border-bottom:1px solid #d4dedb}
+.data b{font:700 17px/1.5 Consolas,monospace;white-space:nowrap}
+.example{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(280px,1.4fr);align-items:center;margin:15px auto 0;gap:24px;max-width:1010px}
+.example img{width:100%;height:auto;border-radius:8px;display:block}
+figcaption{font-weight:600;margin:6px 0;font-size:15px}footer{margin-top:35px;border-top:1px solid #c3d0cb;padding-top:15px;font-size:14px;color:#52666f}
+@media(max-width:1020px){.board,.board.wide{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.board aside,.example div{grid-column:1/-1}.board aside{padding:0}.example{grid-template-columns:1fr 1fr;max-width:650px}.example div{grid-row:1}.two{grid-template-columns:1fr;gap:15px}nav.actions{gap:6px}.toggle{gap:2px}button{padding:7px 10px;font-size:14px}}
+@media(max-width:650px){.board.wide aside{display:block}.row{padding-top:10px}.row h3{font-size:16px}.row a.play{font-size:14px;padding:6px 9px}.example,.board{gap:10px}h2{font-size:21px}.toggle{gap:0}button{font-size:14px;padding-inline:8px}.hidden .photo:after{font-size:12px}.data b,.data{font-size:14px}.chapter{margin-top:20px}.board.wide{grid-template-columns:1fr}main{padding-top:16px}}
+</style>
+</head>
+<body>
+<main>
+<header><div><div class="eyebrow">若境 / 云邮局　·　2026.12.15</div><h1>看见下一站</h1></div><div><h3>只看场景，哪座岛的信更多？</h3><p>盖住操作栏，在前两站之间切换。点实拍看原图，点试玩亲自走一趟。</p></div></header>
+<nav class="actions" aria-label="画面对照">
+ <div class="toggle" id="size"><button>桌面 1440</button><button>手机 390</button><button>短屏 320</button></div>
+ <div class="toggle" id="phase"><button>第 1 站</button><button>第 2 站</button><button>末站</button><button>结算</button></div>
+ <button id="mask" aria-pressed="false">盖住操作栏</button>
+</nav>
+<div class="board" id="board">
+ <figure><div class="row"><h3>若境原作</h3><a class="play" target="_blank" rel="noopener" href="original.html">试玩原作 ↗</a></div>
+ <a class="photo" target="_blank" rel="noopener"><img alt="原版游戏实拍"></a></figure>
+ <figure><div class="row"><h3>手工样例</h3><a class="play" target="_blank" rel="noopener" href="scene.html">试玩样例 ↗</a></div>
+ <a class="photo" target="_blank" rel="noopener"><img alt="场景实验实拍"></a></figure>
+ <aside>
+  <div aria-live="polite"><div class="eyebrow" id="event"></div><h2 id="question"></h2><p id="tip"></p><p id="answer"></p></div>
+  <article><h3>给制作模型的提示</h3><p>构图时先想玩家行动前要判断什么，让相关对象、路径或落点本身给出线索，行动后在受影响的位置看见变化。保留必要的文字和操作区，小屏也要分得清。</p>
+  <p>用同一次试玩留下选择前和操作后的画面。对照两张图检查，玩家选之前能否知道代价，选之后能否看懂结果。</p>
+  <details><summary>这组对照能说明什么</summary><p>两份游戏共用上轮若境作品的玩法、素材和五站顺序。右图由本地手工改写，演示一种设计方法。两份都已跑过 19 条合法路线。此页只展示手工实验，另有若境独立生成的作品。尚未收集玩家盲测。</p><p>截图使用同一浏览器和操作序列，动画时点略有偏差。遮挡只覆盖图片底部四分之一，打开原图或游戏即可看到完整画面。</p></details></article>
+ </aside>
+</div>
+<section class="chapter">
+<div class="eyebrow">01 / 制作用量</div><h2>交稿后为什么还用了 81% 的 Token？</h2>
+<div class="two">
+ <div><p>上轮真实制作共用 370,534 Token。交稿后还有工程接入、调参、音频修复和两轮独立评审。最大的一笔是首次工程接入。</p>
+ <div class="bar" aria-hidden="true"><i style="width:19.07%"></i><i style="width:62.02%"></i><i style="width:18.91%"></i></div>
+ <div class="data"><strong>自主起稿 · 8 次</strong><b>70,644</b></div>
+ <div class="data"><span>首次工程接入 · 6 次</span><b>161,857</b></div>
+ <div class="data"><span>音频路线修订 · 2 次</span><b>67,943</b></div>
+ <div class="data"><span>两轮独立评审 · 4 次</span><b>70,090</b></div>
+ </div>
+ <div><h3>用同样的 8 次工程请求在本地重放</h3>
+ <div class="data"><span>正文和工具参数</span><b>419,500 → 313,881 字符</b></div>
+ <div class="data"><span>重复附带的初稿图</span><b>12 → 0 张次</b></div>
+ <div class="data"><span>附带的正式试玩图</span><b>8 → 8 张次</b></div>
+ <p>更新后的提示也已计入，文字量减少 <strong>25.2%</strong>。只计算制作请求的正文和工具调用参数，工具定义、图像字节和独立评审另计。实际 Token、费用和模型行为仍需新样本验证。</p>
+ <p>在当时未通过音频检查的版本上，现流程会先要求修复，暂缓两次评审。对应旧请求用过 34,940 Token。通过本地检查的版本仍需两端实拍评审。</p></div>
+</div>
+</section>
+<section class="chapter">
+<div class="eyebrow">02 / 存档复查</div>
+<div class="actions"><h2>换一种玩法，线索应该放在哪儿？</h2>
+<div class="toggle" id="game"><button>云邮局</button><button>蕨影工房</button><button>渡口的照片</button><button>溪石琴</button></div></div>
+<div class="example">
+<figure><figcaption>Codex 源码版</figcaption><a target="_blank" rel="noopener"><img alt="存档 Codex 源码版手机实拍"></a></figure>
+<figure><figcaption>若境旧档</figcaption><a target="_blank" rel="noopener"><img alt="上轮若境游戏手机实拍"></a></figure>
+<div><h3 id="where"></h3><p id="read"></p><p id="apply"></p><small>两张均为旧档的首次玩法操作实拍。这里的若境旧档早于页首的自主起稿原作。</small></div>
+</div></section>
+<footer>仅在本地运行　·　两份《云邮局》均可单独离线打开。Enter 开始或再玩，按 1 投递，按 2 跳过补油。手机点按钮。全程 5 站，油箱上限 2 格。</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id), state={size:2,phase:1,game:0,mask:false};
+const notes=[
+ ['起航 · 1 格油','这一格油现在用，还是留给下一站？','原作把两个数字放在操作区。样例把信量分别挂在两座邮局旁，弧线连出先后次序。','本站 1 封，下站 5 封。两种选择都能继续，但将改变下一站可用的燃料。'],
+ ['第一站选择补油 · 2 格油','哪一座岛有更多信？','两座岛各有一个数字，近处的按钮也写明这次能投递几封。深色的下站标记和小岛一起退到远景。','本站 5 封，下站 2 封。油箱已经装满，跳过不会再增加燃料。'],
+ ['已送达 9 封 · 1 格油','航线到头时还要显示下一站吗？','样例撤走远处的邮局、航线和下站标记。最后一站仍有 1 封信，按钮写明消耗 1 格油。','投递能达到 10 封。实拍这局选择跳过，因此结算为 9 封。'],
+ ['五站结束 · 送达 9 封','这 9 封是怎么来的？','样例把每站的选择列在结算画面上。第 2 站送 5 封，第 4 站送 4 封，末站跳过。','五座岛共有 13 封信。受燃料限制，19 条合法路线里最高能送 10 封，按键顺序为 21211。']
+];
+const cases=[
+ ['cloud','策略游戏 · 要比较的两件事','Codex 把两站信量分别放在近岛和远岛。若境旧档标出本站，下一站的信量靠近按钮。','设计时先找玩家需要比较的两个量，让它们和对象同时入镜。没有提前公开的信息要继续保密。'],
+ ['fern','解谜游戏 · 差了多少角度','两版都把叶片和向上轮廓叠在同一扇窗里，窗下的数字对应按键。','目标和当前姿态共享一个参照系。旋转、对齐和撤销时，轮廓与方向提示要同步更新。'],
+ ['ferry','叙事游戏 · 选择改变了谁','船、照片和老水手承担不同线索。两版对人物与照片大小的取舍不同。','让同一件信物随选择留下可见变化，保留能交代人物和地点的画面。不要提前泄露隐藏结局。'],
+ ['keys','节奏游戏 · 何时接住水滴','两版都把命中光圈和结果文字放在琴石附近。顶部保留本局成绩。','时机判断依赖落点。击中和错过用形态与短暂反馈区别，避免遮住下一拍。']
+];
+function active(key){document.querySelectorAll('#'+key+' button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===state[key])))}
+function use(img,path,w,h){img.width=w;img.height=h;img.parentElement.href=img.src=path}
+function render(){
+ active('size');active('phase');active('game');
+ const w=[1440,390,320][state.size], h=[900,844,568][state.size];
+ if(state.phase===3)state.mask=false;
+ $('mask').disabled=state.phase===3;
+ $('mask').setAttribute('aria-pressed',String(state.mask));$('mask').textContent=state.mask?'显示操作栏':'盖住操作栏';
+ $('board').className='board'+(state.size===0?' wide':'')+(state.mask?' hidden':'');
+ document.querySelectorAll('.photo img').forEach((img,i)=>use(img,(i?'scene':'original')+'-'+w+'-'+state.phase+'.png',w,h));
+ const [event,question,tip,answer]=notes[state.phase];
+ $('event').textContent=event;$('question').textContent=question;
+ $('tip').textContent=state.mask?(state.phase===2?'从画面上找一找，航线还会继续吗？':'先指出本站和下站的位置，再分别说出两站各有几封信。'):tip;
+ $('answer').textContent=state.mask?'点「显示操作栏」核对游戏里的操作与数值。':answer;
+ const [folder,where,read,apply]=cases[state.game];
+ document.querySelectorAll('.example img').forEach((img,i)=>use(img,(i?'prior':'codex')+'-'+folder+'.png',390,844));
+ $('where').textContent=where;$('read').textContent=read;$('apply').textContent=apply;
+}
+for(const key of ['size','phase','game'])document.querySelectorAll('#'+key+' button').forEach((b,i)=>b.onclick=()=>{state[key]=i;render()});
+$('mask').onclick=()=>{state.mask=!state.mask;render()};render();
+</script>
+</body>
+</html>

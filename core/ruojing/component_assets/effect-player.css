@@ -1,0 +1,20 @@
+.rjh-panel.rjh-player { display:grid; grid-template-rows:minmax(120px,1fr) auto; gap:16px; background:linear-gradient(#262536,#101120); padding:4%; }
+.rjh-player .rjh-stage {
+  min-height: 0; position: relative; overflow:hidden; border:1px solid #d6ba8269;
+  background:radial-gradient(ellipse at center,#2324480a,#08091a99),#0d0e21 var(--art-cosmos) center / cover;
+}
+.rjh-player canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.rjh-player .rjh-status { position: absolute; top: 10px; left: 12px; margin: 0; max-width: calc(100% - 24px); padding: 2px 6px; border-radius: 5px; background: #071327bf; }
+.rjh-player .rjh-row input { flex: 1 1 70px; width: 0; min-width: 50px; margin: 0 4px; accent-color: var(--rh-mint); }
+.rjh-player .rjh-row button { border-radius:22px; font-size:13px; padding-inline:14px; }
+.rjh-player output { font:14px var(--rh-numeric); color: var(--rh-muted); }
+.rjh-panel.rjh-player.rjh-bare, .rjh-player.rjh-bare .rjh-stage {
+  display: block; height: 100%; padding: 0; border-radius: 0; background: none; border:none; box-shadow: none; pointer-events: none;
+}
+.rjh-player.rjh-bare .rjh-row, .rjh-player.rjh-bare .rjh-status { display: none; }
+@container(max-width:350px) {
+  .rjh-player .rjh-row input { order:-1; flex-basis:100%; min-height:28px; }
+  .rjh-player .rjh-row output { margin-left:auto; }
+}
+/* A passive effect layered over a generated page must not intercept the controls beneath it. */
+.rj-page__slot:has(> .rj-page__inner > .rjh-player.rjh-bare) { pointer-events: none; }

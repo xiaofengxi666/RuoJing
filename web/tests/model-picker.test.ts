@@ -34,6 +34,52 @@ test('reasoning controls are shown only where the backend implements them', () =
   assert.equal(modelDetails('deepseek-flash', config({ model_limits: [{ pattern: 'deepseek', context_window: 100000, max_output: 8192, reasoning: false }] })).reasoning, false)
 })
 
+test('Responses exposes Ultra for supported models and persistent reasoning only for GPT-6.3 Astra', () => {
+  for (const host of ['api.openai.com', '8888.name', 'api.orange30.top']) {
+    const settings = config({ base_url: 'https://' + host + '/v1', protocol: 'openai_responses', reasoning_effort: 'persistent' })
+    for (const name of ['gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-sol']) {
+      const info = modelDetails(name.toUpperCase(), settings)
+      const persistent = name === 'gpt-6.3-astra'
+      const off = name === 'gpt-6.2-astra' && host !== 'api.openai.com'
+      assert.equal(info.reasoning, true)
+      assert.deepEqual(info.efforts.map(option => option.value), ['auto', ...(off ? ['off'] : []), 'low', 'medium', 'high', 'max', 'ultra', ...(persistent ? ['persistent'] : [])])
+      assert.deepEqual(info.settingsEfforts, info.efforts)
+      assert.equal(info.settingsEffort, persistent ? 'persistent' : 'auto')
+      assert.equal(info.effort, info.settingsEffort)
+      assert.equal(modelDetails(name, { ...settings, reasoning_effort: 'off' }).effort, off ? 'off' : 'low')
+      const chat = modelDetails(name, { ...settings, protocol: 'openai' })
+      assert.equal(chat.reasoning, name.endsWith('-astra'))
+      assert.match(chat.reasoningHint, /OpenAI Responses/)
+      assert.equal(chat.settingsEffort, 'auto')
+      assert.ok(!chat.efforts.some(option => ['ultra', 'persistent'].includes(option.value)))
+    }
+  }
+})
+
+test('unsupported connections and explicit capability overrides hide advanced efforts and show the auto fallback', () => {
+  const base = config({ base_url: 'https://api.orange30.top/v1', protocol: 'openai_responses', reasoning_effort: 'ultra' })
+  const astra = 'gpt-6.3-astra'
+  const limit = { pattern: 'gpt-6.3', context_window: 128000, max_output: 8192 }
+  for (const info of [
+    modelDetails('gpt-6.3-astra-preview', base),
+    modelDetails('gpt-6.2-terra', base),
+    modelDetails(astra, { ...base, base_url: 'https://api.openai.com.example/v1' }),
+    modelDetails(astra, { ...base, base_url: 'https://api.orange30.top.example/v1' }),
+    modelDetails(astra, { ...base, protocol: 'anthropic' }),
+    modelDetails(astra, { ...base, protocol: 'google' }),
+    modelDetails(astra, { ...base, model_limits: [{ ...limit, reasoning: false }] }),
+    modelDetails(astra, { ...base, model_limits: [{ ...limit, tools: false }] }),
+  ]) {
+    assert.ok(!info.settingsEfforts.some(option => ['ultra', 'persistent'].includes(option.value)))
+    assert.equal(info.settingsEffort, 'auto')
+    assert.equal(info.effort, 'auto')
+  }
+  const flash = modelDetails('deepseek-flash', config({ reasoning_effort: 'medium' }))
+  assert.deepEqual(flash.efforts.map(option => option.value), ['auto', 'off', 'low', 'high', 'max'])
+  assert.equal(flash.settingsEffort, 'medium')
+  assert.equal(flash.effort, 'high')
+})
+
 test('capabilities use the first configured match and do not infer unsupported metadata', () => {
   const specific = { pattern: ' DEEPSEEK-FLASH ', context_window: 64000, max_output: 4096, tools: false }
   const broad = { pattern: 'deepseek', context_window: 128000, max_output: 8192, tools: true }

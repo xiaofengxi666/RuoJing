@@ -1,0 +1,22 @@
+.template-suggestions, .template-suggestion {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.template-suggestions {
+  max-width: 100%;
+  margin: 10px auto 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.template-suggestion strong { font-weight: 600; color: var(--text); }
+.template-suggestions .text-button { padding: 4px 6px; font-size: 13px; }
+.template-suggestions :is(.use-original, .restore-request, .skip-components, .restore-components) { color: var(--text-2); }
+.template-suggestions .template-error { padding: 0; }
+@media (pointer: coarse) {
+  .template-suggestions .text-button { min-height: 40px; }
+}

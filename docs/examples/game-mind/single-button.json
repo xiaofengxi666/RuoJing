@@ -1,0 +1,17 @@
+{
+  "format": "ruojing.mechanics.v1",
+  "gameplay_revision": "79076daadbbc706881588f21faa42195ae137bf7bf580772d1ece0afd2037464",
+  "recipe": {
+    "mode": "compose",
+    "family": "pulse",
+    "intent": "",
+    "genes": [
+      "chain"
+    ],
+    "seed": 53,
+    "limit": 10,
+    "period": 2,
+    "delay": 2,
+    "seconds": 8
+  }
+}

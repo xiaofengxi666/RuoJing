@@ -563,6 +563,8 @@ def test_strategy_catalog_preserves_web_comparison_defaults_and_help(capsys):
         "inspect_run_status": False, "memory_hybrid": False, "memory_shadow": False,
         "web_key_source_locations": True, "quality_report_preview": True, "web_decision_probe": True, "web_decision_recheck": True,
         "tool_output_synopsis": True, "web_playtest_polish": True, "web_delivery_polish": True, "web_level_transfer": True,
+        "web_creation_focus": True, "web_free_creation": False, "web_game_mind": False, "web_game_mind_draft": False,
+        "web_game_mind_art_guidance": False, "web_game_mind_preview_guidance": True, "web_art_direction": True,
     }
     with pytest.raises(SystemExit) as exited:
         main(["--help"])
@@ -570,6 +572,11 @@ def test_strategy_catalog_preserves_web_comparison_defaults_and_help(capsys):
     help_text = capsys.readouterr().out
     for key, feature in AGENT_FEATURES.items():
         assert key in help_text and feature.evidence in help_text
+        if feature.stage == "已移除":
+            assert key not in SETTING_KEYS and key not in DEFAULTS["agent"]
+            assert f"{key} (已移除)" in help_text
+    for key in ("quality_report_preview", "tool_output_synopsis", "reuse_regression_playtests"):
+        assert f"{key} (稳定, 默认 true)" in help_text
 
 
 def test_web_wrap_up_crossover_measures_runtime_only(tmp_path, monkeypatch, scripted_playtesting):

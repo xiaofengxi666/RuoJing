@@ -10,11 +10,11 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 from ..sandbox import start_process
-from .adapters import AgentRuntimeError
-from .agent import Agent, AgentResult
+from .adapters import AgentResult, AgentRuntimeError
 from .cli_tools import CliToolCalls
 from .hooks import dispatch as dispatch_hook, remember_notes
 from .rollout import RecoveryRequired, SessionJournal, restore_state, rollout_dir, saved_state
+from .tool_scope import ToolScope
 from .tools import ToolContext, ToolOutput
 
 
@@ -41,7 +41,7 @@ class ClaudeCodeAgent(CliToolCalls):
         settings = ctx.state.get("runtime_settings") or ctx.services.settings.section("agent")
         self.command = command or claude_code_command(settings.get("claude_code_command", ""))
         self.reopen = reopen
-        self.scope = Agent(role, None, tools, ctx, system=system, max_steps=max_steps, stop_tools=stop_tools)
+        self.scope = ToolScope(role, tools, ctx, stop_tools, settings=settings)
         self.allowed_tools = self.scope.allowed_tools
         self.result = AgentResult(text="", diagnostics={"runtime": "claude_code", "usage_available": False})
         self.journal = None

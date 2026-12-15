@@ -1,14 +1,35 @@
 """Runtime factories and the capabilities used by scheduling and review."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated, Callable, Literal, Protocol, TYPE_CHECKING
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, WithJsonSchema
 
 if TYPE_CHECKING:
     from ..llm import ChatModel
-    from .agent import AgentResult
     from .roles import Role
     from .tools import ToolContext, ToolRegistry
+
+
+@dataclass
+class AgentResult:
+    text: str
+    artifacts: list[str] = field(default_factory=list)
+    steps: int = 0
+    usage: dict = field(default_factory=lambda: {"prompt_tokens": 0, "completion_tokens": 0})
+    model_calls: list[dict] = field(default_factory=list)
+    status: Literal["completed", "incomplete", "failed"] = "incomplete"
+    termination_reason: str = "not_started"
+    stop_reason: str | None = None
+    tool_errors: list[dict] = field(default_factory=list)
+    diagnostics: dict = field(default_factory=lambda: {
+        "context_compactions": 0, "model_retries": 0, "peak_request_chars": 0,
+        "context_overflow_retries": 0, "summary_calls": 0, "summary_fallbacks": 0,
+    })
+
+    def record_tool_receipt(self, data):
+        self.artifacts.extend(path for path in data.get("artifacts", ()) if path not in self.artifacts)
+        if not data["ok"]:
+            self.tool_errors.append(dict(call_id=data["call"]["id"], tool=data["call"]["name"], error=data["text"]))
 
 
 class AgentRuntimeError(RuntimeError):
@@ -16,9 +37,9 @@ class AgentRuntimeError(RuntimeError):
 
 
 class RuntimeAgent(Protocol):
-    result: "AgentResult"
+    result: AgentResult
 
-    async def run(self, prompt: str) -> "AgentResult": ...
+    async def run(self, prompt: str) -> AgentResult: ...
 
 
 @dataclass(frozen=True)

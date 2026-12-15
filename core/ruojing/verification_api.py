@@ -11,6 +11,7 @@ from .library import LibraryConflict
 from .runtime.rollout import RecoveryRequired
 from .storage import FileConflictError
 from .verification import assert_revision
+from .world_model import WorldModel, world_model
 
 router = APIRouter(prefix="/api/projects/{pid}", tags=["delivery"])
 
@@ -40,6 +41,16 @@ def health(request: Request, pid: str) -> GameHealthReport:
         return game_health(request.app.state.services.storage, pid)
     except KeyError:
         raise HTTPException(404, "项目或交付记录不存在") from None
+    except (ValueError, OSError) as error:
+        raise HTTPException(409, str(error)) from None
+
+
+@router.get("/world-model")
+def inspect_world(request: Request, pid: str) -> WorldModel:
+    try:
+        return world_model(request.app.state.services.storage, pid)
+    except KeyError:
+        raise HTTPException(404, "项目或所需记录不存在") from None
     except (ValueError, OSError) as error:
         raise HTTPException(409, str(error)) from None
 

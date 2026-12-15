@@ -9,6 +9,8 @@ import json
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 
+from .component_assets import harbor_components
+from .component_assets.tideline import tideline_components
 from .storage import FileConflictError, PathError
 
 router = APIRouter(prefix="/api", tags=["game-components"])
@@ -1031,6 +1033,8 @@ def _recruitment_component() -> GameComponent:
 
 CATALOG = tuple(_component.model_dump() for _component in (
     _rpg_lobby_component(), _mini_game_lobby_component(), _character_collection_component(), _recruitment_component(),
+    *(GameComponent.model_validate(package) for package in harbor_components()),
+    *(GameComponent.model_validate(package) for package in tideline_components()),
 ))
 
 
@@ -1064,8 +1068,9 @@ def project_game_component_manifest(request: Request, pid: str, component_id: st
     if component is None:
         raise HTTPException(404, "项目中没有此组件")
     try:
-        raw = storage.read_game_file(pid, component["manifest_path"])
-        revision, _ = storage.game_file_digest(pid, component["manifest_path"])
+        # A valid component with embedded art can exceed the editor's 200k character
+        # preview. Validate the complete contents and digest from the same snapshot.
+        raw, revision = storage.read_game_bytes_snapshot(pid, component["manifest_path"])
         if component.get("package_sha256") and revision != component["package_sha256"]:
             raise ValueError("component manifest digest changed")
         return GameComponent.model_validate_json(raw).model_dump()

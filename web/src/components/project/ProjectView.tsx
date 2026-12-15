@@ -2,6 +2,7 @@ import { useConfirm } from '../shared/ConfirmDialog'
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
   Boxes,
+  BrainCircuit,
   Archive,
   Code2,
   Ellipsis,
@@ -36,7 +37,8 @@ import { engineIcon, engineName, fmtRelative, useToast, type Tab } from '../../u
 import TeamPanel from '../team/TeamPanel'
 import AssetsPanel from './AssetsPanel'
 import WorkspacePanel from './WorkspacePanel'
-import PlayPanel from './PlayPanel'
+import PlayPanel, { type PlayAction } from './PlayPanel'
+import GameMindPanel from './GameMindPanel'
 import type { SourceLocation } from '../canvas/RuntimeEntityTrace'
 import ProjectDetailsDialog from './ProjectDetailsDialog'
 import CommercePanel from './CommercePanel'
@@ -55,6 +57,7 @@ import { releasePlatformPrompt, type GameReleasePlatform } from '../../platform-
 
 const TABS: { id: Tab; label: string; icon: typeof Users }[] = [
   { id: 'team', label: '创作', icon: Users },
+  { id: 'gamemind', label: 'GameMind', icon: BrainCircuit },
   { id: 'assets', label: '资产库', icon: Boxes },
   { id: 'workspace', label: '工程', icon: Code2 },
   { id: 'play', label: '试玩', icon: Gamepad2 },
@@ -82,11 +85,11 @@ type Props = {
   onOpenCanvas: (nodeId?: string) => void
   onOpenComponents: () => void
   onPublishToCommunity: (projectId: string, scope: 'full' | 'trial') => void
-  onForked: (p: Project) => void
+  onForked: (project: Project, tab?: 'history' | 'play') => void
   onProjectUpdated: (p: Project) => void
   onError: (message: string) => void
   onDeleted: () => void
-  onConfigure: (tab: DoctorSettings | CapabilitySettings) => void
+  onConfigure: (tab: DoctorSettings | CapabilitySettings | 'knowledge') => void
 }
 
 export default function ProjectView({ project, compactActions, events, tab, chatFocused, onChatFocusChange, initialRunId, onChatSelected, onOpenRun, initialDraft, onInitialDraftConsumed, onTab,
@@ -101,6 +104,8 @@ export default function ProjectView({ project, compactActions, events, tab, chat
   const [publishingToPlatform, setPublishingToPlatform] = useState(false)
   const [savingTemplate, setSavingTemplate] = useState(false)
   const [versionTick, setVersionTick] = useState(0)
+  const [playAction, setPlayAction] = useState<PlayAction>()
+  useEffect(() => { if (tab === 'play') setPlayAction(undefined) }, [tab])
   const [downloading, setDownloading] = useState<'source' | 'creator' | null>(null)
   const latestRef = useRef<Run | null>(null)
   const latestRequest = useRef(0)
@@ -178,7 +183,8 @@ export default function ProjectView({ project, compactActions, events, tab, chat
     if (ev.type === 'project.version' && ev.data.kind === 'run_end' && ev.data.run_status === 'completed') {
       void syncProducedGame().catch(() => {}) // Opening the canvas retries and shows any outstanding error.
     }
-    if (['file.updated', 'project.version', 'project.restored'].includes(ev.type)) setVersionTick(value => value + 1)
+    if (['file.updated', 'project.version', 'project.restored'].includes(ev.type)
+      || (tab === 'gamemind' && ['asset.created', 'project.memory', 'connection.restored'].includes(ev.type))) setVersionTick(value => value + 1)
     if (ev.type === 'connection.restored') { loadLatest(); refreshProject() }
     if (['project.updated', 'project.restored', 'project.version'].includes(ev.type)) refreshProject()
     // Runs and builds may change preview_url / updated_at.
@@ -353,7 +359,7 @@ export default function ProjectView({ project, compactActions, events, tab, chat
         </span>
       </div>
 
-      {tab !== 'team' && verification}
+      {tab !== 'team' && tab !== 'gamemind' && verification}
       <div className="tab-body" id="project-view-panel" role="tabpanel" aria-labelledby={`project-tab-${tab}`}>
         {tab === 'team' && <>
           <div className="creation-toolbar">
@@ -365,10 +371,15 @@ export default function ProjectView({ project, compactActions, events, tab, chat
             initialRunId={initialRunId} onOpenRun={onOpenRun}
             onOpenTab={onTab} onConfigure={onConfigure} draft={draft} iterationDraft={iterationDraft} onDraftConsumed={clearDraft}/>
         </>}
+        {tab === 'gamemind' && <GameMindPanel project={project} active={active} versionSignal={`${latest?.id}:${latest?.status}:${versionTick}`}
+          onOpenTab={onTab} onCanvas={onOpenCanvas} onKnowledge={() => onConfigure('knowledge')} onOpenSource={onOpenSource} onRefresh={refreshProject}
+          onAskFix={askFix} onIterationDraft={nextIteration} onPrototype={child => onForked(child, 'play')}
+          onPlay={action => { setPlayAction(action); onTab('play') }} />}
         {tab === 'assets' && <AssetsPanel project={project} subscribe={subscribe} onOpenComponents={onOpenComponents} />}
         {tab === 'workspace' && <WorkspacePanel project={project} subscribe={subscribe} onBuilt={refreshProject} onPlay={() => onTab('play')} source={source} />}
-        {tab === 'play' && <PlayPanel project={project} active={active} versionSignal={`${latest?.id}:${latest?.status}:${versionTick}`} onRefresh={refreshProject} onOpenTab={onTab}
-          onAskFix={askFix} onIterationDraft={nextIteration} onOpenCanvasNode={onOpenCanvas} onOpenSource={onOpenSource} />}
+        {tab === 'play' && <PlayPanel project={project} initialAction={playAction} active={active} versionSignal={`${latest?.id}:${latest?.status}:${versionTick}`} onRefresh={refreshProject} onOpenTab={onTab}
+          onAskFix={askFix} onIterationDraft={nextIteration} onOpenCanvasNode={onOpenCanvas} onOpenSource={onOpenSource}
+          onPrototype={child => onForked(child, 'play')} />}
         {tab === 'commerce' && <CommercePanel key={project.id} project={project} active={active} />}
         {tab === 'history' && <HistoryPanel key={project.id} project={project} subscribe={subscribe} onRestored={refreshProject} onForked={onForked} />}
         {tab === 'context' && <WorkspaceSettingsPanel key={project.id} project={project} subscribe={subscribe} onHistory={() => onTab('history')} onRuns={() => onTab('team')}

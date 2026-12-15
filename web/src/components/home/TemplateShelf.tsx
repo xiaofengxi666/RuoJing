@@ -8,9 +8,12 @@ import type { EngineId, Project } from '../../types'
 import { engineShort, useToast } from '../../ui'
 import Modal from '../shared/Modal'
 import TemplateCover from './TemplateCover'
+import TemplatePreviewDialog from '../templates/TemplatePreviewDialog'
+import TemplateChanges from '../templates/TemplateChanges'
 import './game-templates.css'
 
-export function RemixDialog({ template, onClose, onCreated }: {
+export function RemixDialog({ template, homeRequest, onClose, onCreated }: {
+  homeRequest?: string
   template: GameTemplate; onClose: () => void; onCreated: (project: Project, prompt?: string) => void
 }) {
   const { engines } = useMeta()
@@ -33,7 +36,7 @@ export function RemixDialog({ template, onClose, onCreated }: {
     } catch (e) { setError(errMsg(e)) }
     finally { setBusy(false) }
   }
-  return <Modal title={`使用模板：${template.name}`} className="template-modal" onClose={() => { if (!busy) onClose() }} footer={<>
+  return <Modal portal title={`使用模板：${template.name}`} className="template-modal" onClose={() => { if (!busy) onClose() }} footer={<>
     <button disabled={busy} onClick={onClose}>取消</button><button className="primary" disabled={busy || !name.trim()} onClick={create}>{busy ? <LoaderCircle size={15} className="spin"/> : <CopyPlus size={15}/>}创建独立项目</button>
   </>}>
     <div className="template-editor template-remix">
@@ -65,7 +68,7 @@ export function RemixDialog({ template, onClose, onCreated }: {
             {item.description && <small className="muted">{item.description}</small>}
           </label>
         })}
-        <label>其他改造要求<textarea rows={3} value={changes} maxLength={2000} placeholder="例如，把场景改为太空站，保留原有操作方式。" onChange={event => setChanges(event.target.value)}/></label>
+        <TemplateChanges homeRequest={homeRequest} value={changes} onChange={setChanges} disabled={busy} />
         {!!template.skills.length && <label className="template-checkbox"><input type="checkbox" checked={includeSkills} onChange={event => setIncludeSkills(event.target.checked)}/><span><strong>复制关联的 {template.skills.length} 个 Skill</strong><small>{template.skills.map(skill => `${skill.name} v${skill.source_version}`).join('、')}，在新项目中按需加载。</small></span></label>}
       </fieldset>
       {template.instructions && <details className="template-instructions"><summary>查看复用与验收说明</summary><p>{template.instructions}</p></details>}
@@ -82,9 +85,6 @@ export default function TemplateShelf({ busy, onCreated, onOpenAll }: { busy: bo
   const [expanded, setExpanded] = useState(false)
   const [remixing, setRemixing] = useState<GameTemplate | null>(null)
   const [previewed, setPreviewed] = useState<GameTemplate | null>(null)
-  const [previewUrl, setPreviewUrl] = useState('')
-  const [previewError, setPreviewError] = useState('')
-  const [previewAttempt, setPreviewAttempt] = useState(0)
   const [removing, setRemoving] = useState('')
   const notify = useToast()
   const load = useCallback(async () => {
@@ -92,14 +92,6 @@ export default function TemplateShelf({ busy, onCreated, onOpenAll }: { busy: bo
     try { setTemplates(await templateApi.list()) } catch (e) { setError(errMsg(e)) }
   }, [])
   useEffect(() => { void load() }, [load])
-  useEffect(() => {
-    let current = true
-    setPreviewUrl(''); setPreviewError('')
-    if (previewed) void templateApi.preview(previewed.id).then(result => {
-      if (current) setPreviewUrl(result.url)
-    }).catch(e => { if (current) setPreviewError(errMsg(e)) })
-    return () => { current = false }
-  }, [previewed, previewAttempt])
   const remove = async (template: GameTemplate) => {
     if (!await confirm(`移除模板「${template.name}」？原项目和已复制的新项目都会保留。`)) return
     setRemoving(template.id)
@@ -134,7 +126,7 @@ export default function TemplateShelf({ busy, onCreated, onOpenAll }: { busy: bo
         <h3>{template.name}</h3><p>{template.description}</p>
         <div className="template-tags">{template.tags.map(tag => <span key={tag}>{tag}</span>)}</div>
         <small className="muted">{template.file_count} 个文件 · {templateSize(template.size)}{template.skills.length ? ` · ${template.skills.length} 个 Skill` : ''}</small>
-        <div className="template-card-actions">{template.engine === 'web' && <button disabled={busy || !!removing} aria-label={`试玩模板「${template.name}」`} onClick={() => setPreviewed(template)}><Play size={14}/>试玩</button>}
+        <div className="template-card-actions">{template.engine === 'web' && <button disabled={busy || !!removing} aria-label={`试玩模板「${template.name}」`} onClick={() => setPreviewed(template)}><Play size={14}/>{template.live_tuning ? '试玩调参' : '试玩'}</button>}
           <button className="primary" disabled={busy || !!removing} aria-label={`使用模板「${template.name}」`} onClick={() => setRemixing(template)}><CopyPlus size={14}/>使用模板</button></div>
       </article>)}</div>
       {!matched.length && <p className="muted">没有匹配的模板，试试其他名称或标签。</p>}
@@ -145,10 +137,8 @@ export default function TemplateShelf({ busy, onCreated, onOpenAll }: { busy: bo
       notify(prompt ? `${engineShort(project.engine)} 工程已创建，制作需求已填好。` : '独立项目已创建。')
       onCreated(project, prompt)
     }}/>}
-    {previewed && <Modal wide title={previewed.name} className="template-modal" onClose={() => setPreviewed(null)} footer={<>
-      <span className="muted">试玩固定版本，不创建新项目。</span><button className="primary" onClick={() => { setRemixing(previewed); setPreviewed(null) }}><CopyPlus size={15}/>使用这个模板</button>
-    </>}><div className="template-preview">{previewUrl ? <iframe src={previewUrl} title={`${previewed.name}模板试玩`} sandbox="allow-scripts allow-same-origin allow-pointer-lock" referrerPolicy="no-referrer" allow="autoplay; fullscreen; gamepad" allowFullScreen/> : <p role="status">{previewError || '正在准备试玩…'}</p>}</div>
-      <div className="template-action-row"><p className="muted">{previewed.controls ?? previewed.description}</p><button className="text-button" onClick={() => setPreviewAttempt(value => value + 1)}><RefreshCw size={14}/>重新加载</button></div>
-    </Modal>}
+    {previewed && <TemplatePreviewDialog key={previewed.id} template={previewed} onClose={() => setPreviewed(null)}
+      onRemix={() => { setRemixing(previewed); setPreviewed(null) }}
+      onCreated={(project, prompt) => { setPreviewed(null); onCreated(project, prompt) }} />}
   </section>
 }

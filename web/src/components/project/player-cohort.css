@@ -1,0 +1,36 @@
+.player-cohort .lab-setup { grid-template-columns: minmax(0, 1fr) 195px auto; }
+.player-cohort .lab-result small { display: inline-block; }
+.cohort-curve { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
+.cohort-legend, .cohort-legend small, .cohort-members a { display: flex; align-items: center; gap: 5px; }
+.cohort-legend { flex-wrap: wrap; gap: 4px 14px; }
+.cohort-legend small:first-of-type { margin-right: auto; }
+.cohort-legend i, .cohort-stack { background: var(--border-strong); }
+.cohort-legend i { width: 9px; height: 9px; border-radius: 3px; }
+.cohort-curve [data-event=lost] { background: var(--danger); }
+.cohort-curve [data-event=idle] { background: var(--warn); }
+.cohort-curve [data-event=loop] { background: var(--brand-strong); }
+.cohort-curve [data-event=won] { background: var(--ok); }
+.cohort-bars { position: relative; display: flex; gap: 4px; overflow-x: auto; margin: 7px 0; padding: 2px; }
+.cohort-bars button, .cohort-members button { border: 1px solid transparent; border-radius: 8px; font: inherit; background: transparent; color: inherit; }
+.cohort-bars button { display: flex; flex: 1 0 36px; height: 96px; align-items: center; justify-content: flex-end; flex-direction: column; gap: 2px; padding: 3px; font-size: 12px; }
+.cohort-stack { display: flex; flex-direction: column; width: min(100%, 48px); overflow: hidden; border-radius: 5px 5px 1px 1px; }
+.cohort-readout { font-size: 12px; color: var(--brand-ink); }
+.cohort-members { display: grid; gap: 4px; margin-top: 12px; }
+.cohort-members > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
+.cohort-members button { display: grid; grid-template-columns: 68px minmax(120px, auto) minmax(0, 1fr) auto; gap: 8px; align-items: center; background: var(--surface); padding: 7px 10px; text-align: left; white-space: normal; }
+.cohort-members button:disabled { cursor: default; opacity: 1; background: transparent; color: var(--text-dim); }
+.cohort-members [data-role=reference]:not(:first-child) { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 5px; }
+.cohort-members :is([data-outcome=lost], [data-outcome=excluded]) { color: var(--danger); }
+.cohort-members [data-outcome=won] { color: var(--ok); }
+.cohort-members a { color: var(--brand-ink); font-size: 12px; }
+.player-cohort :is(.cohort-bars, .cohort-members) button:enabled:hover { background: var(--surface-2); }
+.player-cohort :is(.cohort-bars, .cohort-members) button[aria-pressed=true] { border-color: var(--brand-strong); background: var(--accent-soft); }
+.cohort-change { margin: 12px 0 8px; color: var(--brand-ink); }
+@media (max-width: 720px) {
+  .player-cohort .lab-setup { grid-template-columns: minmax(0, 1fr) auto; }
+  .player-cohort .lab-setup button { grid-column: auto; }
+  .cohort-members button { grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; padding: 7px; font-size: 12px; }
+  .cohort-members :is(small, [data-outcome]) { text-align: right; }
+  .cohort-legend { gap: 4px 10px; }
+  .cohort-legend small:first-of-type { width: calc(100% - 80px); }
+}

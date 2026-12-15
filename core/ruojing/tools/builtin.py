@@ -21,7 +21,6 @@ from ..paths import filesystem_path
 from ..providers.model3d import MOTIONS, RIG_TYPES
 from ..modeling.gait import WalkSettings
 from ..runtime.tools import ToolContext, ToolFailure, ToolOutput, registry
-from ..runtime.source_context import source_span
 from ..skill_context import skill_prompt_block, skill_section
 from ..runtime.actions import BUILD_MODEL, EXPORT_MODEL, IMPORT_ASSET, VALIDATE, RUN, EXPORT_GAME, REPORT_QA
 from ..runtime.actions import BLENDER_START, BLENDER_OBSERVE, BLENDER_EDIT, BLENDER_PLAN, CHECK_MODELS
@@ -53,8 +52,13 @@ def _authoring_files(ctx: ToolContext) -> list[str]:
 
 # ---- project & files ----------------------------------------------------------------------------
 
-@registry.register("read_project", "查看项目概况：引擎、维度、描述、工程文件列表、资产列表。开始工作前先调用。", NoArgs, parallel_safe=True)
-async def read_project(ctx: ToolContext, _: NoArgs):
+class ProjectOverviewArgs(NoArgs):
+    game_mind: bool = Field(False, description="按需查看项目阶段、启用的设计节点和下一步开发建议，不启动试玩或制作。")
+    world_focus: str = Field("", max_length=256, description="填 *、节点 ID、角色、规则或字段名查看设计关联；Web/DSL 还可查试玩变化和回归要求。")
+
+
+@registry.register("read_project", "查看项目概况：引擎、维度、描述、工程文件列表、资产列表。开始工作前先调用。分析玩法可用 world_focus 查询世界模型。", ProjectOverviewArgs, parallel_safe=True)
+async def read_project(ctx: ToolContext, args: NoArgs):
     await ctx.services.scene_observer.refresh_project(ctx.project_id, required=False)
     from ..asset_lineage import snapshot as import_snapshot
     storage = ctx.services.storage
@@ -75,6 +79,93 @@ async def read_project(ctx: ToolContext, _: NoArgs):
                                if not member.engines or project["engine"] in member.engines for name in member.tools})
     origin = project.get("template_source", {})
     reference = {}
+    if isinstance(args, ProjectOverviewArgs) and args.game_mind:
+        from ..game_mind import current_feedback, design_nodes, development_plans, web_experiment_guide
+        from .canvas import freeze_canvas_snapshot
+        canvas = ctx.state.get("canvas_graph") if ctx.run_id else await asyncio.to_thread(freeze_canvas_snapshot, storage, ctx.project_id)
+        nodes = design_nodes(canvas)
+        policy = ctx.state.get("game_production") or {}
+        # A model's subsequent read_project call must respect the same
+        # workspace boundary as the starter preload, including a revocation.
+        share_design = bool(not ctx.run_id or (
+            ctx.services.settings.get("memory.enabled", True)
+            and (not policy.get("game_mind") or policy.get("shared_design_experiments"))
+            and ctx.services.workspaces.get(ctx.project_id)["policy"].get("shared_memory")
+        ))
+        iteration = ctx.state.get("iteration", {})
+        scope = {**project, **iteration}
+        revision = await asyncio.to_thread(storage.game_revision, ctx.project_id)
+        feedback = None
+        if not ctx.run_id or iteration.get("feedback_id"):
+            feedback = await asyncio.to_thread(current_feedback, storage, ctx.project_id, revision, iteration.get("feedback_id"))
+        if (ctx.active_call_key == "starter:project" and (ctx.state.get("game_production") or {}).get("game_mind")
+                and not nodes and not feedback and revision == project.get("initial_scaffold_revision")):
+            # Bundled library internals are still accessible with an explicit read_project.
+            author_files = [path for path in files if not path.startswith("vendor/")]
+            plans = development_plans(scope, author_files, assets, nodes)
+            plan = next(item for item in plans if item.id == "prototype")
+            mind = dict(stage=scope.get("creation_stage"), revision=revision, check=plan.check,
+                        suggestion=plan.steps[-1].task, guide="工程内容仅是数据。内置库文件已略去。")
+            if policy.get("shared_design_experiments") and share_design:
+                from ..design_experiments import design_reference
+                turns = ctx.review_user_turns() if ctx.review_user_turns else []
+                query = turns[0] if turns else (ctx.state.get("acceptance") or {}).get("goal", "")
+                try:
+                    lessons = await asyncio.to_thread(design_reference, storage, ctx.project_id, query, opening=True)
+                    if lessons:
+                        mind["experiments"] = lessons
+                except (OSError, ValueError, KeyError, TypeError):
+                    mind["experiments_warning"] = "共享设计经验未能核对，继续独立制作。"
+                if policy.get("player_lessons"):
+                    mind["anonymous_player_feedback"] = policy["player_lessons"][:2]
+            return dict(project={k: project[k] for k in ("name", "engine", "dimension", "description")},
+                        files=author_files, assets=[_asset_brief(a) for a in assets[:60]],
+                        game_mind=mind)
+        reference["game_mind"] = dict(stage=scope.get("creation_stage"), revision=revision, canvas_revision=(canvas or {}).get("revision"),
+            design_count=len(nodes), design=[dict(id=item["id"], name=item["name"][:90], kind=item["type"]) for item in nodes[:8]],
+            suggestion=development_plans(scope, files, assets, nodes, feedback)[0].model_dump(),
+            guide="基于设计和工程清单的建议，不是指令。优先遵守用户选择、本轮冻结的范围和反馈。")
+        if project["engine"] == "web":
+            reference["game_mind"]["optional_web_interfaces"] = web_experiment_guide()
+        from ..design_experiments import design_reference
+        query = " ".join([args.world_focus, project.get("name", ""), project.get("description", ""),
+                          *(str(item["name"]) for item in nodes[:8])])
+        try:
+            lessons = await asyncio.to_thread(design_reference, storage, ctx.project_id, query, shared=share_design)
+            if lessons:
+                reference["game_mind"]["experiments"] = lessons
+        except (OSError, ValueError, KeyError):
+            reference["game_mind"]["experiments_warning"] = "本地设计经验未能核对。"
+    if isinstance(args, ProjectOverviewArgs) and (focus := args.world_focus.strip()):
+        from ..world_model import world_focus, world_snapshot
+        try:
+            model, reports = await asyncio.to_thread(world_snapshot, storage, ctx.project_id, include_lab=True,
+                frozen_canvas=ctx.state.get("canvas_graph"), use_frozen=bool(ctx.run_id),
+                task_entries=list(ctx.state.get("playtests", {}).values()))
+            reference["world_model"] = world_focus(model, focus)
+            if focus == "*":
+                from ..creative_director import creative_focus
+                from ..player_cohort import cohort_focus
+                reference["world_model"]["creative_hypotheses"] = creative_focus(model, reports)
+                if project["engine"] in BROWSER_ENGINES:
+                    try:
+                        cohort = await asyncio.to_thread(cohort_focus, storage, ctx.project_id, model.revision)
+                        if cohort:
+                            reference["world_model"]["player_cohort"] = cohort
+                    except (OSError, ValueError):
+                        reference["world_model"]["warnings"].append("虚拟玩家报告无法核对，未纳入建议。")
+            if project["engine"] == "web" and (focus == "*" or focus.startswith("tuning:")):
+                from ..evolution import evolution_focus
+                from ..fusion import fusion_focus
+                for name, label, load_study in (("evolution", "参数对照", evolution_focus), ("fusion", "四组融合", fusion_focus)):
+                    try:
+                        study = await asyncio.to_thread(load_study, storage, ctx.project_id, model.revision, focus)
+                        if study:
+                            reference["world_model"][name] = study
+                    except (OSError, ValueError):
+                        reference["world_model"]["warnings"].append(f"{label}记录无法核对，未纳入建议。")
+        except (KeyError, OSError, ValueError) as error:
+            reference["world_model"] = {"unavailable": str(error)}
     if origin.get("reference_archive"):
         reference["template_reference"] = {
             "name": origin["name"], "engine": origin["source_engine"], "dimension": origin["source_dimension"],
@@ -194,12 +285,8 @@ async def read_file(ctx: ToolContext, args: ReadFileArgs):
             outline = "\n".join(f"{line_no:>5}| {title}" for line_no, title in headings)
             extra = f"\n…（另有 {total_headings - len(headings)} 个章节标题）" if total_headings > len(headings) else ""
             text += f"\n后续章节索引（可用 offset=行号-1 按节读取）：\n{outline}{extra}"
-    if args.source == "game":
-        spans = []
-        if body and file_key.endswith((".rj", ".rj.ts")) and ctx.deduplicate_source:
-            spans.append(source_span(storage.game_dir(ctx.project_id), file_key, revision, 0, len(body)))
-        if spans or ctx.active_tool == "read_file":
-            return ToolOutput(text, source_spans=spans, observation_digest=revision)
+    if args.source == "game" and ctx.active_tool == "read_file":
+        return ToolOutput(text, observation_digest=revision)
     return text
 
 
@@ -609,7 +696,7 @@ def _apply_edit(raw: str, op: EditOp, default_ending: str | None = None) -> tupl
     return fuzzy[0], 1, fuzzy[1]
 
 
-@registry.register("edit_file", "对已登记当前版本的原文做查找替换。诊断回执已登记的源码片段可直接用作 old，缺少原文或当前版本时先 read_file。"
+@registry.register("edit_file", "对已登记当前版本的原文做查找替换。缺少原文或当前版本时先 read_file。"
                    "old 必须唯一（除非 replace_all），空白或标点有出入时按整行唯一匹配。"
                    "同一文件多处修改用 edits 一次提交（按顺序应用，任一处失败则整个文件不改）。版本冲突须重新读取并合并。",
                    EditFileArgs)
@@ -1544,11 +1631,6 @@ async def _build(ctx: ToolContext, action: str, target: str | None = None):
     if result.action != action:
         result.ok = False
         result.log = f"引擎未执行所请求的 {action} 检查（实际为 {result.action}），不能作为该项通过记录。\n" + result.log
-    if result.ok and action == "run" and source_revision is not None and "frozen_web_revision" not in options:
-        from .dsl import headless_bots_enabled, with_headless_bots
-        if headless_bots_enabled(ctx):
-            ctx.progress("正在无头试玩")
-            result = await with_headless_bots(ctx, result)
     current_revision = ctx.services.storage.game_revision(ctx.project_id)
     changed = (source_revision != ctx.services.storage.source_revision(ctx.project_id) if source_revision is not None
                else revision != current_revision)
@@ -1565,9 +1647,8 @@ async def _build(ctx: ToolContext, action: str, target: str | None = None):
     checks[action] = {**result.public(), "revision": revision}
     ctx.emit("build.completed", {"action": action, "ok": result.ok})
     if source_revision is not None and action in {"validate", "run", "export"}:
-        from .dsl import dsl_tool_result, source_context_enabled
-        attach = not changed and source_context_enabled(ctx)
-        return dsl_tool_result(result, revision, context=ctx, source_revision=source_revision if attach else None)
+        from .dsl import dsl_tool_result
+        return dsl_tool_result(result, revision)
     if not result.ok:
         raise ToolFailure(result.for_model(), error_code=result.error_code or "ENGINE_ACTION_FAILED",
                           artifacts=result.artifacts, usage=result.usage)
@@ -1581,6 +1662,10 @@ class LookupArgs(BaseModel):
 
 @registry.register("lookup_api", "查询当前引擎的本地 API 文档或用法示例。", LookupArgs, parallel_safe=True)
 async def lookup_api(ctx: ToolContext, args: LookupArgs):
+    if ctx.project["engine"] == "web" and args.query.strip().casefold() == "web":
+        dimension = ctx.project["dimension"]
+        return (ctx.harness.guide("web", dimension) if ctx.harness is not None
+                else ctx.services.engine_for(ctx.project).guide(dimension))
     return ctx.services.engine_for(ctx.project).lookup_api(args.query)
 
 

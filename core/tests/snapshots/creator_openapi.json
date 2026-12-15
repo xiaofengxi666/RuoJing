@@ -325,6 +325,26 @@
         "title": "AssemblyIn",
         "type": "object"
       },
+      "Assist": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "pattern": "^[a-z][a-z0-9_]{0,39}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "value"
+        ],
+        "title": "Assist",
+        "type": "object"
+      },
       "AssistIn": {
         "additionalProperties": false,
         "properties": {
@@ -1120,6 +1140,84 @@
         "title": "BlockoutSlot",
         "type": "object"
       },
+      "BranchComparisonIn": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "default": "desktop",
+            "enum": [
+              "desktop",
+              "mobile"
+            ],
+            "title": "Device",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/RecordedEvent"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Events",
+            "type": "array"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "fork_index": {
+            "maximum": 63.0,
+            "minimum": 0.0,
+            "title": "Fork Index",
+            "type": "integer"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "maximum": 1200.0,
+                "minimum": 320.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "replacement": {
+            "$ref": "#/components/schemas/RecordedEvent"
+          },
+          "seed": {
+            "default": 123,
+            "maximum": 4294967295.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "maximum": 1920.0,
+                "minimum": 320.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "events",
+          "fork_index",
+          "replacement"
+        ],
+        "title": "BranchComparisonIn",
+        "type": "object"
+      },
       "BuildIn": {
         "properties": {
           "action": {
@@ -1149,6 +1247,97 @@
           "action"
         ],
         "title": "BuildIn",
+        "type": "object"
+      },
+      "Calibration": {
+        "additionalProperties": false,
+        "properties": {
+          "action_holds": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "maximum": 512.0,
+                    "minimum": 0.0,
+                    "type": "integer"
+                  },
+                  "maxItems": 5,
+                  "minItems": 5,
+                  "type": "array"
+                },
+                "maxProperties": 140,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action Holds"
+          },
+          "actions": {
+            "additionalProperties": {
+              "maximum": 512.0,
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "maxProperties": 140,
+            "minProperties": 1,
+            "title": "Actions",
+            "type": "object"
+          },
+          "consent": {
+            "title": "Consent",
+            "type": "boolean"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "gaps": {
+            "items": {
+              "maximum": 512.0,
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "maxItems": 5,
+            "minItems": 5,
+            "title": "Gaps",
+            "type": "array"
+          },
+          "holds": {
+            "items": {
+              "maximum": 512.0,
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "maxItems": 5,
+            "minItems": 5,
+            "title": "Holds",
+            "type": "array"
+          },
+          "repeats": {
+            "maximum": 511.0,
+            "minimum": 0.0,
+            "title": "Repeats",
+            "type": "integer"
+          },
+          "sample_id": {
+            "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$",
+            "title": "Sample Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "consent",
+          "sample_id",
+          "actions",
+          "holds",
+          "gaps",
+          "repeats"
+        ],
+        "title": "Calibration",
         "type": "object"
       },
       "CallResolution": {
@@ -2010,6 +2199,477 @@
         "title": "CloudStatus",
         "type": "object"
       },
+      "CoPlayAdopt": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "default": "desktop",
+            "enum": [
+              "desktop",
+              "mobile"
+            ],
+            "title": "Device",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/RecordedEvent"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Events",
+            "type": "array"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "maximum": 1200.0,
+                "minimum": 320.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "observed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Observed"
+          },
+          "parameter_id": {
+            "pattern": "^[a-z][a-z0-9_]{0,39}$",
+            "title": "Parameter Id",
+            "type": "string"
+          },
+          "path": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          },
+          "seed": {
+            "maximum": 4294967295.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "maximum": 1920.0,
+                "minimum": 320.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "parameter_id",
+          "events",
+          "seed",
+          "value",
+          "path",
+          "observed"
+        ],
+        "title": "CoPlayAdopt",
+        "type": "object"
+      },
+      "CoPlayRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "parameter_id": {
+            "pattern": "^[a-z][a-z0-9_]{0,39}$",
+            "title": "Parameter Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "parameter_id"
+        ],
+        "title": "CoPlayRequest",
+        "type": "object"
+      },
+      "CoPlayVariants": {
+        "properties": {
+          "guard_count": {
+            "title": "Guard Count",
+            "type": "integer"
+          },
+          "parameter": {
+            "$ref": "#/components/schemas/TuningParameter"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/CoPlayVersion"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "parameter",
+          "versions",
+          "guard_count"
+        ],
+        "title": "CoPlayVariants",
+        "type": "object"
+      },
+      "CoPlayVersion": {
+        "properties": {
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "value",
+          "url"
+        ],
+        "title": "CoPlayVersion",
+        "type": "object"
+      },
+      "CohortMember": {
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "change": {
+            "title": "Change",
+            "type": "string"
+          },
+          "changed_step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed Step"
+          },
+          "events": {
+            "additionalProperties": {
+              "enum": [
+                "lost",
+                "won",
+                "idle",
+                "loop"
+              ],
+              "type": "string"
+            },
+            "title": "Events",
+            "type": "object"
+          },
+          "frame_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frame Url"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "metric": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metric"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "won",
+              "lost",
+              "open",
+              "excluded"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "report_url": {
+            "title": "Report Url",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "reference",
+              "novice",
+              "explorer",
+              "cautious",
+              "bold"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "name",
+          "seed",
+          "change",
+          "changed_step",
+          "outcome",
+          "phase",
+          "metric",
+          "score",
+          "actions",
+          "events",
+          "problem",
+          "report_url",
+          "frame_url"
+        ],
+        "title": "CohortMember",
+        "type": "object"
+      },
+      "CohortPoint": {
+        "properties": {
+          "idle": {
+            "title": "Idle",
+            "type": "integer"
+          },
+          "loop": {
+            "title": "Loop",
+            "type": "integer"
+          },
+          "lost": {
+            "title": "Lost",
+            "type": "integer"
+          },
+          "reached": {
+            "title": "Reached",
+            "type": "integer"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          },
+          "won": {
+            "title": "Won",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "step",
+          "reached",
+          "lost",
+          "idle",
+          "loop",
+          "won"
+        ],
+        "title": "CohortPoint",
+        "type": "object"
+      },
+      "CohortRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "rounds": {
+            "default": 1,
+            "maximum": 2.0,
+            "minimum": 1.0,
+            "title": "Rounds",
+            "type": "integer"
+          },
+          "route_id": {
+            "anyOf": [
+              {
+                "pattern": "^pt_[a-f0-9]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Id"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "CohortRequest",
+        "type": "object"
+      },
+      "CohortResult": {
+        "properties": {
+          "advice": {
+            "title": "Advice",
+            "type": "string"
+          },
+          "curve": {
+            "items": {
+              "$ref": "#/components/schemas/CohortPoint"
+            },
+            "title": "Curve",
+            "type": "array"
+          },
+          "device": {
+            "title": "Device",
+            "type": "string"
+          },
+          "hotspot": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hotspot"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/CohortMember"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "rounds": {
+            "title": "Rounds",
+            "type": "integer"
+          },
+          "route_id": {
+            "title": "Route Id",
+            "type": "string"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "route_id",
+          "source_name",
+          "device",
+          "rounds",
+          "members",
+          "curve",
+          "hotspot",
+          "advice",
+          "warnings"
+        ],
+        "title": "CohortResult",
+        "type": "object"
+      },
       "CommentIn": {
         "additionalProperties": false,
         "properties": {
@@ -2024,6 +2684,23 @@
           "content"
         ],
         "title": "CommentIn",
+        "type": "object"
+      },
+      "ComparisonProof": {
+        "properties": {
+          "pair": {
+            "$ref": "#/components/schemas/TrialPair"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pair",
+          "ticket"
+        ],
+        "title": "ComparisonProof",
         "type": "object"
       },
       "CompileIn": {
@@ -2901,7 +3578,7 @@
                 "items": {
                   "type": "string"
                 },
-                "maxItems": 218,
+                "maxItems": 219,
                 "type": "array"
               },
               {
@@ -2952,6 +3629,204 @@
           "engine"
         ],
         "title": "CreationCapabilityInput",
+        "type": "object"
+      },
+      "CreativeChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "fingerprint": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "idea_id": {
+            "enum": [
+              "rewind",
+              "switch",
+              "cargo"
+            ],
+            "title": "Idea Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "fingerprint",
+          "idea_id"
+        ],
+        "title": "CreativeChoice",
+        "type": "object"
+      },
+      "CreativeCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "fingerprint": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "idea_id": {
+            "enum": [
+              "rewind",
+              "switch",
+              "cargo"
+            ],
+            "title": "Idea Id",
+            "type": "string"
+          },
+          "request_id": {
+            "maxLength": 120,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.:-]+$",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "fingerprint",
+          "idea_id",
+          "request_id"
+        ],
+        "title": "CreativeCreate",
+        "type": "object"
+      },
+      "CreativeCue": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "lost",
+              "loop",
+              "idle",
+              "gain"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "route": {
+            "$ref": "#/components/schemas/WorldRoute"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "route",
+          "step",
+          "detail"
+        ],
+        "title": "CreativeCue",
+        "type": "object"
+      },
+      "CreativeDeck": {
+        "properties": {
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "ideas": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeIdea"
+            },
+            "title": "Ideas",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "fingerprint",
+          "ideas",
+          "warnings"
+        ],
+        "title": "CreativeDeck",
+        "type": "object"
+      },
+      "CreativeIdea": {
+        "properties": {
+          "brief": {
+            "$ref": "#/components/schemas/ValidationBrief"
+          },
+          "controls": {
+            "title": "Controls",
+            "type": "string"
+          },
+          "cue": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CreativeCue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "enum": [
+              "rewind",
+              "switch",
+              "cargo"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "transfer": {
+            "title": "Transfer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "cue",
+          "transfer",
+          "controls",
+          "brief"
+        ],
+        "title": "CreativeIdea",
+        "type": "object"
+      },
+      "CreativePreview": {
+        "properties": {
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "CreativePreview",
         "type": "object"
       },
       "Credentials": {
@@ -3166,6 +4041,169 @@
         "title": "DeleteVersion",
         "type": "object"
       },
+      "DesignInsight": {
+        "additionalProperties": false,
+        "properties": {
+          "boundary": {
+            "maxLength": 320,
+            "minLength": 2,
+            "title": "Boundary",
+            "type": "string"
+          },
+          "change": {
+            "maxLength": 320,
+            "minLength": 2,
+            "title": "Change",
+            "type": "string"
+          },
+          "context": {
+            "maxLength": 320,
+            "minLength": 2,
+            "title": "Context",
+            "type": "string"
+          },
+          "contrasting_projects": {
+            "title": "Contrasting Projects",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "finding": {
+            "maxLength": 320,
+            "minLength": 2,
+            "title": "Finding",
+            "type": "string"
+          },
+          "human": {
+            "title": "Human",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "local": {
+            "title": "Local",
+            "type": "boolean"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "boolean"
+          },
+          "problem": {
+            "maxLength": 320,
+            "minLength": 2,
+            "title": "Problem",
+            "type": "string"
+          },
+          "replay": {
+            "title": "Replay",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "shared": {
+            "default": false,
+            "title": "Shared",
+            "type": "boolean"
+          },
+          "supporting_projects": {
+            "title": "Supporting Projects",
+            "type": "integer"
+          },
+          "updates": {
+            "title": "Updates",
+            "type": "integer"
+          },
+          "verdict": {
+            "enum": [
+              "helped",
+              "neutral",
+              "hurt",
+              "unclear"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "context",
+          "problem",
+          "change",
+          "boundary",
+          "verdict",
+          "finding",
+          "id",
+          "created_at",
+          "local",
+          "updates",
+          "revision",
+          "replay",
+          "human",
+          "missing",
+          "supporting_projects",
+          "contrasting_projects"
+        ],
+        "title": "DesignInsight",
+        "type": "object"
+      },
+      "DesignNotebook": {
+        "properties": {
+          "feedback": {
+            "items": {
+              "$ref": "#/components/schemas/ExperimentFeedback"
+            },
+            "title": "Feedback",
+            "type": "array"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/DesignInsight"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/TrialRoute"
+            },
+            "title": "Routes",
+            "type": "array"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/TrialVersion"
+            },
+            "title": "Versions",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "versions",
+          "routes",
+          "feedback",
+          "notes",
+          "warnings"
+        ],
+        "title": "DesignNotebook",
+        "type": "object"
+      },
       "DesignPackageIn": {
         "additionalProperties": false,
         "properties": {
@@ -3202,6 +4240,53 @@
           "prompt"
         ],
         "title": "DesignPackageIn",
+        "type": "object"
+      },
+      "DevelopmentFilm": {
+        "properties": {
+          "chapters": {
+            "items": {
+              "$ref": "#/components/schemas/FilmChapter"
+            },
+            "title": "Chapters",
+            "type": "array"
+          },
+          "diagnostics": {
+            "items": {
+              "$ref": "#/components/schemas/FilmFinding"
+            },
+            "title": "Diagnostics",
+            "type": "array"
+          },
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "versions": {
+            "title": "Versions",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "project",
+          "revision",
+          "versions",
+          "chapters",
+          "diagnostics",
+          "warnings"
+        ],
+        "title": "DevelopmentFilm",
         "type": "object"
       },
       "DeviceReview": {
@@ -3242,6 +4327,218 @@
           "passed"
         ],
         "title": "DeviceReview",
+        "type": "object"
+      },
+      "DirectorChange": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/DirectorPolicy"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "policy"
+        ],
+        "title": "DirectorChange",
+        "type": "object"
+      },
+      "DirectorInfo": {
+        "properties": {
+          "installed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DirectorPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "installed"
+        ],
+        "title": "DirectorInfo",
+        "type": "object"
+      },
+      "DirectorPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "aid_causes": {
+            "items": {
+              "enum": [
+                "clarity",
+                "strategy",
+                "execution"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Aid Causes",
+            "type": "array"
+          },
+          "aid_delay": {
+            "default": 0,
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Aid Delay",
+            "type": "integer"
+          },
+          "assist": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Assist"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hints": {
+            "$ref": "#/components/schemas/Hints"
+          },
+          "pace": {
+            "maximum": 1.5,
+            "minimum": 1.0,
+            "title": "Pace",
+            "type": "number"
+          },
+          "signals": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "propertyNames": {
+              "enum": [
+                "resource",
+                "challenge",
+                "music",
+                "event",
+                "story"
+              ]
+            },
+            "title": "Signals",
+            "type": "object"
+          },
+          "source": {
+            "enum": [
+              "event",
+              "inspect"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "threshold": {
+            "maximum": 8.0,
+            "minimum": 1.0,
+            "title": "Threshold",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "threshold",
+          "pace",
+          "hints"
+        ],
+        "title": "DirectorPolicy",
+        "type": "object"
+      },
+      "DiscussionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "chat",
+              "design",
+              "handoff"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "earlier_questions": {
+            "items": {
+              "maxLength": 8000,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 48,
+            "title": "Earlier Questions",
+            "type": "array"
+          },
+          "expert_roles": {
+            "items": {
+              "pattern": "^[a-z][a-z0-9_]{0,31}$",
+              "type": "string"
+            },
+            "maxItems": 18,
+            "title": "Expert Roles",
+            "type": "array"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/DiscussionTurn"
+            },
+            "maxItems": 12,
+            "title": "History",
+            "type": "array"
+          },
+          "mode": {
+            "default": "agent",
+            "enum": [
+              "agent",
+              "auto",
+              "team",
+              "expert"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "prompt": {
+            "default": "",
+            "maxLength": 8000,
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "DiscussionRequest",
+        "type": "object"
+      },
+      "DiscussionTurn": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Answer",
+            "type": "string"
+          },
+          "question": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "answer"
+        ],
+        "title": "DiscussionTurn",
         "type": "object"
       },
       "DistillInput": {
@@ -4021,6 +5318,43 @@
         "title": "EditCopyIn",
         "type": "object"
       },
+      "EditExperiment": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "share",
+              "private",
+              "remove"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^exp_[a-f0-9]{12}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "updates": {
+            "minimum": 0.0,
+            "title": "Updates",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "id",
+          "updates",
+          "action"
+        ],
+        "title": "EditExperiment",
+        "type": "object"
+      },
       "EffectComposition": {
         "additionalProperties": false,
         "properties": {
@@ -4404,6 +5738,299 @@
           "expected_version"
         ],
         "title": "EvaluationInput",
+        "type": "object"
+      },
+      "EvolutionApply": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence_id": {
+            "pattern": "^pt_[a-f0-9]{32}$",
+            "title": "Evidence Id",
+            "type": "string"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "evidence_id"
+        ],
+        "title": "EvolutionApply",
+        "type": "object"
+      },
+      "EvolutionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "goal": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "win",
+              "score"
+            ],
+            "title": "Goal",
+            "type": "string"
+          },
+          "parameter_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9_]{0,39}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parameter Id"
+          },
+          "route_id": {
+            "anyOf": [
+              {
+                "pattern": "^pt_[a-f0-9]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Id"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "EvolutionRequest",
+        "type": "object"
+      },
+      "EvolutionResult": {
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "best_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Index"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "device": {
+            "title": "Device",
+            "type": "string"
+          },
+          "goal": {
+            "enum": [
+              "win",
+              "score"
+            ],
+            "title": "Goal",
+            "type": "string"
+          },
+          "guard_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guard Name"
+          },
+          "metric": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metric"
+          },
+          "parameter": {
+            "$ref": "#/components/schemas/TuningParameter"
+          },
+          "rationale": {
+            "title": "Rationale",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "confirmed",
+              "not_found",
+              "unstable",
+              "regression"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "trials": {
+            "items": {
+              "$ref": "#/components/schemas/EvolutionTrial"
+            },
+            "title": "Trials",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "source_name",
+          "device",
+          "seed",
+          "actions",
+          "goal",
+          "metric",
+          "parameter",
+          "rationale",
+          "guard_name",
+          "status",
+          "detail",
+          "best_index",
+          "trials"
+        ],
+        "title": "EvolutionResult",
+        "type": "object"
+      },
+      "EvolutionTrial": {
+        "properties": {
+          "frame_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frame Url"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "report_url": {
+            "title": "Report Url",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "original",
+              "candidate",
+              "control_replay",
+              "replay",
+              "guard_before",
+              "guard_after"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "value",
+          "report_url",
+          "frame_url",
+          "phase",
+          "score",
+          "problem"
+        ],
+        "title": "EvolutionTrial",
+        "type": "object"
+      },
+      "ExamplePreview": {
+        "properties": {
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "tuning": {
+            "$ref": "#/components/schemas/GameTuning"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "fingerprint",
+          "tuning"
+        ],
+        "title": "ExamplePreview",
         "type": "object"
       },
       "Exec": {
@@ -5140,6 +6767,24 @@
         "title": "ExperienceTrial",
         "type": "object"
       },
+      "ExperimentFeedback": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "observation": {
+            "title": "Observation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "observation"
+        ],
+        "title": "ExperimentFeedback",
+        "type": "object"
+      },
       "ExpertMapping": {
         "additionalProperties": false,
         "properties": {
@@ -5482,6 +7127,121 @@
         "title": "FileSnapshot",
         "type": "object"
       },
+      "FilmChapter": {
+        "properties": {
+          "caption": {
+            "title": "Caption",
+            "type": "string"
+          },
+          "comparison": {
+            "default": false,
+            "title": "Comparison",
+            "type": "boolean"
+          },
+          "images": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 25,
+            "title": "Images",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "idea",
+              "prototype",
+              "issue",
+              "play",
+              "failure",
+              "feedback",
+              "evolution",
+              "experiment",
+              "showcase"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "caption",
+          "source",
+          "seconds"
+        ],
+        "title": "FilmChapter",
+        "type": "object"
+      },
+      "FilmFinding": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "detail",
+          "next_step"
+        ],
+        "title": "FilmFinding",
+        "type": "object"
+      },
+      "FilmRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "capture_game": {
+            "default": true,
+            "title": "Capture Game",
+            "type": "boolean"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "include_experiments": {
+            "default": true,
+            "title": "Include Experiments",
+            "type": "boolean"
+          },
+          "include_feedback": {
+            "default": false,
+            "title": "Include Feedback",
+            "type": "boolean"
+          },
+          "include_prompt": {
+            "default": false,
+            "title": "Include Prompt",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "FilmRequest",
+        "type": "object"
+      },
       "FitIn": {
         "additionalProperties": false,
         "properties": {
@@ -5641,6 +7401,296 @@
           "stage"
         ],
         "title": "ForkIn",
+        "type": "object"
+      },
+      "FusionCheck": {
+        "properties": {
+          "device": {
+            "enum": [
+              "desktop",
+              "mobile"
+            ],
+            "title": "Device",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "report_url": {
+            "title": "Report Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "device",
+          "report_url",
+          "problem"
+        ],
+        "title": "FusionCheck",
+        "type": "object"
+      },
+      "FusionChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence_id": {
+            "pattern": "^pt_[a-f0-9]{32}$",
+            "title": "Evidence Id",
+            "type": "string"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "evidence_id"
+        ],
+        "title": "FusionChoice",
+        "type": "object"
+      },
+      "FusionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "demo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TuningDemo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "left": {
+            "$ref": "#/components/schemas/ParameterEdit"
+          },
+          "right": {
+            "$ref": "#/components/schemas/ParameterEdit"
+          },
+          "route_id": {
+            "anyOf": [
+              {
+                "pattern": "^pt_[a-f0-9]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Id"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "left",
+          "right"
+        ],
+        "title": "FusionRequest",
+        "type": "object"
+      },
+      "FusionResult": {
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "device": {
+            "title": "Device",
+            "type": "string"
+          },
+          "guard_count": {
+            "title": "Guard Count",
+            "type": "integer"
+          },
+          "request": {
+            "$ref": "#/components/schemas/FusionRequest"
+          },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FusionReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          },
+          "trials": {
+            "items": {
+              "$ref": "#/components/schemas/FusionTrial"
+            },
+            "title": "Trials",
+            "type": "array"
+          }
+        },
+        "required": [
+          "request",
+          "source_name",
+          "device",
+          "seed",
+          "actions",
+          "trials",
+          "guard_count",
+          "review"
+        ],
+        "title": "FusionResult",
+        "type": "object"
+      },
+      "FusionReview": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/FusionCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "replay_id": {
+            "title": "Replay Id",
+            "type": "string"
+          },
+          "slot": {
+            "enum": [
+              "B",
+              "C",
+              "D"
+            ],
+            "title": "Slot",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot",
+          "replay_id",
+          "checks",
+          "passed"
+        ],
+        "title": "FusionReview",
+        "type": "object"
+      },
+      "FusionTrial": {
+        "properties": {
+          "comparable": {
+            "title": "Comparable",
+            "type": "boolean"
+          },
+          "first_difference": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Difference"
+          },
+          "frames": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Frames",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "report_url": {
+            "title": "Report Url",
+            "type": "string"
+          },
+          "slot": {
+            "enum": [
+              "A",
+              "B",
+              "C",
+              "D"
+            ],
+            "title": "Slot",
+            "type": "string"
+          },
+          "states": {
+            "items": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "title": "States",
+            "type": "array"
+          }
+        },
+        "required": [
+          "slot",
+          "id",
+          "report_url",
+          "frames",
+          "states",
+          "comparable",
+          "first_difference",
+          "problem"
+        ],
+        "title": "FusionTrial",
         "type": "object"
       },
       "GalleryGame": {
@@ -6010,6 +8060,173 @@
         "title": "GameHealthReport",
         "type": "object"
       },
+      "GameMind": {
+        "properties": {
+          "browser_note": {
+            "title": "Browser Note",
+            "type": "string"
+          },
+          "browser_ready": {
+            "title": "Browser Ready",
+            "type": "boolean"
+          },
+          "canvas_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canvas Revision"
+          },
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/MindPlan"
+            },
+            "title": "Plans",
+            "type": "array"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/MindSection"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "canvas_revision",
+          "stage",
+          "question",
+          "sections",
+          "plans",
+          "browser_ready",
+          "browser_note",
+          "warnings"
+        ],
+        "title": "GameMind",
+        "type": "object"
+      },
+      "GameTuning": {
+        "additionalProperties": false,
+        "properties": {
+          "parameters": {
+            "items": {
+              "$ref": "#/components/schemas/TuningParameter"
+            },
+            "maxItems": 24,
+            "minItems": 4,
+            "title": "Parameters",
+            "type": "array"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "parameters"
+        ],
+        "title": "GameTuning",
+        "type": "object"
+      },
+      "Gene": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "excludes": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Excludes",
+            "type": "array"
+          },
+          "families": {
+            "items": {
+              "enum": [
+                "ice",
+                "trail",
+                "lights",
+                "pulse"
+              ],
+              "type": "string"
+            },
+            "title": "Families",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "interface": {
+            "title": "Interface",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parameter": {
+            "default": "",
+            "title": "Parameter",
+            "type": "string"
+          },
+          "requires": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Requires",
+            "type": "array"
+          },
+          "scenario": {
+            "title": "Scenario",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "families",
+          "interface",
+          "state",
+          "scenario"
+        ],
+        "title": "Gene",
+        "type": "object"
+      },
       "GenerateIn": {
         "additionalProperties": false,
         "properties": {
@@ -6128,6 +8345,68 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "Habits": {
+        "properties": {
+          "action_holds": {
+            "additionalProperties": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Action Holds",
+            "type": "object"
+          },
+          "actions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Actions",
+            "type": "object"
+          },
+          "gaps": {
+            "default": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Gaps",
+            "type": "array"
+          },
+          "holds": {
+            "default": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Holds",
+            "type": "array"
+          },
+          "repeats": {
+            "default": 0,
+            "title": "Repeats",
+            "type": "integer"
+          },
+          "samples": {
+            "default": 0,
+            "title": "Samples",
+            "type": "integer"
+          }
+        },
+        "title": "Habits",
+        "type": "object"
+      },
       "HealthCheck": {
         "properties": {
           "detail": {
@@ -6213,6 +8492,36 @@
           "count"
         ],
         "title": "HeatmapCell",
+        "type": "object"
+      },
+      "Hints": {
+        "additionalProperties": false,
+        "properties": {
+          "clarity": {
+            "maxLength": 140,
+            "minLength": 1,
+            "title": "Clarity",
+            "type": "string"
+          },
+          "execution": {
+            "maxLength": 140,
+            "minLength": 1,
+            "title": "Execution",
+            "type": "string"
+          },
+          "strategy": {
+            "maxLength": 140,
+            "minLength": 1,
+            "title": "Strategy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "clarity",
+          "strategy",
+          "execution"
+        ],
+        "title": "Hints",
         "type": "object"
       },
       "ImageIn": {
@@ -6368,6 +8677,70 @@
         "type": "object"
       },
       "JsonValue": {},
+      "KeepMechanic": {
+        "additionalProperties": false,
+        "properties": {
+          "fingerprint": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "recipe": {
+            "$ref": "#/components/schemas/MechanicRequest"
+          },
+          "request_id": {
+            "maxLength": 120,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.:-]+$",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recipe",
+          "fingerprint",
+          "request_id"
+        ],
+        "title": "KeepMechanic",
+        "type": "object"
+      },
+      "KeepMotionExample": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "fingerprint": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "request_id": {
+            "maxLength": 120,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.:-]+$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "maxProperties": 7,
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "fingerprint",
+          "request_id"
+        ],
+        "title": "KeepMotionExample",
+        "type": "object"
+      },
       "KnowledgeInput": {
         "additionalProperties": false,
         "properties": {
@@ -6473,6 +8846,370 @@
           "expected_version"
         ],
         "title": "KnowledgeRestore",
+        "type": "object"
+      },
+      "LabPin": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence_id": {
+            "pattern": "^pt_[a-f0-9]{32}$",
+            "title": "Evidence Id",
+            "type": "string"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "evidence_id"
+        ],
+        "title": "LabPin",
+        "type": "object"
+      },
+      "LabRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "budget": {
+            "default": 5,
+            "maximum": 6.0,
+            "minimum": 3.0,
+            "title": "Budget",
+            "type": "integer"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "goal": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "win",
+              "score",
+              "explore"
+            ],
+            "title": "Goal",
+            "type": "string"
+          },
+          "route_id": {
+            "anyOf": [
+              {
+                "pattern": "^pt_[a-f0-9]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Id"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "LabRequest",
+        "type": "object"
+      },
+      "LabResult": {
+        "properties": {
+          "best_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Index"
+          },
+          "budget": {
+            "title": "Budget",
+            "type": "integer"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "device": {
+            "title": "Device",
+            "type": "string"
+          },
+          "goal": {
+            "enum": [
+              "win",
+              "score",
+              "explore"
+            ],
+            "title": "Goal",
+            "type": "string"
+          },
+          "metric": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metric"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "confirmed",
+              "unstable",
+              "not_found",
+              "already_won"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "suggestion": {
+            "title": "Suggestion",
+            "type": "string"
+          },
+          "trials": {
+            "items": {
+              "$ref": "#/components/schemas/LabTrial"
+            },
+            "title": "Trials",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "source_name",
+          "seed",
+          "device",
+          "goal",
+          "metric",
+          "budget",
+          "status",
+          "best_index",
+          "detail",
+          "suggestion",
+          "trials"
+        ],
+        "title": "LabResult",
+        "type": "object"
+      },
+      "LabTrial": {
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "change": {
+            "title": "Change",
+            "type": "string"
+          },
+          "discovery": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discovery"
+          },
+          "frame_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frame Url"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "new_states": {
+            "title": "New States",
+            "type": "integer"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "report_url": {
+            "title": "Report Url",
+            "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "signals": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Signals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "report_url",
+          "frame_url",
+          "change",
+          "actions",
+          "phase",
+          "score",
+          "new_states",
+          "signals",
+          "problem"
+        ],
+        "title": "LabTrial",
+        "type": "object"
+      },
+      "Lesson": {
+        "properties": {
+          "beat_ms": {
+            "default": 0,
+            "title": "Beat Ms",
+            "type": "integer"
+          },
+          "decisions": {
+            "title": "Decisions",
+            "type": "integer"
+          },
+          "demo_url": {
+            "default": "",
+            "title": "Demo Url",
+            "type": "string"
+          },
+          "family": {
+            "enum": [
+              "ice",
+              "trail",
+              "lights",
+              "pulse"
+            ],
+            "title": "Family",
+            "type": "string"
+          },
+          "genes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Genes",
+            "type": "array"
+          },
+          "mandatory_wait": {
+            "title": "Mandatory Wait",
+            "type": "boolean"
+          },
+          "miss": {
+            "title": "Miss",
+            "type": "string"
+          },
+          "objective": {
+            "title": "Objective",
+            "type": "string"
+          },
+          "prior": {
+            "title": "Prior",
+            "type": "integer"
+          },
+          "rejected": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Rejected",
+            "type": "object"
+          },
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/Solution"
+            },
+            "title": "Routes",
+            "type": "array"
+          },
+          "states": {
+            "title": "States",
+            "type": "integer"
+          },
+          "tried": {
+            "title": "Tried",
+            "type": "integer"
+          },
+          "witnesses": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Witnesses",
+            "type": "object"
+          }
+        },
+        "required": [
+          "family",
+          "objective",
+          "genes",
+          "routes",
+          "miss",
+          "decisions",
+          "witnesses",
+          "mandatory_wait",
+          "prior",
+          "states",
+          "tried",
+          "rejected"
+        ],
+        "title": "Lesson",
         "type": "object"
       },
       "LivePermissionDecision": {
@@ -6641,6 +9378,151 @@
         "title": "MeasuredPoint",
         "type": "object"
       },
+      "MechanicIdea": {
+        "properties": {
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "gameplay_revision": {
+            "title": "Gameplay Revision",
+            "type": "string"
+          },
+          "lessons": {
+            "items": {
+              "$ref": "#/components/schemas/Lesson"
+            },
+            "title": "Lessons",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "fingerprint",
+          "gameplay_revision",
+          "lessons"
+        ],
+        "title": "MechanicIdea",
+        "type": "object"
+      },
+      "MechanicRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "delay": {
+            "default": 2,
+            "maximum": 4.0,
+            "minimum": 1.0,
+            "title": "Delay",
+            "type": "integer"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "family": {
+            "default": "ice",
+            "enum": [
+              "ice",
+              "trail",
+              "lights",
+              "pulse"
+            ],
+            "title": "Family",
+            "type": "string"
+          },
+          "genes": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Genes",
+            "type": "array"
+          },
+          "intent": {
+            "default": "",
+            "maxLength": 600,
+            "title": "Intent",
+            "type": "string"
+          },
+          "limit": {
+            "default": 10,
+            "maximum": 14.0,
+            "minimum": 4.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "invent",
+              "compose",
+              "teach"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "period": {
+            "default": 2,
+            "maximum": 4.0,
+            "minimum": 2.0,
+            "title": "Period",
+            "type": "integer"
+          },
+          "seconds": {
+            "default": 30,
+            "maximum": 120.0,
+            "minimum": 5.0,
+            "title": "Seconds",
+            "type": "integer"
+          },
+          "seed": {
+            "default": 123,
+            "maximum": 4294967295.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "mode"
+        ],
+        "title": "MechanicRequest",
+        "type": "object"
+      },
+      "MechanicResult": {
+        "properties": {
+          "ideas": {
+            "items": {
+              "$ref": "#/components/schemas/MechanicIdea"
+            },
+            "title": "Ideas",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ideas",
+          "warnings"
+        ],
+        "title": "MechanicResult",
+        "type": "object"
+      },
       "MemoryCreate": {
         "additionalProperties": false,
         "properties": {
@@ -6771,6 +9653,134 @@
           }
         },
         "title": "MemoryIn",
+        "type": "object"
+      },
+      "MindItem": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "MindItem",
+        "type": "object"
+      },
+      "MindPlan": {
+        "properties": {
+          "basis": {
+            "title": "Basis",
+            "type": "string"
+          },
+          "check": {
+            "title": "Check",
+            "type": "string"
+          },
+          "feedback_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback Id"
+          },
+          "id": {
+            "enum": [
+              "direction",
+              "prototype",
+              "systems",
+              "art",
+              "release",
+              "iteration",
+              "rethink"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/MindStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "basis",
+          "steps",
+          "check"
+        ],
+        "title": "MindPlan",
+        "type": "object"
+      },
+      "MindSection": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MindItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "design",
+              "files",
+              "assets",
+              "memory",
+              "history",
+              "notes",
+              "knowledge",
+              "drafts"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "count",
+          "items"
+        ],
+        "title": "MindSection",
+        "type": "object"
+      },
+      "MindStep": {
+        "properties": {
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "task"
+        ],
+        "title": "MindStep",
         "type": "object"
       },
       "ModelIn": {
@@ -7249,6 +10259,29 @@
         "title": "MotionAdjustment",
         "type": "object"
       },
+      "MotionExample": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "maxProperties": 7,
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "MotionExample",
+        "type": "object"
+      },
       "Node": {
         "additionalProperties": false,
         "properties": {
@@ -7682,6 +10715,26 @@
           "code"
         ],
         "title": "PairIn",
+        "type": "object"
+      },
+      "ParameterEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "pattern": "^[a-z][a-z0-9_]{0,39}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "value"
+        ],
+        "title": "ParameterEdit",
         "type": "object"
       },
       "PartArray": {
@@ -8327,6 +11380,20 @@
             "description": "仅负向输入检查：搭配 selector 与 state/unchanged 断言；目标不可交互时记录阻止原因，不派发输入，也不算实际操作成功",
             "title": "Allow Blocked",
             "type": "boolean"
+          },
+          "at_ms": {
+            "anyOf": [
+              {
+                "maximum": 210000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "仅 key/click/touch 且不带 hold 或 allow_blocked 时可定时。首个定时输入填 0，后续填相对该次按下严格递增的毫秒数。实时时钟，迟到不回拨。",
+            "title": "At Ms"
           },
           "burst": {
             "default": false,
@@ -9578,6 +12645,121 @@
         "title": "ProportionIn",
         "type": "object"
       },
+      "PrototypeProject": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "creation_stage": {
+            "enum": [
+              "prototype",
+              "refine",
+              "deliver"
+            ],
+            "title": "Creation Stage",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "dimension": {
+            "enum": [
+              "2d",
+              "3d"
+            ],
+            "title": "Dimension",
+            "type": "string"
+          },
+          "director_source": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Director Source",
+            "type": "object"
+          },
+          "directory": {
+            "title": "Directory",
+            "type": "string"
+          },
+          "engine": {
+            "title": "Engine",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "preview_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Url"
+          },
+          "quality": {
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "very_high",
+              "maximum",
+              "ultra"
+            ],
+            "title": "Quality",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "created",
+              "existing"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "validation_brief": {
+            "$ref": "#/components/schemas/ValidationBrief"
+          },
+          "workspace_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Path"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "engine",
+          "dimension",
+          "description",
+          "created_at",
+          "updated_at",
+          "preview_url",
+          "validation_brief",
+          "director_source"
+        ],
+        "title": "PrototypeProject",
+        "type": "object"
+      },
       "PublicPlayIn": {
         "additionalProperties": false,
         "properties": {
@@ -9940,6 +13122,19 @@
             ],
             "title": "Replace Id"
           },
+          "seed": {
+            "anyOf": [
+              {
+                "maximum": 4294967295.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
           "width": {
             "anyOf": [
               {
@@ -9955,9 +13150,9 @@
           }
         },
         "required": [
-          "name",
           "expected_revision",
-          "events"
+          "events",
+          "name"
         ],
         "title": "RecordedBaselineIn",
         "type": "object"
@@ -11198,7 +14393,7 @@
                 "items": {
                   "type": "string"
                 },
-                "maxItems": 218,
+                "maxItems": 219,
                 "type": "array"
               },
               {
@@ -11376,6 +14571,104 @@
           "active"
         ],
         "title": "SaleStatus",
+        "type": "object"
+      },
+      "SaveExperiment": {
+        "additionalProperties": false,
+        "properties": {
+          "boundary": {
+            "maxLength": 320,
+            "minLength": 2,
+            "title": "Boundary",
+            "type": "string"
+          },
+          "change": {
+            "maxLength": 320,
+            "minLength": 2,
+            "title": "Change",
+            "type": "string"
+          },
+          "context": {
+            "maxLength": 320,
+            "minLength": 2,
+            "title": "Context",
+            "type": "string"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "feedback_id": {
+            "anyOf": [
+              {
+                "pattern": "^feedback_[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback Id"
+          },
+          "finding": {
+            "maxLength": 320,
+            "minLength": 2,
+            "title": "Finding",
+            "type": "string"
+          },
+          "problem": {
+            "maxLength": 320,
+            "minLength": 2,
+            "title": "Problem",
+            "type": "string"
+          },
+          "request_id": {
+            "maxLength": 120,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.:-]+$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "shared": {
+            "default": false,
+            "title": "Shared",
+            "type": "boolean"
+          },
+          "ticket": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket"
+          },
+          "verdict": {
+            "enum": [
+              "helped",
+              "neutral",
+              "hurt",
+              "unclear"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "context",
+          "problem",
+          "change",
+          "boundary",
+          "verdict",
+          "finding",
+          "request_id"
+        ],
+        "title": "SaveExperiment",
         "type": "object"
       },
       "SaveIn": {
@@ -11566,6 +14859,115 @@
           "version"
         ],
         "title": "Selection",
+        "type": "object"
+      },
+      "Sensation": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "gap_ms": {
+            "title": "Gap Ms",
+            "type": "integer"
+          },
+          "hold_ms": {
+            "title": "Hold Ms",
+            "type": "integer"
+          },
+          "novel": {
+            "title": "Novel",
+            "type": "boolean"
+          },
+          "screen": {
+            "title": "Screen",
+            "type": "integer"
+          },
+          "sound": {
+            "title": "Sound",
+            "type": "boolean"
+          },
+          "via_memory": {
+            "default": false,
+            "title": "Via Memory",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action",
+          "hold_ms",
+          "gap_ms",
+          "screen",
+          "changed",
+          "novel",
+          "sound"
+        ],
+        "title": "Sensation",
+        "type": "object"
+      },
+      "Session": {
+        "properties": {
+          "outcome": {
+            "enum": [
+              "won",
+              "lost",
+              "unknown"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "picture": {
+            "maxLength": 100000,
+            "title": "Picture",
+            "type": "string"
+          },
+          "profile": {
+            "enum": [
+              "curious",
+              "calibrated",
+              "unsteady"
+            ],
+            "title": "Profile",
+            "type": "string"
+          },
+          "samples": {
+            "title": "Samples",
+            "type": "integer"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/Sensation"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "stop": {
+            "enum": [
+              "budget",
+              "stuck"
+            ],
+            "title": "Stop",
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile",
+          "seed",
+          "steps",
+          "outcome",
+          "stop",
+          "samples",
+          "picture"
+        ],
+        "title": "Session",
         "type": "object"
       },
       "ShieldFeedback": {
@@ -11927,6 +15329,34 @@
           "enabled"
         ],
         "title": "SkillToggle",
+        "type": "object"
+      },
+      "Solution": {
+        "properties": {
+          "cost": {
+            "title": "Cost",
+            "type": "integer"
+          },
+          "route": {
+            "title": "Route",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          },
+          "waits": {
+            "title": "Waits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "route",
+          "score",
+          "cost",
+          "waits"
+        ],
+        "title": "Solution",
         "type": "object"
       },
       "SourceInput": {
@@ -12781,7 +16211,7 @@
                 "items": {
                   "type": "string"
                 },
-                "maxItems": 218,
+                "maxItems": 219,
                 "type": "array"
               },
               {
@@ -13243,6 +16673,30 @@
         "title": "TemplateCreate",
         "type": "object"
       },
+      "TemplateQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "dimension": {
+            "enum": [
+              "2d",
+              "3d"
+            ],
+            "title": "Dimension",
+            "type": "string"
+          },
+          "prompt": {
+            "maxLength": 8000,
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt",
+          "dimension"
+        ],
+        "title": "TemplateQuery",
+        "type": "object"
+      },
       "TemplateRemix": {
         "additionalProperties": false,
         "properties": {
@@ -13262,6 +16716,18 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "source_revision": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Revision"
           },
           "target_dimension": {
             "anyOf": [
@@ -13290,6 +16756,27 @@
               }
             ],
             "title": "Target Engine"
+          },
+          "theme": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theme"
+          },
+          "tuning": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "maxProperties": 24,
+            "title": "Tuning",
+            "type": "object"
           },
           "values": {
             "additionalProperties": {
@@ -13346,6 +16833,171 @@
           "evidence_id"
         ],
         "title": "TrailerIn",
+        "type": "object"
+      },
+      "TrialFrame": {
+        "properties": {
+          "fields": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Fields",
+            "type": "object"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "integer"
+          },
+          "phase": {
+            "title": "Phase",
+            "type": "string"
+          },
+          "picture": {
+            "maxLength": 660000,
+            "title": "Picture",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "picture",
+          "passed",
+          "total",
+          "phase",
+          "fields"
+        ],
+        "title": "TrialFrame",
+        "type": "object"
+      },
+      "TrialPair": {
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "after": {
+            "$ref": "#/components/schemas/TrialFrame"
+          },
+          "before": {
+            "$ref": "#/components/schemas/TrialFrame"
+          },
+          "device": {
+            "title": "Device",
+            "type": "string"
+          },
+          "differences": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Differences",
+            "type": "array"
+          },
+          "first_step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Step"
+          },
+          "route": {
+            "title": "Route",
+            "type": "string"
+          },
+          "scenario_sha": {
+            "title": "Scenario Sha",
+            "type": "string"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "before",
+          "after",
+          "route",
+          "device",
+          "seed",
+          "actions",
+          "differences",
+          "first_step",
+          "scenario_sha"
+        ],
+        "title": "TrialPair",
+        "type": "object"
+      },
+      "TrialRoute": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "revision"
+        ],
+        "title": "TrialRoute",
+        "type": "object"
+      },
+      "TrialVersion": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "revision"
+        ],
+        "title": "TrialVersion",
         "type": "object"
       },
       "TrySlot": {
@@ -13488,6 +17140,96 @@
         "title": "TuningChange",
         "type": "object"
       },
+      "TuningDemo": {
+        "additionalProperties": false,
+        "description": "Only the input trace crosses from a live preview into a four-way trial.",
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/RecordedEvent"
+            },
+            "maxItems": 40,
+            "minItems": 1,
+            "title": "Events",
+            "type": "array"
+          },
+          "height": {
+            "maximum": 1200.0,
+            "minimum": 320.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "seed": {
+            "maximum": 4294967295.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "width": {
+            "maximum": 1920.0,
+            "minimum": 320.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "events",
+          "width",
+          "height",
+          "seed"
+        ],
+        "title": "TuningDemo",
+        "type": "object"
+      },
+      "TuningParameter": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "pattern": "^[a-z][a-z0-9_]{0,39}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "max": {
+            "title": "Max",
+            "type": "number"
+          },
+          "min": {
+            "title": "Min",
+            "type": "number"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "step": {
+            "exclusiveMinimum": 0.0,
+            "title": "Step",
+            "type": "number"
+          },
+          "unit": {
+            "default": "",
+            "maxLength": 20,
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "value",
+          "min",
+          "max",
+          "step"
+        ],
+        "title": "TuningParameter",
+        "type": "object"
+      },
       "TuningRevision": {
         "additionalProperties": false,
         "properties": {
@@ -13501,6 +17243,99 @@
           "expected_revision"
         ],
         "title": "TuningRevision",
+        "type": "object"
+      },
+      "TwinRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "profile": {
+            "enum": [
+              "curious",
+              "calibrated",
+              "unsteady"
+            ],
+            "title": "Profile",
+            "type": "string"
+          },
+          "seed": {
+            "default": 123,
+            "maximum": 4294967295.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "steps": {
+            "default": 10,
+            "maximum": 32.0,
+            "minimum": 3.0,
+            "title": "Steps",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "profile"
+        ],
+        "title": "TwinRequest",
+        "type": "object"
+      },
+      "TwinResult": {
+        "properties": {
+          "habits": {
+            "$ref": "#/components/schemas/Habits",
+            "default": {
+              "action_holds": {},
+              "actions": {},
+              "gaps": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "holds": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "repeats": 0,
+              "samples": 0
+            }
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "rounds": {
+            "default": 0,
+            "title": "Rounds",
+            "type": "integer"
+          },
+          "screens": {
+            "default": 0,
+            "title": "Screens",
+            "type": "integer"
+          },
+          "trials": {
+            "items": {
+              "$ref": "#/components/schemas/Session"
+            },
+            "maxItems": 6,
+            "title": "Trials",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "title": "TwinResult",
         "type": "object"
       },
       "UndoIn": {
@@ -14083,6 +17918,40 @@
         "title": "VerificationIn",
         "type": "object"
       },
+      "VersionTrial": {
+        "additionalProperties": false,
+        "properties": {
+          "baseline_id": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Baseline Id",
+            "type": "string"
+          },
+          "baseline_revision": {
+            "minimum": 1.0,
+            "title": "Baseline Revision",
+            "type": "integer"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "version_id": {
+            "pattern": "^ver_[a-f0-9]{12}$",
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "version_id",
+          "baseline_id",
+          "baseline_revision"
+        ],
+        "title": "VersionTrial",
+        "type": "object"
+      },
       "Viewport": {
         "additionalProperties": false,
         "properties": {
@@ -14623,6 +18492,405 @@
           "expected_version"
         ],
         "title": "WorkspaceUpdate",
+        "type": "object"
+      },
+      "WorldDecision": {
+        "properties": {
+          "alternate": {
+            "title": "Alternate",
+            "type": "string"
+          },
+          "first_difference": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Difference"
+          },
+          "fork_step": {
+            "title": "Fork Step",
+            "type": "integer"
+          },
+          "original": {
+            "title": "Original",
+            "type": "string"
+          },
+          "outcomes": {
+            "items": {
+              "$ref": "#/components/schemas/WorldDifference"
+            },
+            "title": "Outcomes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fork_step",
+          "first_difference",
+          "original",
+          "alternate",
+          "outcomes"
+        ],
+        "title": "WorldDecision",
+        "type": "object"
+      },
+      "WorldDifference": {
+        "properties": {
+          "alternate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Alternate"
+          },
+          "original": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Original"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "original",
+          "alternate"
+        ],
+        "title": "WorldDifference",
+        "type": "object"
+      },
+      "WorldLink": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "design",
+              "binding",
+              "observed",
+              "requirement"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/WorldSample"
+            },
+            "title": "Samples",
+            "type": "array"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "target",
+          "kind",
+          "label",
+          "count",
+          "samples"
+        ],
+        "title": "WorldLink",
+        "type": "object"
+      },
+      "WorldModel": {
+        "properties": {
+          "canvas_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canvas Revision"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lab": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LabResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/WorldLink"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/WorldNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/WorldRoute"
+            },
+            "title": "Routes",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "canvas_revision",
+          "nodes",
+          "links",
+          "routes",
+          "decision",
+          "warnings"
+        ],
+        "title": "WorldModel",
+        "type": "object"
+      },
+      "WorldNode": {
+        "properties": {
+          "canvas_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canvas Id"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "entity",
+              "level",
+              "rule",
+              "parameter",
+              "input",
+              "state",
+              "baseline"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "detail",
+          "canvas_id"
+        ],
+        "title": "WorldNode",
+        "type": "object"
+      },
+      "WorldRoute": {
+        "properties": {
+          "device": {
+            "title": "Device",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "report_url": {
+            "title": "Report Url",
+            "type": "string"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "source": {
+            "enum": [
+              "preview",
+              "recorded",
+              "regression",
+              "delivery",
+              "task",
+              "exploration"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "name",
+          "device",
+          "seed",
+          "report_url"
+        ],
+        "title": "WorldRoute",
+        "type": "object"
+      },
+      "WorldSample": {
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Before"
+          },
+          "context": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "title": "Context",
+            "type": "object"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "route": {
+            "title": "Route",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "route",
+          "step",
+          "duration_ms",
+          "before",
+          "after",
+          "context"
+        ],
+        "title": "WorldSample",
         "type": "object"
       },
       "ruojing__canvas_api__ChangeIn": {
@@ -16048,6 +20316,40 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/creation/discuss": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscussionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscussionTurn"
+                }
               }
             }
           },
@@ -18195,6 +22497,174 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProjectRecord"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/adaptive-director": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectorInfo"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DirectorChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectorInfo"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/adaptive-director/preview": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DirectorChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreativePreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/adaptive-director/remove": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TuningRevision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectorInfo"
                 }
               }
             }
@@ -21614,6 +26084,94 @@
         }
       }
     },
+    "/api/projects/{pid}/co-play/adopt": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoPlayAdopt"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/co-play/variants": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoPlayRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoPlayVariants"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{pid}/commerce": {
       "get": {
         "parameters": [
@@ -22171,6 +26729,131 @@
         }
       }
     },
+    "/api/projects/{pid}/creative-director": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreativeDeck"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/creative-director/create": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreativeCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrototypeProject"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/creative-director/preview": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreativeChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreativePreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{pid}/delivery": {
       "get": {
         "parameters": [
@@ -22189,6 +26872,218 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/design-experiments": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignNotebook"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveExperiment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignNotebook"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/design-experiments/compare": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionTrial"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComparisonProof"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/design-experiments/edit": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditExperiment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignNotebook"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/design-experiments/{identity}/proof": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "identity",
+            "required": true,
+            "schema": {
+              "title": "Identity",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrialPair"
+                }
               }
             }
           },
@@ -22303,6 +27198,51 @@
         }
       }
     },
+    "/api/projects/{pid}/documentary": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevelopmentFilm"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{pid}/download": {
       "get": {
         "parameters": [
@@ -22321,6 +27261,309 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/evolution": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/EvolutionResult"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Latest Evolution Api Projects  Pid  Evolution Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvolutionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvolutionResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/evolution/apply": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvolutionApply"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/evolution/fusion": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/FusionResult"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Latest Fusion Api Projects  Pid  Evolution Fusion Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FusionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FusionResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/evolution/fusion/apply": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FusionChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/evolution/fusion/verify": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FusionChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FusionResult"
+                }
               }
             }
           },
@@ -22687,6 +27930,41 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GameHealthReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/game-mind": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameMind"
                 }
               }
             }
@@ -23213,6 +28491,225 @@
         }
       }
     },
+    "/api/projects/{pid}/mechanics": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Gene"
+                  },
+                  "title": "Response Catalog Api Projects  Pid  Mechanics Get",
+                  "type": "array"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/mechanics/create": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeepMechanic"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrototypeProject"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/mechanics/motion-example/create": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeepMotionExample"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrototypeProject"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/mechanics/motion-example/preview": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MotionExample"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExamplePreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/mechanics/solve": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MechanicRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MechanicResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{pid}/memories": {
       "get": {
         "parameters": [
@@ -23683,6 +29180,350 @@
         }
       }
     },
+    "/api/projects/{pid}/play-lab": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/play-lab/pin": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabPin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/player-cohort": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CohortResult"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Latest Cohort Api Projects  Pid  Player Cohort Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CohortRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CohortResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/player-twin": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwinResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/player-twin/calibrate": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Calibration"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwinResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/player-twin/clear": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TuningRevision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwinResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/player-twin/explore": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwinRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwinResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{pid}/playtest-baselines": {
       "get": {
         "parameters": [
@@ -23827,6 +29668,49 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/BaselineReplacement"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/playtest-branches": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BranchComparisonIn"
               }
             }
           },
@@ -26197,6 +32081,41 @@
         }
       }
     },
+    "/api/projects/{pid}/world-model": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorldModel"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/providers": {
       "get": {
         "responses": {
@@ -28244,6 +34163,70 @@
         }
       }
     },
+    "/api/templates/creation-plan": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/templates/recommend": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/templates/{identity}": {
       "delete": {
         "parameters": [
@@ -28348,6 +34331,22 @@
             "schema": {
               "title": "Identity",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "theme",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Theme"
             }
           }
         ],

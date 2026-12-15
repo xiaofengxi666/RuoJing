@@ -40,8 +40,10 @@ export default function PixelEffectsPage({ family, projects, initialPid, onBack,
   const canvas = useRef<HTMLCanvasElement>(null), inspector = useRef<HTMLElement>(null), controller = useRef<AbortController | null>(null)
   const cache = useRef<{ key: string; png: Blob; meta: PixelEffectSheet } | null>(null)
   const notify = useToast(), effect = EFFECTS.find(item => item.id === selected)!
-  const list = EFFECTS.filter(item => (category === '全部' || item.category === category) && (!favoriteOnly || favorites.includes(item.id)) && matchesEffectSearch(item, query))
-  const categories = ['全部', ...new Set(EFFECTS.map(item => item.category))]
+  const list = EFFECTS.filter(item => (category === '全部' || item.category === category || item.series === category)
+    && (!favoriteOnly || favorites.includes(item.id)) && matchesEffectSearch(item, query))
+  const series = [...new Set(EFFECTS.flatMap(item => item.series ? [item.series] : []))]
+  const categories = ['全部', ...new Set(EFFECTS.map(item => item.category)), ...series]
   const currentProject = projects.find(item => item.id === pid)
   const isShield = effect.id === 'ruojing/shield-hit'
   const withFeedback = (meta: PixelEffectSheet) => isShield ? { ...meta, feedback } : meta
@@ -120,7 +122,9 @@ export default function PixelEffectsPage({ family, projects, initialPid, onBack,
     </div><div className="pfx-heading-side">{family === '3d' && <button className="btn small" type="button" onClick={onArena}><Swords size={13}/>特效训练场</button>}<span className="pfx-collection">{EFFECTS.length} 款 · 本地渲染</span></div></header>
     <div className="pfx-workspace"><section className="pfx-browser" aria-label="特效列表">
       <div className="pfx-search-row"><label className="pfx-search"><Search size={17}/><input type="search" placeholder={info.search} aria-label="搜索特效" value={query} onChange={e => setQuery(e.target.value)}/></label><button className="btn icon" aria-label="只看收藏" aria-pressed={favoriteOnly} onClick={() => setFavoriteOnly(value => !value)}><Heart size={17}/></button></div>
-      <nav className="pfx-categories" aria-label={`${info.name}用途`}>{categories.map(value => <button key={value} aria-pressed={category === value} onClick={() => setCategory(value)}>{value}{value === '全部' && <small>{EFFECTS.length}</small>}</button>)}</nav>
+      <nav className="pfx-categories" aria-label={`${info.name}用途`}>{categories.map(value => <button key={value} aria-pressed={category === value} onClick={() => setCategory(value)}>
+        {value}{value === '全部' && <small>{EFFECTS.length}</small>}{series.includes(value) && <small>{EFFECTS.filter(item => item.series === value).length}</small>}
+      </button>)}</nav>
       <div className="pfx-results"><span>{favoriteOnly ? '我的收藏' : '精选特效'}<small>{list.length} 款</small></span><span>{info.collection}</span></div>
       {list.length ? <div className="pfx-grid">{list.map(item => <article key={item.id} className={`pfx-card ${selected === item.id ? 'selected' : ''}`} onMouseEnter={() => setHovered(item.id)} onMouseLeave={() => setHovered('')}>
         <button className="pfx-card-main" disabled={busy} aria-label={`选择${item.name}`} aria-pressed={selected === item.id} onClick={() => choose(item.id)} onFocus={() => setHovered(item.id)} onBlur={() => setHovered('')}><div className="pfx-card-art"><PixelEffectCanvas effect={item} active={hovered === item.id} thumbnail/><span>{item.module.meta.loop ? '循环' : `${item.module.meta.duration}s`}</span>{badge(item) && <i className="pfx-own">{badge(item)}</i>}</div><div className="pfx-card-text"><strong>{item.name}</strong><span>{item.category}</span></div></button>

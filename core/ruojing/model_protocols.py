@@ -166,11 +166,30 @@ def _chunk(delta=None, finish=None, usage=None):
     return {"choices": [{"delta": delta or {}, "finish_reason": finish}], "usage": usage}
 
 
+def persistent_deadline(native):
+    """Keep only the last server-issued cutoff when the rest of a turn cannot be replayed."""
+    if not isinstance(native, dict):
+        return None
+    history = native.get("openai_responses")
+    if isinstance(history, (tuple, list)):
+        for item in reversed(history):
+            if isinstance(item, dict) and item.get("type") == "reasoning_deadline":
+                return item
+    saved = native.get("reasoning_deadline")
+    return saved if isinstance(saved, dict) and saved.get("type") == "reasoning_deadline" else None
+
+
 def _responses_request(body):
     items = []
+    mode = body.get("reasoning_mode")
     for message in body["messages"]:
-        history = message.get("_native_history", {}).get("openai_responses")
-        if history:
+        native = message.get("_native_history", {})
+        history = native.get("openai_responses")
+        if mode == "persistent" and native.get("reasoning_deadline"):
+            items.append(native["reasoning_deadline"])
+        # The hosted clock and multi-agent histories are incompatible. On a mode switch
+        # fall back to the ordinary assistant text and function calls kept by the agent.
+        if history and native.get("responses_mode") in (None, mode):
             calls = iter(message.get("tool_calls") or ())
             for item in history:
                 if item.get("type") == "function_call" and (call := next(calls, None)):
@@ -208,18 +227,37 @@ def _responses_request(body):
     if body.get("tools"):
         # Responses otherwise converts optional tool parameters into required ones by default.
         request["tools"] = [{"type": "function", "strict": False, **tool["function"]} for tool in body["tools"]]
+    if mode == "ultra":
+        request["multi_agent"] = {"enabled": True}
+        request["instructions"] = (
+            "当并行分工能提高速度或质量时，主动将相互独立的工作交给子智能体。"
+            "避免重复工作和并发修改同一文件，核对并整合结果后再向用户答复。"
+        )
+    elif mode == "persistent":
+        # Stateless continuations repeat these settings and replay the server's original deadline.
+        request["reasoning"] = {"experimental": {"persistent": {"deadline": "24h"}}}
+        request.setdefault("tools", []).append({"type": "clock"})
     return request
 
 
 class ResponsesStream:
-    def __init__(self):
+    def __init__(self, mode=None):
+        self.mode = mode
+        self.root_items = set()
         self.indices = {}
         self.done = set()
         self.text = {}
         self.output = []
 
     def history(self):
-        return {"openai_responses": self.output} if self.output else {}
+        history = {"openai_responses": self.output} if self.output else {}
+        if self.mode and history:
+            history["responses_mode"] = self.mode
+        return history
+
+    @staticmethod
+    def _root(item):
+        return (item.get("agent") or {}).get("agent_name", "/root") == "/root"
 
     def _call(self, index, item, done):
         if index in self.done:
@@ -236,12 +274,20 @@ class ResponsesStream:
             return {"error": event.get("response", {}).get("error") or event.get("message") or "Responses 请求失败"}
         if kind == "response.output_text.delta":
             index = event["output_index"]
+            # An Ultra relay that omits item.added must wait for attribution in the final output.
+            if self.mode == "ultra" and index not in self.root_items:
+                return {}
             self.text[index] = self.text.get(index, "") + event["delta"]
             return _chunk({"content": event["delta"]})
         if kind == "response.reasoning_summary_text.delta":
             return _chunk({"reasoning_content": event["delta"]})
         if kind in {"response.output_item.added", "response.output_item.done"}:
             item = event["item"]
+            if self.mode == "ultra" and self._root(item):
+                self.root_items.add(event["output_index"])
+            if self.mode and item["type"] in {"reasoning_deadline", "current_time_reminder", "clock_call",
+                                             "multi_agent_call", "reasoning"}:
+                return _chunk({"hosted_activity": item["type"]})
             if item["type"] == "function_call":
                 call = self._call(event["output_index"], item, kind == "response.output_item.done")
                 return _chunk({"tool_calls": [call]}) if call else {}
@@ -255,7 +301,7 @@ class ResponsesStream:
                 call = self._call(index, item, True)
                 if call:
                     delta.setdefault("tool_calls", []).append(call)
-            elif item["type"] == "message":
+            elif item["type"] == "message" and self._root(item):
                 full = "".join(part["text"] for part in item["content"] if part["type"] == "output_text")
                 emitted = self.text.get(index, "")
                 if not full.startswith(emitted):

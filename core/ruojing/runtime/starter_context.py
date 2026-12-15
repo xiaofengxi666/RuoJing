@@ -1,4 +1,5 @@
-"""Read a small stock Web starter before the maker's first exploratory repair decision."""
+"""Read a stock Web scaffold or starter through the normal tool path before the first decision."""
+import hashlib
 import json
 import re
 
@@ -10,11 +11,14 @@ from ..rule_batch import PLAN_FILE
 from ..web_rules import read_rule_file
 from .context import request_size
 from .request_guards import PROVENANCE_KEY, PROVENANCE_RUNTIME
+from .web_creation import PRELOADED, fresh_files
 
 
 REQUIRED = ("game-design.json", "src/main.js", "tuning.json")
 OPTIONAL = ("game-assets.json", "playtests/strategies.json")
 COMPONENT = "ruojing-starters/game.js"
+# Previously shipped mount before the HUD label gained the rj-label class.
+LEGACY_MOUNT_SHA256 = "cfd36bb40f9f1bf2bafface5379c7ff96f0eeb92bfdd9b588b45f3beb9d80f3f"
 TOOLS = {"read_project", "read_file", "edit_file", "play_game"}
 REPAIR_TOOLS = TOOLS | {"search_files", "read_tool_output", "engine_validate", "engine_run", "read_runtime_errors",
                        "check_production_quality", "review_playtest", "ask_user", "discover_tools", "inspect_run_status"}
@@ -80,7 +84,8 @@ def _starter_files(game):
             return ()
         stock = (VENDOR_DIR / COMPONENT).read_bytes()
         with ordinary_file(game, "vendor/" + COMPONENT).open("rb") as stream:
-            return paths if stream.read(len(stock) + 1) == stock else ()
+            source = stream.read(max(len(stock), 8192) + 1)
+        return paths if source == stock or hashlib.sha256(source).hexdigest() == LEGACY_MOUNT_SHA256 else ()
     except (OSError, ValueError):
         return ()
 
@@ -102,22 +107,25 @@ async def preload_starter(agent, tools):
     ctx = agent.ctx
     turns = ctx.review_user_turns() if ctx.review_user_turns else []
     goal = turns[0] if turns else (ctx.state.get("acceptance") or {}).get("goal", "")
+    creation = (ctx.state.get("game_production") or {}).get("creation_focus")
     if (agent.role.id != "agent" or ctx.subagent_id or not ctx.state.get("single_agent")
             or ctx.verification_revision is not None or ctx.budget_phase not in (None, "build")
             or len(agent._history) != 2 or agent.result.model_calls or agent.execution.get("steering_seen")
             or (ctx.state.get("game_production") or {}).get("choice_routes")
-            or not re.search(r"试玩|play_game|playtest", goal, re.I)
-            or not re.search(r"修复|修正|排障|\b(?:fix|repair)\b", goal, re.I)
             or re.search(r"(?:不要|无需|禁止|不许|不得|不用|不必|do not |don't ).{0,10}(?:读|试玩|修复|read|play_game|playtest|fix|repair)", goal, re.I)
             or not TOOLS.issubset(agent._call_scope()) or ctx.project["engine"] != "web"
             or agent._has_steering(interrupt_only=False)):
         return False
+    if not creation and (not re.search(r"试玩|play_game|playtest", goal, re.I)
+                         or not re.search(r"修复|修正|排障|\b(?:fix|repair)\b", goal, re.I)):
+        return False
     store = ctx.services.storage
     game = store.game_dir(ctx.project_id)
-    paths = _starter_files(game)
+    paths = fresh_files(ctx) if creation else _starter_files(game)
     if not paths or not _has_room(agent, tools):
         return False
-    calls = [ToolCall("rj_starter_project", "read_project", "{}")]
+    mind = creation and (ctx.state.get("game_production") or {}).get("game_mind")
+    calls = [ToolCall("rj_starter_project", "read_project", '{"game_mind":true}' if mind else "{}")]
     results = [await agent._call(calls[0], "starter:project")]
     if results[0][0] and not agent._has_steering(interrupt_only=False):
         reads = [ToolCall(f"rj_starter_{index}", "read_file", json.dumps({"path": path}))
@@ -136,17 +144,35 @@ async def preload_starter(agent, tools):
             and all(output.model_text is None and "…（还有" not in output.text and "用 read_tool_output(" not in output.text
                     for _, output in results[1:])):
         try:
-            current = paths == _starter_files(game) and all(
+            current = paths == (fresh_files(ctx) if creation else _starter_files(game)) and all(
                 output.observation_digest == store.game_file_digest(ctx.project_id, path)[0]
                 for path, (_, output) in zip(paths, results[1:], strict=True))
         except (OSError, ValueError):
             current = False
         status = "ready" if current and not agent._has_steering(interrupt_only=False) else "stale"
-    agent.result.diagnostics["starter_context"] = dict(status=status, reads=len(results) - 1)
-    if status == "ready":
+    key = "creation_context" if creation else "starter_context"
+    agent.result.diagnostics[key] = dict(status=status, reads=len(results) - 1)
+    if (status == "ready" and creation and agent.compact_creation and "discover_tools" in agent.allowed_tools
+            and {"write_file", "play_game"}.issubset(agent._call_scope())):
+        policy = ctx.state["game_production"]
+        agent.execution["opening_watch"] = ((policy.get("component_plan") or {}).get("revision")
+                                            or ctx.project.get("initial_scaffold_revision"))
+    if status == "ready" and not creation:
         focus_controller(agent, goal)
-    text = HINT if status == "ready" else "开工预读未完成或版本已改变。请先核对当前工程，不能据此认定已试玩或可直接修改。"
-    if status == "ready" and PUZZLE_REQUEST.search(goal):
+    text = PRELOADED if creation else HINT
+    if status != "ready":
+        text = "开工预读未完成或版本已改变。请先核对当前工程，不能据此认定已试玩或可直接修改。"
+    elif (mind and "write_file" in agent._call_scope() and "discover_tools" in agent.allowed_tools
+          and not agent.deferred_mcp and ctx.tool_ceiling is None and results[0][1].model_text is None):
+        agent.execution["mind_opening"] = True
+        from .mind_draft import begin
+        if begin(agent):
+            text += "这三个初始示例文件已登记当前版本，可直接重写。"
+        else:
+            text += ("内置启动、调参和合成音频接口已在 GameMind 说明中给出，通常无需再查运行库。"
+                     "本轮优先用 write_file 替换 src/main.js。index.html 已有 #game 画布，可在脚本内创建界面。"
+                     "遵守用户对文件和制作方式的要求。")
+    elif not creation and PUZZLE_REQUEST.search(goal):
         text += PUZZLE_HINT
         if agent.execution.get("starter_focus") and not re.search(r"体力|能量|步数限制|energy|stamina", goal, re.I):
             trial = agent.execution["starter_walk"] = dict(original=store.game_revision(ctx.project_id))

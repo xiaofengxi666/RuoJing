@@ -17,7 +17,7 @@ def _ref(ref):
     return ref["node_id"] + ("/" + ref["item_id"] if ref.get("item_id") else "")
 
 
-def _flows(nodes, fields):
+def design_flows(nodes, fields):
     inputs = {ref for ref in fields if nodes[ref.partition('/')[0]]["type"] == "input"}
     values = fields.keys() - inputs
     for key, node in nodes.items():
@@ -70,7 +70,7 @@ def _flows(nodes, fields):
 def _downstream(nodes, edges, fields, roots):
     outgoing = defaultdict(list)
     pairs = set()
-    for source, target, reason in _flows(nodes, fields):
+    for source, target, reason in design_flows(nodes, fields):
         owner = source.partition('/')[0]
         outgoing[owner].append((source, target, reason))
         pairs.add((owner, target.partition('/')[0]))

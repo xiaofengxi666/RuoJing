@@ -6,7 +6,36 @@ from typing import Any
 from ..llm import LLMError
 from .adapters import AgentOptions, AgentRuntimeError, get_runtime
 from .rollout import RecoveryRequired
+from .scheduler import check_graph, task_ancestors
 from .tools import ToolContext, ToolRegistry
+
+
+def plan_worker(run, store, work):
+    """Bind a worker to the files claimed by independent tasks in the same plan round."""
+    pid = run["project_id"]
+    claims = {t["id"]: [store.game_file_key(pid, path) for path in t["owned_files"]]
+              for t in run["tasks"] if t.get("owned_files") and not t.get("superseded")}
+    if claims:
+        check_graph(run["tasks"])
+        upstream = task_ancestors(run["tasks"])
+        # A pause resumes the same plan. Recovery and scheduled steering start later plans.
+        plan_round = {t["id"]: t.get("recovery_round", "initial") for t in run["tasks"]}
+        for item in run.get("steering", []):
+            for tid in item.get("tasks", []):
+                plan_round[tid] = f"steer:{item['seq']}"
+
+    async def guarded(task):
+        if not claims:
+            return await work(run, task)
+        tid = task["id"]
+        reserved = {key: owner for owner, keys in claims.items()
+                    if owner != tid and plan_round[owner] == plan_round[tid]
+                    and owner not in upstream[tid] and tid not in upstream[owner]
+                    for key in keys}
+        with store.protect_task_files(pid, reserved):
+            await work(run, task)
+
+    return guarded
 
 
 @dataclass(frozen=True)

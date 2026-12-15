@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from .engines.web_markers import unfinished_parts
 from .game_tuning import FILE as TUNING_FILE, parse_tuning
 from .playtesting import DEVICE_INPUTS, is_controlled_visual, long_task_issue, scenario_key
-from .production_audio import AUDIO_STEPS, _audio_route_issue, _nonzero
+from .production_audio import AUDIO_STEPS, _audio_route_issue, _nonzero, confirmed_change
 from .preview import ordinary_file
 
 DESIGN = "game-design.json"
@@ -25,6 +25,16 @@ RUBRIC = {
     "layout": "最拥挤场景的 HUD 文字完整，手机关键控件清楚",
     "assets": "关键角色及主要场景可在玩法中完整辨认，没有临时纯色方块、临时文字或缺图标等占位",
 }
+
+
+def review_rubric(device):
+    """Each review only receives screenshots from one viewport."""
+    layout = ("手机最拥挤场景的 HUD 文字完整，关键触控目标可辨、无遮挡，长对白断行自然" if device == "mobile"
+              else "桌面最拥挤场景的 HUD 文字完整，关键提示、控件与结算主次分明，"
+                   "在宽屏和复杂背景上仍然可辨、无遮挡。不要根据缩略图猜字号")
+    return {**RUBRIC, "layout": layout}
+
+
 GATE_LABELS = {
     "scaffold": "无脚手架或未完成标记", "input": "首个有效输入一秒内响应",
     "mobile_hud": "手机峰值画面 HUD 完整", "touch_targets": "核心触控热区至少 44×44",
@@ -190,7 +200,8 @@ def production_prompt(policy):
                          "恢复用正向断言；保留 core/peak/climax 局内帧。不要用禁用控件或假失败。"
                          "最终四路由系统补验并复用本版局内帧送审，低分须先改游戏再复验。")
         if policy.get("playtest_polish"):
-            lines.append("打磨后复评同一组局内帧。art_direction 只建议同路线的表现取舍；若状态改变、分项倒退或不可比，先查原因，不凭总分换版。")
+            lines.append("结合 art_rubric 的构图、材质、光影、空间层次、视觉完成度及 art_gap 对照建议，优先改局内画面。"
+                         "打磨后复评同一组局内帧。art_direction 只建议同路线的表现取舍，若状态改变、分项倒退或不可比，先查原因。")
     lines.append("收尾用 check_production_quality 定位失败项，在最终版本复测。")
     return "\n".join(lines)
 
@@ -227,7 +238,7 @@ def _audio_issues(devices):
 def _checked_actions(record):
     for step in record.get("steps", []):
         check = step.get("check", {})
-        if (check.get("passed") and check.get("actual") != check.get("previous") and check.get("previous") is not None
+        if (confirmed_change(check)
                 and step["action"]["action"] in {"click", "touch", "key"} and not step.get("blocked_input")):
             yield step
 
@@ -245,7 +256,7 @@ def action_feedback(report):
     runtime = step.get("runtime") or {}
     response = runtime.get("response_ms")
     previous = report["steps"][index - 1].get("observation", {}) if index else report.get("initial", {})
-    text = step.get("observation", {}).get("text") != previous.get("text")
+    text = step.get("text_changed", step.get("observation", {}).get("text") != previous.get("text"))
     sound = _nonzero(runtime.get("audio_peak", {}), "sfx")
     if not checked:
         advice = "先确认操作生效并断言玩法状态变化，不要用动效掩盖无效输入。"
@@ -485,7 +496,7 @@ def production_results(root: Path, policy, reports, revision, *, design_reports=
                 actual = step.get("observation", {}).get("text")
                 before = report["steps"][index - 1].get("observation", {}) if index else report.get("initial", {})
                 sound = _nonzero((step.get("runtime") or {}).get("audio_peak", {}), "sfx")
-                if (sound or actual != before.get("text")) and any(
+                if (sound or step.get("text_changed", actual != before.get("text"))) and any(
                         r is report and frame["step_index"] == index and not frame["blank_canvas"] for r, frame in frames):
                     return True
             return False

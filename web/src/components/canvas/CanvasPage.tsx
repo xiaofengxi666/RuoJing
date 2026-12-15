@@ -1830,11 +1830,13 @@ function CanvasEditor({ project, initial, revision, initialNode, initialRunId, s
   const related = useMemo(() => relatedPath([...doc.edges, ...referenceEdges(doc.nodes), ...questLinks], proposal ? new Set(proposal.changes.filter(c => proposalSelection.has(c.id)).map(c => c.id)) : selection, proposal ? 'both' : pathDirection, graphView), [doc.edges, doc.nodes, proposal, proposalSelection, selection, pathDirection, graphView, questLinks])
   const proposalConflicts = selectedProposal ? applyProposal(fullDoc(), { ...selectedProposal, new_nodes: [] }, { x: 0, y: 0 }).conflicts : []
   const makingGame = watch.running > 0
+  // Following a note link is a reading action. Only auto-extract after a new game change.
+  const inspectingNote = !!initialNode && watch.version === 0 && initial.nodes.some(n => n.id === initialNode && n.type === 'note')
   useEffect(() => {
     let live = true
     setProduction(null)
-    setReadingProduction(!makingGame)
-    if (!makingGame) {
+    setReadingProduction(!makingGame && !inspectingNote)
+    if (!makingGame && !inspectingNote) {
       api.productionCanvas(project.id, { known_revision: docRef.current.game_source_revision })
         .then(result => { if (live && result) { setExtractChoices({}); setProduction(result) } })
         .catch(error => {
@@ -1846,7 +1848,7 @@ function CanvasEditor({ project, initial, revision, initialNode, initialRunId, s
         .finally(() => { if (live) setReadingProduction(false) })
     }
     return () => { live = false }
-  }, [project.id, watch.productionVersion, watch.version, makingGame])
+  }, [project.id, watch.productionVersion, watch.version, makingGame, inspectingNote])
   const canMergeProduction = !makingGame && !tracked.size && !busy && !syncing && !drafts.length && !comparison
     && save !== 'conflict' && !proposal && !drag.current
   const automatic = !extraction && canMergeProduction && production?.source_revision !== doc.game_source_revision ? production : null

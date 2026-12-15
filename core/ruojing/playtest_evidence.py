@@ -1,0 +1,122 @@
+"""Resolve gameplay attempts without changing the identity of archived captures."""
+import re
+
+from .playtesting import scenario_key
+
+LATE_MS = 150
+_DISCONNECT = re.compile(r"(?:[A-Za-z]+\.[A-Za-z]+：)?试玩浏览器连接中断(?:（.*）)?", re.S)
+
+
+def gameplay_key(row):
+    scenario = dict(row.get("scenario") or {})
+    if not scenario:
+        scenario["legacy_name"] = row.get("name")
+    scenario.pop("name", None)
+    scenario["device"] = row.get("device") or scenario.get("device")
+    if "steps" in scenario:
+        scenario["steps"] = [{k: v for k, v in s.items() if k not in {"capture", "burst"}}
+                             for s in scenario["steps"]]
+    return scenario_key(scenario)
+
+
+def _late_at(row, step):
+    return type(step) is int and any(t.get("step") == step and type(t.get("late_ms")) in (int, float)
+                                      and t["late_ms"] >= LATE_MS for t in row.get("input_timing", ()))
+
+
+def failure_kind(row):
+    if row.get("ok"):
+        return None
+    if any(row.get(key) for key in ("blocked_inputs", "blocked_requests", "nonfinite_state")):
+        return "gameplay"
+    failures = [c for c in row.get("checks", ()) if not c.get("passed")]
+    errors = row.get("errors") or []
+    if errors:
+        if not failures and all(_DISCONNECT.fullmatch(e) for e in errors):
+            return "browser"
+        capture = row.get("capture_trial") or {}
+        if (not failures and len(errors) == 1 and errors[0].startswith("定时玩法与截图复测结果不一致")
+                and not capture.get("blocked")):
+            if (capture.get("matching_prefix") and capture.get("errors")
+                    and all(_DISCONNECT.fullmatch(e) for e in capture["errors"])):
+                return "browser"
+            if not capture.get("errors") and _late_at(capture, capture.get("first_difference")):
+                return "capture"
+        return "gameplay"
+    if failures and not any(c.get("source") == "self_test" for c in failures):
+        first = failures[0].get("step")
+        if _late_at(row, first):
+            return "late"
+    return "gameplay"
+
+
+def _replaces(previous, current):
+    cause = failure_kind(previous)
+    if cause not in {"late", "browser", "capture"} or not current.get("ok") or not current.get("screenshots"):
+        return False
+    if any(current.get(k) for k in ("errors", "blocked_inputs", "blocked_requests", "nonfinite_state")):
+        return False
+    if any(not check.get("passed") for check in current.get("checks", ())):
+        return False
+    expected = {i: step["at_ms"] for i, step in enumerate((current.get("scenario") or {}).get("steps", ()))
+                if step.get("at_ms") is not None}
+    if cause in {"late", "capture"} and not expected:
+        return False
+    if previous.get("capture_trial") and not (current.get("capture_trial") or {}).get("aligned"):
+        return False
+    for trial in (current, current.get("capture_trial")):
+        if trial is None:
+            continue
+        times = trial.get("input_timing", ())
+        if (not trial.get("aligned", True) or len(times) != len(expected)
+                or any(type(t.get("late_ms")) not in (int, float) or not 0 <= t["late_ms"] < LATE_MS for t in times)
+                or {t.get("step"): t.get("target_ms") for t in times} != expected):
+            return False
+    return True
+
+
+def effective_attempts(rows):
+    """Only a later, clean replay can retire an instrumentation failure.
+
+    Never drop ordinary failures, original evidence on disk, or distinct sets
+    of frames from successful routes. Newest first is only for finding retries.
+    """
+    passed = {}
+    kept = []
+    for row in reversed(list(rows)):
+        key = (row.get("run_id"), row.get("revision"), row.get("contract_hash"), gameplay_key(row))
+        if row.get("ok"):
+            passed.setdefault(key, row)
+        elif key in passed and _replaces(row, passed[key]):
+            continue
+        kept.append(row)
+    return kept[::-1]
+
+
+def verified_attempts(storage, pid, entries):
+    """Return the matching summaries and originals after checking the archived bytes.
+
+    A lost frame on a successful route can be replaced by an exact new recording.
+    Failed checks and visual findings cannot be erased by losing their files.
+    """
+    from .tools.playtest import verify_playtest_files
+
+    reports, problems, replacements = [], [], set()
+    for entry in reversed(list(entries)):
+        key = None
+        try:
+            key = (entry.get("run_id"), entry.get("revision"), entry.get("contract_hash"),
+                   entry.get("device"), scenario_key(entry["scenario"]))
+            report = verify_playtest_files(storage, pid, entry)
+        except (KeyError, OSError, TypeError, ValueError) as error:
+            if (key in replacements and entry.get("ok") is True and not entry.get("visual_review")
+                    and not entry.get("errors") and all(c.get("passed") for c in entry.get("checks", ()))):
+                continue
+            problems.append(f"{entry.get('device', '')} 试玩证据失效：{error}")
+            continue
+        if report.get("ok") and report.get("screenshots"):
+            replacements.add(key)
+        reports.append((entry, report))
+    originals = effective_attempts(report for _, report in reversed(reports))
+    remaining = {id(row) for row in originals}
+    return [row for row, report in reversed(reports) if id(report) in remaining], originals, problems[::-1]

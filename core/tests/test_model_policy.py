@@ -3,6 +3,7 @@ import asyncio
 import pytest
 
 from conftest import reply
+from ruojing.config import Settings
 from ruojing.llm import LLMError, OpenAICompatible
 from ruojing.model_policy import ModelCapabilityError, ModelContextError, prepare_request
 from ruojing.runtime.agent import Agent
@@ -54,6 +55,36 @@ def test_unknown_capabilities_stay_compatible_and_output_limits_take_the_minimum
     assert prepare_request(config(reasoning=False), []) == (1024, "off")
     assert prepare_request(config(vision=False), [{"content": "image_url is plain text"}]) == (1024, "auto")
     assert prepare_request(config(tools=False), [], [{}], model="other") == (4096, "auto")
+
+
+@pytest.mark.parametrize("mode", ["ultra", "persistent"])
+def test_responses_mode_settings_and_actual_model_routing(tmp_path, mode):
+    settings = Settings(tmp_path / "settings.json")
+    llm = dict(base_url="https://api.openai.com/v1", model="gpt-6.3-astra", protocol="openai_responses",
+               reasoning_effort=mode)
+    settings.update({"llm": llm})
+    assert Settings(settings.path).get("llm.reasoning_effort") == mode
+    assert prepare_request(llm, [])[1] == mode
+    assert prepare_request(llm, [], reasoning_effort="off")[1] == "off"
+    assert prepare_request(llm, [], model="gpt-6.3-astra-preview")[1] == "auto"
+    for other in ("gpt-6.2-astra", "gpt-6.1-sol", "gpt-6.2-sol"):
+        assert prepare_request(llm, [], model=other)[1] == ("ultra" if mode == "ultra" else "auto")
+    for patch in ({"protocol": "openai"}, {"protocol": "google"}, {"protocol": "anthropic"},
+                  {"base_url": "https://api.openai.com.example/v1"}, {"model": "gpt-6.1-terra"}):
+        assert prepare_request({**llm, **patch}, [])[1] == "auto"
+        with pytest.raises(ValueError, match="Responses"):
+            settings.update({"llm": {**llm, **patch}})
+    for flag in ("reasoning", "tools"):
+        limits = [dict(pattern="gpt-6.3", context_window=32000, max_output=2048, **{flag: False})]
+        with pytest.raises(ModelCapabilityError):
+            prepare_request({**llm, "model_limits": limits}, [])
+        with pytest.raises(ValueError, match="Responses"):
+            settings.update({"llm": {**llm, "model_limits": limits}})
+    assert settings.get("llm.reasoning_effort") == mode
+    settings.update({"llm": {"model": "gpt-6.2-astra"}})
+    assert settings.get("llm.reasoning_effort") == ("ultra" if mode == "ultra" else "auto")
+    settings.update({"llm": {"protocol": "openai"}})
+    assert settings.get("llm.reasoning_effort") == "auto"
 
 
 def test_agent_and_tool_reject_before_budget_reservation(services, tmp_path):

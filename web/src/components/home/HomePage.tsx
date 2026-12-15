@@ -1,5 +1,5 @@
 import type { EngineId } from '../../types'
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react'
 import {
   ArrowRight,
   ArrowUpRight,
@@ -11,6 +11,7 @@ import {
   Globe,
   Layers3,
   LoaderCircle,
+  MessageCircle,
   Package,
   Palette,
   RefreshCw,
@@ -46,6 +47,10 @@ import { exportTargets } from '../../toolchains'
 import type { SettingsTab } from '../settings/SettingsPage'
 import Mascot from '../shared/Mascot'
 import HomeHero from './HomeHero'
+import HomeDiscussion from './HomeDiscussion'
+import { discussionPerspective } from '../../creation-discussion'
+import { useHomeDiscussion } from './useHomeDiscussion'
+import './home-discussion.css'
 import { HomeSkillCards, HomeSkillMenu, matchesSkill, skillIcon, skillSample } from './HomeSkills'
 import './home-skills.css'
 import ComposerPlusMenu, { type PlusEntry } from '../team/ComposerPlusMenu'
@@ -54,6 +59,7 @@ import { useAttachments, type DraftAttachment } from '../team/ComposerAttachment
 import CreationSelect from './CreationSelect'
 import ExampleShelf from './ExampleShelf'
 import TemplateShelf from './TemplateShelf'
+import TemplateSuggestions from './TemplateSuggestions'
 import { useKnowledgeToggle } from '../team/KnowledgeToggle'
 import { useRunModeMenu } from '../team/PlanReviewCard'
 import './creation-workbench.css'
@@ -212,12 +218,19 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
     localStorage.setItem(HOME_ADVANCED_KEY, String(!value))
     return !value
   })
-  const [prompt, setPrompt] = useState(() => localStorage.getItem(HOME_DRAFT_KEY) ?? '')
+  const [discussing, setDiscussing] = useState(false)
+  const discussion = useHomeDiscussion()
+  // Preview an unsent idea in an empty production box without persisting it as a production draft.
+  const [production, setProduction] = useState(() => localStorage.getItem(HOME_DRAFT_KEY) || null)
+  const prompt = production ?? (discussing ? '' : discussion.draft)
+  const setPrompt = (next: SetStateAction<string>) => setProduction(current =>
+    typeof next === 'function' ? next(current ?? discussion.draft) : next)
+  const [prepared, setPrepared] = useState(false)
   const permission = useComposerPermission()
   const [selectedRuntime, setRuntime] = useState<AgentRuntime>('native')
-  const computerUse = useComputerUseCommand(prompt, setPrompt, input, { permissionMode: permission.mode,
-    runtime: selectedRuntime, disabled: busy, onConfigure: () => onSettings('extensions') })
-  const voice = useVoiceInput({ onChange: setPrompt, disabled: busy })
+  const computerUse = useComputerUseCommand(discussing ? '' : prompt, setPrompt, input, { permissionMode: permission.mode,
+    runtime: selectedRuntime, disabled: busy || discussing, onConfigure: () => onSettings('extensions') })
+  const voice = useVoiceInput({ onChange: discussing ? discussion.setDraft : setPrompt, disabled: busy || !!discussion.pending })
   const [selectedStage, setSelectedStage] = useState<CreationStage | null>(null)
   const [validationBrief, setValidationBrief] = useState<ValidationBrief | null>(null)
   const validationError = briefError(validationBrief)
@@ -290,8 +303,8 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
 
   // 自动保存草稿和配置项到 localStorage
   useEffect(() => {
-    localStorage.setItem(HOME_DRAFT_KEY, prompt)
-  }, [prompt])
+    if (production !== null) localStorage.setItem(HOME_DRAFT_KEY, production)
+  }, [production])
 
   useEffect(() => {
     if (engineId) localStorage.setItem(HOME_ENGINE_KEY, engineId)
@@ -351,7 +364,10 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
     onRole: setRole, onTeam: value => { setTeamId(value); if (value && workflow === 'direct') setWorkflow('auto') } })
   const runMode = useRunModeMenu(mode === 'auto' || mode === 'team', busy)
   const knowledge = useKnowledgeToggle(busy)
-  const attachments = useAttachments({ disabled: busy, effects: { dimension, context: prompt } })
+  const attachments = useAttachments({ disabled: busy || !!discussion.pending, effects: { dimension, context: prompt } })
+  useEffect(() => {
+    if (attachments.items.length) input.current?.focus()
+  }, [attachments.items.length])
   const runtimeIssue = runtimeBudgetIssue(runtime, settings?.agent.max_run_tokens, validationBrief?.max_tokens)
   const routeIssue = productionRouteIssue(productionRoute, mode, role)
     || ((mode === 'team' || mode === 'auto') && !teamId && expertRoles !== null
@@ -368,7 +384,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
     : skill.engines.length && !skill.engines.includes(engineId) ? `「${skill.name}」适用于 ${skill.engines.map(engineShort).join('、')}，请调整引擎或重新选择 Skill。`
     : mode === 'expert' && skill.roles.length && !skill.roles.includes(effectiveRole) ? `「${skill.name}」不适用于当前引擎下的${roles.find(item => item.id === effectiveRole)?.name || '专家'}，请调整引擎、专家或 Skill。`
     : !skillFitsRoster(skill, roster) ? `「${skill.name}」在本次团队中没有适用的专家，请调整成员、制作方式或技能。` : preparedSkill.error ?? ''
-  const preflight = useCreationPreflight(engine && !routeIssue && !skillIssue && (skill || activeTeam)
+  const preflight = useCreationPreflight(!discussing && engine && !routeIssue && !skillIssue && (skill || activeTeam)
     ? { engine: engine.id, mode, runtime, role: mode === 'expert' ? role : undefined, team_id: activeTeam,
         expert_roles: selectedExperts, skill_ids: preparedSkill.skill_ids, generation_options: generation,
         production_route: productionRoute, workflow, workflow_steps: workflow === 'custom' ? workflowSteps : undefined }
@@ -436,7 +452,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
       }
     }
     if (e.currentTarget === input.current && e.key === 'Backspace' && skillId && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0) { setSkillDraft(undefined); return }
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit() }
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (!e.repeat) submit() }
   }
 
   const manageSkills = () => { setSkillMenu(null); onSkills() }
@@ -466,11 +482,37 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
 
   const submit = (e?: React.FormEvent) => {
     e?.preventDefault()
+    if (discussing) return
     if (setupAction) return configureModel()
     if (!canSend || !engine || validationError) return
     setSkillMenu(null)
     setLaunched(true)
     onStart({ prompt: prompt.trim(), permission_mode: mode === 'agent' && runtime === 'jiuwenswarm' ? 'auto' : permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), engine: engine.id, dimension, mode, runtime, workflow, production_route: productionRoute, expert_roles: (mode === 'team' || mode === 'auto') && !teamId ? expertRoles ?? undefined : undefined, generation_options: generation, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, quality: browserGame ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: preparedSkill.skill_ids, skill_inputs: preparedSkill.skill_inputs, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, attachments: attachments.items.length ? attachments.items : undefined })
+  }
+
+  const switchLocked = busy || voice.active || !!discussion.pending
+  const switchIntent = (next: boolean) => {
+    if (next === discussing || switchLocked) return
+    setSkillMenu(null)
+    computerUse.inputProps.onBlur()
+    if (next) {
+      if (!discussion.turns.length && !discussion.draft) discussion.setDraft(prompt)
+      if (production === '') setProduction(null)
+    }
+    setDiscussing(next)
+  }
+  const prepareProduction = (draft: string) => {
+    setPrompt(draft)
+    setPrepared(true)
+    setDiscussing(false)
+    requestAnimationFrame(() => {
+      const field = input.current
+      if (!field) return
+      field.focus({ preventScroll: true })
+      field.setSelectionRange(0, 0)
+      field.scrollTop = 0
+      field.closest('.home')?.scrollTo({ top: 0 })
+    })
   }
 
   const godot = engines.find((e) => e.id === 'godot')
@@ -482,13 +524,21 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   ]
 
   return (
-    <section className="home">
-      <HomeHero inputRef={input} computerUse={computerUse.active} engineLabel={engineId ? `${engineShort(engineId)} · ${dimension.toUpperCase()}` : ''} expandedSettings={advanced} mascot={<Mascot
+    <section className="home" data-intent={discussing ? 'discuss' : 'produce'}>
+      <HomeHero inputRef={input} discussing={discussing} computerUse={computerUse.active} engineLabel={engineId ? `${engineShort(engineId)} · ${dimension.toUpperCase()}` : ''} expandedSettings={!discussing && advanced} mascot={!discussing && <Mascot
         pick={skill ? { key: `skill:${skill.id}`, line: `「${skill.name}」，好眼光！我记住啦～` } : starter ? { key: `starter:${starter.id}`, line: starter.cheer } : null}
         draft={prompt} ready={canSend && !setupAction && !validationError} launching={launched && busy}
       />}>
+      {discussing ? <HomeDiscussion discussion={discussion} inputRef={input} attachments={attachments} voice={voice}
+        projects={projects} busy={busy} setupLabel={llm?.configured === false ? setupLabel : ''} configureModel={configureModel}
+        expertMenu={expertMenu.entry} perspective={discussionPerspective(mode, role, selectedExperts, expertMenu.team)}
+        unavailable={mode === 'team' && expertMenu.teamIssue || mode === 'expert' && !role}
+        productionPrompt={prompt} onHandoff={prepareProduction}/> : <>
       <form ref={composer} className="composer hero-composer" onSubmit={submit} {...attachments.dropProps}>
         {attachments.input}
+        {attachments.chips}
+        {prepared && <div className="discussion-prepared" role="status"><Check size={15}/>已整理为草稿，可编辑后再开始制作。
+          <button type="button" className="icon-btn" aria-label="关闭草稿提示" onClick={() => setPrepared(false)}><X size={14}/></button></div>}
         {skill && (
           <div className="composer-skill">
             <span className="skill-tag">
@@ -505,7 +555,6 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
         {skill && skillDraft && <SkillParameterFields skill={skill} draft={skillDraft} disabled={busy} onChange={setSkillDraft}/>}
         {starter && <div className="composer-skill"><span className="skill-tag"><starter.icon size={14}/><span className="skill-tag-kind">模板</span>{starter.name}<button type="button" disabled={busy} aria-label={`移除模板 ${starter.name}`} onClick={() => setStarterId(null)}><X size={12}/></button></span><small>{starter.desc}</small></div>}
         {skillIssue && <div className="home-skill-issue" role="alert"><span>{skillIssue}</span><button type="button" disabled={busy} onClick={autoSkills}>恢复自动匹配</button></div>}
-        {attachments.chips}
         <span id="creation-hint" hidden>{computerUse.active ? '输入 [应用名] 指定应用' : '输入 / 选择技能，@ 操作应用'}，Ctrl + Enter {actionLabel}</span>
         <textarea
           ref={input}
@@ -519,6 +568,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
           aria-describedby="creation-hint"
           onChange={(e) => {
             const value = e.target.value
+            if (!value.trim()) setPrepared(false)
             setPrompt(value)
             computerUse.suggest(value)
             const slash = /^\/([^\s]*)$/.exec(value)
@@ -530,7 +580,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
           aria-activedescendant={skillMenu && skillMatches.length ? `home-skill-option-${skillMatches[skillIndex].id}` : computerUse.inputProps['aria-activedescendant']}
           placeholder={computerUse.active ? '要在哪个应用中完成什么任务？' : '例如，做一个像素风跳跃游戏，踩着云朵收集星星，在天黑前到达山顶…'}
         />
-        {!computerUse.active && !prompt.trim() && !skillId && !starterId && (
+        {!attachments.items.length && !computerUse.active && !prompt.trim() && !skillId && !starterId && (
           <div className="home-prompt-ideas" role="group" aria-label="灵感模板">
             {STARTERS.filter(item => item.shortcut).map(item => (
               <button key={item.id} type="button" disabled={busy} onClick={() => chooseStarter(item)} title={item.sample}>
@@ -568,7 +618,33 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
             </button>
           </div>
         </div>
-        <div id="home-advanced-options" className="home-advanced-options" hidden={!advanced}>
+        {!advanced && validationBrief && <p className="iteration-source">本次已填写验证卡，可在高级设置中查看。</p>}
+        {validationError && <p role="status" className="iteration-source">{validationError}</p>}
+        {expertMenu.dialog}
+        {routeIssue && <p role="alert">{routeIssue}</p>}
+        {runtimeIssue && <p role="alert">{runtimeIssue}</p>}
+        <CapabilityPreflight result={preflight} onConfigure={onSettings}
+          onEnable={id => setGeneration(current => ({ ...current, [id]: true }))}/>
+        {skillMenu && <HomeSkillMenu skills={skillMatches} loading={skillsLoading} error={skillsError} selectedId={skillId} busy={busy} onSelect={s => chooseSkill(s)} onRetry={() => void loadSkills()} query={skillMenu.query} index={skillIndex} onQuery={query => setSkillMenu({ query, index: 0 })} onIndex={index => setSkillMenu(current => current ? { ...current, index } : null)} onKeys={skillKeys} onAuto={autoSkills} onManage={manageSkills}/>}
+      </form>
+      {engineId === 'web' && creationStage === 'deliver' && mode !== 'expert' && !activeTeam && !skillId &&
+        !computerUse.active && !validationBrief && !slashQuery && workflow !== 'custom' &&
+        productionRoute !== 'html' && productionRoute !== 'blender' &&
+        <TemplateSuggestions prompt={prompt} dimension={dimension} busy={busy} onCreated={onExampleCreated}
+          autoComponents={mode === 'agent' && runtime === 'native' && permission.mode !== 'ask' &&
+            !attachments.items.length && !settings?.agent.staged_run_workspace &&
+            !settings?.agent.web_free_creation && !settings?.agent.web_game_mind}
+          onChoose={next => { setPrompt(next); input.current?.focus() }} />}
+      {attachments.effectPicker}
+      </>}
+      <div className="home-intent-row">
+        <div className="home-intent" role="group" aria-label="创作意图">
+          <button type="button" aria-pressed={discussing} disabled={switchLocked} onClick={() => switchIntent(true)} title="只聊想法，不启动制作"><MessageCircle size={16}/>对话</button>
+          <button type="button" aria-pressed={!discussing} disabled={switchLocked} onClick={() => switchIntent(false)} title="设置制作方式并开始创作"><Sparkles size={16}/>制作</button>
+        </div>
+      </div>
+      {!discussing && <>
+        <form id="home-advanced-options" className="home-advanced-options" hidden={!advanced} onSubmit={submit} aria-label="制作高级设置">
           <div className="home-settings-grid">
             <SettingField label="游戏引擎">
               <CreationSelect label="游戏引擎" hint="选择适合创意的制作引擎" icon={engineIcon(engineId)} value={engineId} placeholder="正在检测引擎…" disabled={busy || !engines.length}
@@ -603,17 +679,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
           <CreationCapabilities engine={engineId} mode={mode} teamId={teamId} roles={roles} expertRoles={expertRoles} onExperts={setExpertRoles}
             generation={generation} onGeneration={setGeneration} route={productionRoute} disabled={busy}/>
           <ValidationBriefEditor value={validationBrief} onChange={setValidationBrief} disabled={busy}/>
-        </div>
-        {!advanced && validationBrief && <p className="iteration-source">本次已填写验证卡，可在高级设置中查看。</p>}
-        {validationError && <p role="status" className="iteration-source">{validationError}</p>}
-        {expertMenu.dialog}
-        {routeIssue && <p role="alert">{routeIssue}</p>}
-        {runtimeIssue && <p role="alert">{runtimeIssue}</p>}
-        <CapabilityPreflight result={preflight} onConfigure={onSettings}
-          onEnable={id => setGeneration(current => ({ ...current, [id]: true }))}/>
-        {skillMenu && <HomeSkillMenu skills={skillMatches} loading={skillsLoading} error={skillsError} selectedId={skillId} busy={busy} onSelect={s => chooseSkill(s)} onRetry={() => void loadSkills()} query={skillMenu.query} index={skillIndex} onQuery={query => setSkillMenu({ query, index: 0 })} onIndex={index => setSkillMenu(current => current ? { ...current, index } : null)} onKeys={skillKeys} onAuto={autoSkills} onManage={manageSkills}/>}
-      </form>
-      {attachments.effectPicker}
+        </form>
       <div className="composer-foot">
         {advanced && status.map((s) => (
           <span key={s.name} className={s.ok ? 'online' : ''}>
@@ -626,7 +692,9 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
         )}
         {!computerUse.active && engine && !engine.available && <span className="foot-warning">{engineShort(engine.id)} 未就绪：可生成工程，但无法构建运行</span>}
       </div>
+      </>}
       </HomeHero>
+      {!discussing && <>
       <ExampleShelf busy={busy} onCreated={onExampleCreated} />
       <TemplateShelf busy={busy} onCreated={onExampleCreated} onOpenAll={onTemplates} />
 
@@ -695,6 +763,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
           </div>
         </section>
       )}
+      </>}
     </section>
   )
 }

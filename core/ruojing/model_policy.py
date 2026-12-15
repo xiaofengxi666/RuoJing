@@ -1,8 +1,40 @@
 """Model window estimates and user-declared request capabilities."""
 import json
+from urllib.parse import urlsplit
 
 
 CANVAS_MODEL_TIERS = {"fast": "routing", "balanced": "focused", "quality": "complex"}
+RESPONSES_MODES = ("ultra", "persistent")
+REASONING_EFFORTS = ("auto", "off", "low", "medium", "high", "max", *RESPONSES_MODES)
+_ASTRA_RELAYS = {"8888.name", "api.orange30.top"}
+
+
+def reasoning_protocol(base_url: str, model: str, protocol: str = "openai") -> str | None:
+    host, name = urlsplit(base_url).hostname, model.strip().lower()
+    if protocol == "openai" and host == "api.deepseek.com" and name == "deepseek-flash":
+        return "deepseek"
+    if host == "api.openai.com" or host in _ASTRA_RELAYS:
+        if protocol in {"openai", "openai_responses"} and name in {"gpt-6.2-astra", "gpt-6.3-astra"}:
+            return "openai"
+        if protocol == "openai_responses" and name in {"gpt-6.1-sol", "gpt-6.2-sol"}:
+            return "openai"
+    return None
+
+
+def supports_responses_mode(config, model, mode):
+    if config.get("managed_cloud") or config.get("protocol") != "openai_responses":
+        return False
+    if reasoning_protocol(config.get("base_url", ""), model, config["protocol"]) != "openai":
+        return False
+    return mode == "ultra" or (mode == "persistent" and model.strip().lower() == "gpt-6.3-astra")
+
+
+def openai_effort(base_url, model, effort):
+    if effort == "off":
+        # Only the existing 6.2 Astra relays accept none. GPT-6 rejects it on the official API.
+        legacy = urlsplit(base_url).hostname in _ASTRA_RELAYS and model.strip().lower() == "gpt-6.2-astra"
+        return "none" if legacy else "low"
+    return "max" if effort == "ultra" else effort
 
 
 def select_model(cfg, role, purpose="task", *, tier=None, override=None, fusion=None, supervision=False):
@@ -105,7 +137,8 @@ def model_profile(model, rows=()):
 MODEL_CONTEXT_WINDOWS = (
     ("deepseek-flash", 1_048_576), ("deepseek-v4", 1_048_576), ("1m", 1_000_000),
     ("256k", 256_000), ("200k", 200_000),
-    ("gpt-6.2", 1_050_000), ("gpt-6.1-terra", 1_050_000), ("gpt-6.1-sol", 500_000), ("gpt-6", 272_000),
+    ("gpt-6.3-astra", 1_050_000), ("gpt-6.2", 1_050_000), ("gpt-6.1-terra", 1_050_000),
+    ("gpt-6.1-sol", 500_000), ("gpt-6", 272_000),
     ("gpt-5.6", 272_000),
     ("claude-fable-5", 1_000_000), ("claude-opus-5", 1_000_000), ("claude-sonnet-5", 1_000_000),
     ("claude-haiku-5", 1_000_000), ("claude-opus-4-6", 1_000_000), ("claude-opus-4-7", 1_000_000),
@@ -162,6 +195,12 @@ def prepare_request(config, messages, tools=None, *, model=None, max_tokens=None
     if images and profile.get("vision") is False:
         raise ModelCapabilityError(f"模型 {name} 已配置为不支持图片；请配置支持视觉的模型。")
     effort = reasoning_effort or config.get("reasoning_effort", "auto")
+    # An expert, vision or summary route can use a different model and protocol from the main one.
+    if effort in RESPONSES_MODES:
+        if not supports_responses_mode(config, name, effort):
+            effort = "auto"
+        elif profile.get("tools") is False:
+            raise ModelCapabilityError(f"模型 {name} 已配置为不支持工具，无法使用 Ultra 或持续推理。")
     if profile.get("reasoning") is False:
         if effort not in {"auto", "off"}:
             raise ModelCapabilityError(f"模型 {name} 已配置为不支持思考控制；请关闭指定思考强度或更换模型。")

@@ -2,7 +2,7 @@
   "id": "ruojing-craft",
   "name": "若境实战方法",
   "label": "若境实战",
-  "version": 7,
+  "version": 8,
   "license": "Apache-2.0",
   "homepage": "https://atomgit.com/xiaofengxi/RuoJing",
   "copyright": "Copyright 2026 若境 RuoJing contributors",
@@ -127,6 +127,12 @@
       "path": "skills/visuals/anime-stylized-art", "name": "二游风格化美术与资产制作",
       "description": "面向二次元游戏的风格立项、场景架构选型与角色/模型资产交付：确立高度简化、清晰线条与高识别度剪影原则，在奇幻自然、科幻潮酷、萌系潮玩、废土水墨间定标，并按箱庭复用或开放世界光照适配规划制作管线。附角色交付清单模板。",
       "roles": ["producer", "designer", "level_designer", "architect", "artist", "modeler", "motion_designer", "vfx_engineer", "ux_designer", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "playtester", "qa"]
+    },
+    {
+      "path": "skills/visuals/web-3d-production", "name": "3D 制作专家",
+      "description": "制作与验收可交互的 Web 3D 展品和游戏场景。从 Blender 建模、Cycles 光影烘焙和 GLB 交付到 Three.js 实时交互，检查 Meshopt 兼容性、穿模、音画同步、排版遮挡和目标设备帧率。附可折叠台灯复测示例。",
+      "roles": ["producer", "artist", "modeler", "motion_designer", "ux_designer", "sound_designer", "web_engineer", "playtester", "qa"],
+      "engines": ["web"]
     },
     {
       "path": "skills/visuals/low-poly-prop", "name": "低模道具制作与实测交付",

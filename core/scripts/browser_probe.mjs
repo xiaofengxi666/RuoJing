@@ -46,6 +46,7 @@ export async function openBrowser({ executable, profile, width = 1440, height = 
     if (!target) throw Error('Chromium did not start')
     socket = new WebSocket(target.webSocketDebuggerUrl)
     await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject })
+    const mainWorlds = new Map()
     socket.onmessage = ({ data }) => {
       const message = JSON.parse(data)
       if (message.id) {
@@ -55,6 +56,12 @@ export async function openBrowser({ executable, profile, width = 1440, height = 
           pending.delete(message.id)
           message.error ? item.reject(Error(JSON.stringify(message.error))) : item.resolve(message.result)
         }
+      } else if (message.method === 'Runtime.executionContextCreated') {
+        const { id, auxData } = message.params.context
+        if (auxData?.isDefault && auxData.frameId) mainWorlds.set(auxData.frameId, id)
+      } else if (message.method === 'Runtime.executionContextsCleared') mainWorlds.clear()
+      else if (message.method === 'Runtime.executionContextDestroyed') {
+        for (const [frame, id] of mainWorlds) if (id === message.params.executionContextId) mainWorlds.delete(frame)
       } else if (message.method === 'Runtime.exceptionThrown') errors.push(message.params.exceptionDetails)
       else if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') {
         consoleErrors.push(message.params.args.map(arg => arg.value ?? arg.description).join(' '))
@@ -77,6 +84,14 @@ export async function openBrowser({ executable, profile, width = 1440, height = 
       throw Error(`Browser assertion timed out: ${label}\n${await evaluate('document.body.innerText')}`)
     }
     return { send, evaluate, waitFor, errors, consoleErrors, close,
+      // CustomEvent.detail may contain callbacks which do not cross isolated worlds.
+      async evaluateInFrame(frameId, expression) {
+        const contextId = mainWorlds.get(frameId)
+        if (!contextId) throw Error('Frame has no active main world')
+        const result = await send('Runtime.evaluate', { expression, contextId, awaitPromise: true, returnByValue: true })
+        if (result.exceptionDetails) throw Error(JSON.stringify(result.exceptionDetails))
+        return result.result.value
+      },
       async reload() {
         const { frameTree } = await send('Page.getFrameTree')
         const { loaderId } = frameTree.frame

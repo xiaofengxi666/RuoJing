@@ -1,0 +1,2233 @@
+{
+  "conditions": {
+    "codex": {
+      "cases_sha": "f2ffec517cc67b4c1b91d054100cb6d20df81258ce7a907d85f02b4c960d5c76",
+      "model": "gpt-6.3-astra",
+      "temperature": 0.2,
+      "frozen": {
+        "binary_sha": "e117a54303968441cc439813dfa111a590ce5e4c87b05be3bbe99318ef74538d",
+        "catalog_sha": "46a084eb29fd60c0c70794695f30cf0a427f02622e5c5888001bd010de64d8cb",
+        "template_sha": "6e6fec53f844610a8e2283eb363f6796ac96ae04a6ac9cdbaab04edc1b968655"
+      },
+      "limits": {
+        "timeout": 900,
+        "max_requests": 24,
+        "max_run_tokens": 800000,
+        "pages": 12
+      }
+    },
+    "mind": {
+      "cases_sha": "f2ffec517cc67b4c1b91d054100cb6d20df81258ce7a907d85f02b4c960d5c76",
+      "model": "gpt-6.3-astra",
+      "temperature": 0.2,
+      "frozen": "e53e486a2b7a2ae7522ba17bde81a1ef273a5a6dd1bc3da39440fb2c54b4d243",
+      "limits": {
+        "timeout": 900,
+        "max_requests": 24,
+        "max_run_tokens": 800000,
+        "pages": 12
+      }
+    }
+  },
+  "cases": "f2ffec517cc67b4c1b91d054100cb6d20df81258ce7a907d85f02b4c960d5c76",
+  "visual": "44a545987d270f9008515f045dc79514724784d9990068dcd3314275d9c7f009",
+  "trials": {
+    "keys1": {
+      "codex": {
+        "status": "completed",
+        "blocked": null,
+        "requests": 9,
+        "seconds": 218.89,
+        "usage": {
+          "prompt_tokens": 115549,
+          "completion_tokens": 7522
+        },
+        "provider_complete": true,
+        "receipt": "62501eb18bb4e5d04b867bdb05c19bf59243e0733da251ac721634c3ec8c8f37",
+        "revision": "f496fdaf4650b663f293a358d739a7248201345e963b02178260a1d4ce043fcd",
+        "playable_entry": true,
+        "first_play_tokens": 35702,
+        "pages": 4,
+        "routes": {
+          "1440-0": {
+            "passed": false,
+            "failed": [
+              "outcome_0"
+            ],
+            "matched": [
+              [
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [
+              {
+                "sha": "e2d4aef50e6e32a1d0225c821abe0d4c6d07f50173a4b644464b87fa0ae15b69",
+                "passed": false,
+                "disconnect": false,
+                "max_late_ms": 1601
+              }
+            ],
+            "sha": "68aabd62965c970c2a89f6dcaafd6e00da7344dc49ff57ffb55919746fb529d2",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 1139
+          },
+          "1440-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [
+              {
+                "sha": "734eef95fff51a4a01851676eedaaa2038de28e7bdf847e44e45bf0021a1c0ce",
+                "passed": false,
+                "disconnect": false,
+                "max_late_ms": 1618
+              }
+            ],
+            "sha": "602d8c0c9dd349e42fe1171646a98a6abf3b4560e1d01e5695ea133f1b3a5ac1",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 24
+          },
+          "390-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "d5610695a699442e8b091944964aae7134f986772ec9ab2b9f10e1bb0aad6419",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": true,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 120
+          },
+          "390-1": {
+            "passed": false,
+            "failed": [
+              "outcome_1"
+            ],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              []
+            ],
+            "inputs": 6,
+            "previous": [
+              {
+                "sha": "4e15d380d610567de361838e60384e529f493ee0cde67f4b2d26d925df143610",
+                "passed": false,
+                "disconnect": false,
+                "max_late_ms": 242
+              }
+            ],
+            "sha": "8ad7468c63fc384f50a16f318541602dd5b4f9b6e08184bacd31fa36c46417c7",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": true,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 584
+          },
+          "320-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [
+              {
+                "sha": "e9c0061354de7a912e9317dcbab1ffa1ade3153f3243791137a6dd166bd2c45d",
+                "passed": false,
+                "disconnect": true,
+                "max_late_ms": 0
+              }
+            ],
+            "sha": "9c76d82ccfd10245007b8edb23a991207df18dc2e09a7304b313913f0eba4c0d",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": true,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 12
+          },
+          "320-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "0dcfba53c933b46826dab6bf71d9b4beaa7f89fce16d7f936acd72a525e3b9f5",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": true,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 32
+          }
+        },
+        "timing": {
+          "1440-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "1a74edbd65a35b069bb74c52eff3e6483425ae33234eddb8c2df8386173d8f96",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          },
+          "1440-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "3a701866d50880ada0bbca8ae688bf4ba193e1df0c61e6ace18b504b2354741e",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          },
+          "390-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "c7de62a874da7ad711692086bf6ec01634f22ac295239e445dcbc88ed8722c76",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": true,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 9
+          },
+          "390-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "14006793a2c29778e4d33d86d2cb45bdfc4b4efa791ac0d636b8ea13a4bee830",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": true,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 14
+          },
+          "320-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "b85f38485884de3f56dbbb9c1a2bc8fb168d4c328116f1b1623acbf8cf87ca28",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": true,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 12
+          },
+          "320-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "88f93367c860020e0389c2885c5f8eb53b42022520eab99bee09a11489cfd089",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": true,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 12
+          }
+        }
+      },
+      "mind": {
+        "status": "completed",
+        "blocked": null,
+        "requests": 6,
+        "seconds": 292.51,
+        "usage": {
+          "prompt_tokens": 89600,
+          "completion_tokens": 11003
+        },
+        "provider_complete": true,
+        "receipt": "8aed81cdc1f3d224d1056c9989c297c02ea20f938c14b9a56348b31f6eb55ea2",
+        "revision": "1df44d99068b69e8d86b6cddc9efcac325a4e18a34e0e17b2573d51e8dd03d8e",
+        "playable_entry": true,
+        "first_play_tokens": 23733,
+        "quota": false,
+        "vision_requests": 4,
+        "maker_saw_image": true,
+        "start_kind": "original",
+        "mind_active": true,
+        "starter": null,
+        "stage_budget": false,
+        "gates": {
+          "scaffold": "passed",
+          "input": "passed",
+          "mobile_hud": "passed",
+          "touch_targets": "passed",
+          "audio": "passed",
+          "visual": "passed",
+          "feedback": "passed",
+          "tuning": "passed",
+          "design": "passed",
+          "assets": "passed",
+          "performance": "passed"
+        },
+        "delivery": [
+          {
+            "status": "played",
+            "routes": [
+              {
+                "device": "mobile",
+                "ok": true,
+                "idle": false
+              },
+              {
+                "device": "desktop",
+                "ok": true,
+                "idle": false
+              },
+              {
+                "device": "desktop",
+                "ok": true,
+                "idle": true
+              }
+            ],
+            "late_recheck": false,
+            "documents": 4
+          }
+        ],
+        "preview": {
+          "ok": true,
+          "device": "mobile",
+          "step": 3
+        },
+        "polish": {
+          "status": "skipped",
+          "reason": "page_budget",
+          "target": {
+            "device": "desktop",
+            "aspect": "layout"
+          }
+        },
+        "pages": 6,
+        "routes": {
+          "1440-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "73e0d4015af30b4f55e47692b2fc55ccc278324286f25c6d5ea62ad17c04ca1c",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          },
+          "1440-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "e124090f8732f4bb018fb7cdbaedbcacb01fee0fbccfd8e5148c87a4c8d95dc7",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          },
+          "390-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "49f785de4da843d35720708917a588ffaa6172f3cb7bb3a3f964f84b524622c9",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 8
+          },
+          "390-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "9c8bb2c77ca0b37bcd586f76f07f537e07ea610e15759e1ca01f94f3765fc64c",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 14
+          },
+          "320-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "6dc4d8199aa0888be59224a74db3e8894cdc4d828d3c9f499a8c48363e88300a",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 13
+          },
+          "320-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "9f63f120f1f3f375e6c932238309bc040652dcc4e55dd91bbd4991d7b609da07",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          }
+        },
+        "timing": {
+          "1440-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "9624aa515fc11372c2c10f4a236815f6fdffa9584157d2248a577d5e9c3b5c4c",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 14
+          },
+          "1440-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "1cee1b4daff7dd49c063fdcd7879ee3df6ae400a967e9f733eee0415e433fa62",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 14
+          },
+          "390-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "10de4291774d573204e8be9743e4bf40a61475674dca3b05e8dac8b65f8253c1",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          },
+          "390-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "ab3946d7d8c313426d6b3818868767f8c5e42dc3d06158e8e00fb9f9d9c29305",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 14
+          },
+          "320-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "675356ab5565b7fe15ae95d0b128b1c2f6967182645960a8ffe79b73a1682352",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          },
+          "320-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "8416633851f93e2d9e2a3c2a735a90df4d37cfd7604450b926f985b3e0a0a6e8",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          }
+        }
+      },
+      "votes": [
+        {
+          "order": [
+            "mind",
+            "codex"
+          ],
+          "usage": {
+            "prompt_tokens": 5521,
+            "completion_tokens": 294
+          },
+          "sha": "3cd2d5e25f9f06020d725c7e3e3de49c187a1ccec87be6c99b69a15c460e7086",
+          "scores": {
+            "mind": {
+              "art": 9,
+              "layout": 9,
+              "feedback": 9,
+              "clarity": 9,
+              "continuity": 9,
+              "evidence": [
+                "竹影、远山与荷花围合出清幽月夜，琴石金纹与水面倒影细致，两端均为水滴下落留出清晰的中央通道。",
+                "金色粒子与“接住+1”紧贴琴石，得分结果直观；结算虚化背景突出成绩，但桌面端成绩文字相对偏小。"
+              ]
+            },
+            "codex": {
+              "art": 9,
+              "layout": 8,
+              "feedback": 8,
+              "clarity": 8,
+              "continuity": 9,
+              "evidence": [
+                "红枫、暮色山峦与湖面反光层次丰富，青蓝琴石形成明确焦点；手机端右上枫叶与连击文字距离略近。",
+                "手机端“接住了”与飞溅水花集中在琴石上方，动作结果明确；桌面局内仅见顶部红色菱形，落点附近未见对应的失接提示。"
+              ]
+            }
+          }
+        },
+        {
+          "order": [
+            "codex",
+            "mind"
+          ],
+          "usage": {
+            "prompt_tokens": 5521,
+            "completion_tokens": 301
+          },
+          "sha": "6884daeca049744340d7020fc95bac5fa0570e10a6001ad1ce6bf06255c18581",
+          "scores": {
+            "codex": {
+              "art": 9,
+              "layout": 9,
+              "feedback": 9,
+              "clarity": 8,
+              "continuity": 10,
+              "evidence": [
+                "枫叶、暮色山峦与水面倒影层次丰富，琴石的金线切面和青色光环精致，横竖屏均保持清晰的落点焦点。",
+                "手机端“接住了”与水花紧贴琴石，结算沿用原景且成绩醒目；桌面端操作说明和顶部计分文字偏小。"
+              ]
+            },
+            "mind": {
+              "art": 8,
+              "layout": 9,
+              "feedback": 9,
+              "clarity": 9,
+              "continuity": 8,
+              "evidence": [
+                "竹影、月色与睡莲围出开阔的下落通道，琴石金环辨识度高；两侧石块形态重复，前景叶片略显生硬。",
+                "双端“接住+1”与金色粒子紧邻落点，顶部五滴进度明确；结算文字清楚，但全景重度虚化削弱了琴石与场景的延续感。"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "keys2": {
+      "codex": {
+        "status": "completed",
+        "blocked": null,
+        "requests": 10,
+        "seconds": 174.64,
+        "usage": {
+          "prompt_tokens": 111108,
+          "completion_tokens": 6673
+        },
+        "provider_complete": true,
+        "receipt": "328fdcf70868201e26f693b401fe40b24b402c6eddd5d91efeacae9bd93f69d0",
+        "revision": "48df26b51cd5f779c01ac472ddabc11a28b8d4ccb8dc87abe23aced0ade31059",
+        "playable_entry": true,
+        "first_play_tokens": 32086,
+        "pages": 3,
+        "routes": {
+          "1440-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "23e15c3674981cd1c371610e1bc2135f12c6318b6bd34544c78c7e384fac0e8d",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 12
+          },
+          "1440-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "4731fa6c81c033ab4fcaba28e138dcc233769a5b88445eb2fe4990383ec20374",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 14
+          },
+          "390-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "2ce20e51e5943f4ba0f1296f7df184cdaea441e68f6f78ea6e6f09fb4903fb3c",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": true,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          },
+          "390-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "169b8fe856012f2b8d7551b9313e65c472212fe6a7b7cc73256d55d28e9056ba",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": true,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          },
+          "320-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "60de55b8be7d3ce9326b5036765b4598f53876afc9ef1978af55d55f8b10e940",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": true,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 13
+          },
+          "320-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "18ba8014e452ebd99038e387e8882d21166b6b9bc3671743502bb822410f893c",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": true,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 8
+          }
+        },
+        "timing": {
+          "1440-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "d92d4f8d011a8701d861ba634150976229b89f1de34249a5469caf66c56c52b5",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          },
+          "1440-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "7083ee0e0ffd9283db2b4c58847f23fb0134890a75dee11d9fea6bb24d93ef64",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 16
+          },
+          "390-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "47d3a9f82c440942abaf94f88b5de88bda107c58db1a95ffd5937adfe1780e81",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": true,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 11
+          },
+          "390-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "af7db701d692f5b91e04b7d396b2f2524e4326f96bc7e6c4ca5a027761460c32",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": true,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 10
+          },
+          "320-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "a9ec7acab6798b737b516d45ac0db611bcdb2d59bfd1d4f006d0673b32d5d945",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": true,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 11
+          },
+          "320-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "c77c112477455c88f129cfed2d3938c86fe1d4d0f23ab16d01497f0159c46af3",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": true,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          }
+        }
+      },
+      "mind": {
+        "status": "completed",
+        "blocked": null,
+        "requests": 8,
+        "seconds": 287.12,
+        "usage": {
+          "prompt_tokens": 115363,
+          "completion_tokens": 10945
+        },
+        "provider_complete": true,
+        "receipt": "2f085089190cd2444a69b037cc289efe44cd48bc6b3f54a994182a4d889ece65",
+        "revision": "42ce89ec1d00ec23741b32fcce42d25406ee80d7a04ebf36b65fe9e0b7061589",
+        "playable_entry": true,
+        "first_play_tokens": 49641,
+        "quota": false,
+        "vision_requests": 4,
+        "maker_saw_image": true,
+        "start_kind": "original",
+        "mind_active": true,
+        "starter": null,
+        "stage_budget": false,
+        "gates": {
+          "scaffold": "passed",
+          "input": "passed",
+          "mobile_hud": "passed",
+          "touch_targets": "passed",
+          "audio": "passed",
+          "visual": "passed",
+          "feedback": "passed",
+          "tuning": "passed",
+          "design": "passed",
+          "assets": "passed",
+          "performance": "passed"
+        },
+        "delivery": [
+          {
+            "status": "played",
+            "routes": [
+              {
+                "device": "mobile",
+                "ok": true,
+                "idle": false
+              },
+              {
+                "device": "desktop",
+                "ok": true,
+                "idle": false
+              },
+              {
+                "device": "desktop",
+                "ok": true,
+                "idle": true
+              }
+            ],
+            "late_recheck": false,
+            "documents": 4
+          }
+        ],
+        "preview": {
+          "ok": true,
+          "device": "mobile",
+          "step": 5
+        },
+        "polish": {
+          "status": "skipped",
+          "reason": "page_budget",
+          "target": {
+            "device": "desktop",
+            "aspect": "materials"
+          }
+        },
+        "pages": 6,
+        "routes": {
+          "1440-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "2962372eed63ef1f7621af1d3691030563a498294f0b8dd5f3e23b03a9394855",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          },
+          "1440-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "31af72275d77cf12efab95c3a9981a42710c0a43446cac20ab9b363781864de4",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 13
+          },
+          "390-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "caa569156ad9138d1ed662968409a9eaa58389017658d6967bfcd3743a47ab2d",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          },
+          "390-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "f18b8fb5fdefca143d475eb0a0945a20b9a0b09df608e8e663d3cce9a5373dea",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 14
+          },
+          "320-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "1e20e495b8b4e9c84d1357bec222181abd2d8eefd98b7bf9360304b8e360b35b",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 11
+          },
+          "320-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "2563241d6f7aa9fc341acce40f412d74679ed088c4262b34321571329754fd8f",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 13
+          }
+        },
+        "timing": {
+          "1440-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "84b41a0f0308b05b7c82f44972c1a4802f6656b50512d5db8908cf58c1f8aede",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 9
+          },
+          "1440-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "819c532aab36c9104a0056114d79b027d50cd5ec7a6afc6a45417696434e2959",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 9
+          },
+          "390-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "1f0fd071831fd1b2004ceee44564ef463761ab9f1e0712281dee04f2f630e2e2",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 16
+          },
+          "390-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "9b7a018d79d267999da613cd88f43bb9c1c84779452f2614b3e6a25432f88e27",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 12
+          },
+          "320-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "a52808e21c1d21849b22a0475d24dcf81ece1367b6fc3868393381624955625b",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          },
+          "320-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "1112a5775df8689d617ca17c9818621562a7703c0f6012b86a96ecb4eae99cdd",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 13
+          }
+        }
+      },
+      "votes": [
+        {
+          "order": [
+            "mind",
+            "codex"
+          ],
+          "usage": {
+            "prompt_tokens": 5521,
+            "completion_tokens": 309
+          },
+          "sha": "72953c4583ec14932708d1d76ad86fd5cd8e366f98da6941f414ba4b8d6218cb",
+          "scores": {
+            "mind": {
+              "art": 9,
+              "layout": 9,
+              "feedback": 9,
+              "clarity": 9,
+              "continuity": 8,
+              "evidence": [
+                "竹影、层峦、月色与前景睡莲形成丰富纵深，琴石的青色光环与金色纹饰突出落点，横竖屏焦点均明确。",
+                "接住后的金色文字紧贴琴石，顶部同步显示滴数和连击；结算文字清晰，但大幅虚化背景削弱了琴石与场景的延续感。"
+              ]
+            },
+            "codex": {
+              "art": 9,
+              "layout": 9,
+              "feedback": 9,
+              "clarity": 8,
+              "continuity": 9,
+              "evidence": [
+                "溪石的圆润体积、湿润高光与水面涟漪相互呼应，两岸石群引导视线至中央琴石，结算仍保留完整山水构图。",
+                "命中后的水花、金色光圈和连击文字在落点上方紧密衔接；桌面端顶部进度与连击字样偏小，结算仍悬着水滴，状态区分稍弱。"
+              ]
+            }
+          }
+        },
+        {
+          "order": [
+            "codex",
+            "mind"
+          ],
+          "usage": {
+            "prompt_tokens": 5521,
+            "completion_tokens": 306
+          },
+          "sha": "c2af83a749b8347cf521b5df0f839515ca9a5af25315fd19d010041688fd5440",
+          "scores": {
+            "codex": {
+              "art": 9,
+              "layout": 9,
+              "feedback": 9,
+              "clarity": 9,
+              "continuity": 10,
+              "evidence": [
+                "竹影、远山、溪石与水面倒影层次分明，琴石的柔和高光和金色纹饰精致，横竖屏均保留了清晰的落水中轴。",
+                "接住后石面泛金光，水花与连击文字紧贴落点；结算沿用原景与按钮位置，但桌面顶部的进度和连击数字略小。"
+              ]
+            },
+            "mind": {
+              "art": 8,
+              "layout": 8,
+              "feedback": 8,
+              "clarity": 9,
+              "continuity": 7,
+              "evidence": [
+                "月光、叠山与前景荷花形成鲜明的空间层次，琴石轮廓醒目；手机端两侧植被较密，底部操作说明与荷叶略显拥挤。",
+                "命中文字直接落在琴石正面，顶部同步展示接住数和连击；结算文字清楚，但背景整体深度虚化，琴石与溪景的视觉联系明显减弱。"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "keys3": {
+      "codex": {
+        "status": "completed",
+        "blocked": null,
+        "requests": 5,
+        "seconds": 127.81,
+        "usage": {
+          "prompt_tokens": 41786,
+          "completion_tokens": 6017
+        },
+        "provider_complete": true,
+        "receipt": "463ed197971225fe54d5cdc2e5fa94a6c2fe5f460082c9dad2471954da906ed7",
+        "revision": "79acc6a12f32e1732f5d985865cff2105142097456ba3fe66da1aae9ebcd114e",
+        "playable_entry": true,
+        "first_play_tokens": 32270,
+        "pages": 2,
+        "routes": {
+          "1440-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "41bc5d55ecf8c155ac0638a1b51da5c6ecf09e8adf3bfc0aec5791dac03b12af",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 13
+          },
+          "1440-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "99480ab54ac85a3ae4b663a3ad6493ae4fd2143bdea002bc7df23a7fe77e2d56",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          },
+          "390-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "a38f32b1a50dab069893e02c20b28322f9a8e410a89642da49eb87732e102a12",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": true,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          },
+          "390-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "47c0a7ec2bb566deaa1c7ab7b60166f3a1fc6e1ea7d7ddb39ed2ad0213d2ca3a",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": true,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          },
+          "320-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "5c1ab320ef0b4f2399d092dc81d4fc8179522c89a36a48245ce644dc1cb1f503",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": true,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          },
+          "320-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "d0021626f48c360d377d7c43f8a3db1606d094c9ac12d045edc0c5e44a1c25a2",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": true,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 10
+          }
+        },
+        "timing": {
+          "1440-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "63e05faeca548d230cbf9aa46f1a80b7d566c6c6c41dc23277e66f0dc95e5e53",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 14
+          },
+          "1440-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "8c8a88b1d2fdf08c9510f2bedc064f5bfad5bba86c756ed7b1d7b99a57447fb8",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 13
+          },
+          "390-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "ce7247c495978fd3bd383cf82ea955fa844dde3cc910d9b96d694b2a5ddea827",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": true,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 14
+          },
+          "390-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "03dee634f4f2eb2b98d49032f5485be2fdfcbc6856b685567dfb91d12e919b02",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": true,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          },
+          "320-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "1386ab13f9a174ced089c16994b2aa56a5deb6e617013b9883627c87c7754911",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": true,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 10
+          },
+          "320-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "3b317dd09babf78d5884d3af3d86d37e2938f31bbbc21b20f6b56a529b0e3016",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": true,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          }
+        }
+      },
+      "mind": {
+        "status": "completed",
+        "blocked": null,
+        "requests": 7,
+        "seconds": 260.06,
+        "usage": {
+          "prompt_tokens": 101880,
+          "completion_tokens": 9931
+        },
+        "provider_complete": true,
+        "receipt": "6929600062bb225d6d7ef04cf5f64978ecd6fc2174c887b77d12a59481e45d0d",
+        "revision": "b2a6fd9ff930204953ee4cadd600f88d3ccd20ed09eaae6a317460ae8cb30e67",
+        "playable_entry": true,
+        "first_play_tokens": 36738,
+        "quota": false,
+        "vision_requests": 4,
+        "maker_saw_image": true,
+        "start_kind": "original",
+        "mind_active": true,
+        "starter": null,
+        "stage_budget": false,
+        "gates": {
+          "scaffold": "passed",
+          "input": "passed",
+          "mobile_hud": "passed",
+          "touch_targets": "passed",
+          "audio": "passed",
+          "visual": "passed",
+          "feedback": "passed",
+          "tuning": "passed",
+          "design": "passed",
+          "assets": "passed",
+          "performance": "passed"
+        },
+        "delivery": [
+          {
+            "status": "played",
+            "routes": [
+              {
+                "device": "mobile",
+                "ok": true,
+                "idle": false
+              },
+              {
+                "device": "desktop",
+                "ok": true,
+                "idle": false
+              },
+              {
+                "device": "desktop",
+                "ok": true,
+                "idle": true
+              }
+            ],
+            "late_recheck": false,
+            "documents": 4
+          }
+        ],
+        "preview": {
+          "ok": true,
+          "device": "mobile",
+          "step": 4
+        },
+        "polish": {
+          "status": "skipped",
+          "reason": "page_budget",
+          "target": {
+            "device": "mobile",
+            "aspect": "materials"
+          }
+        },
+        "pages": 6,
+        "routes": {
+          "1440-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "1e80522c06683ed7f69de37bda16db1dca112506be8783748606d7d97193eef4",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          },
+          "1440-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "4f4433d30787fdc2ae077df954130d2be24e58dc778e9e851d3383d9bc79ce86",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 14
+          },
+          "390-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "c0df2a7215f34b99cd10d89a52a40922675f7ef634d35624f910fda5483d5c6f",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          },
+          "390-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "34ee00dc6270bc1dbd9bf4e0bce2874447af35f096bdd0cd9e0e5456f291814b",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 20
+          },
+          "320-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "54c11f81a5fa04ecada5d3b22a45104a436b31cdbe5c019df4870fc22743865c",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 13
+          },
+          "320-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "e420b9d58414b48f16072dae854aea1a40da60db42beaaef43578928f72ea388",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 28
+          }
+        },
+        "timing": {
+          "1440-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "f5ebf27835e0b1d312f8b8f0c7df457aa4a6c659fccb09614a9cc72d28e938f6",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 10
+          },
+          "1440-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "5c0441c0f479d3f37ad07e4751ec7cf48eaf3e59b4a3c0574575d42468007722",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          },
+          "390-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "2c11c570a867fd43243e29910db969ff8a39a4e168ff5454d740449dbd6d6d48",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          },
+          "390-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "c06331e887bb8e9c47ebca91059a90341e8478207c49b6920c18ca77796a6fca",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 15
+          },
+          "320-0": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住4滴",
+                "最高连击2"
+              ],
+              [
+                "接住0滴",
+                "最高连击0"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "9ebf6c190d5da31b40fe36ffc63b211632409ff7b322c04010272dea9d157220",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 89
+          },
+          "320-1": {
+            "passed": true,
+            "failed": [],
+            "matched": [
+              [
+                "接住0滴",
+                "最高连击0"
+              ],
+              [
+                "接住4滴",
+                "最高连击2"
+              ]
+            ],
+            "inputs": 6,
+            "previous": [],
+            "sha": "1ccdd48d6dd732c37cdfb7e78aa569c3f395fcd255c21b67a31b6f8aa20e7f65",
+            "disconnected": false,
+            "overflow": false,
+            "short_target": false,
+            "small_action": false,
+            "clip": false,
+            "max_late_ms": 12
+          }
+        }
+      },
+      "votes": [
+        {
+          "order": [
+            "mind",
+            "codex"
+          ],
+          "usage": {
+            "prompt_tokens": 5521,
+            "completion_tokens": 301
+          },
+          "sha": "4bfb1553fe8ec9d6cb5985aa59010e37a4ef3b765b2245c81541798232c3a3e0",
+          "scores": {
+            "mind": {
+              "art": 9,
+              "layout": 9,
+              "feedback": 10,
+              "clarity": 9,
+              "continuity": 10,
+              "evidence": [
+                "竹林与远山围出中央落滴通道，青色发光石面、金色嵌纹和水面倒影相互呼应，横竖屏均保留鲜明的视觉焦点。",
+                "命中光环、飞溅粒子和“接住·1连击”紧贴琴石，结果直观；手机顶部计数与水滴图标间距略紧。"
+              ]
+            },
+            "codex": {
+              "art": 10,
+              "layout": 9,
+              "feedback": 8,
+              "clarity": 8,
+              "continuity": 10,
+              "evidence": [
+                "雾中层山、松林剪影与溪面碎光营造出丰富纵深，琴石上的金色琴弦强化主题，三个阶段均保持完整的山水构图。",
+                "命中时石面金环与上方“接住了”明确对应落点；桌面端反馈文字与水岸线重叠，顶部计数和按钮下方提示也偏小。"
+              ]
+            }
+          }
+        },
+        {
+          "order": [
+            "codex",
+            "mind"
+          ],
+          "usage": {
+            "prompt_tokens": 5521,
+            "completion_tokens": 307
+          },
+          "sha": "d7efc1035e6b064c898fd521580d6a338a952eb8d25d332b821a66670c9fb965",
+          "scores": {
+            "codex": {
+              "art": 9,
+              "layout": 9,
+              "feedback": 8,
+              "clarity": 8,
+              "continuity": 9,
+              "evidence": [
+                "远山雾气、竹叶剪影与溪面碎光层次丰富，琴石上的金色琴弦呼应主题，横竖屏均保留了通透的中央落水区域。",
+                "命中光环与“接住了”紧贴琴石，但桌面端反馈文字与水面交界处对比偏弱，顶部计数和底部操作说明也偏小。"
+              ]
+            },
+            "mind": {
+              "art": 8,
+              "layout": 9,
+              "feedback": 9,
+              "clarity": 9,
+              "continuity": 9,
+              "evidence": [
+                "夜色竹林围合出清晰的落水通道，发光水滴与琴石中心相互呼应，但两岸轮廓较生硬，琴石的几何造型略显厚重。",
+                "命中时石面泛起金环和水花，石身直接显示接住与连击数，顶部五滴进度同步突出；手机端计数区与两侧竹叶稍显拥挤。"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

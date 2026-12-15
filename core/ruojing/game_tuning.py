@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictFloat, model_validator
 
 from .example_tuning import TuningRevision, current_revision
 from .history import HistoryError, evidence_revision
@@ -14,6 +14,7 @@ from .iteration import ensure_idle
 from .library import LibraryConflict
 from .runtime.rollout import RecoveryRequired, RunLease
 from .storage import FileConflictError, PathError, content_revision
+from .template_tuning import project_guide, public_guide, require_playable
 
 FILE = "tuning.json"
 router = APIRouter(prefix="/api/projects/{pid}/game-tuning", tags=["game-tuning"])
@@ -68,7 +69,8 @@ class GameTuning(BaseModel):
 
 
 class SaveTuning(TuningRevision):
-    values: dict[str, float] = Field(min_length=1, max_length=24, strict=True)
+    model_config = ConfigDict(allow_inf_nan=False)
+    values: dict[str, StrictFloat] = Field(min_length=1, max_length=24, strict=True)
 
 
 def parse_tuning(data):
@@ -95,8 +97,9 @@ def head_version(store, pid):
     return store.history.get(pid, head_id) if head_id else None
 
 
-def tuning_state(document, revision, can_undo):
-    return dict(current_revision=revision, parameters=document.model_dump()["parameters"], can_undo=can_undo)
+def tuning_state(document, revision, can_undo, guide=None):
+    return dict(current_revision=revision, parameters=document.model_dump()["parameters"], can_undo=can_undo,
+                guide=public_guide(guide))
 
 
 @router.get("")
@@ -108,7 +111,8 @@ def get_game_tuning(pid: str, request: Request):
         with store._lock:
             document, _, _ = read_tuning(store, pid)
             revision = store.game_revision(pid)
-            return tuning_state(document, revision, undo_source(store, pid, revision, head_version(store, pid)) is not None)
+            can_undo = undo_source(store, pid, revision, head_version(store, pid)) is not None
+            return tuning_state(document, revision, can_undo, project_guide(store, pid, document))
     except FileNotFoundError:
         return None
     except (OSError, ValueError, PathError, HistoryError) as error:
@@ -125,7 +129,7 @@ def undo_game_tuning(pid: str, request: Request, body: TuningRevision):
     return apply_tuning(request, pid, body.expected_revision, None)
 
 
-def apply_tuning(request, pid, expected_revision, values):
+def apply_tuning(request, pid, expected_revision, values, *, recommendation=None, label_prefix="采用自进化建议"):
     store = storage(request, pid)
     if store.get_project(pid)["engine"] != "web":
         raise HTTPException(404, "当前工程没有 Web 玩法参数")
@@ -136,18 +140,30 @@ def apply_tuning(request, pid, expected_revision, values):
             document, original, sha = read_tuning(store, pid)
             head = head_version(store, pid)
             previous = undo_source(store, pid, revision, head)
-            if values is None and previous is None:
-                raise FileConflictError("当前版本没有可撤销的调参记录")
-            target = parse_tuning(previous) if values is None else document.with_values(values)
+            kind = "game_tuning"
+            if recommendation is not None:
+                parameter, updated = recommendation(store, pid, revision, document, original)
+                target = parse_tuning(updated)
+                label = label_prefix + " · " + parameter
+            elif values is None:
+                if previous is None:
+                    raise FileConflictError("当前版本没有可撤销的调参记录")
+                target, updated = parse_tuning(previous), previous
+                kind, label = "game_tuning_undo", "撤销玩法参数"
+            else:
+                target = document.with_values(values)
+                updated = (json.dumps(target.model_dump(), ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+                label = "保存玩法参数"
+            guide = project_guide(store, pid, target)
+            if kind == "game_tuning":
+                require_playable(guide, target)
             if target == document:
-                return tuning_state(document, revision, previous is not None)
+                return tuning_state(document, revision, previous is not None, guide)
             if not head or evidence_revision(head) != revision:
                 head = store.history.capture(pid, kind="game_tuning_before", label="调参前")
             current_revision(store, pid, expected_revision)
-            updated = previous if values is None else (json.dumps(target.model_dump(), ensure_ascii=False, indent=2) + "\n").encode("utf-8")
             store.write_game_files(pid, [(FILE, updated, sha)])
             try:
-                kind, label = ("game_tuning_undo", "撤销玩法参数") if values is None else ("game_tuning", "保存玩法参数")
                 version = store.history.capture(pid, kind=kind, label=label, parent_id=head["id"])
             except (FileConflictError, HistoryError, OSError):
                 store.write_game_files(pid, [(FILE, original, content_revision(updated))])
@@ -155,4 +171,4 @@ def apply_tuning(request, pid, expected_revision, values):
     except (FileConflictError, LibraryConflict, RecoveryRequired, ValueError, OSError, PathError, HistoryError) as error:
         raise HTTPException(409, str(error)) from None
     request.app.state.services.bus.publish("project.version", pid, store.history.public(version))
-    return tuning_state(target, evidence_revision(version), values is not None)
+    return tuning_state(target, evidence_revision(version), kind == "game_tuning", guide)

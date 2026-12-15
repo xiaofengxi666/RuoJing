@@ -1,8 +1,25 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildTextExpectation, formatRecordedEvent, summarizeStateDiff } from '../src/playtest-recorder-utils.ts'
-import { regressionRepair } from '../src/playtest-regression.ts'
+import { baselineCapacity, buildTextExpectation, formatRecordedEvent, summarizeStateDiff } from '../src/playtest-recorder-utils.ts'
+import { regressionConditions, regressionRepair } from '../src/playtest-regression.ts'
 import { checkpointChecks, checkpointStatus } from '../src/run-champion.ts'
+
+test('estimate the same 40-step and 60-second prefix as recorded_steps including waits', () => {
+  const key = { kind: 'key' as const, t: 0, code: 'KeyD', duration_ms: 100, x: 0, y: 0, selector: '' }
+  const route = (interval: number) => Array.from({ length: 64 }, (_, i) => ({ ...key, t: 500 + i * interval }))
+  assert.equal(baselineCapacity([]), 0)
+  assert.equal(baselineCapacity(route(380)), 40)
+  assert.equal(baselineCapacity(route(381)), 20)
+  const held = route(2500).map(input => ({ ...input, duration_ms: 5000 }))
+  assert.equal(baselineCapacity(held), 22)
+  assert.equal(baselineCapacity(held.map(input => ({ ...input, kind: 'click' }))), 40)
+  const pauses = route(10000).map(input => ({ ...input, duration_ms: 2500 }))
+  assert.equal(baselineCapacity(pauses), 14)
+  const exact = [...held.slice(0, 22), { ...key, t: 55000, duration_ms: 1550 }]
+  assert.equal(baselineCapacity(exact), 23)
+  exact[22].duration_ms++
+  assert.equal(baselineCapacity(exact), 22)
+})
 
 test('recorder helpers summarize state diffs, format actions, and construct text assertions', () => {
   assert.equal(
@@ -26,6 +43,22 @@ test('recorder helpers summarize state diffs, format actions, and construct text
   assert.deepEqual(buildTextExpectation('通关'), {
     area: 'progress', source: 'text', path: 'phase', operator: 'contains', value: '通关',
   })
+})
+
+test('regression conditions retain report step numbers, operators and distinct sources', () => {
+  const step = { action: 'key', label: '试玩' }
+  const scenario = { name: '复验路线', device: 'desktop', steps: [
+    { action: 'wait', label: '等待' },
+    { ...step, expect: { path: 'x', operator: 'less_than', value: 0 } },
+    { ...step, expect: { path: 'alive', operator: 'equals', value: false } },
+    { ...step, expect: { path: 'hit', source: 'event', operator: 'equals', value: 2 } },
+    { ...step, expect: buildTextExpectation('过关') },
+    { ...step, expect: { path: 'life', operator: 'unchanged', value: null } },
+  ] }
+  assert.deepEqual(regressionConditions(scenario), [
+    '第 2 步 · x < 0', '第 3 步 · alive = false', '第 4 步 · 事件 hit 的次数 = 2',
+    '第 5 步 · 页面文字 包含 "过关"', '第 6 步 · life 保持不变',
+  ])
 })
 
 test('playtest regression repair includes the failing input handler and its module caller', () => {

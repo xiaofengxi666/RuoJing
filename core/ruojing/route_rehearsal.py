@@ -67,6 +67,8 @@ class Rehearsal(BaseModel):
 
     @model_validator(mode="after")
     def bounded(self):
+        if any(step.at_ms is not None for step in self.scenario.steps):
+            raise ValueError("at_ms 依赖实时时钟，需用 play_game 实测，离线排练只支持相对时长")
         steps = len(self.scenario.steps)
         if any(axis.step >= steps for axis in self.sweep):
             raise ValueError("sweep.step 超出场景步骤范围")
@@ -150,8 +152,10 @@ def judge(steps, inputs: InputMap, rows: list) -> list:
                               reason="本局尚未开始" if row is None else f"规则状态没有 {path}")
             else:
                 actual = cell["value"]
-                before = previous.get(path, {}).get("value") if not previous.get(path, {}).get("missing") else None
-                passed = expectation_holds(expect.operator, expect.value, actual, before)
+                prior = previous.get(path) or {}
+                before = prior.get("value") if not prior.get("missing") else None
+                passed = expectation_holds(expect.operator, expect.value, actual, before,
+                                           previous_null="value" in prior and not prior.get("missing") and before is None)
                 result = dict(status="passed" if passed else "failed", path=path, actual=actual, previous=before)
         results.append(result)
         previous = values

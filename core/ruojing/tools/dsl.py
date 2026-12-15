@@ -2,174 +2,18 @@
 dsl_outline 只返回结构大纲——修诊断时先看结构再读具体片段，不用每次读全文。"""
 import json
 import re
-from pathlib import PurePosixPath
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..runtime.tools import MAX_OUTPUT, ToolContext, ToolFailure, ToolOutput, registry
+from ..runtime.tools import ToolContext, ToolFailure, ToolOutput, registry
 from ..engines.base import BuildResult, format_diagnostic
 from ..engines.dsl import DslEngine
 from .. import dsl_properties
-from ..runtime.permissions import evaluate
-from ..runtime.source_context import source_span
-from ..storage import FileConflictError, PathError, content_revision
+from ..storage import FileConflictError, content_revision
 
 
 class DslCheckArgs(BaseModel):
     pass
-
-
-# 出错位置附带源码（agent.dsl_check_source_context，默认关闭）：每处错误上下各带几行；
-# 总量受字符上限和工具输出剩余空间约束，放不下完整片段时整段不附带。
-SOURCE_CONTEXT_LINES = 3
-SOURCE_CONTEXT_CHARS = 3000
-SOURCE_CONTEXT_MIN_CHARS = 400
-
-
-def source_context_enabled(ctx: ToolContext) -> bool:
-    settings = ctx.state.get("runtime_settings") or ctx.services.settings.section("agent")
-    return settings.get("dsl_check_source_context") is True or settings.get("dsl_check_full_source") is True
-
-
-def headless_bots_enabled(ctx: ToolContext) -> bool:
-    """普通 DSL 工程的 engine_run / play_game 可选无头试玩。"""
-    settings = ctx.state.get("runtime_settings") or ctx.services.settings.section("agent")
-    return settings.get("dsl_headless_bots") is True
-
-
-async def with_headless_bots(ctx: ToolContext, result: BuildResult) -> BuildResult:
-    """把无头试玩并入 engine_run 的结果：RJD5xxx 错误使本次运行失败，警告只附带；
-    试玩工具自身出故障（超时、输出无效）只记一笔，不拦住运行——它是额外检查，不是运行的前提。"""
-    bots = await _engine(ctx).bots(ctx.services.storage.game_dir(ctx.project_id))
-    found = [d for d in bots.diagnostics if d.get("code", "").startswith("RJD5")]
-    if "processes" in bots.usage:
-        result.usage["processes"] = result.usage.get("processes", 0) + bots.usage["processes"]
-    if not bots.ok and not any(d["severity"] == "error" for d in found):
-        result.log += f"\n\n无头试玩未完成，未作判断：{bots.log[-600:]}"
-        return result
-    from ..engines.base import merge_diagnostics
-    result.log += "\n\n" + bots.log
-    result.diagnostics = merge_diagnostics(result.diagnostics, found)
-    result.details = {**result.details, **bots.details}
-    if any(d["severity"] == "error" for d in found):
-        result.ok, result.error_code = False, "DSL_BOTS_FAILED"
-    return result
-
-
-async def playtest_bots_check(ctx: ToolContext, revision: str) -> dict:
-    """直接调用 play_game 时也在打开浏览器前核对无头预检。"""
-    check = ctx.state.get("engine_checks", {}).get("run", {})
-    if check.get("revision") != revision or "bots" not in check.get("details", {}):
-        check = ctx.state.get("playtest_bots", {})
-    if check.get("revision") != revision or check.get("details", {}).get("bots", {}).get("evidence"):
-        ctx.progress("正在无头试玩")
-        checked = await with_headless_bots(ctx, BuildResult(True, "play_game"))
-        check = {**checked.public(), "revision": revision}
-    if ctx.services.storage.game_revision(ctx.project_id) != revision:
-        raise ToolFailure("无头试玩期间工程已改变，请基于当前版本重新试玩。", error_code="FILE_CONFLICT")
-    if "bots" in check.get("details", {}) and not check["details"]["bots"].get("truncated"):
-        ctx.state["playtest_bots"] = check
-    diags = [d for d in check["diagnostics"] if d["code"].startswith("RJD5")]
-    if any(d["severity"] == "error" for d in diags):
-        message = "\n".join(format_diagnostic(d) for d in diags)
-        if reproduction := check.get("details", {}).get("reproduction"):
-            message += "\n确定性复现路线\n" + json.dumps({"reproduction": reproduction}, ensure_ascii=False)
-        raise ToolFailure(message, error_code="DSL_BOTS_FAILED")
-    return {**check.get("details", {}).get("bots", {"reason": check["log"].strip()}), "diagnostics": diags}
-
-
-def _error_lines(diagnostics: list[dict]) -> dict[str, list[int]]:
-    """按诊断出现顺序收集 .rj / .rj.ts 源文件里的错误行号；生成物与无位置的诊断不附带源码。"""
-    lines: dict[str, list[int]] = {}
-    for diag in diagnostics:
-        path, line = diag.get("file"), diag.get("line")
-        if (diag.get("severity") != "error" or not isinstance(path, str) or type(line) is not int or line < 1
-                or not path.endswith((".rj", ".rj.ts"))):
-            continue
-        parts = PurePosixPath(path.replace("\\", "/")).parts
-        if not parts or parts[0].lower() == "export":
-            continue
-        lines.setdefault(path, []).append(line)
-    return lines
-
-
-def error_source_context(ctx: ToolContext, diagnostics: list[dict], source_revision: str, room: int,
-                         *, source_spans=None, text_offset=0) -> str:
-    """检查失败时附上出错行附近的源码，并把这些文件登记为已读取，模型可直接 edit_file。
-
-    借鉴 codegraph explore「一次调用带回所需源码」的设计（只参考设计，未复制代码）：
-    只在整份源码仍是本次检查的那一版时附带并登记，否则诊断行号可能对不上；
-    片段放不下就整段不给，不给半截。"""
-    storage, pid = ctx.services.storage, ctx.project_id
-    wanted = _error_lines(diagnostics)
-    settings = ctx.state.get("runtime_settings") or ctx.services.settings.section("agent")
-    prefer_full = settings.get("dsl_check_full_source") is True
-    budget = min(SOURCE_CONTEXT_CHARS, room)
-    header = ("\n\n出错位置附近的源码（与本次检查是同一版本，以下文件已登记为已读取）。"
-              "片段足以确定修复时，直接调用 edit_file，old 使用去掉展示行号的原文。需要片段以外的代码时再用 read_file。")
-    if (not wanted or budget <= len(header) or (not prefer_full and budget < SOURCE_CONTEXT_MIN_CHARS)
-            or storage.source_revision(pid) != source_revision):
-        return ""
-    blocks, versions, sources, omitted, used = [], {}, [], 0, len(header)
-    full_files = {}
-    for path, numbers in wanted.items():
-        if evaluate(ctx, "read_file", {"path": path}).action != "allow":
-            continue
-        try:
-            data, revision = storage.read_game_bytes_snapshot(pid, path)
-            lines = data.decode("utf-8").splitlines()
-        except (OSError, PathError, UnicodeDecodeError):
-            omitted += 1
-            continue
-        windows = []
-        for number in sorted(set(numbers)):
-            if number > len(lines):
-                continue
-            start, end = max(1, number - SOURCE_CONTEXT_LINES), min(len(lines), number + SOURCE_CONTEXT_LINES)
-            if windows and start <= windows[-1][1] + 1:
-                windows[-1][1] = max(windows[-1][1], end)
-            else:
-                windows.append([start, end])
-        if not windows:
-            omitted += 1
-            continue
-        body = "\n     ⋮\n".join("\n".join(f"{n:>5}| {lines[n - 1]}" for n in range(start, end + 1)) for start, end in windows)
-        block = f"\n--- {path}（第 {'、'.join(f'{a}–{b}' for a, b in windows)} 行）\n{body}"
-        # 先给每个文件的错误行留空间，再用余量把能完整容纳的文件展开。
-        # UTF-8 每字符最多四字节。过大的文件不用再格式化一份全文。
-        full_block = None
-        if prefer_full and len(data) <= 4 * budget:
-            full_text = "\n".join(f"{n:>5}| {line}" for n, line in enumerate(lines, 1))
-            full_block = f"\n--- {path}（完整源码，共 {len(lines)} 行）\n{full_text}"
-            if len(full_block) <= len(block):  # 多个不相邻的窗口，其范围标签有时比全文更长。
-                block = full_block
-        if used + len(block) > budget:
-            omitted += 1
-            continue
-        if full_block is not None and full_block != block and used + len(full_block) <= budget:
-            full_files[len(blocks)] = full_block
-        blocks.append(block)
-        file_key = storage.game_file_key(pid, path)
-        sources.append((file_key, revision))
-        versions[file_key] = revision
-        used += len(block)
-    if not blocks or storage.source_revision(pid) != source_revision:
-        return ""  # 读取片段期间源码被改：片段与诊断不再对应，不附带也不登记
-    for index, full_block in full_files.items():
-        extra = len(full_block) - len(blocks[index])
-        if used + extra <= budget:
-            blocks[index] = full_block
-            used += extra
-    ctx.writable_state().setdefault("file_revisions", {}).update(versions)
-    if source_spans is not None:
-        offset = text_offset + len(header)
-        for block, (file_key, revision) in zip(blocks, sources):
-            # The first line is empty, the second is the generated file heading.
-            body_start = block.index("\n", 1) + 1
-            source_spans.append(source_span(storage.game_dir(pid), file_key, revision, offset + body_start, offset + len(block)))
-            offset += len(block)
-    note = f"\n另有 {omitted} 个文件的出错位置未附带源码，需要时 read_file。" if omitted else ""
-    return header + "".join(blocks) + (note if used + len(note) <= budget else "")
 
 
 class DslExplainArgs(BaseModel):
@@ -182,8 +26,7 @@ def _engine(ctx: ToolContext) -> DslEngine:
     return ctx.services.engine_for(ctx.project)
 
 
-def dsl_tool_result(result: BuildResult, revision: str | None = None, *, context: ToolContext | None = None,
-                    source_revision: str | None = None) -> ToolOutput:
+def dsl_tool_result(result: BuildResult, revision: str | None = None) -> ToolOutput:
     codes = {level: sorted({diag["code"] for diag in result.diagnostics if diag.get("severity") == level
                             and re.fullmatch(r"RJD[0-9]{4}", diag.get("code", ""))}) for level in ("error", "warning")}
     if result.ok:
@@ -209,13 +52,8 @@ def dsl_tool_result(result: BuildResult, revision: str | None = None, *, context
         payload.update(revision=revision, summary=result.for_model(), details=result.details)
     text = json.dumps({**receipt, **payload}, ensure_ascii=False)
     if not result.ok:
-        source_spans = []
-        if context is not None and source_revision is not None and codes["error"]:
-            text += error_source_context(context, result.diagnostics, source_revision, MAX_OUTPUT - len(text),
-                                         source_spans=source_spans if context.deduplicate_source else None,
-                                         text_offset=len(text))
         raise ToolFailure(text, error_code=result.error_code or "ENGINE_ACTION_FAILED", artifacts=result.artifacts,
-                          usage=result.usage, receipt=receipt, source_spans=source_spans)
+                          usage=result.usage, receipt=receipt)
     return ToolOutput(text, result.artifacts, result.usage, receipt=receipt)
 
 
@@ -253,13 +91,12 @@ async def dsl_check(ctx: ToolContext, _: DslCheckArgs):
     storage = ctx.services.storage
     pid = ctx.project_id
     revision = storage.game_revision(pid)
-    before = storage.source_revision(pid) if source_context_enabled(ctx) else None
     checks = ctx.state.setdefault("engine_checks", {})
     checks.pop("check", None)
     result = await engine.check(storage.game_dir(pid))
     if result.ok and result.action == "check" and storage.game_revision(pid) == revision:
         checks["check"] = {**result.public(), "revision": revision}
-    return dsl_tool_result(result, context=ctx, source_revision=before)
+    return dsl_tool_result(result)
 
 
 @registry.register("dsl_outline", "DSL 结构大纲：声明、处理器，以及 .rj 数值属性和状态初值的当前值（如 prop speed = 6、state lives: int = 3）；"

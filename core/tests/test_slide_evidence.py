@@ -51,7 +51,7 @@ def write_ice(game, variant):
     ("key", "keyDown", "keyUp"), ("touch", "touchStart", "touchEnd"), ("click", "mousePressed", "mouseReleased"),
 ])
 def test_slide_burst_does_not_hold_input_while_waiting_for_screenshot(action, pressed, released):
-    from ruojing.playtesting import PlayStep, _slide_burst_input
+    from ruojing.playtesting import PlayStep, _burst_input
 
     async def exercise():
         events = []
@@ -72,7 +72,7 @@ def test_slide_burst_does_not_hold_input_while_waiting_for_screenshot(action, pr
             return "sample"
 
         step = PlayStep(action=action, label="choice-result", key="ArrowRight", x=10, y=20, duration_ms=20)
-        result = await asyncio.wait_for(_slide_burst_input(Browser(), step, capture), 2)
+        result = await asyncio.wait_for(_burst_input(Browser(), step, capture), 2)
         assert result == (None, "sample")
         assert events == ([pressed, released, "capture"] if action == "click" else [pressed, "capture", released])
 

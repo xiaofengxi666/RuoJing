@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>云邮局 · 五岛航线</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="scene" aria-hidden="true">
+    <div id="air"></div>
+    <svg id="trail"><path id="pathline"/></svg>
+    <div id="ports"></div>
+    <div id="balloon"></div>
+    <div id="letter"></div>
+    <div id="spark"></div>
+  </div>
+  <main>
+    <button id="mute" data-rj-touch data-rj-mute type="button" aria-label="关闭声音" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><path d="M2 9h4l5-5v16l-5-5H2Z"/><path d="M15 8q4 4 0 8m3-11q7 7 0 14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg>
+    </button>
+    <section id="home">
+      <header><div class="ribbon">五 岛 航 线</div><h1>云邮局</h1></header>
+      <footer><p>看好下一站的信量，把燃料留给大单！</p>
+      <button class="primary" data-rj-touch id="start">开始航行 <kbd>Enter</kbd></button></footer>
+    </section>
+    <section id="game" hidden>
+      <div class="hud" data-rj-hud>
+        <div id="fuelbox">燃料 <b id="fuel"></b><span id="tank"></span></div>
+        <div><svg class="icon" viewBox="0 0 52 38"><use href="#mail"/></svg> 已送 <b id="total"></b> 封</div>
+      </div>
+      <div id="progress"><span id="stop"></span><span id="route"></span></div>
+      <div id="feedback" aria-live="polite"></div>
+      <footer>
+        <div id="hint" aria-live="polite"></div>
+        <div class="actions">
+          <button data-rj-touch class="primary" id="k1"><kbd>1</kbd><span><span id="send"></span><small id="cost"></small></span></button>
+          <button data-rj-touch id="k2"><kbd>2</kbd><span>跳过本站<small id="gain"></small></span></button>
+        </div>
+      </footer>
+    </section>
+    <section id="end" hidden>
+      <header><div class="ribbon">航 程 结 束</div><h2 id="result"></h2></header>
+      <footer><div id="record"></div><button data-rj-touch class="primary" id="replay">再飞一次 <kbd>Enter</kbd></button></footer>
+    </section>
+  </main>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

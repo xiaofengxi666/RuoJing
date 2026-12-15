@@ -33,6 +33,7 @@ from .canvas_variants import VariantApplyIn, VariantApplyResult, VariantCompareI
 from .canvas_dsl import DslBinding, DslBindingQuery, DslChangeIn, property_item, property_nodes
 from .canvas_tuning import TuningBinding, TuningBindingQuery, TuningChange, apply_parameter_changes, parameter_items
 from .game_tuning import FILE as TUNING_FILE, head_version, parse_tuning
+from .template_tuning import project_guide, require_playable
 from .history import evidence_revision
 from .capabilities import engineer_for
 from .game_contract import CompiledContract, ContractState
@@ -1807,6 +1808,15 @@ def _apply_values(request: Request, pid: str, body: ApplyIn, plan):
                 for c in parameters:
                     outcome.append({"id": c.id, "ok": True, "binding": {
                         "file": TUNING_FILE, "parameter": c.parameter, "expected": c.value}})
+            if file == TUNING_FILE and updated != text:
+                try:
+                    target = parse_tuning(updated.encode())
+                except ValueError:
+                    # Some older projects use an unrelated JSON format at this path.
+                    if parameters:
+                        raise
+                else:
+                    require_playable(project_guide(storage, pid, target), target)
             tuning_version = False
             if tuning_only and updated != text:
                 if len(parameters) == len(changes):

@@ -751,6 +751,44 @@ class PrewarmingModel:
         return final
 
 
+@pytest.mark.parametrize("same_turn", [True, False])
+def test_streamed_read_cannot_cross_a_committed_write(services, same_turn):
+    from ruojing.llm import ToolCall
+
+    svc = services(lambda *_: reply("unused"))
+    pid = svc.storage.create_project("prewarm ordering", "web", "2d")["id"]
+    local = ToolRegistry()
+    values = ["before"]
+    reads = []
+
+    class Args(BaseModel):
+        pass
+
+    @local.register("lookup", "read", Args, parallel_safe=True)
+    async def lookup(ctx, args):
+        reads.append(values[-1])
+        return reads[-1]
+
+    @local.register("update_value", "write", Args)
+    async def update_value(ctx, args):
+        values.append("after")
+        return "written"
+
+    read = ToolCall("read", "lookup", "{}")
+    write = ToolCall("write", "update_value", "{}")
+    # A provider announces a read, then its final response inserts a write before the read
+    # or drops the read and uses the same ID on the next turn.
+    turns = [([read], reply("", write, read) if same_turn else reply("", write), None)]
+    if not same_turn:
+        turns.append(([], reply("", read), None))
+    model = PrewarmingModel([*turns, ([], reply("done"), None)])
+    role = Role("worker", "worker", "worker", "", ["lookup", "update_value"])
+    result = asyncio.run(Agent(role, model, local, ToolContext(svc, pid), system="s").run("update"))
+    assert result.status == "completed"
+    assert reads == ["before", "after"]
+    assert tool_results(model.requests[-1]) == ["written", "after"]
+
+
 def test_prewarmed_result_is_discarded_when_final_arguments_differ(services):
     from ruojing.llm import ToolCall
     svc = services(lambda m, t: reply("unused"))

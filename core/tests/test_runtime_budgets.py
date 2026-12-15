@@ -11,6 +11,7 @@ from ruojing.runtime.agent import Agent
 from ruojing.runtime.context import estimate_tokens
 from ruojing.runtime.tools import ToolContext, registry
 from test_llm import client, event
+from test_native_model_protocols import sse
 
 
 def expert(svc, *, steps=8, run_id="", stop_tools=frozenset()):
@@ -50,6 +51,45 @@ def test_astra_relay_uses_chat_completions_effort(monkeypatch, preset, sent, end
     assert body.get("reasoning_effort") == sent
     assert body["max_completion_tokens"] == 2048
     assert not {"thinking", "temperature", "max_tokens"}.intersection(body)
+
+
+@pytest.mark.parametrize("mode", ["ultra", "persistent"])
+def test_advanced_reasoning_in_agent_does_not_replay_truncated_tools(services, monkeypatch, mode):
+    svc = services(lambda *_: pytest.fail("use the HTTP adapter"))
+    svc.settings.update({"llm": {"base_url": "https://api.orange30.top/v1", "protocol": "openai_responses",
+                                  "model": "gpt-6.3-astra", "api_key": "fixture", "reasoning_effort": mode}})
+    cutoff = {"type": "reasoning_deadline", "deadline": "2026-12-20T12:00:00Z", "reason": "activated", "id": "rd_1"}
+    partial = {"type": "function_call", "call_id": "partial", "name": "write_file", "arguments": "{"}
+    call_item = {"type": "function_call", "call_id": "list", "name": "list_files", "arguments": "{}"}
+    answer = {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "OK"}]}
+    svc.model, requests = client(monkeypatch, [
+        sse({"type": "response.incomplete", "response": {"incomplete_details": {"reason": "max_output_tokens"},
+             "output": [cutoff, partial] if mode == "persistent" else [partial]}}),
+        sse({"type": "response.completed", "response": {"output": [call_item]}}),
+        sse({"type": "response.completed", "response": {"output": [answer]}}),
+    ])
+    svc.model._config = lambda: svc.settings.section("llm")
+    agent = expert(svc)
+    result = asyncio.run(agent.run("list files"))
+    assert result.status == "completed" and len(requests) == 3
+    assert [c["sent_reasoning_mode"] for c in result.model_calls] == [mode] * 3
+    assert [c.get("sent_reasoning_effort") for c in result.model_calls] == ["max" if mode == "ultra" else None] * 3
+    assert [body["max_output_tokens"] for body in requests] == [8192, 32768, 8192]
+    for body in requests[1:]:
+        assert partial not in body["input"]
+        assert body["input"].count(cutoff) == (1 if mode == "persistent" else 0)
+    assert [item["call_id"] for item in requests[-1]["input"] if item.get("type") == "function_call_output"] == ["list"]
+
+
+@pytest.mark.parametrize("preset,expected", [("off", "low"), ("medium", "medium"), ("max", "max"),
+                                             ("persistent", None), ("ultra", None)])
+def test_astra_63_chat_omits_responses_only_features(monkeypatch, preset, expected):
+    model, requests = client(monkeypatch, [httpx.Response(200, text=event({"content": "ok"}, "stop"))])
+    model._config = lambda: dict(base_url="https://api.openai.com/v1", api_key="test", model="gpt-6.3-astra",
+                                 reasoning_effort=preset, protocol="openai")
+    asyncio.run(model.chat([]))
+    assert requests[0].get("reasoning_effort") == expected
+    assert not {"reasoning", "reasoning_mode", "multi_agent", "tools", "temperature"}.intersection(requests[0])
 
 
 @pytest.mark.parametrize("endpoint,model_name", [
@@ -416,7 +456,11 @@ def test_new_settings_merge_old_files_and_reject_invalid_budgets(tmp_path):
     settings = Settings(path)
     assert settings.get("llm.reasoning_effort") == "auto"
     assert settings.get("agent.max_continuations") == 1
+    assert settings.get("agent.max_task_seconds") == 1800
+    settings.update({"agent": {"max_task_seconds": 86400}})
+    assert Settings(path).get("agent.max_task_seconds") == 86400
     for patch in [{"llm": {"reasoning_effort": "unknown"}}, {"agent": {"max_continuations": 4}},
+                  {"agent": {"max_task_seconds": 86401}},
                   {"agent": {"max_task_output_tokens": 0}}, {"agent": {"max_task_seconds": 0}}]:
         with pytest.raises(ValueError):
             settings.update(patch)

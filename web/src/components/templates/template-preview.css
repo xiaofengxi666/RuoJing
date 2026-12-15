@@ -1,0 +1,81 @@
+.modal.wide.live-template {
+  width: 1120px;
+  max-width: 100%;
+  color: var(--text);
+}
+.live-template .modal-header, .live-template .modal-footer { flex-shrink: 0; align-items: center; }
+.live-template-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 324px); gap: 22px; }
+.live-template-play { min-width: 0; }
+.live-template .template-preview {
+  container-type: size;
+  height: clamp(360px, 100dvh - 268px, 800px);
+  background: var(--surface);
+}
+.live-template .template-preview iframe { display: block; margin-inline: auto; border-radius: 12px; }
+/* Keep the 9 × 7 lake and the two rows of buttons in view, without scaling touch targets. */
+@container (max-height: 795px) {
+  .live-template [data-template-id="tpl_00000000100e"] iframe {
+    max-width: clamp(300px, (100cqh - 235px) * 9 / 7, 640px);
+  }
+}
+@container (max-height: 580px) {
+  .live-template [data-template-id="tpl_00000000100d"] iframe {
+    max-width: clamp(330px, (100cqh - 252px) * 900 / 338, 640px);
+  }
+}
+@container (max-height: 695px) {
+  .live-template [data-template-id="tpl_000000001003"] iframe { max-width: 640px; }
+}
+.live-template .template-action-row { margin-top: 8px; flex-wrap: wrap; gap: 4px 8px; }
+.live-template .template-action-row p { margin: 0; font-size: 12px; flex: 1 1 180px; }
+.live-template .template-action-row button { flex-shrink: 0; }
+.live-template-options {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 16px;
+  font-size: 13px;
+  max-height: clamp(400px, 100dvh - 228px, 842px);
+  padding-inline-end: 6px;
+  overflow-y: auto;
+}
+.live-template-options h3 { margin: 0; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+.live-template-options .tuning-presets button { flex: 1; }
+.live-template-options .game-tuning-fields { grid-template-columns: minmax(0, 1fr); }
+.live-template-options .game-tuning-field { grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; }
+.live-template-options .game-tuning-field input { grid-row: 2; grid-column: 1 / -1; }
+.live-template-options .game-tuning-field output { font-weight: 600; }
+.live-template-options .tuning-check { border-radius: 10px; background: var(--surface); padding: 10px 12px; }
+.live-template-options .tuning-check[data-status="unreachable"] { background: var(--danger-soft); }
+.live-template-options .tuning-fixes button { padding-inline: 8px; }
+.live-template-options small { line-height: 1.55; font-size: 12px; color: var(--text-2); }
+.live-template-options summary { cursor: pointer; }
+.live-template-options .template-editor { gap: 12px; }
+.template-editor .use-home-request { display: flex; justify-self: start; margin-bottom: 4px; padding-inline: 0; }
+.live-template-options textarea { margin: 8px 0 4px; }
+.live-themes { display: grid; gap: 5px; }
+.live-themes label { display: flex; gap: 15px; align-items: center; }
+.live-themes select { flex: 1; min-width: 0; }
+@media (min-width: 701px) and (max-height: 930px) {
+  .modal-backdrop:has(.live-template) { padding: 12px; }
+  .live-template .modal-header, .live-template .modal-footer { padding-block: 8px; }
+  .live-template .modal-body { padding-block: 10px; }
+  .live-template .template-preview { height: clamp(360px, 100dvh - 212px, 740px); }
+  .live-template-options { max-height: clamp(400px, 100dvh - 172px, 780px); gap: 11px; }
+}
+@media (max-width: 850px) {
+  .live-template-layout { grid-template-columns: minmax(0, 1fr) minmax(236px, 35%); gap: 14px; }
+  .live-template .modal-body { padding: 14px; }
+}
+@media (max-width: 700px) {
+  .modal-backdrop:has(.live-template) {
+    padding: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right))
+             max(6px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+  }
+  .live-template .modal-body, .live-template .modal-header, .live-template .modal-footer { padding: 10px 12px; }
+  .live-template-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .live-template-options { max-height: none; padding: 0; overflow: visible; }
+  .live-template .template-preview { height: clamp(450px, 64svh, 540px); }
+  .live-template .modal-footer > .muted { flex-basis: 120px; }
+  .live-template .save-template-copy { min-height: 44px; }
+}

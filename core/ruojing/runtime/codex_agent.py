@@ -9,9 +9,10 @@ from pathlib import Path
 
 from dataclasses import replace
 
-from .agent import Agent, AgentResult
+from .adapters import AgentResult
 from .cli_tools import CliToolCalls
 from .rollout import JournalError, RecoveryRequired, SessionJournal, restore_state, rollout_dir, saved_state
+from .tool_scope import ToolScope
 from .tools import ToolContext, ToolOutput
 from .codex_app_server import CodexAppServerError, CodexAppServerTransport
 from .hooks import dispatch as dispatch_hook, remember_notes
@@ -33,7 +34,7 @@ class CodexAgent(CliToolCalls):
         self.thread_id = thread_id
         self.on_thread = on_thread
         self.command = command or codex_app_server_command()
-        self.scope = Agent(role, None, tools, ctx, system=system, max_steps=max_steps, stop_tools=stop_tools)
+        self.scope = ToolScope(role, tools, ctx, stop_tools)
         self.allowed_tools = self.scope.allowed_tools
         self.journal = None
         self.result = AgentResult(text="")

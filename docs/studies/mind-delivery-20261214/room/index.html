@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file:; frame-src 'self' file:; form-action 'none'; object-src 'none'; base-uri 'none'">
+  <title>同题试玩室 · 原创网页游戏</title>
+  <link rel="stylesheet" href="room.css">
+  <script src="games.js" defer></script>
+  <script src="room.js" defer></script>
+</head>
+<body>
+  <svg width="0" height="0" class="sprite" aria-hidden="true"><defs>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="m5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+    <symbol id="desktop" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></symbol>
+    <symbol id="phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></symbol>
+    <symbol id="zoom" viewBox="0 0 24 24"><path d="M15 4h5v5m0 6v5h-5M9 20H4v-5M4 9V4h5"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12m0-12L6 18"/></symbol>
+    <symbol id="reload-icon" viewBox="0 0 24 24"><path d="M4 5v6h6M4 11a8.3 8.3 0 1 1 1 6"/></symbol>
+    <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="tiles" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="go" viewBox="0 0 24 24"><path d="m7 4 13 8-13 8Z" fill="currentColor"/></symbol>
+  </defs></svg>
+  <header class="mast"><div class="wrap row">
+    <div class="identity">
+      <svg class="brand" width="47" height="42" viewBox="0 0 47 42" aria-hidden="true">
+        <path fill="#fb7944" stroke="#142e2e" stroke-width="2" d="m3 9 22-6 7 27-22 6z"/>
+        <rect x="15" y="9" width="27" height="29" rx="5" fill="#fffaed" stroke="#142e2e" stroke-width="2"/>
+        <path d="m24 17 12 7-12 7z" fill="#142e2e"/>
+      </svg>
+      <span>同题试玩室</span>
+    </div>
+    <div class="tools">
+      <span id="progress" aria-live="polite"></span>
+      <button id="catalog" class="line"><svg><use href="#tiles"/></svg>全部题目</button>
+      <button id="export" class="ink"><svg><use href="#download"/></svg>导出投票</button>
+    </div>
+  </div></header>
+  <main class="wrap">
+    <section class="headline">
+      <div class="title"><span class="eyebrow" id="ordinal"></span><h1 id="title"></h1><div id="rounds" class="group"></div></div>
+      <div class="browse">
+        <button id="prev" class="line square" aria-label="上一对"><svg class="back"><use href="#arrow"/></svg></button>
+        <button id="next" class="ink">下一对<svg><use href="#arrow"/></svg></button>
+      </div>
+    </section>
+    <details id="brief"><summary><span id="goal"></span><b>完整题面</b></summary><p id="task"></p></details>
+    <section class="toolbar">
+      <div class="group" id="sizes" aria-label="设备尺寸">
+        <button data-size="1440"><svg><use href="#desktop"/></svg>桌面</button>
+        <button data-size="390"><svg><use href="#phone"/></svg>手机</button>
+        <button data-size="320">窄屏</button>
+      </div>
+      <span id="resolution"></span>
+      <div class="group" id="stages" aria-label="截图时刻"></div>
+    </section>
+    <section class="pair" id="pair" aria-label="两款游戏的实机画面"></section>
+    <section class="ballot" aria-label="匿名投票">
+      <div class="vote" id="art"><div><h2>哪款画面更好？</h2><p>看构图、反馈和可读性。</p></div><div class="choices"></div></div>
+      <div class="vote" id="feel"><div><h2>哪款更想再玩？</h2><p id="prompt">分别试玩两款后投票。</p></div><div class="choices"></div></div>
+      <div class="actions">
+        <button id="reveal" class="line"><svg><use href="#eye"/></svg>揭晓本对</button>
+        <small id="save"></small>
+      </div>
+    </section>
+    <section id="results" hidden>
+      <h2>本对结果</h2><div id="stats"></div>
+      <p id="score-note">两次画面分来自同一视觉模型，第二次会交换作品顺序。满分 50。若境需通过成品检查，Codex 按源码版受限工具流程结束。</p>
+      <details id="personal"><summary>我的偏好 · 仅统计已揭晓的作品</summary><div id="tally"></div></details>
+    </section>
+    <footer>
+      <p>同一题面 · 独立制作 · 顺序随机</p>
+      <details><summary>怎么看这份对照？</summary><p>先看图，再点「试玩」。按 Enter 开始和重开，也可以点游戏里的按钮。切换作品会重置本局。实机截图取自统一操作路线，游戏在本地独立运行，动画细节可能随时间变化。</p>
+      <p>每一轮都是独立制作，A、B 来源随机排列。每对可以投两票，也可以跳过。揭晓后该对的选择将锁定。投票仅保存在当前浏览器，导出文件包含顺序、选择及是否打开过两款作品。不会在后台发送数据。</p>
+      <p id="method">两边使用同一模型。若境开启 GameMind 选项，自动匹配的模板另有标注。Codex 使用指定源码的应用服务和四个受限工具。匿名评图只比较截图。</p></details>
+    </footer>
+    <noscript>请在支持 JavaScript 的现代浏览器中打开完整解压后的文件夹。</noscript>
+  </main>
+  <dialog id="picker"><div class="bar"><h2>选一组试玩</h2><button class="line square dismiss" aria-label="关闭"><svg><use href="#close"/></svg></button></div>
+    <p>横向为独立制作的轮次。● 表示已投两票，◐ 表示已投一票。</p><div id="grid"></div>
+  </dialog>
+  <dialog id="viewer" class="viewer">
+    <div class="bar">
+      <b id="viewtitle"></b><span id="keyhelp">按 Enter 开始</span>
+      <button id="switcher" class="line">换另一款</button>
+      <button id="reset" class="line square" aria-label="重新载入"><svg><use href="#reload-icon"/></svg></button>
+      <button class="ink square dismiss" aria-label="关闭"><svg><use href="#close"/></svg></button>
+    </div>
+    <div id="stage"></div>
+  </dialog>
+  <dialog id="confirm"><h2>现在揭晓来源？</h2><p>揭晓后，这一对的投票会锁定。尚未选择的项目将保留为空。</p>
+    <div class="bar"><button class="line dismiss">继续试玩</button><button class="ink" id="yes">揭晓本对</button></div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

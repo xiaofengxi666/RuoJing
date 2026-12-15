@@ -71,13 +71,7 @@ TS 子集只接受白名单声明和行为语句，不运行用户源代码，�
 
 项目引擎选 `dsl`，对应 `dsl_engineer`。`dsl_outline` 返回结构大纲，`.rj` 里的数值字面量属性和状态初值带当前值（`prop speed = 6`、`state lives: int = 3`），表达式、非数值和 `.rj.ts` 的属性与状态标 `[文本编辑]`；`dsl_check` 检查源码；`engine_validate` 重新编译并检查生成物，`engine_run` 编译后复用真实浏览器冒烟。`play_game` 默认入口为 `export/web/index.html`，桌面与手机操作均通过现有试玩链路保存证据。`engine_export` 支持 `web`、`godot`、`cocos`、`unreal`，分别输出 build/ 下的同名 ZIP；创作页导出菜单提供这四个目标。其他目标明确返回未实现。
 
-实验开关 `agent.dsl_headless_bots` 默认关闭。启用后，`engine_run` 在浏览器冒烟通过后执行 `rjc bots`，摘要写入 `details.bots`。直接调用 `play_game` 试玩 DSL 默认网页时，打开浏览器前也会执行预检。RJD5001、5002、5008、5009 会返回 `DSL_BOTS_FAILED`。警告随结果返回，工具故障注明「未作判断」后继续。冻结网页沿用已有的只读验证流程。
-
-打包编译器为预检记录 `evidence.files`，包含本次读取的各 DSL 源文件和源码文本的 SHA-256。文件清单、源码、编译器、Node 版本和试玩参数共同决定 `evidence.key`。服务进程内，相同指纹可复用未截断的结果，命中时标记 `reused`。只改贴图可跳过无头对局。浏览器证据按当前工程版本核验。
-
-实验开关 `agent.dsl_check_source_context` 默认关闭。打开后，这四个检查因 RJD 错误失败时，回执可附上出错行上下各 3 行，并将对应文件的当前版本登记为已读取。片段足以确定修改时，可直接调用 `edit_file`，将去掉行号的原文作为 `old`。需要片段外的实现时，用 `read_file` 补读相关行。如果文件在编辑前又被改动，版本校验会要求重读并合并。只有检查和读取片段期间版本一致、有源码行号且片段能完整放入回执的文件才会登记。对照方法见下文「第 0 阶段」。
-
-启用 `agent.dsl_check_full_source` 时，诊断可以在字符预算内附上短文件全文。另一个独立开关 `agent.dsl_deduplicate_source` 默认关闭。开启后，如果同批只读工具里的 `read_file` 已显示诊断引用的相同文件、版本和源码行，模型会在诊断中看到一个较短的行号引用。部分重叠时保留其余行。执行日志保留原始诊断及每个调用的 ID。后续轮次的读取仍可照常获取源码。
+`dsl_check`、`engine_validate`、`engine_run` 和 `engine_export` 返回 JSON 诊断。可定位的 RJD 错误带文件名和行列，诊断不会登记文件版本。若缺少当前版本或原文，用 `read_file` 读取相关行，再用 `edit_file` 提交去掉行号的原文。遇到版本冲突时重新读取并合并修改。
 
 Agent 的文件读取、列举和搜索隐藏 export/，源码写接口拒绝修改 export/。编译器在 `.rj-generated.json` 保存输出摘要，重建前逐一核对；被改动的生成文件或将被覆盖的非托管文件会阻止整次写入。成功重建移除过期的托管文件。CLI 会复制 assets/ 和对应的 native/web/、native/godot/、native/cocos/、native/unreal/；`extern fn` 必须有该目标的同名实现，否则返回 RJD4001。原始 native/ 文件是维护入口，导出副本也受改动保护。
 
@@ -86,6 +80,10 @@ Agent 的文件读取、列举和搜索隐藏 export/，源码写接口拒绝修
 ## 无头试玩（rjc bots）
 
 `node dsl/dist/rjc.mjs bots <工程目录> [--runs 6] [--seconds 30] [--seed 1] [--budget-ms 20000]` 在 Node 里执行编译出的 Web 逻辑（与 `rjc trace` 同一套空壳页面和固定步长），每个随机种子用三种输入策略各玩一局，结果以 JSON 写到 stdout，有 error 级诊断时退出码为 1。不开浏览器、不调用模型；渲染、真实输入设备和模型资源加载不在范围内。含 `extern fn` 或读取 `modelPlaying` 的工程返回 `skipped`，原因同 `rjc trace`。借鉴 KBEngine bots 进程「批量假客户端按脚本游玩」的思路，只参考设计，未复制代码。
+
+画布和命令行仍可独立使用无头试玩。Agent 的 `engine_run` 和 `play_game` 只执行各自的浏览器检查，不会自动调用 `rjc bots`。
+
+`DslEngine.bots` 使用默认参数预检时，打包编译器记录 `evidence.files`，包含本次读取的各 DSL 源文件和源码文本的 SHA-256。文件清单、源码、编译器、Node 版本和试玩参数共同决定 `evidence.key`。服务进程内，相同指纹可复用未截断的结果，命中时标记 `reused`。只改贴图可跳过无头对局。浏览器证据按当前工程版本核验。
 
 - **不操作**（idle）：什么也不按，作为比较基线。
 - **随机**（random）：每 15–45 帧换一个方向，随机按跳跃/动作、点按屏幕、点界面按钮。含 `restart()` 或 `end()` 的按钮不点。
@@ -105,11 +103,11 @@ Agent 的文件读取、列举和搜索隐藏 export/，源码写接口拒绝修
 
 报告在 `strategies` 中列出每个策略的局数、胜负、未结束、出错和最快胜利时间，在 `states` 中记录数值状态的范围。每局从加载游戏时设置种子，因此使用 `rand()` 的状态初值也可复现。需要批量回放时可指定 `--runs 200 --seconds 3 --budget-ms 120000`，每个种子各跑三种策略。用尽时间时，`truncated` 为 `true`，已跑帧数随机器负载而变。RJD5004、5007 只在完成输入对照后报告。没有胜局只计入统计，具体路线和设备输入由浏览器验收。
 
-开局或玩法推进中出现可定位的 RJD5001 时，首次异常会尝试生成 `reproduction`。缩减先成组移除活动输入帧，再从剩余帧中逐项尝试删除移动、点按、指针坐标或按键等字段。两步共用 48 次重放和 1.5 秒的上限，保留原帧时序。每次删减都要重现同一异常类型、消息和源码位置。报告包含种子、故障帧、原输入帧数和最多 32 帧的复现输入。`engine_run` 在 `details.reproduction` 返回路线，`play_game` 会把路线附在预检失败信息中。
+开局或玩法推进中出现可定位的 RJD5001 时，首次异常会尝试生成 `reproduction`。缩减先成组移除活动输入帧，再从剩余帧中逐项尝试删除移动、点按、指针坐标或按键等字段。两步共用 48 次重放和 1.5 秒的上限，保留原帧时序。每次删减都要重现同一异常类型、消息和源码位置。报告包含种子、故障帧、原输入帧数和最多 32 帧的复现输入。`DslEngine.bots` 会在 `details.reproduction` 保留复现路线。
 
-`node dsl/dist/rjc.mjs bots <工程目录> --replay <报告.json>` 可读取 CLI 报告、`engine_run` 回执或单独的路线 JSON。重放抛出运行期异常时返回退出码 1，并用当前版本的 source map 定位。修复后可用同一路线回归。
+`node dsl/dist/rjc.mjs bots <工程目录> --replay <报告.json>` 可读取 CLI 报告、带 `details.reproduction` 的历史回执或单独的路线 JSON。重放抛出运行期异常时返回退出码 1，并用当前版本的 source map 定位。修复后可用同一路线回归。
 
-2026-11-20 离线回放中，机器人在 6 份通过独立浏览器验收的成品上均找到胜局。按版本核对的 7 次历史试玩失败均未触发运行期错误，实验开关继续默认关闭。
+2026-11-20 离线回放中，机器人在 6 份通过独立浏览器验收的成品上均找到胜局。按版本核对的 7 次历史试玩失败均未触发运行期错误。该预检已从 Agent 工作流移除。
 
 ## RJ-Env v1
 
@@ -223,23 +221,22 @@ python -B scripts/benchmark_dsl.py --mode live --output ../.validation/dsl-live 
 
 报告 v3 从第一次完成的 `dsl_check`、`engine_validate` 或 `engine_run` 读取 `ok`，不搜索日志；有 warning 仍可通过。DSL 工具给出 `outcome`、`next` 和原始诊断；运行事件另存不受摘要截断影响的错误码和警告码。JSON 和 Markdown 按组汇总首检失败原因，同一题同一次首检的同一错误码只计一次，不把警告当错误；旧事件没有回执时保留通过/失败，不能从截断的文字补猜码。修复轮数从首检失败起算：有工程文件变更且再次检查才算一轮，多次写入只算一轮，原样重试不计，首次成功后停止；一直未通过与从未检查分开标注。最终交付继续以独立试玩为准。上述留出题 `live` 示例需要 `RJ_TEST_URL`、`RJ_TEST_MODEL` 和 `RJ_TEST_KEY`；没有明确单价时不判断费用门槛。
 
-**运行开关对照。** `--arms` 选择 `dsl` 或 `ts`，`--baseline-agent-setting KEY=VALUE` 设置两组共有的值，`--compare-agent-setting KEY=VALUE` 设置候选组的差异。可选 `dsl_check_source_context`、`dsl_check_full_source`、`dsl_deduplicate_source` 和 `dsl_headless_bots`。基线使用默认值及显式指定的共有设置。候选组记为 `<写法>-candidate`。两组按题目轮换先后顺序，共用冻结的编译器、Harness、模型和预算。开关对照的 `gate` 记为 `not-applicable`，采用条件由实验事先确定。报告另列首检失败到首次通过之间，每次检查失败后、下一次改动前的 `read_file` 次数。
+**运行开关对照**仅支持 `on_demand_tools`（按需加载低频工具）。用 `--arms` 选择 `dsl` 或 `ts`。基线使用默认设置，可用 `--baseline-agent-setting KEY=VALUE` 覆盖。候选组继承基线设置，再应用 `--compare-agent-setting KEY=VALUE`，值必须与基线不同。候选组记为 `<写法>-candidate`。两组按题目轮换先后顺序，共用冻结的编译器、Harness、模型和预算。开关对照的 `gate` 记为 `not-applicable`，采用条件由实验事先确定。报告另列首检失败到首次通过之间，每次检查失败后、下一次改动前的 `read_file` 次数。
 
 基准默认遇到模型请求故障即返回。指定 `--retry-transient` 时，临时 HTTP 状态或响应输出前的临时传输故障最多重试一次。基准遵守服务端要求的等待时间，超过 60 秒就结束本次调用。每次尝试计入 `--max-requests`，`model_calls` 逐项记录请求编号、错误码、可用的 HTTP 状态或传输异常类，重试的 `retry_of` 指向第一次失败。已开始输出后发生中断会单独记录。用量缺失的请求使整次用量和费用保留为未知，报告另列已报告的部分。
 
 ```powershell
-python -B scripts/benchmark_dsl.py --mode live --suite holdout --arms dsl --compare-agent-setting dsl_check_source_context=true --repeat 3 --output ../.validation/dsl-source-context-ab --input-price 0.15 --cached-input-price 0.003 --output-price 0.6 --price-source https://api-docs.deepseek.com/quick_start/pricing/
+python -B scripts/benchmark_dsl.py --mode live --suite holdout --arms dsl --compare-agent-setting on_demand_tools=true --repeat 3 --output ../.validation/dsl-on-demand-ab --input-price 0.15 --cached-input-price 0.003 --output-price 0.6 --price-source https://api-docs.deepseek.com/quick_start/pricing/
 ```
 
 **编译错误修复题。** `--suite repair` 在五个已有收集游戏的 `main.rj` 中各放入一处缺陷，覆盖实体名拼写、移动参数、分数初值类型、网格类型和重复声明。每次运行先用冻结的编译器核对错误码、源文件和行号，并在报告的 `seed_check` 中记录初始源码 SHA-256。这个预检独立于 Agent 会话。两组拿到相同的带错文件，题面都要求先用 `dsl_check` 复现，再修复并试玩。这个套件测量已经遇到编译错误时的修复成本。
 
-已有工程还可用 `--compare-repair-tools` 单独对照常规工具和运行级 `dsl_repair` 工具集。报告记录首轮工具数量、工具定义及系统提示的估算 Token，以及实际模型调用和 HTTP 尝试。该参数只适用于修复套件。对照源码去重时，两组均开启诊断源码并使用常规工具。对照工具集时，两组均使用默认诊断设置。
+已有工程还可用 `--compare-repair-tools` 单独对照常规工具和运行级 `dsl_repair` 工具集。报告记录首轮工具数量、工具定义及系统提示的估算 Token，以及实际模型调用和 HTTP 尝试。该参数只适用于修复套件。可以用 `--baseline-agent-setting` 为两组指定相同的设置。`--compare-repair-tools` 与 `--compare-agent-setting` 互斥。
 
 ```powershell
 python -B scripts/benchmark_dsl.py --mode self-check --suite repair --output ../.validation/dsl-repair-control
-python -B scripts/benchmark_dsl.py --mode live --suite repair --arms dsl --compare-agent-setting dsl_check_source_context=true --max-run-tokens 600000 --output ../.validation/dsl-repair-live
-python -B scripts/benchmark_dsl.py --mode live --suite repair --case repair-bronze-bonus --case repair-west-express --baseline-agent-setting dsl_check_source_context=true --compare-agent-setting dsl_check_full_source=true --retry-transient --max-run-tokens 600000 --output ../.validation/dsl-repair-full-source
-python -B scripts/benchmark_dsl.py --mode live --suite repair --case repair-bronze-bonus --case repair-west-express --baseline-agent-setting dsl_check_full_source=true --compare-agent-setting dsl_deduplicate_source=true --retry-transient --max-run-tokens 600000 --output ../.validation/dsl-repair-dedup
+python -B scripts/benchmark_dsl.py --mode live --suite repair --arms dsl --compare-agent-setting on_demand_tools=true --max-run-tokens 600000 --output ../.validation/dsl-repair-live
+python -B scripts/benchmark_dsl.py --mode live --suite repair --case repair-bronze-bonus --case repair-west-express --baseline-agent-setting on_demand_tools=true --compare-agent-setting on_demand_tools=false --retry-transient --max-run-tokens 600000 --output ../.validation/dsl-repair-eager
 python -B scripts/benchmark_dsl.py --mode live --suite repair --case repair-bronze-bonus --case repair-west-express --compare-repair-tools --retry-transient --max-run-tokens 600000 --output ../.validation/dsl-repair-tools
 ```
 

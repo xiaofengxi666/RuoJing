@@ -1,0 +1,293 @@
+[
+  {
+    "id": "relic-gallery",
+    "name": "星航图鉴",
+    "category": "progression",
+    "description": "按流派分页翻看奇物，查看触发条件、数值和收藏进度。",
+    "tags": ["图鉴", "卡牌", "收集", "奇物", "遗物", "藏品"],
+    "features": ["四列鎏金卡面", "类别计数与分页", "未解锁剪影", "收藏与取消收藏"],
+    "interfaces": ["onInspect(id) 查看详情", "onFavorite(id, value) 同步返回 false 拒绝变更", "favorites() 返回已收藏 ID 列表"],
+    "agent_instructions": "将图鉴传入 items，未获得的设为 locked，并填入 unlock 获取条件。用 favoriteIds 还原收藏，onFavorite 保存切换结果。详情和页码均只影响当前实例。",
+    "art": ["treasures.svg", "cosmos.webp"],
+    "preview": { "mount": "mountRelicGallery", "width": 960, "height": 540, "params": [
+      {"key": "title", "label": "标题", "kind": "text", "default": "星航图鉴"},
+      {"key": "favoriteIds", "label": "已收藏奇物", "kind": "json", "default": ["moon"]},
+      {"key": "items", "label": "奇物列表", "kind": "json", "hint": "每项含 id、name、group、icon、desc，可选 rank、image、lore、locked 和 unlock。", "default": [
+        {"id": "spark", "name": "星轨仪", "icon": "spark", "group": "回响", "desc": "每累计消耗 60 点能量，下次技能伤害提高 35%，并回复 10 点能量。", "lore": "在被遗忘的观星台上，它仍准确记录着每颗星的轨迹。", "rank": 5},
+        {"id": "key", "name": "黄昏密钥", "icon": "key", "group": "探索", "desc": "进入未探索的区域时，额外获得 1 个宝箱。每段航程最多触发 3 次。", "lore": "钥匙上刻着潮汐的刻度，只有日落之后才会转动。", "rank": 5},
+        {"id": "leaf", "name": "四叶结", "icon": "leaf", "group": "复苏", "desc": "恢复生命时有 30% 概率使治疗量翻倍，溢出的部分转化为护盾。", "lore": "据说织出第四片叶子的人，会与最想念的人重逢。", "rank": 5},
+        {"id": "potion", "name": "朝霞瓶", "icon": "potion", "group": "复苏", "desc": "战斗开始时，为生命比例最低的队员恢复 40% 生命，并解除 1 个负面状态。", "lore": "拂晓前采下的第一缕霞光，依然有梅子汽水的味道。", "rank": 5},
+        {"id": "moon", "name": "弦月佩", "icon": "moon", "group": "回响", "desc": "每次成功闪避后，获得持续 6 秒的月影，技能冷却速度提高 20%。", "lore": "月湾工匠给旅人的临别赠礼。", "rank": 5},
+        {"id": "bell", "name": "远潮铃", "icon": "bell", "group": "守御", "desc": "受到致命伤害时保留 1 点生命并无敌 3 秒，每次航行限 1 次。", "lore": "不靠风声，它靠远方的思念而响。", "rank": 4},
+        {"id": "compass", "name": "长夜罗盘", "icon": "compass", "group": "探索", "desc": "发现隐藏航路时，立刻获得 50 枚银贝。", "lore": "所有船的终点，都是故事的起点。", "rank": 3},
+        {"id": "shield", "name": "羽翼之誓", "icon": "shield", "group": "守御", "desc": "每层护盾提供 5% 减伤，最多叠加 4 层。", "lore": "风暴中有一道蓝色的光。", "rank": 4, "locked": true, "unlock": "完成鸣钟塔的无伤挑战后解锁。"},
+        {"id": "pearl", "name": "眠潮珠", "icon": "pearl", "group": "复苏", "desc": "每经过 3 个航点，恢复全队 20% 生命。", "lore": "潮水安静了下来。", "rank": 3}
+      ]}
+    ] }
+  },
+  {
+    "id": "save-slots",
+    "name": "航行存档管理",
+    "category": "system",
+    "description": "对比多个存档的队伍、关卡、物品与祝福，确认后切换进度。",
+    "tags": ["存档", "读档", "存档管理", "进度", "队伍"],
+    "features": ["独立浏览与使用状态", "物品和祝福详情", "存档改名", "切换前确认"],
+    "interfaces": ["onLoad(id, previousId) 同步返回 false 拒绝切换", "onRename(id, name) 同步返回 false 拒绝改名", "current() / slots() 读取当前 ID 和列表"],
+    "agent_instructions": "通过 slots 传入项目持久化的存档摘要和游戏时间，activeId 指定使用中的存档。onLoad 在游戏内实际读档，onRename 负责保存名称。异步处理先返回 false，完成后调用 update({slots, activeId})。",
+    "art": ["treasures.svg", "party.webp", "cosmos.webp"],
+    "preview": { "mount": "mountSaveSlots", "width": 960, "height": 540, "params": [
+      {"key": "title", "label": "标题", "kind": "text", "default": "存档管理"},
+      {"key": "activeId", "label": "使用中的存档", "kind": "text", "default": "moon"},
+      {"key": "slots", "label": "存档摘要", "kind": "json", "hint": "每项含 id、name、date、location、stage、time、coins 及 party、relics、blessings、items 数组。", "default": [
+        {"id": "moon", "name": "月湾回响", "date": "2026.12.09", "location": "鸣钟塔", "time": "03:42", "stage": "8 / 12", "coins": 328, "party": [{"id": "spirit", "name": "澄星"},{"id": "fox", "name": "绯铃"},{"id": "whale", "name": "溯海"}], "relics": [{"icon": "moon", "name": "弦月佩"},{"icon": "bell", "name": "远潮铃"},{"icon": "spark", "name": "星轨仪"},{"icon": "key", "name": "黄昏密钥"}], "blessings": [{"name": "守御", "level": 3, "icon": "shield"},{"name": "复苏", "level": 2, "icon": "leaf"},{"name": "回响", "level": 4, "icon": "moon"}], "items": [{"count": 18, "icon": "gem", "name": "潮汐石"},{"count": 35, "icon": "book", "name": "航海志"},{"count": 7, "icon": "ticket", "name": "唤星券"},{"count": 12, "icon": "pearl", "name": "皎月珠"}]},
+        {"id": "bay", "name": "夜航手记", "date": "2026.12.10", "location": "水庭", "time": "01:26", "stage": "5 / 12", "coins": 120, "party": [{"id": "spirit", "name": "澄星"},{"id": "fox", "name": "绯铃"}], "relics": [{"icon": "leaf", "name": "四叶结"},{"icon": "potion", "name": "朝霞瓶"}], "blessings": [{"name": "复苏", "level": 3, "icon": "leaf"}], "items": [{"count": 9, "icon": "gem", "name": "潮汐石"},{"count": 2, "icon": "book", "name": "航海志"},{"count": 7, "icon": "ticket", "name": "唤星券"}]},
+        {"id": "ocean", "name": "星鲸归途", "date": "2026.12.12", "location": "望月岛", "time": "05:16", "stage": "11 / 12", "coins": 682, "party": [{"id": "spirit", "name": "澄星"},{"id": "fox", "name": "绯铃"},{"id": "whale", "name": "溯海"}], "relics": [{"icon": "compass", "name": "长夜罗盘"},{"icon": "spark", "name": "星轨仪"},{"icon": "moon", "name": "弦月佩"},{"icon": "key", "name": "黄昏密钥"},{"icon": "leaf", "name": "四叶结"},{"icon": "bell", "name": "远潮铃"}], "blessings": [{"name": "回响", "level": 3, "icon": "moon"},{"name": "守御", "level": 2, "icon": "shield"},{"name": "探索", "level": 4, "icon": "compass"},{"name": "复苏", "level": 1, "icon": "leaf"}], "items": [{"count": 24, "icon": "gem", "name": "潮汐石"},{"count": 50, "icon": "book", "name": "航海志"},{"count": 7, "icon": "ticket", "name": "唤星券"},{"count": 11, "icon": "pearl", "name": "皎月珠"},{"count": 16, "icon": "lantern", "name": "小风灯"}]},
+        {"id": "start", "name": "初入灯港", "date": "2026.12.13", "location": "灯港", "time": "00:15", "stage": "1 / 12", "coins": 15, "party": [{"id": "spirit", "name": "澄星"}], "relics": [], "blessings": [], "items": [{"count": 1, "icon": "gem", "name": "潮汐石"},{"count": 2, "icon": "book", "name": "航海志"}]}
+      ]}
+    ] }
+  },
+  {
+    "id": "relic-draft",
+    "name": "祝福与遗物三选一",
+    "category": "gameplay",
+    "description": "关卡结束时展示可选增益，先比较再确认，每轮锁定一次选择。",
+    "tags": ["肉鸽", "Roguelike", "三选一", "升级", "奖励", "卡牌", "祝福", "增益"],
+    "features": ["可配置任意候选列表", "稀有度与增益说明", "禁用不可选项", "按轮次重置选择", "可切换简略描述和完整效果", "支持队伍头像"],
+    "interfaces": ["onChoose(id, round) 可同步返回 false 取消确认", "choice() 读取本轮已确认 ID"],
+    "agent_instructions": "由游戏根据随机种子生成 choices，在 onChoose 按 ID 应用实际效果并写入存档。仅修改文案不会重置锁定，新一轮要更新 round。恢复本轮选择用 chosenId。可搭配双心回复、锦鲤光环或升级光柱。",
+    "art": ["treasures.svg", "party.webp", "cosmos.webp"],
+    "preview": { "mount": "mountRelicDraft", "width": 960, "height": 540, "params": [
+      {"key": "title", "label": "标题", "kind": "text", "default": "选择祝福"},
+      {"key": "round", "label": "轮次", "kind": "number", "min": 1, "default": 3},
+      {"key": "chosenId", "label": "已选 ID", "kind": "text", "default": ""},
+      {"key": "choices", "label": "候选遗物", "kind": "json", "hint": "id、name、desc，可选 rarity、path、rank、icon、image、detail 和 disabled。", "default": [
+        {"id": "leaf", "name": "森之余响", "rarity": "稀有", "path": "复苏", "rank": 3, "icon": "leaf", "desc": "进入下一关时恢复 15% 生命。", "detail": "进入下一关时恢复 15% 生命。若生命值已满，获得等量护盾，持续至本关结束。"},
+        {"id": "moon", "name": "弦月回廊", "rarity": "传说", "path": "回响", "rank": 5, "icon": "moon", "desc": "每 3 次施放技能返还 20 点能量。", "detail": "每 3 次施放技能返还 20 点能量，并使下一次技能的冷却时间缩短 30%。"},
+        {"id": "bell", "name": "远潮长鸣", "rarity": "史诗", "path": "守御", "rank": 4, "icon": "bell", "desc": "首次受击时获得 1 层护盾。", "detail": "首次受击时获得 1 层护盾，吸收相当于生命上限 25% 的伤害，持续 8 秒。"}
+      ]},
+      {"key": "compact", "label": "简略描述", "kind": "boolean", "default": false},
+      {"key": "party", "label": "小队成员", "kind": "json", "hint": "每项含 id、name，可传 avatar 图片地址。", "default": [
+        {"id": "spirit", "name": "澄星"},
+        {"id": "fox", "name": "绯铃"},
+        {"id": "whale", "name": "溯海"}
+      ]}
+    ] }
+  },
+  {
+    "id": "daily-signin",
+    "name": "七日签到与活动奖励",
+    "category": "ui",
+    "description": "晨光与绯夜两种签到版式。累计登录解锁奖励，点击领取并查看第七天大奖。",
+    "tags": ["登录", "七日", "签到", "活动", "奖励", "福利", "日历"],
+    "features": ["两种可切换的活动美术", "登录进度与已领印章", "奖励预览与领取动效", "活动到期禁用"],
+    "interfaces": ["onClaim(id, day) 同步返回 false 拒绝发放", "claimed() 返回已领取 ID", "update({ days, claimedIds, remaining, ended })"],
+    "agent_instructions": "由游戏端计算累计登录 days 和剩余时间文案 remaining，到期传 ended。rewards 按第 1 至 7 天排序。onClaim 按 ID 校验资格、发奖并保存 claimedIds。portrait 可替换默认角色，poster 切换海报版。",
+    "art": ["treasures.svg", "morning.webp", "luna.webp", "fox.svg"],
+    "preview": { "mount": "mountDailySignin", "width": 960, "height": 540, "params": [
+      {"key": "title", "label": "活动标题", "kind": "text", "default": "星海来信"},
+      {"key": "remaining", "label": "活动剩余", "kind": "text", "default": "还剩 12 天 08 小时"},
+      {"key": "days", "label": "已登录天数", "kind": "number", "min": 0, "max": 7, "default": 3},
+      {"key": "claimedIds", "label": "已领奖励", "kind": "json", "default": ["ticket", "gem"]},
+      {"key": "ended", "label": "活动已结束", "kind": "boolean", "default": false},
+      {"key": "poster", "label": "绯夜海报版", "kind": "boolean", "default": false},
+      {"key": "portrait", "label": "活动立绘", "kind": "image"},
+      {"key": "rewards", "label": "签到奖励", "kind": "json", "hint": "按天排序，最多 7 项。每项含 id、name、count 与 icon，可传 image 图片地址。", "default": [
+        {"id": "ticket", "name": "唤星券", "count": 2, "icon": "ticket"},
+        {"id": "gem", "name": "潮汐石", "count": 30, "icon": "gem"},
+        {"id": "book", "name": "远航手记", "count": 5, "icon": "book"},
+        {"id": "potion", "name": "薄樱凝露", "count": 3, "icon": "potion"},
+        {"id": "pearl", "name": "皎月珠", "count": 5, "icon": "pearl"},
+        {"id": "moon", "name": "弦月佩", "count": 1, "icon": "moon"},
+        {"id": "spark", "name": "星轨仪", "count": 1, "icon": "spark"}
+      ]}
+    ] }
+  },
+  {
+    "id": "hero-profile",
+    "name": "角色档案与养成",
+    "category": "progression",
+    "description": "切换队员，查看等级、属性、技能和装备。可消耗手记进行升级。",
+    "tags": ["角色", "养成", "角色界面", "装备", "升级", "面板", "属性", "技能"],
+    "features": ["三位可切换的角色", "数值和装备联动", "可配置消耗与成长", "可替换立绘与头像"],
+    "interfaces": ["onSelect(id) 切换角色", "onLevelUp(id, nextLevel, cost) 同步返回 false 拒绝升级", "state() 读取当前角色、等级和剩余材料"],
+    "agent_instructions": "传入 heroes 的基础等级和对应的属性，growth 为每级增量，cost 为每级消耗的手记。portrait 可替换首位角色，各项也可单独传入 portrait、avatar。onLevelUp 在游戏中核验资源和等级，同步成功后组件预览成长。读档时调用 update({heroes, books, activeId})。",
+    "art": ["treasures.svg", "party.webp", "spirit.webp", "fox.svg", "whale.svg"],
+    "preview": { "mount": "mountHeroProfile", "width": 960, "height": 540, "params": [
+      {"key": "title", "label": "标题", "kind": "text", "default": "角色档案"},
+      {"key": "activeId", "label": "当前角色", "kind": "text", "default": "spirit"},
+      {"key": "books", "label": "远航手记持有量", "kind": "number", "min": 0, "default": 18},
+      {"key": "portrait", "label": "首位角色立绘", "kind": "image"},
+      {"key": "heroes", "label": "角色列表", "kind": "json", "hint": "每项含 id、name、level、cap、cost、hp、attack、defense、growth 三项增长值、skills 和 equipment。", "default": [
+        {"id": "spirit", "name": "澄星", "role": "夜航引路人", "style": "回响", "code": "LUCIA", "level": 40, "cap": 60, "hp": 2120, "attack": 348, "defense": 178, "cost": 5, "rank": 5, "growth": [45,10,7], "equipment": {"icon": "moon", "name": "弦月佩", "desc": "每第 3 次施放技能恢复 20 点能量。"}, "skills": [{"icon": "spark", "name": "轨迹", "desc": "召唤星芒，造成 140% 伤害。"},{"icon": "shield", "name": "星纱", "desc": "为队友生成持续 6 秒的护盾。"},{"icon": "wave", "name": "海天一色", "desc": "引导星潮，为全队恢复 20% 生命。"}]},
+        {"id": "fox", "name": "绯铃", "role": "灯火守望者", "style": "复苏", "code": "RIN", "level": 26, "cap": 50, "hp": 1740, "attack": 245, "defense": 132, "cost": 3, "rank": 4, "growth": [53,8,10], "equipment": {"icon": "bell", "name": "远潮铃", "desc": "治疗量提高 12%，溢出部分转化为护盾。"}, "skills": [{"icon": "lantern", "name": "灯火", "desc": "点亮风灯，持续恢复生命。"},{"icon": "leaf", "name": "春信", "desc": "清除 1 个负面状态。"},{"icon": "bell", "name": "千灯引", "desc": "唤醒所有风灯，生命回复翻倍。"}]},
+        {"id": "whale", "name": "溯海", "role": "深海巡游者", "style": "守御", "code": "CETUS", "level": 35, "cap": 60, "hp": 3200, "attack": 214, "defense": 359, "cost": 4, "rank": 5, "growth": [61,6,13], "equipment": {"icon": "anchor", "name": "沉星锚", "desc": "每层护盾使受到的伤害降低 5%。"}, "skills": [{"icon": "anchor", "name": "停泊", "desc": "稳住船身，防御提高 15%。"},{"icon": "shield", "name": "碧涛", "desc": "为全队生成 360 点护盾。"},{"icon": "wave", "name": "鲸落", "desc": "引发潮汐，击退周围的敌人。"}]}
+      ]}
+    ] }
+  },
+  {
+    "id": "battle-hud",
+    "version": "1.1.1",
+    "name": "战斗状态与技能栏",
+    "category": "combat",
+    "description": "显示生命、护盾和能量，按消耗与冷却状态控制技能释放。",
+    "tags": ["HUD", "生命条", "血条", "冷却", "技能", "战斗"],
+    "features": ["生命与护盾双层刻度", "技能独立冷却", "能量不足与禁用提示", "暂停与恢复计时"],
+    "interfaces": ["cast(id) / resetCooldowns()", "onCast(id, cost) 可同步返回 false 拒绝释放", "onReady(id) 冷却结束"],
+    "agent_instructions": "从现有战斗状态传入 health、shield 和 energy。onCast 触发游戏技能，若资源不足或角色受控则同步返回 false。组件只计算冷却，能量由游戏扣除后通过 update 回传。暂停时设置 paused，重开时调用 resetCooldowns()。可将棱光瞬步、鸣钟震波或星鲸跃潮挂在对应的技能事件上。",
+    "art": ["treasures.svg", "party.webp", "dusk.webp"],
+    "preview": { "mount": "mountBattleHud", "width": 624, "height": 340, "params": [
+      {"key": "heroId", "label": "头像角色 ID", "kind": "text", "default": "spirit"},
+      {"key": "name", "label": "角色名", "kind": "text", "default": "澄星"},
+      {"key": "level", "label": "等级", "kind": "number", "min": 1, "max": 9999, "default": 12},
+      {"key": "health", "label": "当前生命", "kind": "number", "min": 0, "default": 720},
+      {"key": "maxHealth", "label": "生命上限", "kind": "number", "min": 1, "default": 1000},
+      {"key": "shield", "label": "护盾值", "kind": "number", "min": 0, "default": 160},
+      {"key": "energy", "label": "当前能量", "kind": "number", "min": 0, "default": 65},
+      {"key": "maxEnergy", "label": "能量上限", "kind": "number", "min": 1, "default": 100},
+      {"key": "paused", "label": "暂停冷却", "kind": "boolean", "default": false},
+      {"key": "skills", "label": "技能列表", "kind": "json", "hint": "每项包含唯一 id、name、能量 cost、冷却秒数 cooldown 和可选图标 icon。", "default": [
+        {"id": "dash", "name": "瞬步", "icon": "bolt", "cost": 10, "cooldown": 1.8},
+        {"id": "bell", "name": "鸣钟", "icon": "bell", "cost": 30, "cooldown": 3},
+        {"id": "tide", "name": "跃潮", "icon": "wave", "cost": 55, "cooldown": 5},
+        {"id": "ward", "name": "守护", "icon": "shield", "cost": 80, "cooldown": 8}
+      ]},
+      {"key": "avatar", "label": "头像", "kind": "image"},
+      {"key": "transparent", "label": "透明叠加", "kind": "boolean", "default": false, "hint": "叠加在游戏画面时开启，只保留角色、数值与技能。"}
+    ] }
+  },
+  {
+    "id": "voyage-map",
+    "name": "分岔航线地图",
+    "category": "gameplay",
+    "description": "用航线串联关卡，查看分岔目的地、选择下一站，抵达终点后结算。",
+    "tags": ["地图", "航线", "路线", "关卡", "探索", "分支"],
+    "features": ["按相邻关系开放路线", "地图与文字双入口", "出发前确认", "支持从当前关卡恢复"],
+    "interfaces": ["onTravel(toId, fromId) 可同步返回 false 阻止前进", "onArrive(id) 抵达终点", "current() 读取所在节点"],
+    "agent_instructions": "把关卡 ID 写入 ports，x、y 为百分比坐标，next 是能前往的地点 ID 数组。出发前在 onTravel 校验通行条件，保存目的地，再切换场景。读档时 update({currentId})。终点用空 next 表示，onArrive 只处理到达后的结算。风铃存档适合航点，潮汐之门适合切换关卡。",
+    "art": ["treasures.svg", "chart.webp", "islands.webp"],
+    "preview": { "mount": "mountVoyageMap", "width": 784, "height": 484, "params": [
+      {"key": "background", "label": "自定义海图", "kind": "image"},
+      {"key": "title", "label": "海图标题", "kind": "text", "default": "月湾航线"},
+      {"key": "currentId", "label": "当前地点 ID", "kind": "text", "default": "harbor"},
+      {"key": "ports", "label": "关卡航线", "kind": "json", "hint": "id、name、x 和 y（百分比）、next（可达 ID 数组）、可选 desc 和 icon。", "default": [
+        {"id": "harbor", "name": "灯港", "x": 12, "y": 51, "next": ["reef", "garden"], "icon": "anchor"},
+        {"id": "reef", "name": "听风礁", "x": 37, "y": 23, "next": ["tower"], "icon": "wave", "desc": "穿过暗礁，寻找藏在浪花里的潮汐石。"},
+        {"id": "garden", "name": "水庭", "x": 40, "y": 74, "next": ["tower", "isle"], "icon": "leaf", "desc": "在锦鲤池边短暂停留，恢复生命。"},
+        {"id": "tower", "name": "鸣钟塔", "x": 65, "y": 41, "next": ["isle"], "icon": "bell", "desc": "登上塔顶，唤醒沉睡的铜钟。"},
+        {"id": "isle", "name": "望月岛", "x": 87, "y": 64, "next": [], "icon": "moon", "desc": "航线尽头，点亮归航的最后一盏灯。"}
+      ]}
+    ] }
+  },
+  {
+    "id": "quest-board",
+    "name": "委托与任务追踪",
+    "category": "progression",
+    "description": "分类查看进行中、可领奖和已完成的任务，跟踪目标，逐项领取奖励。",
+    "tags": ["任务", "成就", "委托", "进度", "奖励"],
+    "features": ["三种任务状态", "可切换追踪目标", "进度与领奖条件校验", "同次挂载防止重复领取"],
+    "interfaces": ["onTrack(id) 取消时传空字符串", "onClaim(id) 可同步返回 false 拒绝领取", "claimed() 返回已领 ID 列表"],
+    "agent_instructions": "用项目真实任务和进度传入 quests，以任务 ID 结算。奖励文案仅用于显示，发放由游戏在 onClaim 内校验和持久化，失败同步返回 false。读档传入 claimedIds，开启新一轮前清空已领列表。可用花火庆典作为领取成功后的反馈。",
+    "art": ["treasures.svg", "fox.svg"],
+    "preview": { "mount": "mountQuestBoard", "width": 752, "height": 448, "params": [
+      {"key": "title", "label": "标题", "kind": "text", "default": "港口委托"},
+      {"key": "trackedId", "label": "追踪任务 ID", "kind": "text", "default": "lights"},
+      {"key": "claimedIds", "label": "已领任务", "kind": "json", "hint": "已领取任务 ID 数组。", "default": ["chart"]},
+      {"key": "quests", "label": "任务列表", "kind": "json", "hint": "每项含 id、name、value、goal，可选 reward 和 icon。", "default": [
+        {"id": "fish", "name": "找到池中的两尾锦鲤", "value": 2, "goal": 2, "reward": "潮汐石 × 3", "icon": "wave"},
+        {"id": "lights", "name": "点亮沿岸的风灯", "value": 3, "goal": 5, "reward": "灯芯 × 8", "icon": "spark"},
+        {"id": "chart", "name": "绘制第一张航海图", "value": 1, "goal": 1, "reward": "银贝 × 50", "icon": "compass"}
+      ]}
+    ] }
+  },
+  {
+    "id": "scene-dialogue",
+    "name": "分支剧情对话框",
+    "category": "ui",
+    "description": "逐字显示对白，支持立绘、跳过打字、分支选择和从指定段落继续。",
+    "tags": ["剧情", "对话", "打字机", "叙事", "分支", "立绘"],
+    "features": ["可选项目立绘", "点击或按键显示全文", "分支与结尾事件", "遵循减少动态效果设置"],
+    "interfaces": ["onChoice(choiceId, lineId) 选择分支", "onLine(id) 切换段落", "onEnd(id) 对话结束", "show(id) / finishTyping()"],
+    "agent_instructions": "把对话节点放入 lines，线性段落用 next，分支用 choices，末尾不填 next。游戏负责立绘 URL、剧情标记与存档。在 onChoice 记下选择，onEnd 恢复游戏输入。支持点击和按钮键盘焦点，组件不会接管全局键盘。",
+    "art": ["dusk.webp", "spirit.webp", "whale.svg"],
+    "preview": { "mount": "mountSceneDialogue", "width": 880, "height": 495, "params": [
+      {"key": "portrait", "label": "角色立绘", "kind": "image"},
+      {"key": "startId", "label": "起始段落", "kind": "text", "default": "start"},
+      {"key": "speed", "label": "每字毫秒数", "kind": "number", "min": 0, "max": 250, "default": 34},
+      {"key": "lines", "label": "对白与选项", "kind": "json", "hint": "每段含 id、speaker、text，可传 portrait 或 figure 为 whale。直达用 next，分支用含 id、label、next 的 choices。", "default": [
+        {"id": "start", "speaker": "引航员 · 澄星", "text": "潮水就要涨了。今晚，你想去哪里？", "choices": [{"id": "bell", "label": "去听钟声", "next": "tower"},{"id": "whale", "label": "去看星鲸", "next": "bay"}]},
+        {"id": "tower", "speaker": "引航员 · 澄星", "text": "沿着石阶走吧。听到第三声钟响时，记得许一个愿。", "next": "bye"},
+        {"id": "bay", "speaker": "引航员 · 澄星", "text": "把船桨收好，等海面亮起来。星鲸会从月影里跃出。", "next": "bye", "figure": "whale"},
+        {"id": "bye", "speaker": "引航员 · 澄星", "text": "灯已经为你点亮了。一路顺风。"}
+      ]},
+      {"key": "background", "label": "场景背景", "kind": "image"}
+    ] }
+  },
+  {
+    "id": "travel-pack",
+    "name": "随身背包与道具栏",
+    "category": "progression",
+    "description": "查看分类物品、堆叠数量和道具详情，选择可用物品并回传使用请求。",
+    "tags": ["背包", "道具", "物品", "库存", "材料"],
+    "features": ["按物品类型筛选", "数量与详情联动", "任务物品不可消耗", "库存由游戏数据驱动"],
+    "interfaces": ["onSelect(id) 查看物品", "onUse(id) 请求使用一次", "update({items}) 刷新库存"],
+    "agent_instructions": "将项目背包作为 items 传入。只有 usable 为 true 且数量大于零的物品能请求使用。在 onUse 中检查条件并更新存档，然后调用 update({items})，不要在 UI 中另外扣库存。双心回复可绑定在药水使用成功时。",
+    "art": ["treasures.svg", "cosmos.webp"],
+    "preview": { "mount": "mountTravelPack", "width": 864, "height": 494, "params": [
+      {"key": "title", "label": "标题", "kind": "text", "default": "随身背包"},
+      {"key": "items", "label": "背包内容", "kind": "json", "hint": "每项含 id、name、count，可选 group、desc、icon、image、rank、usable。相同 id 只显示一次。", "default": [
+        {"id": "herb", "name": "露水草", "group": "消耗品", "count": 5, "desc": "沾着晨露的药草。恢复 30 点生命。", "icon": "leaf", "usable": true, "rank": 3},
+        {"id": "stone", "name": "潮汐石", "group": "材料", "count": 12, "desc": "潮水退去后留在礁石上的蓝色结晶。", "icon": "gem", "rank": 4},
+        {"id": "key", "name": "钟楼钥匙", "group": "任务", "count": 1, "desc": "打开鸣钟塔顶层的门。", "icon": "key", "rank": 5},
+        {"id": "star", "name": "星屑", "group": "材料", "count": 43, "desc": "可用来锻造星辉护盾。", "icon": "spark", "rank": 4},
+        {"id": "rune", "name": "返航符", "group": "消耗品", "count": 2, "desc": "立即返回最近的存档点。", "icon": "anchor", "usable": true, "rank": 3},
+        {"id": "potion", "name": "薄樱凝露", "group": "消耗品", "count": 9, "desc": "溶入花瓣的提神饮品，恢复 25 点能量。", "icon": "potion", "usable": true, "rank": 4},
+        {"id": "shell", "name": "皎月珠", "group": "材料", "count": 27, "desc": "星鲸洄游时留下的珍珠，可用于提升装备等级。", "icon": "pearl", "rank": 5},
+        {"id": "bell", "name": "远潮铃", "group": "任务", "count": 1, "desc": "风停了，它却还在响。交给钟楼的守夜人。", "icon": "bell", "rank": 4},
+        {"id": "book", "name": "见闻录", "group": "消耗品", "count": 18, "desc": "航海士手写的古籍，使用后获得 500 点经验。", "icon": "book", "usable": true, "rank": 3},
+        {"id": "moon", "name": "弦月佩", "group": "材料", "count": 6, "desc": "新月映照在镜面上的一刻凝成的宝石。", "icon": "moon", "rank": 5},
+        {"id": "ticket", "name": "唤星券", "group": "消耗品", "count": 11, "desc": "可在灯港的星台召唤一位新伙伴。", "icon": "ticket", "usable": true, "rank": 5},
+        {"id": "compass", "name": "长夜罗盘", "group": "任务", "count": 1, "desc": "它的指针永远朝向北方的灯塔。", "icon": "compass", "rank": 4},
+        {"id": "lamp", "name": "小风灯", "group": "消耗品", "count": 7, "desc": "照亮被浓雾遮住的航道。", "icon": "lantern", "usable": true, "rank": 3}
+      ]}
+    ] }
+  },
+  {
+    "id": "pause-settings",
+    "name": "暂停与声画设置",
+    "category": "system",
+    "description": "暂停时调节音乐、音效和动效偏好，还可恢复默认设置或确认重开。",
+    "tags": ["系统", "暂停", "音量", "设置", "无障碍"],
+    "features": ["音乐音效独立调节", "减少动态效果", "重开二次确认", "继续游戏回调"],
+    "interfaces": ["onChange(settings) 回传 music、sound、reducedMotion", "onResume() / onRestart()", "settings() 读取当前选项"],
+    "agent_instructions": "游戏进入暂停状态后挂载。将 onChange 接到项目混音器、动效开关和设置存档，音量范围 0 至 100。onResume 关闭面板并恢复时钟，onRestart 由游戏决定如何重开。退出场景要 destroy，组件不会直接修改全局音频或存档。",
+    "art": ["dusk.webp"],
+    "preview": { "mount": "mountPauseSettings", "width": 660, "height": 432, "params": [
+      {"key": "title", "label": "标题", "kind": "text", "default": "航行暂停"},
+      {"key": "music", "label": "音乐音量", "kind": "number", "min": 0, "max": 100, "default": 68},
+      {"key": "sound", "label": "音效音量", "kind": "number", "min": 0, "max": 100, "default": 84},
+      {"key": "reducedMotion", "label": "减少动态效果", "kind": "boolean", "default": false},
+      {"key": "allowRestart", "label": "允许重新开始", "kind": "boolean", "default": true}
+    ] }
+  },
+  {
+    "id": "effect-player",
+    "name": "透明特效播放器",
+    "category": "effects",
+    "description": "载入游戏特效库的透明图集，按原点定位，支持循环、单次触发、暂停和重播。",
+    "tags": ["特效", "精灵图", "粒子", "图集", "动画", "VFX"],
+    "features": ["像素与平滑采样", "识别图集原点和帧率", "可隐藏播放控件", "无图时提供本地演示"],
+    "interfaces": ["play() / pause() / replay() / seek(frame)", "onFinish() 单次播放结束", "update({image, sheet}) 更换图集"],
+    "agent_instructions": "传入游戏特效导出的 image 图片 URL 与 sheet 动画 JSON。组件按 sheet.origin 对准容器内 anchorX、anchorY 百分比，速度已烘焙。挂在技能或拾取事件上时关闭 controls 和 autoplay，再调用 replay()。单次播放结束清空画面，循环资产可设置 once 只播放一轮。切换场景后 destroy()。",
+    "art": ["cosmos.webp"],
+    "preview": { "mount": "mountEffectPlayer", "width": 512, "height": 392, "params": [
+      {"key": "image", "label": "特效精灵图", "kind": "image"},
+      {"key": "sheet", "label": "动画帧信息", "kind": "json", "hint": "选择项目特效时自动填入。也可粘贴导出 JSON，需与精灵图匹配。", "default": null},
+      {"key": "anchorX", "label": "锚点横向 %", "kind": "number", "min": 0, "max": 100, "default": 50},
+      {"key": "anchorY", "label": "锚点纵向 %", "kind": "number", "min": 0, "max": 100, "default": 50},
+      {"key": "scale", "label": "显示倍率", "kind": "number", "min": 0.1, "max": 8, "default": 1},
+      {"key": "autoplay", "label": "自动播放", "kind": "boolean", "default": true},
+      {"key": "once", "label": "循环图集只播放一轮", "kind": "boolean", "default": false},
+      {"key": "controls", "label": "显示播放控件", "kind": "boolean", "default": true}
+    ] }
+  }
+]

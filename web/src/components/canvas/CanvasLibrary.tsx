@@ -6,6 +6,7 @@ import { dialogueTemplate, dialogueTemplateName } from '../../canvas-dialogue'
 import { resolveReference } from '../../canvas-rules'
 import { availablePluginTemplates, pluginTemplateDoc } from '../../canvas-plugin-templates'
 import { componentReferenceNode, hasComponentReference } from '../../game-components'
+import { useMedia } from './useCanvasMedia'
 import type { CanvasDoc, CanvasNode, InstalledGameComponent, Plugin, Skill } from '../../types'
 import Modal from '../shared/Modal'
 
@@ -38,6 +39,7 @@ type Props = { pid: string; doc: CanvasDoc; selection: Set<string>; query: strin
   group: (name: string) => void; enter: (name: string) => void; collapse: (name: string, collapsed: boolean) => void; insert: (doc: CanvasDoc) => void }
 export default function CanvasLibrary(p: Props) {
   const { templates, write } = p.templateStore
+  const media = useMedia()
   const [name, setName] = useState(''), [groupName, setGroupName] = useState('')
   const [error, setError] = useState(''), [incoming, setIncoming] = useState<{ name: string; doc: CanvasDoc; parameters: TemplateParameter[] } | null>(null), [busy, setBusy] = useState(false)
   const [exposed, setExposed] = useState<Set<string>>(new Set()), [values, setValues] = useState<Record<string, string>>({})
@@ -106,7 +108,7 @@ export default function CanvasLibrary(p: Props) {
         return <div className="cv-library-row" key={`${component.id}@${component.version}`}>
           <span>{component.name}<small className="muted"> · {component.id}@{component.version}</small></span>
           <button className="btn" disabled={exists || p.doc.nodes.length >= 400}
-            onClick={() => p.insert({ version: 1, nodes: [componentReferenceNode(component)], edges: [], removed: [], viewport: null })}>
+            onClick={() => p.insert({ version: 1, nodes: [componentReferenceNode(component, media?.assets ?? [])], edges: [], removed: [], viewport: null })}>
             {exists ? '画布已有引用' : component.preview ? '插入组件节点' : '插入引用'}
           </button>
         </div>

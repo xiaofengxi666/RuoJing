@@ -66,6 +66,108 @@ def test_small_type_advice_is_mobile_only_and_prefers_peak_without_masking_overf
     assert polish_card(record)["focus"]["kind"] == "loss_hud"
 
 
+def test_wide_type_advice_needs_an_actual_capture_and_preserves_gameplay_priorities():
+    record = report()
+    record["device"] = "desktop"
+    frame = record["screenshots"][1]
+    sample = dict(px=16, text="救回三艘", id="feedback")
+    frame.update(width=1440, height=900, desktop_type=dict(primary=sample))
+    assert polish_card(record)["focus"]["kind"] == "loss_hud"
+    record["steps"][1]["observation"]["state"]["phase"] = "playing"
+    focus = polish_card(record)["focus"]
+    assert focus["kind"] == "small_text" and focus["viewport"] == [1440, 900]
+    assert focus["id"] == "feedback" and focus["frames"] == ["0.png"]
+    sample["px"] = 18
+    assert "focus" not in (polish_card(record) or {})
+    sample["px"] = 14
+    record["device"] = "mobile"
+    assert "focus" not in (polish_card(record) or {})
+
+
+def test_visual_polish_preserves_measured_text_at_the_same_wide_frame():
+    from copy import deepcopy
+    from ruojing.runtime.visual_polish import _no_layout_regression
+
+    original = report()
+    original["device"] = "desktop"
+    candidate = deepcopy(original)
+    assert _no_layout_regression(original, candidate)
+    frame = original["screenshots"][1]
+    frame["desktop_type"] = dict(sampled=4, primary=dict(px=16))
+    assert not _no_layout_regression(original, candidate)
+    after = candidate["screenshots"][1]
+    after["desktop_type"] = dict(sampled=4, primary=dict(px=18))
+    assert _no_layout_regression(original, candidate)
+    after["desktop_type"]["sampled"] = 3
+    assert not _no_layout_regression(original, candidate)
+    after["desktop_type"] = dict(sampled=4, primary=dict(px=15))
+    assert not _no_layout_regression(original, candidate)
+
+
+@pytest.mark.parametrize("difference,accepted", [
+    ("same", True), ("improved", True), ("resolved", True), ("missing", False),
+    ("smaller_sample", False), ("other_size", False), ("worse", False),
+    ("other_side", False), ("new_crop", False), ("different_tag", False),
+    ("anonymous", False), ("first_crop", False), ("past_bottom", False), ("past_top", False),
+    ("height_improved", True),
+])
+def test_visual_polish_rechecks_game_mind_narrow_screen(difference, accepted):
+    from ruojing.runtime.visual_polish import _no_layout_regression
+
+    original = report()
+    original["narrow_layout"] = dict(width=320, height=568, measured=4, cropped=[
+        dict(id="basket", tag="button", left=0, right=23)])
+    candidate = copy.deepcopy(original)
+    layout = candidate["narrow_layout"]
+    clipped = layout["cropped"][0]
+    if difference == "improved":
+        clipped.update(right=5)
+    elif difference == "resolved":
+        layout["cropped"] = []
+    elif difference == "missing":
+        candidate.pop("narrow_layout")
+    elif difference == "smaller_sample":
+        layout.update(measured=3)
+    elif difference == "other_size":
+        layout.update(height=640)
+    elif difference == "worse":
+        clipped.update(right=24)
+    elif difference == "other_side":
+        clipped.update(left=2, right=0)
+    elif difference == "new_crop":
+        layout["cropped"].append(dict(clipped, id="lantern"))
+    elif difference == "different_tag":
+        clipped.update(tag="span")
+    elif difference == "anonymous":
+        clipped.update(id="")
+    elif difference == "first_crop":
+        original["narrow_layout"]["cropped"] = []
+    elif difference == "past_bottom":
+        clipped.update(bottom=13)
+    elif difference == "past_top":
+        clipped.update(top=5)
+    elif difference == "height_improved":
+        original["narrow_layout"]["cropped"][0].update(bottom=21)
+        clipped.update(bottom=8)
+    assert _no_layout_regression(original, candidate) is accepted
+
+
+def test_anonymous_crop_requires_same_identity_geometry_and_one_to_one_matching():
+    from ruojing.runtime.visual_polish import _no_layout_regression
+
+    original = report()
+    item = dict(id="", index=2, tag="button", label="向右", x=92, y=549, width=64, height=48,
+                left=0, right=0, top=0, bottom=29)
+    original["narrow_layout"] = dict(width=320, height=568, measured=6, cropped=[item])
+    for change in (dict(index=1), dict(label="向左"), dict(width=63), dict(x=93), dict(bottom=30)):
+        candidate = copy.deepcopy(original)
+        assert _no_layout_regression(original, candidate)
+        candidate["narrow_layout"]["cropped"][0].update(change)
+        assert not _no_layout_regression(original, candidate)
+    candidate["narrow_layout"]["cropped"] = [item, item]
+    assert not _no_layout_regression(original, candidate)
+
+
 def repeated(scores, controls):
     record = report()
     record["steps"] = [dict(index=index, action=dict(action="touch", selector="#" + control, label="点格"),
@@ -157,6 +259,24 @@ def test_compare_intermediate_actual_values_not_only_verdict_or_final_phase(new_
     assert (result["status"], result["step"], result["field"]) == (status, 0, "player.score")
     if status == "changed":
         assert result["values"] == [1, new_value]
+
+
+@pytest.mark.parametrize("actual,status", [
+    ([2, 1, 0], "matched"), ([2, 0, 0], "changed"), ([2, True], "changed"),
+    ([2], "unverified"), ([2, None], "unverified"), ([2, {}], "unverified"),
+    ([2, [1]], "unverified"), ([2, float("inf")], "unverified"),
+])
+def test_array_assertion_is_compared_at_the_exact_observed_offset(actual, status):
+    earlier = report()
+    first = earlier["steps"][0]
+    first["action"]["expect"]["path"] = first["check"]["path"] = "player.remaining.1"
+    first["observation"]["state"]["player"]["remaining"] = [2, 1, 0]
+    later = copy.deepcopy(earlier)
+    later["steps"][0]["observation"]["state"]["player"]["remaining"] = actual
+    result = polish_card(later, earlier)["comparison"]
+    assert result["status"] == status
+    if status != "matched":
+        assert (result["step"], result["field"]) == (0, "player.remaining.1")
 
 
 def test_secondary_integer_drift_does_not_mask_an_ending_change():

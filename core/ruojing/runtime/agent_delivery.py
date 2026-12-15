@@ -7,6 +7,7 @@ from ..acceptance_checks import declarative_results
 from ..game_production import device_rubrics, gameplay_frames, production_results
 from ..llm import ToolCall
 from ..playtesting import CORE_AREAS, is_controlled_visual, scenario_key
+from ..playtest_evidence import effective_attempts, verified_attempts
 from ..quality_routes import comparison_problem, observed_choice, route_specs
 from ..visual import active_visual_issues
 from . import goal_review
@@ -55,6 +56,9 @@ def game_contract(project, run, storage=None):
     conversion = re.match(convert, objective)
     creates_game = fresh and conversion and re.search(
         rf"(?:{GAME_GENRE.pattern})(?:游戏)?[\s。.!！]*$", objective[conversion.end():])
+    if fresh and not creates_game and run.get("creation_stage") == "deliver" and request.startswith(("把", "将")):
+        from ..skeletons import named_remix
+        creates_game = named_remix(request, project.get("dimension", "2d"))
     # A project can retain its deliver stage on later, narrowly scoped turns.
     if not creates_game and re.search(
         r"^(?:只[需改做]|仅|只?(?:修改|修复|修正|调整|优化|添加|增加)|把|将|给.{0,24}(?:加|改|做一张)|"
@@ -80,7 +84,7 @@ def game_contract(project, run, storage=None):
 
 def device_evidence(device, entries):
     """Use recorded input steps and browser observations, including several routes per device."""
-    routes = [e for e in entries if e["device"] == device and not is_controlled_visual(e)
+    routes = [e for e in effective_attempts(entries) if e["device"] == device and not is_controlled_visual(e)
               and e["scenario"].get("entry", "index.html") == "index.html"]
     if not routes:
         return f"{device} 缺少当前版本的玩法试玩"
@@ -114,7 +118,11 @@ def route_findings(routes, records, requirement=None):
 
 
 def assess_routes(routes, records, requirement):
-    by_scenario = {scenario_key(entry["scenario"]): entry for entry in records}
+    by_scenario = {}
+    for entry in effective_attempts(records):
+        key = scenario_key(entry["scenario"])
+        if key not in by_scenario or by_scenario[key].get("ok"):
+            by_scenario[key] = entry
     matched = {name: by_scenario.get(scenario_key(scenario.model_dump())) for name, scenario in routes.items()}
     observations, problems, failed = {}, [], False
     for name, scenario in routes.items():
@@ -150,9 +158,8 @@ def assess_routes(routes, records, requirement):
     return observations, problems, failed
 
 
-async def review_delivery_frames(agent):
+async def review_delivery_frames(agent, *, quality_results=()):
     """Review one verified set of gameplay captures per unscored device."""
-    from ..tools.playtest import verify_playtest_files
     from .route_verification import _feedback
     from .starter_regression import replay_issue, review_outcomes
 
@@ -165,14 +172,11 @@ async def review_delivery_frames(agent):
     if not all(checks.get(name, {}).get("ok") and checks[name].get("revision") == revision for name in ("validate", "run")):
         return
     checksum = contract_hash(ctx.state["acceptance"])
-    latest = {scenario_key(row["scenario"]): row for row in ctx.state.get("playtests", {}).values()
-              if row.get("revision") == revision and row.get("run_id") == ctx.run_id and row.get("contract_hash") == checksum}
+    latest, reports, invalid = verified_attempts(storage, ctx.project_id, (
+        row for row in ctx.state.get("playtests", {}).values()
+        if row.get("revision") == revision and row.get("run_id") == ctx.run_id and row.get("contract_hash") == checksum))
     devices = ctx.state["acceptance"]["web_coverage"]["devices"]
-    if any(device_evidence(device, latest.values()) for device in devices):
-        return
-    try:
-        reports = [verify_playtest_files(storage, ctx.project_id, row) for row in latest.values()]
-    except (KeyError, ValueError, OSError, TypeError):
+    if invalid or any(device_evidence(device, latest) for device in devices):
         return
     playable = [report for report in reports if report.get("ok") and report.get("entry") == "index.html"
                 and not report.get("standalone") and not is_controlled_visual(report) and any(gameplay_frames(report))]
@@ -204,6 +208,16 @@ async def review_delivery_frames(agent):
         if not report or report["id"] in attempts:
             continue
         selected.append(report)
+    policy = ctx.state.get("game_production") or {}
+    mind = agent.execution.get("mind_opening") and not agent.execution.get("steering_seen")
+    draft = mind and agent.execution.get("mind_draft_done") and policy.get("game_mind_draft")
+    # Regular GameMind can also repair a failed build before paying for a
+    # review. Only defer for the exact revision it just played automatically.
+    assisted = mind and policy.get("game_mind") and agent.execution.get("mind_attempted") == revision
+    if selected and (draft or assisted):
+        from .mind_draft import defer_review
+        if defer_review(agent, revision, quality_results):
+            return
     for report in selected:
         if agent._has_steering(interrupt_only=False) or storage.game_revision(ctx.project_id) != revision:
             break
@@ -211,6 +225,16 @@ async def review_delivery_frames(agent):
         identity = report["id"]
         key = "delivery-visual:" + identity
         args = dict(evidence_id=identity, focus=f"复核 {device} 最终局内画面：主体、风格、操作反馈、布局与素材。")
+        if draft:
+            args["focus"] += ("指出行动前的判断线索、主体在实拍中能辨认的特征、近景与次景的尺度关系。"
+                              "按时间追踪反馈落点和对象接替过程。缺少中间帧时标明未知，不能用结果正确推断转场正确。")
+        if report.get("canvas_scale"):
+            args["focus"] += "实测画布横纵缩放不等，请看主体是否变形，考虑绘制补偿和有意造型。"
+        if (report.get("scene_reading") or {}).get("kind") == "fixed_labels":
+            args["focus"] += "两处标记位置近似不动而数字已递进。若场景有对象接替，留意反馈是否落到了新对象上。"
+        elif report.get("scene_reading"):
+            args["focus"] += ("实测有递进数值与按钮共用底栏。请先忽略底栏，分别指出画面内可比较的对象、"
+                              "各自信息及所在位置。若仅能从底栏读出，在构图评价中写明缺口与具体改法。")
         _, output = await agent._call(ToolCall(key, "review_playtest", json.dumps(args, ensure_ascii=False)), key)
         attempts.append(identity)
         agent.result.artifacts.extend(item for item in output.artifacts if item not in agent.result.artifacts)
@@ -229,32 +253,24 @@ def verify_session_delivery(ctx, run):
 
 def verify_agent_delivery(storage, run, tasks, *, legacy_contract=None):
     """Build the same history/preview verdicts as QA using the maker's archived tool results."""
-    from ..tools.playtest import verify_playtest_files
-
     contract = run["acceptance"] if legacy_contract is None else legacy_contract
     revision = storage.game_revision(run["project_id"])
     checksum = contract_hash(run["acceptance"]) if run.get("acceptance") else None
     if not tasks:
         return "incomplete", "缺少制作任务和最终版本的验收证据"
-    checks, latest = {}, {}
+    checks, attempts = {}, []
     problems, issues = [], []
     for task in tasks:
         checks.update(task.get("engine_checks", {}))
         for entry in task.get("playtests", []):
             if entry.get("revision") == revision and entry.get("run_id") == run["id"] and entry.get("contract_hash") == checksum:
-                latest[scenario_key(entry.get("scenario"))] = entry
+                attempts.append(entry)
                 problems.extend(f'{entry["device"]} 自检未通过：{check["label"]}' for check in entry.get("checks", [])
                                 if check.get("source") == "self_test" and not check["passed"])
                 issues.extend(issue for issue in active_visual_issues(entry.get("visual_review"))
                               if issue.get("severity") in {"blocker", "major"})
-    records = list(latest.values())
-    verified = []
-    for entry in records:
-        try:
-            verified.append(verify_playtest_files(storage, run["project_id"], entry))
-        except (KeyError, OSError, TypeError, ValueError) as exc:
-            problems.append(f"{entry['device']} 试玩证据失效：{exc}")
-            continue
+    records, verified, invalid = verified_attempts(storage, run["project_id"], attempts)
+    problems.extend(invalid)
     choice_values = {}
     choice_failed = False
     policy = run.get("game_production") or {}
@@ -304,7 +320,7 @@ def verify_agent_delivery(storage, run, tasks, *, legacy_contract=None):
     missing = [row["detail"] for row in rows if row.get("required", True) and row["status"] != "passed"]
     if problems and "；".join(problems) not in missing:
         missing.append("；".join(problems))
-    if automatic and storage.game_revision(run["project_id"]) != revision:
+    if storage.game_revision(run["project_id"]) != revision:
         missing.append("验收期间工程版本发生变化，请重新验证")
     summary = "；".join(missing) or "最终版本的工程检查和桌面、手机试玩均已通过"
     final = tasks[-1]

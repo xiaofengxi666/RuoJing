@@ -280,6 +280,40 @@ def test_single_artifact_bundles_modules_styles_importmap_and_asset(compiler):
     assert status == 0 and json.loads(output) == [7, True]
 
 
+def test_inline_svg_keeps_its_sibling_layers_and_visible_pixels_in_the_bundle(compiler, tmp_path):
+    from ruojing.playtesting import PlayScenario, run_scenario
+    from PIL import Image
+
+    svc, project, node, module = compiler
+    html = b"""<!doctype html><meta name="viewport" content="width=device-width">
+    <body style="margin:0"><svg width="180" height="100" viewBox="0 0 180 100">
+      <defs><g id="leaf"><rect width="40" height="50" fill="#00a060"/></g></defs>
+      <path d="M0 0h180v100H0Z" fill="#fff"/>
+      <use href="#leaf" x="10" y="10"/><use href="#leaf" x="90" y="10"/>
+      <circle cx="160" cy="40" r="15" fill="#e07020"/>
+    </svg></body>"""
+    packed, _ = asyncio.run(bundle_html("index.html", {"index.html": html}, node, module))
+    assert packed.count('href="#leaf"') == 2 and packed.count(" />") == 5
+    browser = svc.engine_for(project).browser()
+    if not browser:
+        pytest.skip("Chromium unavailable")
+    game = tmp_path / "game"
+    game.mkdir()
+    for name, body in (("original", html), ("bundle", packed.encode())):
+        (game / "index.html").write_bytes(body)
+        scenario = PlayScenario(name="观察叶片", steps=[dict(action="inspect", label="查看")])
+        report = asyncio.run(run_scenario(browser, game, tmp_path / name, scenario))
+        assert report["ok"], report["errors"]
+        with Image.open(tmp_path / name / report["screenshots"][0]["file"]) as frame:
+            view = frame.convert("RGB")
+            assert view.getpixel((30, 30)) == view.getpixel((110, 30)) == (0, 160, 96)
+            assert view.getpixel((160, 40)) == (224, 112, 32)
+            if name == "original":
+                reference = view.tobytes()
+            else:
+                assert view.tobytes() == reference
+
+
 def test_stylesheet_imports_and_assets_resolve_relative_to_css_without_importmap(compiler):
     _, _, node, module = compiler
     files = {
@@ -326,6 +360,39 @@ def test_native_module_asset_urls_are_inlined_without_rewriting_source(compiler)
     status, output = asyncio.run(run_process([node, "--input-type=module", "-"],
         input=(code + "\nconsole.log(JSON.stringify(await (await fetch(globalThis.result)).json()));").encode()))
     assert status == 0 and json.loads(output) == {"score": 7}
+
+
+def test_literal_asset_lists_are_packaged_in_order_and_keep_url_objects(compiler):
+    _, _, node, module = compiler
+    source = (
+        b"const icons = ['full','empty','full'].map(n => new URL(`../icons/${n}.svg`, import.meta.url).href);"
+        b"const one = ['full'].map(part => new URL(`../icons/${part}.svg`, import.meta.url));"
+        b"globalThis.output = [one[0] instanceof URL, one[0].href === icons[0], ...icons];")
+    files = {"index.html": b'<script type="module" src="src/main.js"></script>', "src/main.js": source,
+             "icons/full.svg": b"<svg><circle/></svg>", "icons/empty.svg": b"<svg/>"}
+    content, report = asyncio.run(bundle_html("index.html", files, node, module))
+    assert set(report["inputs"]) == set(files) and files["src/main.js"] == source
+    code = re.search(r'<script type="module">\n(.*?)\n</script>', content, re.S)[1]
+    status, output = asyncio.run(run_process([node, "--input-type=module", "-"],
+        input=(code + "\nconsole.log(JSON.stringify(globalThis.output));").encode()))
+    expected = ["data:image/svg+xml;base64," + base64.b64encode(files[f"icons/{n}.svg"]).decode()
+                for n in ("full", "empty", "full")]
+    assert status == 0 and json.loads(output) == [True, True, *expected]
+
+
+@pytest.mark.parametrize("expression,reason", [
+    ("['ok','missing'].map(n => new URL(`./${n}.svg`, import.meta.url).href)", "依赖不存在"),
+    ("['ok', name].map(n => new URL(`./${n}.svg`, import.meta.url).href)", "需要固定路径"),
+    ("['ok'].map(n => new URL(`./${name}.svg`, import.meta.url).href)", "需要固定路径"),
+    ("['ok'].map(n => new URL(`./${n.trim()}.svg`, import.meta.url))", "需要固定路径"),
+    ("['ok'].map(n => new URL(`https://example.test/${n}.svg`, import.meta.url))", "本地路径"),
+])
+def test_asset_list_requires_only_literal_local_files(compiler, expression, reason):
+    _, _, node, module = compiler
+    files = {"index.html": f'<script type="module">globalThis.images={expression}</script>'.encode(),
+             "ok.svg": b"<svg/>"}
+    with pytest.raises(ValueError, match=reason):
+        asyncio.run(bundle_html("index.html", files, node, module))
 
 
 def test_real_three_module_is_compiled_locally_and_tool_returns_only_a_receipt(compiler):

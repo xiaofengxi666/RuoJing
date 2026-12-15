@@ -8,13 +8,14 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..game_production import production_results
+from ..playtest_evidence import verified_attempts
 from ..production_contract import ProductionContract
 from ..project_assets import MediaKind, ReuseProjectAsset, copy_project_asset, search_project_assets
 from ..providers.game_audio import GameAudioError, GameAudioInput
 from ..runtime.tools import ToolContext, ToolFailure, ToolOutput, registry
 from ..storage import content_revision
+from ..template_tuning import project_guide, require_playable
 from .builtin import _file_versions, NoArgs
-from .playtest import verify_playtest_files
 
 CATALOG = Path(__file__).resolve().parents[1] / "game_assets"
 
@@ -31,6 +32,8 @@ async def save_production_contract(ctx: ToolContext, args: ProductionContract):
     versions = _file_versions(ctx)
     with store._lock:
         documents, receipt = args.documents(store.game_dir(pid), ctx.state.get("game_production"))
+        if args.tuning is not None:
+            require_playable(project_guide(store, pid, args.tuning), args.tuning)
         writes, digests, changed = [], {}, []
         for path, data in documents.items():
             key = store.game_file_key(pid, path)
@@ -122,7 +125,7 @@ async def generate_game_audio(ctx: ToolContext, args: GameAudioInput):
     return ToolOutput(json.dumps({"id": asset["id"], "name": asset["name"], "kind": args.kind}, ensure_ascii=False), [asset["id"]])
 
 
-def production_quality_checks(ctx: ToolContext):
+def _quality_evidence(ctx: ToolContext):
     policy = ctx.state.get("game_production")
     if not policy:
         raise ToolFailure("本轮没有完整 Web 游戏成品清单")
@@ -132,11 +135,34 @@ def production_quality_checks(ctx: ToolContext):
     from ..acceptance import contract_hash
     contract = ctx.state.get("acceptance")
     checksum = contract_hash(contract) if contract else None
-    reports = [verify_playtest_files(store, ctx.project_id, entry) for entry in evidence
-               if entry["revision"] == revision and entry.get("run_id") == ctx.run_id and entry.get("contract_hash") == checksum]
-    return production_results(store.game_dir(ctx.project_id), policy, reports, revision)
+    _, reports, invalid = verified_attempts(store, ctx.project_id, (
+        entry for entry in evidence if entry["revision"] == revision and entry.get("run_id") == ctx.run_id
+        and entry.get("contract_hash") == checksum))
+    if invalid:
+        raise ToolFailure(invalid[0])
+    return production_results(store.game_dir(ctx.project_id), policy, reports, revision), reports
+
+
+def production_quality_checks(ctx: ToolContext):
+    return _quality_evidence(ctx)[0]
+
+
+def _gameplay_gaps(reports, devices):
+    """Use the same replay policy as verify_agent_delivery."""
+    from ..runtime.agent_delivery import device_evidence
+
+    return [problem for device in devices if (problem := device_evidence(device, reports))]
 
 
 @registry.register("check_production_quality", "检查当前完整 Web 游戏已采集的质量数据，返回每项门槛和缺失证据。", NoArgs, parallel_safe=True)
 async def check_production_quality(ctx: ToolContext, args: NoArgs):
-    return {"gates": production_quality_checks(ctx)}
+    if not (ctx.state.get("game_production") or {}).get("creation_focus"):
+        return {"gates": production_quality_checks(ctx)}
+    gates, reports = _quality_evidence(ctx)
+    devices = (ctx.state.get("acceptance") or {}).get("web_coverage", {}).get("devices", ())
+    gaps = _gameplay_gaps(reports, devices)
+    if gaps:
+        return {"gameplay_gaps": gaps,
+                "advice": "玩法验收仍有缺口。核对原失败路线并在当前版本复测，成品分项通过仍不能据此宣称交付。",
+                "gates": gates}
+    return {"gates": gates}

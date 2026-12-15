@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictFloat, field_validator
 
 from .events import now
 from .history import manifest_revision
@@ -18,6 +18,9 @@ from .postbox_template import POSTBOX_OPTIONS, POSTBOX_TEMPLATE_ID, RULES_FILE, 
 from .quality import PROFILES
 from .storage import TEXT_SUFFIXES, _atomic_write, _write_json, content_revision, new_id, safe_join, scan_text_lines
 from .workspaces import WorkspaceSkillInput
+from .template_tuning import (
+    COPY_DESCRIPTIONS, ICE, apply_template_tuning, apply_theme, template_guide, theme_options, tuning_handoff,
+)
 
 from .template_manifest import (
     BUNDLED_EXAMPLES, BUNDLED_STARTERS, MAX_TEMPLATE_BYTES, MAX_TEMPLATE_FILES, MEADOW_TEMPLATE_ID, MEADOW_VENDOR_FILES,
@@ -47,11 +50,14 @@ class TemplateCreate(TemplateFields, TemplateSelection):
 
 
 class TemplateRemix(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, allow_inf_nan=False)
     name: str = Field(min_length=1, max_length=80)
     target_engine: str | None = Field(default=None, min_length=1, max_length=40)
     target_dimension: Literal["2d", "3d"] | None = None
     values: dict[str, str] = Field(default_factory=dict, max_length=8)
+    tuning: dict[str, StrictFloat] = Field(default_factory=dict, max_length=24)
+    theme: str | None = Field(None, min_length=1, max_length=32)
+    source_revision: str | None = Field(None, pattern=r"^[a-f0-9]{64}$")
     changes: str = Field(default="", max_length=2000)
     include_skills: bool = True
 
@@ -89,6 +95,7 @@ class GameTemplates:
             result["playable_options"] = POSTBOX_OPTIONS
         if isinstance(record, BundledTemplate):
             result.update(cover_url=f"/api/templates/{record.id}/cover", controls=record.controls)
+            result.update(theme_options(record))
             for key in ("cover", "playtests", "example"):
                 result.pop(key, None)
         return result
@@ -269,7 +276,7 @@ class GameTemplates:
                 raise ValueError("内置模板不能移除")
             shutil.rmtree(self._directory(identity))
 
-    def remix_prompt(self, record, body, engine, dimension, applied=()):
+    def remix_prompt(self, record, body, engine, dimension, applied=(), handoff=""):
         fields = {item.key: item for item in record.customizations}
         if set(body.values) - fields.keys():
             raise ValueError("改造项已改变，请重新打开模板")
@@ -290,13 +297,17 @@ class GameTemplates:
         validation_note = ("来源版本的验收不代表本轮修改已经通过验收。"
                            if record.source.kind == "project"
                            else "这个内置模板只提供起始工程，复制后的项目仍需重新校验与试玩。")
-        return (f"在已复制的「{record.name}」游戏工程上继续改造，保留未要求变更的玩法。\n\n"
-                + "\n".join(changes) + (f"\n\n模板使用说明：\n{record.instructions}" if record.instructions else "")
-                + f"\n\n完成后重新校验并试玩；{validation_note}")
+        instructions = "" if handoff and record.id == ICE else record.instructions
+        return "\n\n".join(part for part in (
+            f"在已复制的「{record.name}」游戏工程上继续改造，保留未要求变更的玩法。",
+            handoff, "\n".join(changes), instructions, f"完成后重新校验并试玩。{validation_note}"
+        ) if part)
 
     def remix(self, identity, body: TemplateRemix):
         with self.storage._lock:
             record = self.get(identity)
+            if body.source_revision and body.source_revision != record.source.revision:
+                raise LibraryConflict("模板已更新，请重新打开试玩后再保存")
             engine = self.services.engines.get(body.target_engine or record.engine)
             dimension = body.target_dimension or record.dimension
             if engine is None:
@@ -305,18 +316,30 @@ class GameTemplates:
             if porting and dimension not in engine.dimensions:
                 raise ValueError(f"{engine.name} 不支持所选的 {dimension.upper()} 维度")
             local_postbox = not porting and record.source.kind == "builtin" and record.id == POSTBOX_TEMPLATE_ID
-            prompt = self.remix_prompt(record, body, engine, dimension, POSTBOX_OPTIONS if local_postbox else ())
             files = self.files(record)
             scenarios = []
+            handoff = ""
             if not porting and isinstance(record, BundledTemplate) and record.engine == "web":
                 scenarios = bundled_scenarios(self._bundled_directory(record), record)
+            if body.tuning or body.theme:
+                guide = None if porting else template_guide(record, files)
+                if body.tuning:
+                    scenarios = apply_template_tuning(record, files, scenarios, body.tuning, guide)
+                if body.theme:
+                    apply_theme(guide, files, body.theme)
+                if body.changes:
+                    handoff = tuning_handoff(guide, files, body.theme)
+            prompt = self.remix_prompt(record, body, engine, dimension, POSTBOX_OPTIONS if local_postbox else (), handoff)
             if local_postbox:
                 original_rules = files[RULES_FILE]
                 rules = configure_postbox(files, body.values)
                 if files[RULES_FILE] != original_rules:
                     scenarios = postbox_scenarios(files, rules)
             parent_directory = self.services.settings.get("creation.project_directory", "")
-            project = self.storage.create_project(body.name, engine.id, dimension, record.description,
+            description = record.description
+            if body.tuning and content_revision(files["tuning.json"]) != record.files["tuning.json"].hash:
+                description = COPY_DESCRIPTIONS[record.id]
+            project = self.storage.create_project(body.name, engine.id, dimension, description,
                 self.services.settings.get("creation.quality", "high"),
                 parent_directory=parent_directory)
             pid = project["id"]

@@ -2,10 +2,11 @@ import { createContext, useContext } from 'react'
 import { Box, Cpu, FileCode2, Gamepad2, Globe, Layers3, Mountain, type LucideIcon } from 'lucide-react'
 import type { Engine, Project } from './types'
 
-export type Tab = 'team' | 'assets' | 'workspace' | 'play' | 'commerce' | 'history' | 'context'
+export type Tab = 'team' | 'gamemind' | 'assets' | 'workspace' | 'play' | 'commerce' | 'history' | 'context'
 
 export const TAB_LABEL: Record<Tab, string> = {
   team: '创作',
+  gamemind: 'GameMind',
   assets: '资产库',
   workspace: '工程',
   play: '试玩',
@@ -64,8 +65,11 @@ export const fmtPrice = (cents: number) => `¥${(cents / 100).toFixed(2)}`
 
 /** Derive a short project name from a free-text game idea. */
 export function nameFromPrompt(prompt: string): string {
-  const head = prompt
-    .trim()
+  // A discussion handoff prefixes the editable task with a label, never a project name.
+  const idea = prompt.trim().replace(/^制作需求[：:]\s*/, '')
+    .replace(/^#{1,6}\s+/, '').replace(/^\*\*(.+?)\*\*/, '$1')
+    .replace(/^(?:游戏名(?:称)?|任务名(?:称)?|项目名(?:称)?|项目目标|目标)[：:]\s*/, '')
+  const head = idea
     .replace(/^(帮我|请|我想|我要)?(做|制作|开发|写)(一个|一款|个|款)?/, '')
     .split(/[，。,.!！？?：:；;\n]/)[0]
     .trim()

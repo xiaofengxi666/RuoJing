@@ -386,11 +386,11 @@ def markdown(report):
         conditions = report.get("conditions", {})
         settings = conditions.get("agent_settings_comparison")
         if settings:
-            lines += ["", f"开关对照：候选组 `{conditions['arms'][-1]}` 额外使用 `{json.dumps(settings, ensure_ascii=False)}`。"]
+            lines += ["", f"开关对照：候选组 `{conditions['arms'][-1]}` 在基线设置上覆盖 `{json.dumps(settings, ensure_ascii=False)}`。"]
         if conditions.get("compare_repair_tools"):
             lines += ["", "工具集对照中，基线使用常规 DSL 工具，候选组使用 dsl_repair。"]
         if baseline := conditions.get("baseline_agent_settings"):
-            lines.append(f"两组共同使用 `{json.dumps(baseline, ensure_ascii=False)}`。")
+            lines.append(f"基线设置为 `{json.dumps(baseline, ensure_ascii=False)}`。")
         if conditions.get("retry_transient"):
             lines += ["", "两组遇到响应输出前的临时故障最多重试一次，每次尝试占一个请求名额。",
                       "下表按实际请求编号记录故障与重试。缺失的用量保留为未知。", "",
@@ -421,7 +421,8 @@ async def run_case(case, arm, folder, browser, config, args):
     meter.client._client = lambda: http
     snapshot = args._harness_ts if syntax == "ts" else args._harness
     svc = Services.create(folder / "home", model=meter, harness_snapshot=snapshot)
-    svc.settings.update({"llm": {"base_url": config["base_url"], "model": config["model"], "max_tokens": config["max_tokens"], "reasoning_effort": config.get("reasoning_effort", "off")},
+    svc.settings.update({"llm": {"base_url": config["base_url"], "model": config["model"], "max_tokens": config["max_tokens"],
+                                  "protocol": config.get("protocol", "openai"), "reasoning_effort": config.get("reasoning_effort", "off")},
                          "engines": {"browser_path": browser}, "concurrency": {"tasks": 1, "llm": 1},
                          "agent": {"max_steps": args.max_steps, "max_run_tokens": args.max_run_tokens,
                                    "max_replans": 0, "max_continuations": 0, "max_session_resumes": 0, **overrides}})

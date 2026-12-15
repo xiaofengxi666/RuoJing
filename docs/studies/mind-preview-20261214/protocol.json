@@ -1,0 +1,9 @@
+{
+  "model": "gpt-6.3-astra",
+  "cases": ["cloud1", "fern1", "ferry1", "keys1"],
+  "order": [["cloud1", "self"], ["cloud1", "notes"], ["fern1", "notes"], ["fern1", "self"], ["ferry1", "self"], ["ferry1", "notes"], ["keys1", "notes"], ["keys1", "self"]],
+  "limits": {"timeout": 900, "max_requests": 24, "max_run_tokens": 800000, "pages": 12},
+  "treatment": "均关闭开工美术建议。self 关闭首玩美术建议，notes 开启。不同之处限于 PREVIEW_ART_NOTES 中的三段文字。保留所有操作提醒、节拍检查、交付格式和验收条件。",
+  "shared": "从 rj18/free 的同一份首版继续。回放开工文件操作，在工程版本、操作脚本和图片哈希相符时，只回放一次探索。原请求及用量占用相同额度，另列新请求和用量。验收从零开始。",
+  "outcomes": "主要观察真人匿名画面和试玩偏好，未投票不补分。保留每份制作的完成状态、11 项验收、改动、用量和失败。另走原题预设键鼠和触控路线，三种尺寸，记录首试，断连补测，节奏另做无截图对照。无额外付费评分。"
+}

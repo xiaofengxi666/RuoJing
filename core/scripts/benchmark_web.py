@@ -67,10 +67,14 @@ async def run_runtime_matrix(args, config):
 
 
 def main(argv=None):
-    catalog = "\n".join(f"  {key} ({feature.stage}, 默认 {str(feature.default).lower()})  {feature.evidence}"
-                        for key, feature in AGENT_FEATURES.items())
+    catalog = []
+    for key, feature in AGENT_FEATURES.items():
+        label = feature.stage
+        if key in DEFAULTS["agent"]:
+            label += f", 默认 {str(feature.default).lower()}"
+        catalog.append(f"  {key} ({label})  {feature.evidence}")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
-                                     epilog="Agent 策略登记表\n" + catalog)
+                                     epilog="Agent 策略登记表\n" + "\n".join(catalog))
     parser.add_argument("--mode", choices=["self-check", "live"], default="self-check")
     parser.add_argument("--env-file", type=Path, help="仅 live：从独立文件读取 RJ_TEST_URL、RJ_TEST_MODEL、RJ_TEST_KEY；裸域名补 /v1")
     parser.add_argument("--direct", action="store_true", help="仅 live：模型请求不使用环境代理")

@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>若境 · 同题游戏实拍对照</title>
+<style>
+*{box-sizing:border-box}
+:root{--paper:#f4f4ee;--ink:#162b29;--sub:#516662;--accent:#06685e;--warm:#9e4d2c;--rule:#ced7cf;--white:#fff}
+body{margin:0;color:var(--ink);background:var(--paper);font:15px/1.65 "Microsoft YaHei UI","PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+button{font:inherit;cursor:pointer;border:0;color:inherit;background:transparent;min-height:40px}
+button:focus-visible{outline:3px solid #d88045;outline-offset:2px}
+button:hover{background:#dce7df}
+header{color:#f6f6ec;background:#112f2d}
+.wrap{max-width:1430px;width:94%;margin:auto}
+header .wrap,.top,.legend,.bar,.caption,footer,.detail,.head{display:flex;align-items:center;justify-content:space-between;gap:16px}
+header .wrap{padding:11px 0;font-size:13px;letter-spacing:.08em}
+.brand{display:flex;align-items:center;gap:11px}
+.brand b{font-size:18px}
+.brand i{display:block;width:22px;height:22px;border:2px solid #ace6c8;border-radius:52% 5% 52% 5%;transform:rotate(45deg);position:relative}
+.brand i:after{content:"";position:absolute;inset:4px;border-radius:50%;background:#ace6c8}
+header time{color:#b6ccc7;letter-spacing:.13em}
+.top{padding:18px 0 14px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(26px,2.4vw,38px);line-height:1.36;letter-spacing:-.04em}
+.top p,footer,small,.note{color:var(--sub);font-size:13px}
+.totals{display:flex;gap:32px;white-space:nowrap}
+.totals span{display:block;font-size:12px;color:var(--sub)}
+.totals b{font:600 25px/1.3 "Segoe UI",sans-serif;letter-spacing:-.02em}
+.totals em{font-style:normal;font-size:21px;color:#778d86;margin-right:6px}
+.section{border-block:1px solid var(--rule);display:flex;align-items:center;justify-content:space-between}
+nav{display:flex;gap:12px}
+nav button{font-size:16px;padding:12px 14px;border-bottom:3px solid transparent}
+nav button[aria-pressed=true]{color:var(--accent);border-color:var(--accent);font-weight:bold}
+nav span{font:600 12px "Segoe UI",sans-serif;color:#667f78;margin-right:8px}
+#hide{padding:4px 13px;color:var(--accent);border:1px solid #9db8ae;font-size:13px;border-radius:8px}
+#hide[aria-pressed=true]{color:white;background:var(--accent)}
+main{padding:17px 0;display:grid;grid-template-columns:minmax(0,1fr) minmax(296px,26%);gap:28px}
+.group{display:flex;gap:3px;padding:3px;background:#e5e9e2;border-radius:9px}
+.group button{min-height:35px;border-radius:6px;padding:3px 11px;font-size:14px;white-space:nowrap}
+.group button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #132b2221;font-weight:bold;color:var(--accent)}
+#stages button[aria-pressed=true]{background:var(--ink);color:white}
+.bar{gap:8px;flex-wrap:wrap-reverse}
+.views{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:11px}
+figure{padding:0;margin:0;min-width:0;background:#fff;border:1px solid #d6ded6;border-radius:12px;overflow:hidden}
+.caption{padding:9px 15px}
+.caption b{font-size:16px}
+.caption b:before,.legend b:before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--accent);margin-right:7px}
+figure.codex .caption b:before,.legend b+b:before{background:var(--warm)}
+.caption b em{font:600 12px "Segoe UI",sans-serif;color:var(--sub);margin-right:6px}
+.caption > span{font:600 18px "Segoe UI",sans-serif;white-space:nowrap}
+.caption small{font-size:12px;font-weight:400}
+.shot{width:100%;display:flex;align-items:center;justify-content:center;cursor:zoom-in;padding:0;background:#dde5de;overflow:hidden}
+.shot img{width:100%;height:clamp(334px,calc(100dvh - 391px),670px);max-height:calc(86vw - 328px);object-fit:contain;display:block}
+.wide .shot img{height:auto;aspect-ratio:1.6}
+.detail{margin-top:10px;gap:8px}
+.detail p{font-size:13px;color:var(--sub)}
+.paging{display:flex;gap:6px}
+.paging button,.close{width:40px;background:white;border:1px solid var(--rule);border-radius:10px;font:bold 20px/1 "Segoe UI",sans-serif}
+aside{padding-left:24px;border-left:1px solid var(--rule)}
+.eyebrow{color:var(--accent);font-weight:bold;letter-spacing:.07em;font-size:12px}
+h2{font-size:22px;line-height:1.45;margin:4px 0 9px}
+aside p{font-size:14px;line-height:1.75}
+aside section+section{border-top:1px solid var(--rule);margin-top:17px;padding-top:15px}
+h3{font-size:16px}
+.legend{font-size:12px;gap:10px;margin-bottom:5px}
+.legend b:first-of-type{margin-left:auto}
+#marks{margin:8px 0}
+.row{display:grid;grid-template-columns:58px 1fr 27px 27px;align-items:center;font-size:13px;gap:6px;min-height:26px}
+.row i{display:block;height:5px;background:#e0e6df;border-radius:3px;margin:3px 0}
+.row i:before{content:"";display:block;height:100%;width:var(--v);border-radius:3px;background:var(--accent)}
+.row i+i:before{background:var(--warm)}
+.row strong{text-align:right;color:var(--accent)}
+.row strong+strong{color:var(--warm)}
+.pass{color:var(--accent);font-size:13px;font-weight:700}
+#review{display:flex;gap:10px;flex-wrap:wrap;padding:6px 0;font-size:13px;color:var(--sub)}
+footer{border-top:1px solid var(--rule);padding:13px 0 24px;align-items:flex-start}
+footer span{white-space:nowrap}
+dialog{padding:0;border:0;background:transparent;max-width:99vw;max-height:99dvh}
+dialog::backdrop{background:rgba(9,24,25,.9)}
+dialog img{max-width:96vw;max-height:96dvh;object-fit:contain;display:block;cursor:zoom-out}
+.close{position:fixed;top:12px;right:14px}
+.blind main{grid-template-columns:1fr}
+.blind aside,.blind .caption span,.blind .caption b:before,.blind .totals{display:none}
+.blind .shot img{max-height:none}
+@media(max-width:1100px){
+ main{grid-template-columns:minmax(0,1fr) 285px;gap:16px}
+ aside{padding-left:15px}
+ .shot img{height:clamp(315px,calc(100dvh - 395px),580px)}
+ .totals{gap:14px}
+ nav{gap:0}
+ nav button{font-size:15px;padding:12px 9px}
+ .group button{padding:3px 8px}
+}
+@media(max-width:880px){
+ main{display:block}
+ .shot img{max-height:96vw}
+ aside{border:none;padding:20px 0 0;display:grid;gap:18px;grid-template-columns:1fr 1fr}
+ aside section+section{margin:0;border:0;padding:0}
+ #qa{grid-column:1/-1}
+ nav span,.totals{display:none}
+ .bar{gap:6px}
+}
+@media(max-width:640px){
+ .wrap{width:94%}
+ header .wrap{font-size:11px;padding:8px 0}
+ .brand i{width:16px;height:16px}
+ .brand b{font-size:16px}
+ .top{padding:12px 0}
+ .section{display:block;position:relative}
+ nav{justify-content:space-between}
+ nav button{font-size:13.5px;padding:9px 1px}
+ #hide{position:absolute;right:0;bottom:-54px;font-size:12px;min-height:36px;padding:4px 9px}
+ .group button{font-size:12px;padding:3px 7px}
+ #stages{width:100%;justify-content:space-between}
+ #stages button{padding:3px 4px;flex:1}
+ main{padding-top:12px}
+ .views{gap:7px;margin-top:9px}
+ .caption{padding:8px;gap:3px}
+ .caption b,.caption > span{font-size:13px}
+ .caption small{font-size:10px}
+ .caption b:before{width:6px;height:6px;margin-right:4px}
+ .caption b em{margin-right:3px}
+ .edition{display:none}
+ .shot img{height:97vw;max-height:102vw}
+ .wide .views{grid-template-columns:1fr}
+ .note,.detail p,.top p,footer{font-size:12px}
+ aside{display:block}
+ aside section+section{border-top:1px solid var(--rule);margin-top:16px;padding-top:13px}
+ h2{font-size:20px}
+ footer{display:block}
+}
+</style>
+<header><div class="wrap"><div class="brand"><i></i><b>若境</b>游戏制作研究</div><time>2026.12.15</time></div></header>
+<div class="wrap">
+<div class="top"><div><h1>四款小游戏，同题实拍对照</h1><p>用相同操作比较两份作品。点击画面放大，按 ← → 切换阶段。</p></div>
+<div class="totals"><div><span>若境交付复验</span><b><em>2/4 →</em>4/4</b></div><div><span>若境独立回放</span><b>24/24</b></div><div><span>Codex 独立回放</span><b>24/24</b></div></div></div>
+<div class="section"><nav id="games" aria-label="选择游戏"></nav><button id="hide" aria-pressed="false">隐藏来源</button></div>
+<main>
+<section>
+<div class="bar"><div class="group" id="stages" aria-label="游戏阶段"></div><div class="group" id="sizes" aria-label="实拍尺寸"></div></div>
+<div class="views">
+<figure><figcaption class="caption"><b></b><span></span></figcaption><button class="shot"><img alt=""></button></figure>
+<figure><figcaption class="caption"><b></b><span></span></figcaption><button class="shot"><img alt=""></button></figure>
+</div>
+<div class="detail"><p id="action" aria-live="polite"></p><div class="paging"><button id="prev" aria-label="上一阶段">←</button><button id="next" aria-label="下一阶段">→</button></div></div>
+</section>
+<aside>
+<section><div class="eyebrow">看图线索</div><h2 id="headline"></h2><p id="insight"></p></section>
+<section><div class="legend"><h3>匿名对照</h3><b>若境</b><b>Codex</b></div><div id="marks"></div>
+<p class="note">历史模型评审，两次交换顺序取均值。每项 10 分，只评手机和桌面前四个阶段。</p></section>
+<section id="qa"><div class="head"><h3>若境 · 本次交付复验</h3><span class="pass">14 项通过</span></div><div id="review"></div><p id="gate"></p></section>
+</aside>
+</main>
+<footer><p>同一模型 gpt-6.3-astra，每题各一份原作。实拍来自已撤回提示的实验组与 Codex 源码版。复验只更新若境的验收结果，保留了原作品和匿名票。小屏与第二局供补充核对。</p><span>本地 PNG 原图 · 无联网</span></footer>
+</div>
+<dialog><button class="close" aria-label="关闭大图">×</button><img alt=""></dialog>
+<script id="pictures" type="application/json">__PICTURES__</script>
+<script>
+const evidence = __EVIDENCE__;
+const $ = id => document.getElementById(id);
+const shots = JSON.parse($("pictures").textContent);
+$("pictures").remove();
+const cases = evidence.cases, names = Object.keys(cases), dims = ["美术","布局","反馈","可读性","连贯性"];
+const stages = ["初始","开局","首步","第一局结算","第二局结算"], sizes = [390,1440,320];
+const notes = {
+  snow1: ["木屋的轮廓与温度", "先看手机上木屋的左右边缘，再切到桌面。对比两局结算，看看窗户和雪地的光色能否表达温室已经结冰。", "旧探针没有复现生火时的颜色滤镜。复验时用同样的滤镜处理参考图，再与实拍像素比较。", "生火","两次生火、观测、生火","连续观测两次"],
+  tram1: ["缆车与索道的连接", "首步后看车厢上的拾取反馈，再看下一片枫叶的位置。结算时，是否还留着一枚看起来可以拾取的枫叶？", "中轨在第二站没有枫叶。复验让玩家走完本局并重开，再按相同按键，确认静音与恢复时都能得分。", "选中轨","中、左、右、右、中","连续五次选左轨"],
+  pond1: ["走过的路线能否读出来", "留意第一跳时落点和计数怎样变化。第一局结算后，哪一幅画面能让你重述刚才走过的石头顺序？", "原版和本次复验均通过。验证了跳跃、撤销、到达彼岸和重开。第二局回放还展示了踩中裂石的结果。", "跳一块","跳一块后撤销，再跳 1、2、1、2、1 块","直接跳到第 2 块"],
+  cloud2: ["当前收益和下一站的机会", "先从画面找出当前和下一站的信量。第二局最后一次投递增加 1 封，总计 4 封。检查两份作品各自如何区分这两个数。", "原版和本次复验均通过。独立回放曾把已淡出的增量当成总量。核对原图与计数后，六条回放全部通过。", "补油","补油、投递、补油、投递、补油","投递、补油、投递、补油、投递"]
+};
+let game = names[0], width = 390, stage = 2, blind = false, revealed = false, order = ["mind","codex"];
+const sum = a => a.reduce((v,n)=>v+n,0), dialog = document.querySelector("dialog");
+function group(name, items, choose) {
+  items.forEach((label, i) => {
+    const b=document.createElement("button");
+    b.innerHTML=label; b.onclick=()=>{choose(i);render()}; $(name).append(b);
+  });
+}
+group("games",names.map((id,i)=>"<span>0"+(i+1)+"</span>"+cases[id].title),i=>{game=names[i]});
+group("sizes",["手机","桌面","小屏"],i=>{width=sizes[i]});
+group("stages",stages,i=>{stage=i});
+function select(id,n){Array.from($(id).children).forEach((b,i)=>b.setAttribute("aria-pressed",String(n===i)))}
+function render(){
+  const data=cases[game], info=notes[game];
+  document.body.classList.toggle("wide",width===1440);
+  document.body.classList.toggle("blind",blind);
+  $("hide").textContent=blind?"显示来源":"隐藏来源";
+  $("hide").setAttribute("aria-pressed",String(blind));
+  select("games",names.indexOf(game));select("sizes",sizes.indexOf(width));select("stages",stage);
+  document.querySelectorAll("figure").forEach((box,i)=>{
+    const who=order[i], letter=["A","B"][i], title=blind?"作品 "+letter:(who==="mind"?"若境":"Codex");
+    box.classList.toggle("codex",who==="codex");
+    box.querySelector("b").innerHTML=(revealed?"<em>"+letter+"</em>":"")+title+
+      (!blind&&who==="codex"?'<span class="edition"> 源码版</span>':"");
+    box.querySelector(".caption > span").innerHTML=sum(data.blind[who])+" <small>/ 50</small>";
+    const img=box.querySelector("img"), btn=box.querySelector("button");
+    img.src=shots[game][width][who][stage];
+    img.alt=title+" · "+data.title+" · "+stages[stage];btn.setAttribute("aria-label","放大"+img.alt);
+    btn.onclick=()=>{const large=dialog.querySelector("img");large.src=img.src;large.alt=img.alt;dialog.showModal()};
+  });
+  $("headline").textContent=info[0];$("insight").textContent=info[1];$("gate").textContent=info[2];
+  const detail=["进入游戏前","已开始，尚未操作",...info.slice(3)][stage];
+  $("action").textContent=width+" × "+({390:844,1440:900,320:568})[width]+"　/　"+detail;
+  $("marks").innerHTML=dims.map((label,i)=>{
+    const a=data.blind.mind[i],b=data.blind.codex[i];
+    return '<div class="row">'+label+'<div><i style="--v:'+a*10+'%"></i><i style="--v:'+b*10+'%"></i></div><strong>'+a+'</strong><strong>'+b+'</strong></div>';
+  }).join("");
+  const grade=d=>sum(Object.values(data.devices[d].scores));
+  $("review").textContent=(data.original==="completed"?"原先已通过":"原先未通过")+"　视觉分　桌面 "+grade("desktop")+"/10　手机 "+grade("mobile")+"/10";
+}
+function step(i){stage=(stage+i+stages.length)%stages.length;render()}
+$("prev").onclick=()=>step(-1);$("next").onclick=()=>step(1);
+$("hide").onclick=()=>{
+  blind=!blind;
+  revealed=!blind;
+  if(blind)order=Math.random()<.5?["codex","mind"]:["mind","codex"];
+  render();
+};
+dialog.onclick=()=>dialog.close();
+document.addEventListener("keydown",e=>{
+  if(dialog.open||e.ctrlKey||e.altKey||e.metaKey)return;
+  if(e.key==="ArrowRight"||e.key==="ArrowLeft"){e.preventDefault();step(e.key==="ArrowRight"?1:-1)}
+});
+render();
+</script>
+</html>

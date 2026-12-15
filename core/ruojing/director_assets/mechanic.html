@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>星渡</title><link rel="stylesheet" href="mechanic.css">
+</head>
+<body>
+<main>
+  <header><div><small id="chapter"></small><h1 id="name">星渡</h1></div><button id="reset">重试</button></header>
+  <p id="intro"></p>
+  <div class="meters"><strong id="turn"></strong><span id="status"></span><span id="reward"></span></div>
+  <div id="board" aria-label="关卡地图"></div>
+  <progress max="1" value="0" id="progress" hidden></progress>
+  <p id="report" role="status"></p>
+  <div id="controls"></div>
+  <button id="next" hidden>下一关 →</button>
+  <p id="keys"></p>
+</main>
+<script src="mechanic-rules.js"></script>
+<script src="mechanic-game.js"></script>
+</body></html>

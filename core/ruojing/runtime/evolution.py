@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import re
+import uuid
 from pathlib import Path, PurePosixPath
 
 from ..acceptance import contract_hash, engine_actions
@@ -20,9 +21,10 @@ from ..art_comparison import art_profile, compare_art, region_objection
 from ..events import now
 from ..game_production import device_rubrics
 from ..history import manifest_revision
-from ..paths import filesystem_path
+from .. import godot_staging, run_staging
 from ..project_baselines import baseline_problems, baseline_result_status, current_result
 from ..storage import FileConflictError, _atomic_write, _write_json, content_revision, safe_join
+from ..task_changes import read_changes
 from .failures import issue_identity
 from .peer_review import open_findings as peer_findings
 from .rollout import rollout_dir
@@ -32,8 +34,7 @@ DEFAULT_MAX_CONCURRENT = 2
 DEFAULT_PATIENCE = 2
 
 
-def _is_linked(path: Path) -> bool:
-    return path.is_symlink() or getattr(path, "is_junction", lambda: False)()
+
 
 
 def _issue_attempt_counts(failure_evidence: dict | None) -> dict[str, tuple[int, int]]:
@@ -275,6 +276,7 @@ def rank_tuple(metrics: dict) -> tuple:
     """Rank functional evidence first. Art requires a paired comparison, never an absolute sum."""
     return (
         int(bool(metrics.get("delivery_passed"))),
+        int(metrics.get("level") == "gameplay"),
         int(bool(metrics.get("engine_ok"))),
         int(metrics.get("engine_passed_count", 0)),
         int(bool(metrics.get("baselines_ok"))),
@@ -356,59 +358,152 @@ def capture_checkpoint_snapshot(storage, pid: str, run_id: str, checkpoint_id: s
     return manifest
 
 
-def restore_checkpoint_snapshot(storage, pid: str, run_id: str, checkpoint_id: str) -> dict:
-    """Restore the game directory to a previously captured run-local champion snapshot.
-
-    Writes directly through storage without creating a `restore` entry in ProjectHistory,
-    preserving the run_start -> run_end lineage expected by undo_run.
-    """
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", checkpoint_id):
+def _read_checkpoint(root, identity):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", identity):
         raise ValueError("检查点标识无效")
-    root = _checkpoints_dir(storage, pid, run_id)
-    manifest_path = safe_join(root, f"{checkpoint_id}.json")
-    if not manifest_path.is_file():
-        raise FileNotFoundError(f"找不到检查点快照：{checkpoint_id}")
-    manifest = json.loads(manifest_path.read_text("utf-8"))
-    target_files: dict[str, dict] = manifest["files"]
-    blobs = root / "blobs"
-
-    # Verify every blob before mutating any file in game/.
-    verified_blobs: dict[str, bytes] = {}
-    for rel, entry in target_files.items():
-        parts = PurePosixPath(rel).parts
-        if not parts or any(p in {".", ".."} or ":" in p for p in parts) or "\\" in rel or rel.startswith("/"):
+    manifest = json.loads(safe_join(root, f"{identity}.json").read_text("utf-8"))
+    if (not isinstance(manifest, dict) or manifest.get("id") != identity
+            or not isinstance(manifest.get("files"), dict)
+            or not isinstance(manifest.get("revision"), str)):
+        raise ValueError("检查点清单已变化")
+    data = {}
+    for name, entry in manifest["files"].items():
+        parts = PurePosixPath(name).parts
+        if (not parts or any(p in {".", ".."} or ":" in p for p in parts) or "\\" in name
+                or name.startswith("/") or not isinstance(entry, dict) or not isinstance(entry.get("hash"), str)
+                or not re.fullmatch(r"[a-f0-9]{64}", entry["hash"])):
             raise ValueError("检查点包含非法路径")
-        data = safe_join(blobs, entry["hash"]).read_bytes()
-        if content_revision(data) != entry["hash"] or len(data) != entry["size"]:
-            raise ValueError(f"检查点文件校验失败：{rel}")
-        verified_blobs[rel] = data
+        blob = safe_join(root / "blobs", entry["hash"]).read_bytes()
+        if content_revision(blob) != entry["hash"] or len(blob) != entry.get("size"):
+            raise ValueError(f"检查点文件校验失败：{name}")
+        data[name] = blob
+    if manifest_revision(manifest["files"]) != manifest.get("source_revision"):
+        raise ValueError("检查点清单已变化")
+    return manifest, data
 
-    current_files = set(storage.revision_files(pid, authoring_only=True))
-    game = storage.game_dir(pid)
 
-    # Remove files added after the champion checkpoint.
-    for rel in sorted(current_files - target_files.keys(), reverse=True):
-        path = safe_join(game, rel)
-        if not _is_linked(path) and filesystem_path(path).is_file():
-            expected = content_revision(filesystem_path(path).read_bytes())
-            storage.delete_game_file(pid, rel, expected_revision=expected)
-        parent = path.parent
-        while parent != game:
-            try:
-                filesystem_path(parent).rmdir()
-            except OSError:
-                break
-            parent = parent.parent
+def _apply_snapshot(storage, pid, old, target, data):
+    writes, deletes = [], []
+    for name in sorted(old["files"].keys() | target["files"].keys()):
+        previous = old["files"].get(name, {}).get("hash")
+        desired = target["files"].get(name, {}).get("hash")
+        if previous == desired:
+            continue
+        if desired is None:
+            deletes.append((name, previous))
+        else:
+            writes.append((name, data[name], previous))
+    storage.apply_game_changes(pid, writes, deletes)
 
-    # Restore modified or deleted champion files.
-    for rel, data in sorted(verified_blobs.items()):
-        path = safe_join(game, rel)
-        if not _is_linked(path) and filesystem_path(path).is_file():
-            if content_revision(filesystem_path(path).read_bytes()) == target_files[rel]["hash"]:
+
+def recover_checkpoint_restore(storage, pid, state):
+    """Recover the private pre-restore snapshot after a crash without advancing undo history."""
+    run_id = state["run_id"]
+    root = _checkpoints_dir(storage, pid, run_id)
+    before, original = _read_checkpoint(root, state["backup"])
+    target, _ = _read_checkpoint(root, state["target"])
+    folders = {"published": storage.published_game_dir, "staged": lambda p: run_staging.staged_dir(storage, p, run_id),
+               "godot": lambda p: godot_staging.staged_dir(storage, p, run_id)}
+    game = folders[state["scope"]](pid)
+    if not game.is_dir() or str(game) != state["game"]:
+        raise FileConflictError("恢复目录已变化")
+    with storage.use_game_dir(pid, game):
+        if storage.game_revision(pid) in {before["revision"], target["revision"]}:
+            return
+        # A partially applied batch can have a mixture of the two snapshots.
+        # Restore only those paths. Never remove unrelated files added in the meantime.
+        current = {}
+        for name in before["files"].keys() | target["files"].keys():
+            old = before["files"].get(name, {}).get("hash")
+            new = target["files"].get(name, {}).get("hash")
+            if old == new:
+                current[name] = before["files"][name]
                 continue
-        storage.write_game_bytes(pid, rel, data)
+            try:
+                digest = storage.game_file_digest(pid, name)[0]
+            except FileNotFoundError:
+                digest = None
+            if digest not in (old, new):
+                # This file changed after the interrupted batch. Exclude it
+                # from recovery, while undoing other partial writes normally.
+                if old is not None:
+                    current[name] = before["files"][name]
+                continue
+            if digest is not None:
+                current[name] = {"hash": digest}
+        _apply_snapshot(storage, pid, {"files": current}, before, original)
 
-    return {"checkpoint_id": checkpoint_id, "revision": storage.game_revision(pid), "file_count": len(target_files)}
+
+def _check_task_writes(storage, pid, run_id, task_ids, current, target):
+    """Walk the last uninterrupted chain of task writes back to the chosen checkpoint."""
+    pending = {}
+    for path in current["files"].keys() | target["files"].keys():
+        actual = current["files"].get(path, {}).get("hash")
+        desired = target["files"].get(path, {}).get("hash")
+        if actual != desired:
+            pending[path] = (actual, desired)
+    for task_id in reversed(task_ids):
+        if not pending:
+            return
+        log = read_changes(storage, pid, run_id, task_id)
+        if log["limited"] or log["incomplete"]:
+            raise FileConflictError("任务写入记录不完整，取消自动回退")
+        for row in reversed(log["changes"]):
+            path = row["path"]
+            if path not in pending:
+                continue
+            actual, desired = pending[path]
+            if ("before_revision" not in row or "after_revision" not in row
+                    or row["after_revision"] != actual):
+                raise FileConflictError(f"{path} 有任务以外的修改，取消自动回退")
+            if row["before_revision"] == desired:
+                del pending[path]
+            else:
+                pending[path] = (row["before_revision"], desired)
+    if pending:
+        raise FileConflictError(f"无法确认 {sorted(pending)[0]} 的修改来源，取消自动回退")
+
+
+def restore_checkpoint_snapshot(storage, pid: str, run_id: str, checkpoint_id: str, *,
+                                expected_revision=None, target_revision=None, task_ids=None) -> dict:
+    """Compare-and-swap a verified checkpoint with a durable, run-local backup."""
+    with storage._lock:
+        storage.history.recover_restore(pid)
+        root = _checkpoints_dir(storage, pid, run_id)
+        game = storage.game_dir(pid)
+        scopes = {storage.published_game_dir(pid): "published", run_staging.staged_dir(storage, pid, run_id): "staged",
+                  godot_staging.staged_dir(storage, pid, run_id): "godot"}
+        if game not in scopes:
+            raise FileConflictError("当前工程与检查点所属任务不符")
+        current = storage.game_revision(pid)
+        if expected_revision is not None and current != expected_revision:
+            raise FileConflictError("工程已变化，取消自动回退")
+        target, data = _read_checkpoint(root, checkpoint_id)
+        if target_revision is not None and target["revision"] != target_revision:
+            raise FileConflictError("目标检查点与已验收版本不符")
+        backup = capture_checkpoint_snapshot(storage, pid, run_id, "before_" + uuid.uuid4().hex,
+                                             expected_revision=current)
+        if task_ids is not None:
+            _check_task_writes(storage, pid, run_id, task_ids, backup, target)
+        if storage.game_revision(pid) != current:
+            raise FileConflictError("备份后工程已变化，取消自动回退")
+        marker = storage.history.root(pid) / "restore.json"
+        state = dict(mode="checkpoint", run_id=run_id, scope=scopes[game], game=str(game),
+                     backup=backup["id"], target=checkpoint_id)
+        _write_json(marker, state)
+        try:
+            _apply_snapshot(storage, pid, backup, target, data)
+            if storage.game_revision(pid) != target["revision"]:
+                recover_checkpoint_restore(storage, pid, state)
+                raise FileConflictError("恢复后版本与验收证据不符")
+        except (OSError, ValueError):
+            if storage.game_revision(pid) == current:
+                marker.unlink()
+            raise
+        marker.unlink()
+        return dict(checkpoint_id=checkpoint_id, revision=target["revision"], file_count=len(data),
+                    backup_id=backup["id"])
+
 
 
 def record_champion_checkpoint(
@@ -539,37 +634,30 @@ def _collect_agent_evidence(state: dict | None, task: dict | None) -> tuple[dict
     return engine_checks, playtests, visual_reviews
 
 
-def _production_reports(storage, pid, run_id, checksum, entries):
+def _production_reports(storage, pid, run_id, checksum, entries, *, invalid=None):
+    from ..playtest_evidence import verified_attempts
     from ..playtesting import is_controlled_visual
-    from ..tools.playtest import verify_playtest_files
 
-    for entry in entries:
-        if entry.get("run_id") != run_id or entry.get("contract_hash") != checksum:
-            continue
-        try:
-            report = verify_playtest_files(storage, pid, entry)
-        except (KeyError, OSError, TypeError, ValueError):
-            continue
+    _, reports, problems = verified_attempts(storage, pid, (
+        entry for entry in entries if entry.get("run_id") == run_id and entry.get("contract_hash") == checksum))
+    if invalid is not None:
+        invalid.extend(problems)
+    for report in reports:
         if report.get("entry") == "index.html" and not report.get("standalone") and not is_controlled_visual(report):
             yield report
 
 
 def _playtest_metrics(playtests):
-    from ..playtesting import scenario_key
+    from ..playtest_evidence import effective_attempts, gameplay_key
 
     coverage = {}
     assertions = {}
-    for entry in playtests:
+    for entry in effective_attempts(playtests):
         scenario = dict(entry.get("scenario") or {})
         device = entry.get("device") or scenario.get("device")
         if not device or not isinstance(entry.get("ok"), bool):
             continue
-        if scenario:
-            scenario.pop("name", None)
-        else:
-            scenario["legacy_name"] = entry.get("name")
-        scenario["device"] = device
-        identity = content_revision(scenario_key(scenario).encode())
+        identity = content_revision(gameplay_key(entry).encode())
         if coverage.get(identity) != "failed":
             coverage[identity] = "passed" if entry["ok"] else "failed"
         passed = sum(1 for check in entry.get("checks") or []
@@ -606,12 +694,18 @@ def evaluate_single_agent_checkpoint(
     replay = _baseline_coverage(run, baselines, revision)
 
     playtests = [entry for entry in all_playtests if entry.get("revision") == revision]
+    invalid = []
     if run.get("game_production"):
-        playtests = list(_production_reports(storage, pid, run["id"], checksum, playtests))
+        playtests = list(_production_reports(storage, pid, run["id"], checksum, playtests, invalid=invalid))
     visual_reviews.extend(entry["visual_review"] for entry in playtests if entry.get("visual_review"))
     routes, playtest_checks_passed = _playtest_metrics(playtests)
     playtest_ok_count = sum(status == "passed" for status in routes.values())
     playtest_failed_count = sum(status == "failed" for status in routes.values())
+    devices = ((contract or {}).get("web_coverage") or {}).get("devices", ())
+    gameplay = False
+    if devices and run.get("agent_game_gate") and not playtest_failed_count and not invalid:
+        from .agent_delivery import device_evidence
+        gameplay = all(not device_evidence(device, playtests) for device in devices)
     open_issues: list[dict] = []
     for review in visual_reviews:
         if review.get("revision") == revision:
@@ -644,7 +738,7 @@ def evaluate_single_agent_checkpoint(
         elif method == "playtest":
             if playtest_failed_count > 0:
                 criteria[criterion["id"]] = "failed"
-            elif playtest_ok_count > 0:
+            elif not invalid and playtest_ok_count > 0 and (not devices or not run.get("agent_game_gate") or gameplay):
                 criteria[criterion["id"]] = "passed"
             else:
                 criteria[criterion["id"]] = "unverified"
@@ -665,6 +759,7 @@ def evaluate_single_agent_checkpoint(
             "mode": "agent",
             "contract_hash": checksum,
             "steering_count": steering_count,
+            "production_gates": sorted((run.get("game_production") or {}).get("gates", ())),
             "engine": sorted(engine),
             "baselines": sorted((baseline["id"], baseline["revision"]) for baseline in baselines),
             "criteria": sorted(criteria),
@@ -684,7 +779,11 @@ def evaluate_single_agent_checkpoint(
     engine_has_pass = engine_passed_count > 0
     engine_ok = (not engine_failed) and (all(status == "passed" for status in engine.values()) if engine else True)
     evaluated = bool(delivery_passed or engine_has_pass or engine_failed or playtests)
+    level = ("delivery" if delivery_passed else "gameplay" if gameplay and engine_ok
+             else "runnable" if engine and engine_ok else "candidate")
     return {
+        "level": level,
+        "invalid_evidence": bool(invalid),
         "revision": revision,
         "evaluated": evaluated,
         "coverage": coverage,
@@ -709,6 +808,8 @@ def evaluate_single_agent_checkpoint(
 
 def classify_agent_transition(champion: dict | None, candidate: dict) -> dict:
     """Compare a single-agent candidate checkpoint against the retained champion."""
+    if candidate.get("invalid_evidence"):
+        return dict(promoted=False, regressed=False, critical_regression=False, reasons=["当前版本试玩证据失效"])
     if not candidate.get("evaluated"):
         return dict(promoted=False, regressed=False, critical_regression=False, reasons=["缺少当前版本验证证据"])
 
@@ -862,7 +963,26 @@ def record_agent_champion_checkpoint(
         champion_state.pop("pending_restored_verdict", None)
         champion = None
 
+    # Later evidence can disqualify an earlier snapshot of the *same* files.
+    # Never restore the optimistic pre-failure view of that revision.
+    invalidated = bool(champion and metrics["revision"] == champion["revision"] and (
+        metrics.get("invalid_evidence") or metrics["playtest_failed_count"] or metrics["blocker_count"] > champion["blocker_count"]
+        or metrics["major_count"] > champion["major_count"]
+        or "failed" in metrics["coverage"]["engine"].values()
+        or "failed" in metrics["coverage"]["baselines"].values()
+        or any(metrics["coverage"]["playtests"].get(k) != "passed"
+               for k, v in champion["coverage"]["playtests"].items() if v == "passed")))
+    if invalidated:
+        champion_state.update(best_id=None, best_round=None, best_revision=None, best_metrics=None,
+                              best_agent_evidence=None)
+        previous = champion_state.pop("previous_best", None)
+        if previous and _same_requirements(previous["best_metrics"], metrics):
+            champion_state.update(previous)
+        champion = champion_state.get("best_metrics")
+
     transition = classify_agent_transition(champion, metrics)
+    if invalidated:
+        transition.update(promoted=False)
     if transition["promoted"] and transition.get("art_comparison"):
         previous = (champion_state.get("best_agent_evidence") or {}).get("playtests", [])
         _, entries, _ = _collect_agent_evidence(state, task)
@@ -881,6 +1001,11 @@ def record_agent_champion_checkpoint(
     if transition["promoted"]:
         if not refresh:
             capture_checkpoint_snapshot(storage, pid, run["id"], checkpoint_id, expected_revision=metrics["revision"])
+            if champion and champion_state["best_id"]:
+                champion_state["previous_best"] = {k: champion_state[k] for k in
+                    ("best_id", "best_round", "best_revision", "best_metrics", "best_agent_evidence")}
+            else:
+                champion_state.pop("previous_best", None)
             champion_state.update(best_id=checkpoint_id, best_round=round_no, best_revision=metrics["revision"])
         elif storage.game_revision(pid) != metrics["revision"]:
             raise FileConflictError("工程已改变，请重新验收后刷新检查点")
@@ -897,6 +1022,7 @@ def record_agent_champion_checkpoint(
         "metrics": metrics,
         "promoted": transition["promoted"] and not refresh,
         "evidence_refreshed": refresh,
+        "invalidated": invalidated,
         "regressed": transition["regressed"],
         "critical_regression": transition["critical_regression"],
         "reasons": transition["reasons"],

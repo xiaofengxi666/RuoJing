@@ -8,6 +8,8 @@ from starlette.concurrency import run_in_threadpool
 from .harness.memory import has_sample
 from .history import HistoryError
 from .memory_rules import pending_changes
+from .play_lab import LabPin, LabRequest, LabResult, explore, pin_exploration
+from .playtest_branches import BranchComparisonIn, compare_branches
 from .project_baselines import MAX_BASELINES, RecordedBaselineIn, record_project_baseline, replay_project_baselines
 from .run_status import EXECUTING
 from .runtime.rollout import RecoveryRequired, RunLease
@@ -145,6 +147,39 @@ async def pin_baseline(request: Request, pid: str, body: BaselineSource):
 @router.put("/playtest-baselines/{baseline_id}")
 async def replace_baseline(request: Request, pid: str, baseline_id: str, body: BaselineReplacement):
     return save_baseline(request, pid, body, baseline_id)
+
+
+@router.post("/playtest-branches")
+async def preview_playtest_branches(request: Request, pid: str, body: BranchComparisonIn):
+    storage(request, pid)
+    try:
+        return await compare_branches(request.app.state.services, pid, body)
+    except (FileConflictError, LibraryConflict, RecoveryRequired, OSError) as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+
+
+@router.post("/play-lab")
+async def run_play_lab(request: Request, pid: str, body: LabRequest) -> LabResult:
+    storage(request, pid)
+    try:
+        return await explore(request.app.state.services, pid, body)
+    except (FileConflictError, LibraryConflict, RecoveryRequired, OSError) as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+
+
+@router.post("/play-lab/pin", status_code=201)
+async def pin_play_lab(request: Request, pid: str, body: LabPin):
+    storage(request, pid)
+    try:
+        return await pin_exploration(request.app.state.services, pid, body)
+    except (FileConflictError, HistoryError, LibraryConflict, RecoveryRequired, OSError) as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
 
 
 @router.post("/playtest-baselines/record", status_code=201)

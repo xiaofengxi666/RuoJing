@@ -4,6 +4,7 @@ import type { DragEvent, KeyboardEvent, PointerEvent as ReactPointerEvent } from
 import { ArrowDown, ArrowLeft, ArrowUp, Code2, Copy, Eye, LayoutTemplate, LoaderCircle, Maximize2, MousePointer2, Puzzle, Trash2 } from 'lucide-react'
 import { api, errMsg } from '../../api'
 import { fieldBinding, ruleBinding } from '../../canvas-rules'
+import { initialComponentParams } from '../../game-components'
 import { newId } from '../../canvas'
 import {
   clampRect, createSlot, defaultSlotRect, exportConflicts, layoutOf, MAX_SLOTS, rescaleSlots, resizeRect, SCREEN_PRESETS, slotFit, slotKeys, slotLayout, snapMove, validSlug,
@@ -92,9 +93,9 @@ export default function PageWorkbench({ node, close }: { node: PageNode; close: 
   const pagePreviewKey = mode === 'preview' && slots.length ? `p:${media.pid}:${JSON.stringify(layout)}` : null
   const pagePreview = usePreviewUrl(pagePreviewKey, signal => api.previewPage(media.pid, layout, signal), 200)
 
-  function addSlot(component: InstalledGameComponent, at?: { x: number; y: number }, params: ComponentParamValues = {}, name?: string) {
+  function addSlot(component: InstalledGameComponent, at?: { x: number; y: number }, params?: ComponentParamValues, name?: string) {
     if (slots.length >= MAX_SLOTS) { notify(`一个页面最多摆放 ${MAX_SLOTS} 个组件`); return }
-    const slot = createSlot(component, screen, at, params)
+    const slot = createSlot(component, screen, at, params ?? initialComponentParams(component, media.assets ?? []))
     slot.name = uniqueName(name ?? slot.name, slots)
     const others = slots.map(s => ({ x: s.x, y: s.y, width: s.width, height: s.height }))
     Object.assign(slot, snapMove(slot, others, screen).rect)

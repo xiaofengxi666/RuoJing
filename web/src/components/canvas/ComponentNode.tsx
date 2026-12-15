@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { LayoutTemplate, LoaderCircle, RotateCcw } from 'lucide-react'
 import { api, errMsg } from '../../api'
 import { fieldBinding, resolveReference, ruleBinding } from '../../canvas-rules'
+import { effectPlayerParams, initialComponentParams } from '../../game-components'
 import { layoutOf, overriddenCount, paramValue, parseJsonParam } from '../../page-assembly'
 import type { Asset, CanvasNode, CanvasNodeData, ComponentParam, ComponentParamValues, InstalledGameComponent } from '../../types'
 import { NumberInput } from './CanvasNodes'
@@ -163,6 +164,11 @@ export function ComponentParams({ component, values, set }: { component: Install
     const next = { ...values }
     if (value == null) delete next[key]
     else next[key] = value
+    if (component.id === 'effect-player' && key === 'image') {
+      const asset = media?.assets?.find(item => item.id === value)
+      delete next.sheet
+      Object.assign(next, effectPlayerParams(asset))
+    }
     set(next)
   }
   if (!params.length && !callbacks.length) return <p className="cv-hint">此组件没有可配置参数。</p>
@@ -173,17 +179,13 @@ export function ComponentParams({ component, values, set }: { component: Install
       const fields = nodes.flatMap(n => 'items' in n.data ? n.data.items.filter(i => i.kind === param.kind).map(i => ({ key: n.id + '/' + i.id, ref: { node_id: n.id, item_id: i.id }, label: n.name + ' / ' + i.label })) : [])
       return <div className={'cp-param' + (param.kind === 'json' ? ' wide' : '') + (overridden ? ' overridden' : '')} key={param.key}>
         <span className="cp-param-label" title={param.hint || param.key}>{param.label}
-          {overridden && <button type="button" aria-label={`恢复${param.label}默认值`} title="恢复默认值" onClick={() => {
-            const next = { ...values }
-            delete next[param.key]
-            set(next)
-          }}><RotateCcw size={11} /></button>}
+          {overridden && <button type="button" aria-label={`恢复${param.label}默认值`} title="恢复默认值" onClick={() => change(param.key, null)}><RotateCcw size={11} /></button>}
         </span>
         {['number', 'boolean', 'text'].includes(param.kind) && (fields.length > 0 || ref) && <select aria-label={param.label + ' 数据来源'} value={chosen} onChange={e => {
           const selected = fields.find(f => f.key === e.target.value)
           change(param.key, selected ? { $ref: selected.ref } : null)
         }}><option value="">固定值</option>{ref && !fields.some(f => f.key === chosen) && <option value={chosen}>引用缺失或类型已改变</option>}{fields.map(f => <option key={f.key} value={f.key}>{f.label}</option>)}</select>}
-        {!ref && <ParamInput param={param} value={paramValue(param, values)} assets={media?.assets ?? null} set={value => set({ ...values, [param.key]: value })} />}
+        {!ref && <ParamInput param={param} value={paramValue(param, values)} assets={media?.assets ?? null} set={value => change(param.key, value)} />}
         {param.hint && param.kind === 'json' && <small className="cv-hint">{param.hint}</small>}
       </div>
     })}
@@ -204,7 +206,10 @@ export function ComponentNodeContent({ node, set }: ComponentNodeProps) {
   if (!media) return <p className="cv-hint">组件 {node.data.component_id || '未选择'}</p>
   return <>
     {set && <label className="cv-field"><span>组件</span>
-      <select aria-label="选择组件" value={node.data.component_id} onChange={e => set({ component_id: e.target.value, params: {} }, 'component_id')}>
+      <select aria-label="选择组件" value={node.data.component_id} onChange={e => {
+        const selected = choices.find(item => item.id === e.target.value)
+        set({ component_id: e.target.value, params: initialComponentParams(selected, media.store.getSnapshot().assets ?? []) }, 'component_id')
+      }}>
         <option value="">选择已安装的 UI 组件</option>
         {node.data.component_id && !component && <option value={node.data.component_id}>{node.data.component_id}（未安装）</option>}
         {choices.map(item => <option key={item.id} value={item.id}>{item.name} · v{item.version}</option>)}

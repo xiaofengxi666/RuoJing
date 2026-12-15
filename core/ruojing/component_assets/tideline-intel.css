@@ -1,0 +1,36 @@
+.rjt-panel[data-kit=tideline-intel] .rjt-shell {min-height:400px}
+.rjt-tabs, .rjt-targets {display:flex; gap:4px; padding:7px 10px; background:#0b1928}
+.rjt-tabs button, .rjt-targets button {flex:1}
+.rjt-tabs button small {color:#b6d2e2; font-weight:500}
+.rjt-tabs button[aria-pressed=true] {background:#73efe7; color:var(--ink)}
+.rjt-tabs button[aria-pressed=true] small {color:#1d4f61}
+.rjt-chart {display:grid; grid-template-columns:1fr 31%; flex:1; min-height:0}
+.rjt-caption {position:absolute; top:9px; left:10px; background:#0a1a29d9; font-size:12px; padding:4px 9px; color:var(--signal)}
+.rjt-report {
+  display:grid; padding:8px 16px 13px; grid-template-rows:1fr auto; min-height:0;
+  background:radial-gradient(ellipse at 52% -20%,#376988 0%,#172d44 60%,#102032 100%);
+  border-left:2px solid var(--signal);
+}
+.rjt-report canvas {width:100%; height:100%; min-height:0; object-fit:contain; align-self:center}
+.rjt-data h2 {font-size:21px; margin:0; color:var(--signal); line-height:1.5}
+.rjt-data em {font-size:12px; padding:2px 6px; font-style:normal; margin-left:9px; border:1px solid currentColor}
+.rjt-data small {display:block; font-size:13px; color:#e3faff}
+.rjt-data .parameters {display:grid; grid-template-columns:1fr 1.25fr; row-gap:6px; padding:8px 0; border-block:1px solid #d9f5ff30; margin:10px 0; font-size:13px; color:#b6d0df}
+.rjt-data .parameters b {color:#fff}
+.rjt-data p {margin:0; font-size:14px; line-height:1.5; color:#e3faff}
+.rjt-targets {gap:7px; padding-block:11px}
+.rjt-targets button {border-left:3px solid var(--signal); min-height:47px}
+.rjt-targets span {color:var(--signal)}
+.rjt-targets button[aria-pressed=true] {background:var(--signal); color:var(--ink)}
+.rjt-targets button[aria-pressed=true] span {color:inherit}
+@container tideline (max-width:660px) {
+  .rjt-panel[data-kit=tideline-intel] .rjt-shell {min-height:455px}
+  .rjt-tabs, .rjt-targets {padding:5px; gap:4px}
+  .rjt-tabs button, .rjt-targets button {padding:4px 2px; flex-direction:column; gap:3px; font-size:12px}
+  .rjt-chart {grid-template-columns:auto; grid-template-rows:minmax(140px,1fr) auto}
+  .rjt-report {grid-template-columns:24% 1fr; grid-template-rows:auto; gap:7px; padding:8px; border:none; border-top:2px solid var(--signal)}
+  .rjt-caption {font-size:10px; top:5px; left:5px}
+  .rjt-data h2 {font-size:15px}
+  .rjt-data p, .rjt-data small, .rjt-data .parameters {font-size:12px}
+  .rjt-data .parameters {row-gap:2px; padding:4px 0; margin:4px 0}
+}

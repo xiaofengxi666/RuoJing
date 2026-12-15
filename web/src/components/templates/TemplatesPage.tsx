@@ -6,7 +6,7 @@ import type { Dimension, EngineId, Project } from '../../types'
 import { engineShort, useToast } from '../../ui'
 import { useConfirm } from '../shared/ConfirmDialog'
 import LibraryTabs from '../shared/LibraryTabs'
-import Modal from '../shared/Modal'
+import TemplatePreviewDialog from './TemplatePreviewDialog'
 import StudioPageHeading from '../shared/StudioPageHeading'
 import StudioSearch from '../shared/StudioSearch'
 import TemplateCover from '../home/TemplateCover'
@@ -37,11 +37,9 @@ export default function TemplatesPage({ busy, onCreated }: {
   const [tag, setTag] = useState<string>('all')
   const [query, setQuery] = useState('')
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const [tunableOnly, setTunableOnly] = useState(false)
   const [remixing, setRemixing] = useState<GameTemplate | null>(null)
   const [previewed, setPreviewed] = useState<GameTemplate | null>(null)
-  const [previewUrl, setPreviewUrl] = useState('')
-  const [previewError, setPreviewError] = useState('')
-  const [previewAttempt, setPreviewAttempt] = useState(0)
   const [removing, setRemoving] = useState('')
 
   const load = useCallback(async () => {
@@ -58,17 +56,6 @@ export default function TemplatesPage({ busy, onCreated }: {
 
   useEffect(() => { void load() }, [load])
 
-  useEffect(() => {
-    let current = true
-    setPreviewUrl('')
-    setPreviewError('')
-    if (previewed) {
-      void templateApi.preview(previewed.id)
-        .then(result => { if (current) setPreviewUrl(result.url) })
-        .catch(e => { if (current) setPreviewError(errMsg(e)) })
-    }
-    return () => { current = false }
-  }, [previewed, previewAttempt])
 
   const remove = async (template: GameTemplate) => {
     if (!await confirm(`移除模板「${template.name}」？原项目和已复制的新项目都会保留。`)) return
@@ -114,25 +101,27 @@ export default function TemplatesPage({ busy, onCreated }: {
     return (templates ?? []).filter(item => {
       if (origin === 'builtin' && !item.is_builtin) return false
       if (origin === 'mine' && item.is_builtin) return false
+      if (tunableOnly && !item.live_tuning) return false
       if (engine !== 'all' && item.engine !== engine) return false
       if (dimension !== 'all' && item.dimension !== dimension) return false
       if (tag !== 'all' && !item.tags.includes(tag)) return false
       if (!q) return true
       return `${item.name} ${item.description} ${item.tags.join(' ')} ${engineShort(item.engine)} ${item.dimension}`.toLowerCase().includes(q)
     })
-  }, [templates, origin, engine, dimension, tag, query])
+  }, [templates, origin, engine, dimension, tag, query, tunableOnly])
 
   const activeFilters = [
     { key: 'engine', value: engine !== 'all' ? engineShort(engine) : '', clear: () => setEngine('all') },
     { key: 'dimension', value: dimension !== 'all' ? dimension.toUpperCase() : '', clear: () => setDimension('all') },
     { key: 'tag', value: tag !== 'all' && !quickTags.includes(tag) ? tag : '', clear: () => setTag('all') },
   ].filter(filter => filter.value)
-  const hasActiveFilters = activeFilters.length > 0 || tag !== 'all' || !!query.trim()
+  const hasActiveFilters = activeFilters.length > 0 || tag !== 'all' || !!query.trim() || tunableOnly
   const resetFilters = () => {
     setEngine('all')
     setDimension('all')
     setTag('all')
     setQuery('')
+    setTunableOnly(false)
   }
 
   return (
@@ -149,7 +138,7 @@ export default function TemplatesPage({ busy, onCreated }: {
 
       <div className="library-toolbar templates-toolbar">
         <LibraryTabs label="模板来源" items={ORIGINS} counts={counts} value={origin}
-          onChange={id => { if (id !== origin) { setOrigin(id); setTag('all') } }} />
+          onChange={id => { if (id !== origin) { setOrigin(id); setTag('all'); setTunableOnly(false) } }} />
 
         <div className="library-tools templates-search-tools">
           <StudioSearch label="搜索模板" placeholder="搜索名称、玩法或引擎" value={query} onChange={setQuery} />
@@ -163,6 +152,10 @@ export default function TemplatesPage({ busy, onCreated }: {
 
       {templates && !error && (
         <div className="library-results templates-quick-filters" role="group" aria-label="常用玩法与已选筛选">
+          {origin !== 'mine' && templates.some(template => template.live_tuning) && (
+            <button type="button" className="filter-pill tunable-filter" aria-pressed={tunableOnly}
+              onClick={() => setTunableOnly(current => !current)}><SlidersHorizontal size={13} />可试玩调参</button>
+          )}
           {quickTags.length > 0 && <span className="templates-quick-label">常用玩法</span>}
           {quickTags.map(name => (
             <button key={name} className="filter-pill" type="button" aria-pressed={tag === name}
@@ -226,7 +219,7 @@ export default function TemplatesPage({ busy, onCreated }: {
                 {template.engine === 'web' && (
                   <button className="template-play" disabled={busy || !!removing}
                     aria-label={`试玩模板「${template.name}」`} onClick={() => setPreviewed(template)}>
-                    <span><Play size={13} fill="currentColor" /> 试玩</span>
+                    <span><Play size={13} fill="currentColor" /> {template.live_tuning ? '试玩调参' : '试玩'}</span>
                   </button>
                 )}
               </div>
@@ -283,43 +276,9 @@ export default function TemplatesPage({ busy, onCreated }: {
         />
       )}
 
-      {previewed && (
-        <Modal
-          wide
-          title={previewed.name}
-          className="template-modal"
-          onClose={() => setPreviewed(null)}
-          footer={
-            <>
-              <span className="muted">试玩固定版本，不创建新项目。</span>
-              <button className="primary" onClick={() => { setRemixing(previewed); setPreviewed(null) }}>
-                <CopyPlus size={15} /> 做同款
-              </button>
-            </>
-          }
-        >
-          <div className="template-preview">
-            {previewUrl ? (
-              <iframe
-                src={previewUrl}
-                title={`${previewed.name}模板试玩`}
-                sandbox="allow-scripts allow-same-origin allow-pointer-lock"
-                referrerPolicy="no-referrer"
-                allow="autoplay; fullscreen; gamepad"
-                allowFullScreen
-              />
-            ) : (
-              <p role="status">{previewError || '正在准备试玩…'}</p>
-            )}
-          </div>
-          <div className="template-action-row">
-            <p className="muted">{previewed.controls ?? previewed.description}</p>
-            <button className="text-button" onClick={() => setPreviewAttempt(v => v + 1)}>
-              <RefreshCw size={14} /> 重新加载
-            </button>
-          </div>
-        </Modal>
-      )}
+      {previewed && <TemplatePreviewDialog key={previewed.id} template={previewed} onClose={() => setPreviewed(null)}
+        onRemix={() => { setRemixing(previewed); setPreviewed(null) }}
+        onCreated={(project, prompt) => { setPreviewed(null); onCreated(project, prompt) }} />}
     </section>
   )
 }

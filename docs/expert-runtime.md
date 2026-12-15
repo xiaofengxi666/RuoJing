@@ -6,6 +6,22 @@
 
 创作入口、编排、素材和模型继续在同一后端中协作。工具结果统一记录错误类别、耗时、产物、用量与执行不确定性；能力概览将配置、连接、操作支持、最近调用分开。概览不参与完成判定，详见 [能力状态与交付](capabilities-and-delivery.md)。
 
+## 执行模块分工
+
+以下模块位于 `core/ruojing/runtime/`。排查中断、重复执行或工具不可见时，可以按下表定位。
+
+| 需要核对的行为 | 负责模块 | 关键约定 |
+| --- | --- | --- |
+| 哪些任务能继续 | `team.py`、`scheduler.py`、`task_worker.py` | Team 持有运行锁、预算和事件。调度器统一判断依赖，执行任务时只保护同一轮中互不依赖的任务声明的文件。 |
+| 计划如何落到任务 | `plan_tasks.py` | 首次创建与按原任务重试共用同一组声明字段。按所选专家补齐试玩和最终 QA，校验依赖图后才更新验收任务编号。 |
+| 何时可以交付 | `team_delivery.py`、`agent_delivery.py` | 在总结前后分别核对有效任务、产出、项目回归、交叉复核及对应路线的验收证据。Team 在通过后执行暂存工程的发布。 |
+| 执行失败后如何继续 | `team_recovery.py` | 区分反复失败、制作预算耗尽、任务未完成和待复查的验收结果。原会话续跑、重新规划和验收修复分别计数。 |
+| 验收问题由谁修复 | `repair_plan.py`、`evolution.py` | 汇集当前或回退版本的验收问题，按职责分派修复，把规格修订、工程实现与回归检查串成依赖图。 |
+| 中断后如何恢复 | `run_recovery.py`、`rollout.py` | 整批核对用户决定后再写入日志。未解决的任务级提问只暂停对应分支，未确认的运行级调用阻止继续派发任务。 |
+| 专家能使用哪些工具 | `tool_scope.py`、`adapters.py` | 原生 Agent、Codex 和 Claude Code 共用角色与任务权限规则。原生按需加载还会核对生成本批调用时实际展示的工具。 |
+| 工具能否复用已有结果 | `tool_execution.py`、`jobs.py` | 预热只覆盖最终调用序列开头连续的安全读取。若最终回复在读取前插入写入，必须在写入后重新读取。后台任务独立记录提交和结果交付进度。 |
+| 会话内容如何续接 | `agent.py`、`session_history.py`、`context.py` | Agent 控制模型请求和步骤。会话历史管理工具回执、用户回答和增量检查点，只有日志写入成功才更新已保存的消息前缀。上下文窗口负责压缩。 |
+
 ## 制作人交接复核
 
 在「设置 → Agent 运行 → 对照实验开关」打开「制作人交接复核」，从下一次专家团运行生效，默认关闭。下游制作任务直接接手至少两个不同岗位的已完成产物时，制作人从任务的写入记录选取当前版本的文本片段，结合本轮需求和验收清单检查冲突。每次运行最多检查三次，同一组输入和验收清单只检查一次。
@@ -97,10 +113,11 @@ SDK 用量无法参与若境整次运行 Token 上限核算，因此 `agent.max_
 
 ## 失败后重新规划
 
-1. 计划执行后仍有任务失败、未完成或被跳过时，制作人收到全部任务的状态、未完成原因、已有进展、产出和团队笔记，调用 `submit_plan` 提交补救计划。
-2. 补救计划只能新增任务：任务 id 不能与本次运行已有任务重复，依赖只能指向已完成的任务。系统为新任务补上最终 QA，原来未完成的任务标记 `superseded`，保留在看板上但不再计入交付。
-3. 制作人没有提交计划时，系统把未完成任务按原要求重试，并附上上次的失败原因；模型本身不可用时直接停止，不再重试。
-4. 重新规划由 `agent.max_replans`（默认 1，范围 0–3）限制，与 QA 修复轮次分开计算：修复任务失败后仍可重新规划，补救完成后最终 QA 不通过仍可进入修复。
+1. 带阶段 Token 上限或产出后审核的计划保留原任务图。工具反复失败或执行陷入循环时停止自动补救。制作预算用尽时，预留预算只用于验收及针对已发现问题的修复。
+2. 其他未完成任务优先检查能否在原会话继续。无法续跑时，制作人根据已有进展、失败原因、产出和团队笔记，通过 `submit_plan` 提交补救计划。
+3. 补救任务使用新的 ID，可依赖同一补救计划中的其他任务和已完成的旧任务。系统按所选专家补齐试玩和最终 QA，校验依赖图后再把原来未完成的任务标记为 `superseded`。旧记录保留在看板上，退出交付判定。
+4. 原生制作人未提交补救计划时，系统可按原任务重试，并附上失败原因。重试保留模型、技能、文件归属、工具范围和审批要求，包括明确禁用 MCP 的 `tools=[]`。新任务使用独立会话，须重新取得所需审批，旧结果和工具回执留在原任务。模型调用失败、混合模式或 CLI 运行时未提交计划时停止。
+5. `agent.max_replans`（默认 1，范围 0–3）与验收修复轮次分开计算。修复任务失败后仍可重新规划，补救完成后验收不通过仍可进入修复。目标模式至少提供 3 次重规划和 4 轮修复，仍受总预算和提前停止条件约束。
 
 ## 专家定义与可用名单
 
@@ -157,7 +174,7 @@ parameters: [{"key":"visual_style","label":"美术风格"},{"key":"perspective",
 
 ### 内置技能包
 
-`core/ruojing/skillpacks/` 随应用分发三个技能包。`awesome_gamedev/` 收录 75 项 Apache-2.0 游戏开发方法，ID 以 `gamedev-` 开头。`game_studios/` 的 8 项中文工作室流程改编自 Claude Code Game Studios（MIT），ID 以 `studio-` 开头。`ruojing_craft/` 提供 26 项若境原创制作方法，ID 以 `craft-` 开头。体验打磨组合 `player-research`、`art-direction`、`game-polish` 使用现有岗位权限；附带的数值示例只供阅读与测试，不会在项目中自动执行。
+`core/ruojing/skillpacks/` 随应用分发三个技能包。`awesome_gamedev/` 收录 75 项 Apache-2.0 游戏开发方法，ID 以 `gamedev-` 开头。`game_studios/` 的 8 项中文工作室流程改编自 Claude Code Game Studios（MIT），ID 以 `studio-` 开头。`ruojing_craft/` 提供 27 项若境原创制作方法，ID 以 `craft-` 开头。体验打磨组合 `player-research`、`art-direction`、`game-polish` 使用现有岗位权限。附带的数值示例只供阅读与测试，不会在项目中自动执行。
 
 - `pack.json` 登记每项的适用岗位、目标引擎和操作说明。新增的 23 项由专家先读取中文执行步骤，再通过 `use_skill` 的 `reference="SKILL.md"` 按需查阅上游原文。移植方法给出目标工程的实现方式，例如从 Roblox 界面迁到 Web 或 Godot，再在目标视口核对焦点和输入。所有工具沿用当前任务实际授予的权限。
 - 技能包 Skill 标记为 `builtin`，并带有 `pack`、`category`、`upstream` 和 `references` 字段。它们默认不启用，启用状态保存在 `library.json` 的 `enabled_pack_skills` 中；启用后固定按需加载，不能删除。正文超过自定义 Skill 的 8000 字上限时，界面不提供「复制为自定义」，可导出精简后再导入。
@@ -224,8 +241,9 @@ parameters: [{"key":"visual_style","label":"美术风格"},{"key":"perspective",
 | opencode（MIT，移植） | `packages/core/src/tool/plugin/edit.ts`（`lineEnding`、`alignLines`、`withRegionEndings`） | `edit_file` / `patch_files` 按 LCS 对齐替换前后的行，未改动的行保留原来的 CRLF/LF 行尾；许可文本见 NOTICE |
 | opencode（只参考设计） | `packages/ai/src/cache-policy.ts` | 显式提示词缓存只对白名单模型加断点、工具定义不加标记；若境默认关闭，见 api.md `llm.explicit_cache` |
 | FreeHand（MIT，只参考设计，未复制代码） | `src/freehand/runtime/providers.py`（`cache_points`、Responses 的 `prompt_cache_key` 与 `session_id` 头）、`runtime/agent.py`（`status_line`）、`session.py`（`CONTEXT_WINDOWS`，只取数值） | 原生 Anthropic 协议的滚动缓存断点、Responses 会话级缓存路由、新一代模型窗口表；每步运行状态行与按窗口放宽上限为实验开关，默认关闭，见 api.md `agent.status_line`、`agent.window_scaled_limits`。未采用其单一 bash 工具、无审批执行和模型自行改写对话记录的做法 |
-| codegraph（MIT，只参考设计，未复制代码） | `src/mcp/explore-dedup.ts`、`codegraph_explore` 的返回结构 | 一次调用带回所需源码、内容一致才省略或登记、放不下就整块不给：DSL 检查失败时附带出错行源码并登记版本，默认关闭，见 api.md `agent.dsl_check_source_context` |
-| KBEngine（Comblock 协议，只参考设计，未复制代码） | `kbe/src/server/tools/bots`（批量机器人客户端） | `rjc bots` 以三个策略试玩 DSL 生成物，检查运行异常、越界、停滞、结算和重开。实验开关接入 `engine_run` 和 `play_game`，见 [DSL 无头试玩](dsl.md#无头试玩rjc-bots) |
+| FreeHand（GameMind 交付） | `src/freehand/snapshots.py` 的 `finish`、`plan` 和 `src/freehand/runtime/agent.py` 的请求记录与状态行 | 若境按任务记录的写入前后哈希逐项核对自动回退，无法确认来源时保留当前工程。混合版本须重新验收，所以不自动合并用户修改。状态行可显示双端复验的最低和预计最高页数。实验按请求记账，缺失回执单独列出。见 [GameMind 快速制作](agent-mind-delivery.md#验收预算和版本恢复)。 |
+| codegraph（MIT，只参考设计，未复制代码） | `src/mcp/explore-dedup.ts`、`codegraph_explore` 的返回结构 | 曾用于 DSL 诊断附带源码和同批去重。两项机制均已移除，保留[对照记录](token-efficiency.md#2026-11-20-参考-codegraph-的-dsl-出错源码片段实验)。 |
+| KBEngine（Comblock 协议，只参考设计，未复制代码） | `kbe/src/server/tools/bots`（批量机器人客户端） | `rjc bots` 以三个策略试玩 DSL 生成物，检查运行异常、越界、停滞、结算和重开。由画布和命令行调用，见 [DSL 无头试玩](dsl.md#无头试玩rjc-bots) |
 | Codex（shell 中的 `rg`） | `codex-rs/core/src/tools/handlers/unified_exec.rs` | 专家没有 shell，改为只读的 `search_files`：文本/正则、glob 过滤、`路径:行号` 结果、匹配数上限；搜索结果不算读取，修改前仍须 `read_file` |
 | jiuwenswarm | `jiuwenswarm/runtime/iteration_limit.py` | 达到迭代上限作为独立终止原因，不当作成功 |
 | jiuwenswarm | `jiuwenswarm/common/cron_team_completion.py` | 区分任务执行结束与整个团队满足结束条件 |
@@ -297,11 +315,16 @@ parameters: [{"key":"visual_style","label":"美术风格"},{"key":"perspective",
 - **可纠正的结束**：模型以 `length` 结束时，截断的工具调用不执行也不写入历史，专家收到“拆成多次较小写入”的提示后继续，最多 2 次。第二次纠正时，具备 `read_file`、`write_file`、`edit_file` 的角色改用具体的分段写入引导：新文件写最小合法骨架与唯一 PART 标记，每轮用一次小范围编辑替换标记并保留下一个标记，最后移除标记并校验；已有文件先读取并保留内容，版本冲突仍须重读合并。没有这些工具的角色保持通用提示，纠正次数跨恢复保留。分段流程是模型引导，不是自动拼装或完整性交付保证。以 `content_filter` 结束时不回传被拦截原文，提示换用中性表述后继续 1 次；需要提交工具（如 `report_qa`、`submit_plan`）却只回复文字时提示 1 次。每次提示消耗一步，最后一步不再提示。用完后仍分别以 `incomplete/model_length`、`failed/model_content_filter`、`incomplete/missing_stop_tool` 结束，`model_length` 的结果明确提示“本批工具未执行”。制作人的补救计划会收到这个具体原因；不会把截断参数当作可执行调用。策划先交付简洁骨架，再分章节补充。
 - **截断后输出上限**：`llm.truncation_max_tokens` 默认 32768，范围 0–131072，0 关闭。在上述 `length` 纠正后的下一次请求中，可临时高于常规 `llm.max_tokens`，但仍取模型输出能力、上下文剩余空间和任务预算中的较小值；没有已知输出能力的模型不自动提升，摘要请求也不参与。服务端以 HTTP 400/413/422 拒绝提升后的请求时，按常规上限重发一次，并在本任务余下过程禁用提升。提升不增加纠正次数，不能保证一次生成完成。
 - **思考模式**：流中的 `reasoning_content` 单独收集，不作为正文推送。带工具调用的回复把推理内容随 assistant 消息回传（DeepSeek 等思考模式在工具调用轮次要求回传，缺失会被拒绝）；之后出现用户消息（运行中补充、纠错或重复提醒）即视为新一轮，此前的推理不再发送，以免占用上下文。只有服务商返回过推理内容时才会回传该字段。
-- **思考强度**：`llm.reasoning_effort` 为 `auto / off / low / medium / high / max`，默认 `auto`。`8888.name` 的 `gpt-6.2-astra` 使用 Chat Completions 的 `reasoning_effort` 和 `max_completion_tokens`，关闭发送 `none`，最高发送 `max`。官方 `api.deepseek.com` 的 `deepseek-flash` 沿用低、高、最高三档，全局中档在此模型发送 `high`。该接口使用 `thinking.type` 与 `reasoning_effort`，不发送 Messages API 的 `output_config`。自动模式下，普通制作使用低强度，制作人、复杂制作、QA 与体验官使用高强度，摘要关闭思考；工具内带图片的视觉请求（`view_image`、`review_playtest`、`blender_rt_see`、模型/动画评审等）关闭思考——实测 deepseek-flash 自动思考会把 1600–4000 的输出额度全部用于推理、正文为空。任务截断后只对纠正请求降一档（高→低、低→关），连续第二次截断时关闭。下一次正常任务请求恢复角色档位，累计最多两次纠正；手动设置不降档。其他端点和未核实模型不注入参数。协议依据：[DeepSeek Thinking Mode](https://api-docs.deepseek.com/guides/thinking_mode/)（2026-10-20 核对）。模型调用记录保存 `finish_reason`、`reasoning_chars`、选定的 `reasoning_effort` 和请求实际携带的 `sent_reasoning_effort`，自动降档时另记连续重试序号 `length_retry`，不展示思考正文。
+- **思考强度**由 `llm.reasoning_effort` 控制。默认 `auto`，普通制作使用低强度，制作人、复杂制作、QA 与体验官使用高强度。摘要和工具内的图片评审尽量关闭思考，给有限的输出额度留出正文空间。截断后只对纠正请求降档（高→低→关），最多两次，正常请求恢复角色档位。手动选定的强度保持不变。
+  - 固定档位为 `off / low / medium / high / max`。Chat Completions 使用 `reasoning_effort`，Responses 使用 `reasoning.effort`。在 `8888.name` 和 `api.orange30.top` 上，`gpt-6.2-astra` 保留关闭时发送 `none` 的行为。其他已接入的 GPT-6 模型最低发送 `low`。官方 [DeepSeek Flash](https://api-docs.deepseek.com/guides/thinking_mode/) 使用 `thinking.type` 和 `reasoning_effort`，中档映射为 `high`。未接入的模型不注入强度参数。
+  - [Ultra](https://learn.chatgpt.com/docs/agent-configuration/subagents) 使用最高强度并允许模型主动分工。若境按 [Responses 多智能体协议](https://developers.openai.com/api/docs/guides/responses-multi-agent) 发送 `OpenAI-Beta: responses_multi_agent=v1`、`multi_agent.enabled=true` 和 `reasoning.effort=max`。主智能体汇总结果，界面只显示它的答复。服务端负责子智能体调度，各智能体发起的本地函数调用仍由若境检查和执行。
+  - [持续推理](https://developers.openai.com/api/docs/guides/persistent-reasoning) 仅供 GPT-6.3 Astra 使用，与 Ultra 互斥。每次请求都传 `clock` 工具和 `reasoning.experimental.persistent.deadline="24h"`，省略固定强度。工具轮次按顺序回传时钟、截止时间、加密推理和工具调用。历史压缩和输出截断保留原截止时间。服务端返回 `reasoning_deadline_exceeded` 时停止本批调用。若境不会自动延长本地任务时长或提高步数及用量预算。
+  - 两种新模式都要求服务商支持对应的 OpenAI Responses 功能，具体模型和连接见 [API 配置](api.md#settings-结构)。继续使用流式请求和 `store=false`。工具返回后，服务端的时钟、推理和多智能体活动也计入首个有效事件。用户设置的等待上限仍生效。
+  - 调用记录中的 `reasoning_effort` 是所选偏好，`sent_reasoning_effort` 是实际发送的固定强度，`sent_reasoning_mode` 标记 Ultra 或持续推理。记录还包含 `finish_reason`、`reasoning_chars` 和自动降档时的 `length_retry`，不展示推理正文。
 - **有界自动续跑**：初始预算不少于 8 步时，剩余 4 步提醒收尾；阶段结束前最近 3 步内有新的成功写入/产出或成功返回的校验、运行、试玩（`engine_validate` / `engine_run` / `play_game`），最近一批无失败且没有连续重复调用时，最多续跑 `agent.max_continuations` 次（默认 1，范围 0–3，0 关闭）。每次增加初始步数，总步数受质量档位上限约束（高 100、中 20、低 12）。新参数默认 24 步可延至 48 步，不能保证完成。相同参数的重复产出、同一工程版本上的重复检查和只读操作不续期，QA 等仍须提交报告，失败依赖仍阻断。续跑计数、进展指纹和已用时间随检查点保存，重启不重置。
 - **原会话续跑（实验开关，默认关闭）**：`agent.max_session_resumes` 大于 0 时，团队协调器在进入重新规划前，先挑出以 `incomplete/max_steps` 结束、且 `diagnostics.progress_calls`（不同写入、导入与成功校验的次数）比上一段有增加的任务，把它们重新排队，并在**原会话**追加一轮初始步数。日志里步数上限总结之后的检查点覆盖结束记录：Agent 去掉“不要再调用工具”的总结要求，原历史保持不变，再追加续跑说明，因此请求开头与最后一步相同，有机会命中服务商缓存。用量、时长、续跑次数沿用原会话累计，单任务预算和整次运行预算照常生效。每一轮只接续一次，重启后重复执行同一轮直接返回已有结果。因上游未完成而跳过的下游任务一并重新排队。没有新进展、用完次数、交叉复核任务或续跑后仍未完成时，按原规则重新规划；续跑不换模型，也不升级制作路径。长会话每一步都会重发更长的历史，净收益需用对照实验确认（见 [Web 基准](web-benchmark.md#运行开关配对对照)）。
 - **原会话原地切换更强模型（实验开关，默认关闭）**：`agent.session_resume_escalate_model` 开启后，原生若境运行时中的制作任务若因步数耗尽、输出长度截断、缺少必需产出、未提交结构化报告、空响应或上下文超限而未完成，且配置了更强模型（混合模式的领导模型或 `llm.task_models.complex`）且该任务未显式固定画布模型，协调器会在**原会话**保留已读文件与工具证据、清除跨模型不兼容的 `_native_history` 与旧 `reasoning_content`，原地切换为更强模型追加一轮步数继续，避免重规划后从头读工程。混合模式仍遵守每次运行最多升级一项制作任务的上限，单任务/整轮预算不重置；重复工具错误、欠费、审核拦截和外部 CLI 运行时不触发原地切模型。切换记录写入 `task.model_switches`、`recovery.session_model_switches` 与 `agent.recovery`（`kind=model_escalation`）。Web 基准支持 `--compare-agent-setting session_resume_escalate_model=true`。
-- **任务用量与时长**：`agent.max_task_output_tokens` 默认 262144（1024–2000000），`agent.max_task_seconds` 默认 1800（60–14400）。预算按单个专家会话累计，包含摘要和工具报告的模型输出；主模型请求的输出上限缩至剩余额度，缺失输出用量时按该次请求上限预留。时长包含本次执行中的排队/工具等待，恢复时不计服务停机时间；模型请求可超时取消；工具另有注册表级超时（见下条），执行中的工具在超时或完成本批后的安全边界停止。
+- **任务用量与时长**：`agent.max_task_output_tokens` 默认 262144（1024–2000000），`agent.max_task_seconds` 默认 1800（60–86400）。预算按单个专家会话累计，包含摘要和工具报告的模型输出；主模型请求的输出上限缩至剩余额度，缺失输出用量时按该次请求上限预留。时长包含本次执行中的排队/工具等待，恢复时不计服务停机时间；模型请求可超时取消；工具另有注册表级超时（见下条），执行中的工具在超时或完成本批后的安全边界停止。
 - **运行级 Token 预算**：`agent.max_run_tokens` 按 prompt + completion 累计，默认 0 表示关闭。启用后，规划、专家、上下文摘要、交付总结及工具视觉请求共用一个额度；请求前原子预留估算输入和输出上限，必要时缩小输出上限（至少保留 min(256, 原上限)）。余额不足时等待已发出的请求结算；仍不足则停止启动后续任务，让已启动的工具和专家收尾，以 `interrupted` / `pause_reason=run_token_budget` 暂停。已完成任务保持完成，其他任务保留检查点，不因预算不足标为跳过或进入修复轮次。界面可提高**总预算**并继续，或结束运行；API/CLI/MCP 使用 `max_run_tokens`，新值必须高于旧上限且满足待发请求的最低估算额度。服务重启、全局设置变更不会自动放行预算暂停。历史已终止的 `incomplete` 运行不会因升级自动重启。
 - **预算恢复与精度**：有限预算运行在 `runtime/rollouts/{run_id}/budget.json` 持久保存请求预留、实际用量和响应；响应在 Agent 检查点之前落盘，恢复时复用匹配请求的响应，不重复计费。进程中断时结果未知的请求、缺失用量的响应按预留值保守计入，并在界面标注。服务端以 HTTP 4xx（408、429 除外）明确拒绝的请求（如端点不认识模型名）未被处理，释放预留、按 0 计入，运行预算与用量汇总口径一致。调用准入依赖输入 Token 估算，不保证服务商实际账单绝不超限；低估输入、服务商未报告的内部传输重试及外部图片/3D 资产费用无法精确限制。启用有限预算时关闭流式工具预热，避免未提交模型决策提前占用额度。单任务输出/时长限制仍独立生效，耗尽时以 `incomplete/task_token_budget` 或 `incomplete/task_time_budget` 结束。
 - **向用户提问**。涉及整体需求时，`ask_user` 默认暂停整轮。只影响当前任务时传 `scope="task"`。任务进入 `waiting_for_user` 并释放并发名额，下游等待，其他就绪分支继续。运行详情支持逐题选择、自由回答或跳过。回答会返回原工具调用，同一任务的待答问题处理完后从检查点继续。当只剩等待分支时，运行保存为 `interrupted`，原问题在重启后仍可回答。
@@ -326,7 +349,7 @@ parameters: [{"key":"visual_style","label":"美术风格"},{"key":"perspective",
 - **多轮修复 Champion 检查点与饱和早停**。`runtime/evolution.py` 在 `runtime/rollouts/{run_id}/checkpoints/` 保存快照。当前版本的必需引擎检查、项目基线重放和必需验收项均有通过或失败结果时，检查点才可晋级。验收清单或基线版本变化后，以该组要求下首个证据齐全的检查点重新建立最佳版本。开启 `goal_mode` 时，原先通过的引擎检查或项目基线出现实测失败，或新增 blocker，系统可回退到最佳检查点。连续 `champion_patience` 轮（默认 2）证据齐全且未超越最佳时触发早停。证据缺失会打断计数，同一轮的重规划和续跑合计只算一轮。
 - **可观察性**：动态面板显示重试、压缩、纠错和恢复过程，任务详情显示步数及恢复次数。输出原文保存在项目 `runtime/` 下，与项目同生命周期；执行检查点与工具结果另存逐会话日志，支持服务重启续跑。
 
-设置 → Agent 运行中可以调整字符预算、每任务并行读取数，以及普通故障、输出中断和限流的重试次数；截断后输出上限在「大语言模型」中调整。上下文超限恢复次数和自动摘要也可通过 Agent 配置调整。Agent 配置在运行启动时快照；模型连接与传输重试配置在每个请求开始时读取。旧配置缺少新增字段时由后端补入默认值；导入旧备份时，缺失字段保留当前值。工具并行上限只限制当前任务，模型、引擎和资产 API 仍受全局并发通道约束。
+设置 → Agent 运行中可以调整字符预算、每任务并行读取数，以及普通故障、输出中断和限流的重试次数；截断后输出上限在「大语言模型」中调整。上下文超限恢复次数和自动摘要也可通过 Agent 配置调整。Agent 配置在运行启动时快照；模型连接与传输重试配置在每个请求开始时读取。旧配置缺少新增字段时由后端补入默认值；导入旧备份时，缺失字段保留当前值。已移除的 DSL 开关在加载、导入和保存时会被忽略。工具并行上限只限制当前任务，模型、引擎和资产 API 仍受全局并发通道约束。
 
 ### 模型断线后继续制作
 

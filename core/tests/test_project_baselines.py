@@ -205,11 +205,16 @@ def test_manual_regression_replays_current_desktop_and_mobile_baselines_and_save
         state = client.get(url).json()
         assert state["current_revision"] == revision and state["report"]["revision"] == stale_revision
         repaired = run("passed")
+        world = client.get(f"/api/projects/{pid}/world-model").json()
+        assert [(route["source"], route["device"]) for route in world["routes"]] == [
+            ("regression", "desktop"), ("regression", "mobile")]
+        assert any(link["kind"] == "observed" and link["source"].startswith("touch:") for link in world["links"])
         assert all(old["evidence"]["id"] != new["evidence"]["id"] for old, new in zip(failed, repaired))
         assert store.list_runs(pid) == [] and store.read_game_file(pid, "index.html") == fixed
 
         monkeypatch.setattr(type(engine), "browser", lambda _: None)
         missing = run("unverified")
+        assert not client.get(f"/api/projects/{pid}/world-model").json()["routes"]
         assert all("Edge/Chrome" in row["detail"] and row["evidence"] is None for row in missing)
 
 

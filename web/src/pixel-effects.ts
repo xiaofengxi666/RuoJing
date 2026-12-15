@@ -3,6 +3,7 @@ import {
   createFrame, clearFrame, createFx, composite, type EffectModule,
 } from './vendor/pixelfx/library.js'
 import * as starShield from './effects/star-shield.js'
+import { heartMend, tideStep, windChime } from './effects/harbor-pixels.js'
 import { create2DFx, type Effect2DModule } from './effects-2d.ts'
 import starBloom from './effects/star-bloom.ts'
 import moonCrystal from './effects/moon-crystal.ts'
@@ -18,6 +19,11 @@ import misprintImpact from './effects/misprint-impact.ts'
 import leafCurrent from './effects/leaf-current.ts'
 import chainLightning from './effects/chain-lightning.ts'
 import healingSpring from './effects/healing-spring.ts'
+import koiCircle from './effects/koi-circle.ts'
+import rainPool from './effects/rain-pool.ts'
+import festivalSky from './effects/festival-sky.ts'
+import prismDash from './effects/prism-dash.ts'
+import tideWarning from './effects/tide-warning.ts'
 import { PITCH, canRender3D, create3DFx, type Effect3DModule } from './effects-3d.ts'
 import astralOrb from './effects/3d/astral-orb.ts'
 import galeTornado from './effects/3d/gale-tornado.ts'
@@ -35,13 +41,17 @@ import tideLotus from './effects/3d/tide-lotus.ts'
 import arrowRain from './effects/3d/arrow-rain.ts'
 import magmaVortex from './effects/3d/magma-vortex.ts'
 import phoenixRupture from './effects/3d/phoenix-rupture.ts'
+import harborLights from './effects/3d/harbor-lights.ts'
+import tideGate from './effects/3d/tide-gate.ts'
+import echoBell from './effects/3d/echo-bell.ts'
+import starWhale from './effects/3d/star-whale.ts'
 import { isSmallMagicPreset, SMALL_MAGIC_SOURCE, SPELL_EFFECTS } from './effects/3d/small-magic/index.ts'
 import type { EffectComposition } from './effect-composition.ts'
 
 // own 标记若境自制的特效（src/effects/），其余像素特效来自 pixelfx 上游。
 // kind 缺省为像素特效，由 pixelfx 运行时逐像素合成；'2d' 为 Canvas 2D 平滑绘制的特效（src/effects-2d.ts）；
 // '3d' 为 three.js 渲染的立体特效（src/effects-3d.ts），按固定俯角的透视相机烘焙成同样的精灵图。
-type EffectInfo = { id: string; name: string; category: string; description: string; own?: true; previewTime?: number; composition?: EffectComposition }
+type EffectInfo = { id: string; name: string; category: string; description: string; own?: true; series?: string; previewTime?: number; composition?: EffectComposition }
 export type PixelEffect = EffectInfo & { kind?: 'pixel'; module: EffectModule }
 export type Smooth2DEffect = EffectInfo & { kind: '2d'; module: Effect2DModule }
 export type Stage3DEffect = EffectInfo & { kind: '3d'; module: Effect3DModule }
@@ -60,6 +70,12 @@ export const EFFECTS: PixelEffect[] = [
   { id: 'shadow/black-hole', name: '虚空漩涡', category: '魔法', module: blackhole, description: '持续旋转的暗色涡流，适合异界入口与引力区域。' },
   { id: 'weather/fireflies', name: '林间萤火', category: '环境', module: fireflies, description: '轻盈漂浮的萤火光点，为安静的夜晚场景增加层次。' },
   { id: 'ruojing/star-shield', name: '星辉护盾', category: '战斗', module: starShield, description: '罩住角色的六边形能量球，扫光自下而上掠过，受击处荡开涟漪，适合护盾、无敌与防御状态。', own: true },
+  { id: 'ruojing/tide-step', name: '踏浪水花', category: '反馈', module: tideStep, own: true, series: '灯港', previewTime: .17,
+    description: '脚边的水冠分瓣扬起，水珠划过弧线，落下时激起一圈圈小波纹。锚点对准鞋底，适合浅水脚步、跳跃和落地。' },
+  { id: 'ruojing/wind-chime', name: '风铃存档', category: '环境', module: windChime, own: true, series: '灯港', previewTime: .37,
+    description: '玻璃风铃随风摆动，金鱼纹游过罩面，纸签轻扬，脚下泛起双重光环。可循环标记存档点、路口或任务目标。' },
+  { id: 'ruojing/heart-mend', name: '双心回复', category: '反馈', module: heartMend, own: true, series: '灯港', previewTime: .54,
+    description: '两颗像素爱心跃起，在中间合为一颗大心。十字光点向外弹开，心形浮起淡出。适合回血、拾取生命与好感度提升。' },
 ]
 export const EFFECTS_2D: Smooth2DEffect[] = [
   { id: 'ruojing/star-bloom', name: '星芒绽放', category: '魔法', kind: '2d', module: starBloom, own: true,
@@ -90,6 +106,16 @@ export const EFFECTS_2D: Smooth2DEffect[] = [
     description: '施法点亮起电光，闪电依次跳过四个目标，每跳一次都闪出白光、荡开电环并溅出火花，折线逐帧抖动后闪烁着淡去。适合连锁闪电、弹射攻击与群体伤害；锚点在施法点，目标在右侧，镜像后向左跳。' },
   { id: 'ruojing/healing-spring', name: '治愈泉涌', category: '魔法', kind: '2d', module: healingSpring, own: true,
     description: '脚下两圈光环交替扩开，柔光自地面升起，光点螺旋上浮，十字光标随之升起淡出。可循环叠在角色身上表示持续回复、治疗区域或复活读条。' },
+  { id: 'ruojing/koi-circle', name: '双鲤游印', category: '魔法', kind: '2d', module: koiCircle, own: true, series: '灯港', previewTime: .78,
+    description: '朱红与青碧两尾锦鲤追逐绕行，长鳍和双尾随鱼身摆动，鳞片掠过细碎水泡。适合俯视水池、祝福光环与持续增益。' },
+  { id: 'ruojing/rain-pool', name: '骤雨涟漪', category: '环境', kind: '2d', module: rainPool, own: true, series: '灯港', previewTime: 1.2,
+    description: '三层斜雨由远到近加速落下，每处落点都溅起水珠和涟漪。适合雨夜、河面和潮湿街道，镜像可切换风向。' },
+  { id: 'ruojing/prism-dash', name: '棱光瞬步', category: '战斗', kind: '2d', module: prismDash, own: true, series: '灯港', previewTime: .23,
+    description: '蓝紫光束向右冲刺，穿过三道倾斜风环，碎棱沿路径飞散。锚点在冲刺终点，向左闪避时开启水平镜像。' },
+  { id: 'ruojing/tide-warning', name: '潮汐预警', category: '战斗', kind: '2d', module: tideWarning, own: true, series: '灯港', previewTime: .64,
+    description: '外圈标明危险范围，刻度依次点亮，内圈向警示符收拢。原速 1 秒时收至圆心并掀起冲击波。锚点对准地面，适合范围技能和陷阱读秒。' },
+  { id: 'ruojing/festival-sky', name: '花火庆典', category: '反馈', kind: '2d', module: festivalSky, own: true, series: '灯港', previewTime: 1.18,
+    description: '青、绯、紫三束烟花错时升空，金色内芯先熄灭，外层星火拖出下垂的柳枝。适合通关、节庆和奖励结算。' },
 ]
 export const EFFECTS_3D: Stage3DEffect[] = [
   { id: 'ruojing/astral-orb', name: '星轨法球', category: '魔法', kind: '3d', module: astralOrb, own: true,
@@ -125,6 +151,14 @@ export const EFFECTS_3D: Stage3DEffect[] = [
     description: '一摊熔岩绕中心旋转，暗色冷却壳在亮橙岩浆上漂移，热流自中心升起，火星沿螺旋盘旋上升；外圈焦黑的裂纹环随热度明暗。适合岩浆陷阱、火山地带与持续灼烧区域。' },
   { id: 'ruojing/phoenix-rupture', name: '焰凰破阵', category: '战斗', kind: '3d', module: phoenixRupture, own: true, previewTime: 1,
     description: '两道火弧在目标身上交汇，压成一颗炽亮的火种。金红色凤凰破阵展翼，重击掀起环形火浪，飞羽化作余烬。适合火系二段攻击与范围终结技，锚点在目标脚下。' },
+  { id: 'ruojing/harbor-lights', name: '流光纸灯', category: '环境', kind: '3d', module: harborLights, own: true, series: '灯港', previewTime: 1.2,
+    description: '三盏灯笼在水面错落起伏，灯芯透过鎏金花窗和灯骨，流苏随风摇曳，水面映出粼粼暖光。适合夜市、祈愿与节庆场景。' },
+  { id: 'ruojing/tide-gate', name: '潮汐之门', category: '魔法', kind: '3d', module: tideGate, own: true, series: '灯港', previewTime: .85,
+    description: '十六枚镶金石块围成转动的拱门，水幕向深处旋入，星点在门前升起又落入涡心。可循环标记传送门、关卡入口与秘境。' },
+  { id: 'ruojing/echo-bell', name: '鸣钟震波', category: '战斗', kind: '3d', module: echoBell, own: true, series: '灯港', previewTime: .86,
+    description: '青铜古钟从空中扣下，落地时金纹发亮并掀起震波，余音再触发一次轻击。适合范围控制和二段技能，锚点在钟口下方。' },
+  { id: 'ruojing/star-whale', name: '星鲸跃潮', category: '战斗', kind: '3d', module: starWhale, own: true, series: '灯港', previewTime: 1.06,
+    description: '星斑巨鲸从左侧破浪而出，空中摆尾，俯身入水激起第二次浪潮。适合水系召唤与两段攻击，锚点在水面中央。' },
 ]
 // 特效训练场里可释放的招式：带命中时刻的 3D 攻击特效，先列演示页原有的四招，快捷键依次为 1、2、3……
 const ARENA_FIRST = [energyBolt, thunderSlash, skyMeteor, ultimateCombo]
@@ -150,7 +184,7 @@ export function matchesEffectSearch(effect: GameEffect, query: string) {
   const term = normalize(query.trim())
   // 完整 ID 仍可直接查找，按名称搜索时使用当前分组。
   const id = effect.own && !term.includes('/') ? `若境自制 ruojing ${effect.id.split('/')[1]}` : effect.id
-  return normalize(`${effect.name} ${id} ${effect.category} ${effect.description}`).includes(term)
+  return normalize(`${effect.name} ${id} ${effect.category} ${effect.description} ${effect.series ?? ''}`).includes(term)
 }
 export const FX_PALETTES = {
   original: { label: '原始', colors: undefined, swatch: '#b3a1dc' },

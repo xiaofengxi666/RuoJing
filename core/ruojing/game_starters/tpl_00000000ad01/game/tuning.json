@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "parameters": [
+    { "id": "supply", "name": "初始费用增减", "unit": "点", "value": 0, "min": -10, "max": 25, "step": 1 },
+    { "id": "durability", "name": "信标耐久", "unit": "点", "value": 3, "min": 1, "max": 8, "step": 1 },
+    { "id": "power", "name": "队员伤害", "unit": "%", "value": 100, "min": 70, "max": 150, "step": 5 },
+    { "id": "pressure", "name": "海兽生命", "unit": "%", "value": 100, "min": 70, "max": 150, "step": 5 }
+  ]
+}

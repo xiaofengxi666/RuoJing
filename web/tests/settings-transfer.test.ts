@@ -9,8 +9,21 @@ const fixture = (): Settings => ({
   model3d: { default: 'parametric', tripo: { api_key: 'tripo-key' }, meshy: { api_key: 'meshy-key' }, hunyuan3d_local: { base_url: 'http://localhost:8081' } },
   engines: { godot_path: '', blender_path: '', cocos_creator_path: '', unity_path: '', unreal_path: '', browser_path: '', node_path: '', godot_source: '', cocos_source: '' },
   creation: { engine: 'web', dimension: '2d', mode: 'team', quality: 'high', project_directory: '' }, appearance: { theme: 'light', reduce_motion: false },
-  agent: { web_playtest_polish: true, web_delivery_polish: true, web_decision_probe: true, web_level_transfer: true, web_decision_recheck: true, max_steps: 24, max_fix_rounds: 2, max_replans: 1, context_budget: 160000, max_parallel_tools: 4, llm_compaction: true, max_context_retries: 3, max_continuations: 1, max_task_output_tokens: 262144, max_task_seconds: 1800, max_run_tokens: 0, max_session_resumes: 0, session_resume_escalate_model: false, directed_team_notes: false, staged_run_workspace: false, auto_direct_web: false, producer_handoff_review: false, auto_permission_reviewer: false, status_line: false, native_image_input: false, window_scaled_limits: false, quality_report_preview: true, tool_output_synopsis: true, task_continuity: false, inspect_run_status: false, memory_hybrid: false, memory_shadow: false, deferred_mcp_tools: false, agent_goal_loop: false, max_subagents: 4, max_subagent_steps: 8, max_subagent_output_tokens: 8192, max_subagent_seconds: 300 }, concurrency: { tasks: 4, subagents: 2, llm: 4, image: 2, model3d: 2, blender: 1, engine: 1 },
+  agent: { web_art_direction: true, web_game_mind: false, web_game_mind_draft: false, web_game_mind_art_guidance: false, web_game_mind_preview_guidance: true, web_free_creation: false, web_playtest_polish: true, web_delivery_polish: true, web_decision_probe: true, web_level_transfer: true, web_decision_recheck: true, max_steps: 24, max_fix_rounds: 2, max_replans: 1, context_budget: 160000, max_parallel_tools: 4, llm_compaction: true, max_context_retries: 3, max_continuations: 1, max_task_output_tokens: 262144, max_task_seconds: 1800, max_run_tokens: 0, max_session_resumes: 0, session_resume_escalate_model: false, directed_team_notes: false, staged_run_workspace: false, auto_direct_web: false, producer_handoff_review: false, auto_permission_reviewer: false, status_line: false, native_image_input: false, window_scaled_limits: false, quality_report_preview: true, tool_output_synopsis: true, task_continuity: false, inspect_run_status: false, memory_hybrid: false, memory_shadow: false, deferred_mcp_tools: false, agent_goal_loop: false, max_subagents: 4, max_subagent_steps: 8, max_subagent_output_tokens: 8192, max_subagent_seconds: 300 }, concurrency: { tasks: 4, subagents: 2, llm: 4, image: 2, model3d: 2, blender: 1, engine: 1 },
   memory: { enabled: true, items: [{ id: 'sample', text: '中文界面', enabled: true }] },
+})
+
+test('old backups discard retired DSL switches without accepting unknown settings', () => {
+  const current = fixture()
+  const retired = { dsl_check_source_context: true, dsl_check_full_source: false, dsl_deduplicate_source: true, dsl_headless_bots: true }
+  const backup = { format: 'ruojing-settings', version: 1, settings: { agent: { ...retired, max_steps: 12 } } }
+  const { next, sections } = readSettingsBackup(JSON.stringify(backup), current)
+  assert.deepEqual(sections, ['agent'])
+  assert.deepEqual(changedSettings(current, next), { agent: { max_steps: 12 } })
+  assert.deepEqual(readSettingsBackup(JSON.stringify({ agent: retired }), current).sections, [])
+  for (const patch of [{ agent: { ...retired, dsl_unknown_setting: true } }, { llm: retired }, { 'agent.dsl_headless_bots': true }]) {
+    assert.throws(() => readSettingsBackup(JSON.stringify(patch), current), /未知设置/)
+  }
 })
 
 test('rate limit and truncation settings survive backup, disabling and old imports', () => {
@@ -101,12 +114,38 @@ test('reasoning and task budgets survive backup with strict bounds', () => {
   assert.equal(next.llm.reasoning_effort, 'low')
   assert.equal(next.agent.max_continuations, 0)
   assert.deepEqual(readSettingsBackup(JSON.stringify(makeSettingsBackup(next)), current).next, next)
-  for (const patch of [{ llm: { reasoning_effort: 'unknown' } }, { agent: { max_continuations: 4 } }, { agent: { max_task_seconds: 0 } }, { agent: { max_task_output_tokens: 0 } }]) {
+  for (const patch of [{ llm: { reasoning_effort: 'unknown' } }, { agent: { max_continuations: 4 } },
+    { agent: { max_task_seconds: 0 } }, { agent: { max_task_seconds: 86401 } }, { agent: { max_task_output_tokens: 0 } }]) {
     assert.throws(() => readSettingsBackup(JSON.stringify(patch), current))
   }
   const old = readSettingsBackup(JSON.stringify({ llm: { max_tokens: 8192 } }), current).next
   assert.equal(old.llm.reasoning_effort, 'auto')
   assert.equal(old.agent.max_continuations, 1)
+})
+
+test('Responses reasoning modes round trip through settings backups', () => {
+  const current = fixture()
+  current.llm.protocol = 'openai_responses'
+  current.llm.base_url = 'https://api.openai.com/v1'
+  current.llm.model = 'gpt-6.3-astra'
+  for (const reasoning_effort of ['ultra', 'persistent']) {
+    const patch = { llm: { reasoning_effort }, agent: { max_task_seconds: 86400 } }
+    const next = readSettingsBackup(JSON.stringify(patch), current).next
+    assert.deepEqual(changedSettings(current, next), patch)
+    assert.deepEqual(readSettingsBackup(JSON.stringify(makeSettingsBackup(next)), current).next, next)
+  }
+})
+
+test('switching protocol before saving a new reasoning mode sends the automatic fallback shown in the form', () => {
+  const current = fixture()
+  current.llm.protocol = 'openai_responses'
+  current.llm.base_url = 'https://api.orange30.top/v1'
+  current.llm.model = 'gpt-6.3-astra'
+  const next = structuredClone(current)
+  next.llm.reasoning_effort = 'persistent'
+  next.llm.protocol = 'openai'
+  assert.deepEqual(changedSettings(current, next), { llm: { protocol: 'openai', reasoning_effort: 'auto' } })
+  assert.equal(next.llm.reasoning_effort, 'persistent')
 })
 
 test('role model settings round trip and old backups preserve route defaults', () => {
@@ -250,12 +289,13 @@ test('prices round trip with separate currencies and zero distinct from missing'
 
 test('web design settings survive old backups, independent toggles and export', () => {
   const current = fixture()
-  for (const name of ['web_playtest_polish', 'web_delivery_polish', 'web_decision_probe', 'web_level_transfer', 'web_decision_recheck'] as const) {
-    const change = { agent: { [name]: false } }
+  for (const name of ['web_art_direction', 'web_game_mind', 'web_game_mind_draft', 'web_game_mind_art_guidance', 'web_game_mind_preview_guidance', 'web_free_creation', 'web_playtest_polish', 'web_delivery_polish', 'web_decision_probe', 'web_level_transfer', 'web_decision_recheck'] as const) {
+    const value = !current.agent[name]
+    const change = { agent: { [name]: value } }
     const { next } = readSettingsBackup(JSON.stringify(change), current)
     assert.deepEqual(changedSettings(current, next), change)
     assert.deepEqual(readSettingsBackup(JSON.stringify(makeSettingsBackup(next)), current).next, next)
-    assert.equal(readSettingsBackup('{"agent":{"max_steps":10}}', next).next.agent[name], false)
+    assert.equal(readSettingsBackup('{"agent":{"max_steps":10}}', next).next.agent[name], value)
     assert.throws(() => readSettingsBackup(JSON.stringify({ agent: { [name]: 'false' } }), current))
   }
 })

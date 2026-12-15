@@ -163,7 +163,9 @@ def check_playtest(criterion, devices, reports):
                 continue
             evidence.append(report["report_url"])
             if (report["ok"] and check.get("passed") is True and
-                    expectation_holds(expect["operator"], expect["value"], check["actual"], check.get("previous"))):
+                    expectation_holds(expect["operator"], expect["value"], check["actual"], check.get("previous"),
+                                      previous_null=check.get("source") == "state" and "previous" in check
+                                      and check.get("previous_null") is True)):
                 passed.add(device)
             else:
                 failed.add(device)

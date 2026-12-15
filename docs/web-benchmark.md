@@ -185,10 +185,11 @@ P0 素材的可见路径、通过的 `expect.check_id` 和 `purpose="core"`、`"
 
 #### 验收后视觉精修
 
-`agent.web_delivery_polish` 依赖 `agent.web_playtest_polish`，两项默认开启。原生单 Agent 在完整 Web 游戏已通过验收、制作端量表存在 1 分项时，最多尝试一次隔离 CSS 改版。优先处理手机布局和可读性。独立裁判的 `hud` 等分项不参与制作或选版。单独测 `--compare-playtest-polish` 时两组均关闭验收后精修，以免把额外请求混入原有诊断实验。
+`agent.web_delivery_polish` 依赖 `agent.web_playtest_polish`，两项默认开启。原生单 Agent 在完整 Web 游戏通过验收后，最多尝试一次隔离改版。先处理成品量表的 1 分项，优先手机布局和可读性。成品满分后可继续针对[局内美术五项](web-art-direction.md)中最低且低于 4 分的一项精修。独立裁判的 `hud` 等分项不参与制作或选版。单独测 `--compare-playtest-polish` 时两组均关闭验收后精修，以免把额外请求混入原有诊断实验。
 
-- 只在原有上限内执行。按原路线、音频、性能和项目基线预估复验成本；12 页不够、没有明确的运行预算、可用 Token 少于 36,000、输出余量少于 10,000、剩余时间不足 `90 + 12 × 预计页数` 秒、没有步骤或工具权限时跳过。模型账本仍逐次核准。独立目标验收、固定版本验证、整次暂存工程和特殊模板验收流程不叠加试改。
-- 候选仅修改现有 `style.css`、`styles.css` 或 `src/style.css` 之一。最多一次制作请求和两次制作端视觉评审。重做引擎检查、项目基线、原种子原路线和双端同组选帧评审。逐步玩法不能漂移，开局和各步不得新增控件裁切、丢失可交互按钮或把合格的手机触区缩到 44px 以下。目标从 1 升至 2 且其他分项不降，原扣分区域须有实际像素变化，当前版本全体验收通过才发布。并发改动、平分、退化或证据不足均不覆盖原作。
+- 按原路线、音频、性能和项目基线预估复验成本。12 页不够、任务输出余量少于 12,200 Token、剩余时间不足 `90 + 12 × 预计页数` 秒、没有步骤或工具权限时跳过。配置了运行预算时，至少要有 36,000 可用 Token，模型账本仍逐次核准。关闭整次运行上限时，仅双端均有完整美术评分才尝试。独立目标验收、固定版本验证、整次暂存工程和特殊模板验收流程不叠加试改。
+- 最多一次制作请求和两次制作端视觉评审。只改一份已读的工程文件，最多四处局部替换。可调整 CSS、保持视口和尺寸的独立 SVG、已有场景 JS 或 MJS 的 Canvas 绘制语句。SVG 只接受绘制节点，排除事件和外链。脚本用语法树核对绘制范围、函数与分支，拒绝改动游戏逻辑、输入和状态。
+- 重做引擎检查、项目基线、原种子原路线和双端同组选帧评审。开局和逐步状态须一致，不得新增控件裁切、丢失可交互按钮或把合格的手机触区缩到 44px 以下。目标项须提分，其他已评项不得下降或缺失。原扣分区域须有实际像素变化，有美术评分时还要核对相同标杆和同帧证据。当前版本全体验收通过才发布。并发改动、平分、退化或证据不足均保留原版。
 - `diagnostics.visual_polish` 记录 `skipped`（跳过）、`retained`（保留原版）或 `adopted`（采用新版）、原因、前后分项和页数。基准产物在 `generation.delivery_polish` 汇总。原始试玩及实际用量不因弃版而清零。
 
 #### 选帧与首次交付统计
@@ -378,7 +379,7 @@ python -B scripts/benchmark_web.py --mode live --compare-harness ../storage/harn
 
 离线核对只度量单条回执：对 `fog-tide` 和 `merge-drop` 的 `src/main.js`、`merge-drop` 的 `playtests/rules.json` 分别执行 `read_file(limit=4000)`，另加入中段重复报错的合成日志和 360 条检查中第 181 条失败的合成试玩报告。在 12000 字符上限下，关闭与开启时五份预览合计分别为 60000 和 10761 字符，按运行时估算分别为 16606 和 3051 Token。两份合成回执的中段失败线索从 0/2 可见变为 2/2 可见。该对照没有调用模型，不能据此推断实际回读次数、整轮费用或交付率。
 
-在 `core` 下执行 `python scripts/benchmark_web.py --help` 可查看 Agent 策略登记表，包括各项默认值、阶段和现有对照证据。登记表支持开发中、实验、稳定、弃用和已移除五个阶段。配置默认值和命令行可对照的开关均取自 `ruojing/agent_features.py`。原会话续跑和自动 Web 直出维持默认关闭。已有三轮直出实验的结果见[真实配对记录](token-efficiency.md#2026-11-14-第三轮直出对照)。
+在 `core` 下执行 `python scripts/benchmark_web.py --help` 可查看 Agent 策略登记表，包括各项默认值、阶段和现有对照证据。登记表支持开发中、实验、稳定、弃用和已移除五个阶段。配置默认值和命令行可对照的开关均取自 `ruojing/agent_features.py`。稳定策略仍可以参与对照。已移除的条目只保留历史证据和旧设置兼容信息，不能作为对照参数。原会话续跑和自动 Web 直出维持默认关闭。已有三轮直出实验的结果见[真实配对记录](token-efficiency.md#2026-11-14-第三轮直出对照)。
 
 `--compare-agent-setting KEY=VALUE` 只改变候选组的运行开关，基线保持默认值。两组共用同一份冻结的 Harness、模型、题目、制作方式和预算。可选键包括 `execution_plan`、`on_demand_tools`、`auto_direct_web`、`max_session_resumes`、`session_resume_escalate_model`、`directed_team_notes`、`staged_run_workspace`、`max_replans`、`max_continuations`、`web_wrap_up_limits`、`reuse_regression_playtests`、`producer_handoff_review`、`status_line` 和 `window_scaled_limits`，按正式设置的类型和范围校验。值与默认相同会报错。必须同时设置 `--max-run-tokens`，两组在同一个有限预算内比较。`--production-route auto|engine|html|blender` 固定制作方式，省略时为 `auto`。[单智能体自主规划的评测步骤](single-agent-execution-plan.md#web-对照评测)
 

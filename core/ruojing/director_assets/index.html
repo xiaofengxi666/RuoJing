@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>星帆航线</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script src="game.js" defer></script>
+</head>
+<body>
+  <main>
+    <header><h1>星帆航线</h1><span id="position"></span></header>
+    <div class="chart">
+      <svg viewBox="0 0 560 128" aria-hidden="true">
+        <defs>
+          <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#122743"/><stop offset="1" stop-color="#627297"/></linearGradient>
+          <linearGradient id="sea" x2="0" y2="1"><stop stop-color="#347083"/><stop offset="1" stop-color="#17324b"/></linearGradient>
+          <linearGradient id="beam"><stop stop-color="#ffe9ad" stop-opacity="0"/><stop offset="1" stop-color="#ffe9ad" stop-opacity=".48"/></linearGradient>
+        </defs>
+        <path fill="url(#sky)" d="M0 0H560V128H0z"/>
+        <circle fill="#fbd99c" cx="380" cy="62" r="35"/>
+        <path fill="#d9ddf6" d="m64 19 2 6 6 2-6 2-2 6-2-6-6-2 6-2zm212 4 1 4 4 1-4 1-1 4-1-4-4-1 4-1zm239-12 1 4 4 1-4 1-1 4-1-4-4-1 4-1z"/>
+        <path fill="#3a5271" d="m0 59 60-19 68 29 46-13 52 18 90-10 42 8 55-21 109 20 38-18v51H0z"/>
+        <path fill="#203a56" d="m0 48 56 17 12-4 57 21 93-7 107 7 63-16 57 6 70-18 45 8v37H0z"/>
+        <path fill="url(#sea)" d="M0 83H560V128H0z"/>
+        <path fill="#142b45" d="m404 87 33-17 47-4 34-15 42 7v32z"/>
+        <path fill="url(#beam)" d="M468 31 256 8v54l212-27z"/>
+        <path fill="#f2d8b1" d="m456 70 6-34h12l6 34z"/><path fill="#bd655d" d="m458 58 2-10h16l2 10zm-1-30 11-9 11 9z"/>
+        <path fill="#ffebad" d="M462 29h12v7h-12z"/><path stroke="#f8da9c" stroke-width="2" d="M349 87h62m-51 5h39m-31 6h20m-14 6h23"/>
+        <path stroke="#82b7c5" stroke-linecap="round" opacity=".6" d="M0 95h45m20 15h37m52-12h76m55-7h30m132 16h54M160 118h50m99-8h29m185-10h40"/>
+        <g id="boat"><path fill="#fff1c6" d="M28 0 5 29h23z"/><path fill="#ef9978" d="M31 6v23h14z"/>
+          <path fill="#10223a" d="m0 32 54-2-12 10H9z"/><path stroke="#fff1c6" d="M9 41h35"/></g>
+      </svg>
+      <div id="track" aria-label="航线预告"></div>
+    </div>
+    <div class="hud"><strong id="score"></strong><span id="resource"></span></div>
+    <p role="status" id="status">正在绘制航线…</p>
+    <div class="controls">
+      <button id="start" hidden>开始航行</button>
+      <button id="left" hidden></button><button id="right" hidden></button>
+      <button id="rewind" hidden>回溯一次</button><button id="stop" hidden>结束航程</button>
+    </div>
+    <footer><span id="keys"></span><button id="restart" hidden>重新规划 ↻</button></footer>
+  </main>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "format": "ruojing.mechanics.v1",
+  "gameplay_revision": "e6b9ab0a01ffd1f93148cac500dd08581c3149c664dfc6f357d2a80a73131075",
+  "recipe": {
+    "mode": "teach",
+    "family": "ice",
+    "intent": "冰面滑行\n必须等待和两条路线 + 时间回溯\n收集印记等待和两种路线 + 一次踏板",
+    "genes": [],
+    "seed": 123,
+    "limit": 10,
+    "period": 3,
+    "delay": 2,
+    "seconds": 10
+  }
+}

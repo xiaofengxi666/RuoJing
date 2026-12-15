@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';script-src 'unsafe-inline';img-src 'self' file:;base-uri 'none';form-action 'none'">
+<title>云邮局 · 飞往下一站</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f6ee;color:#173449;font:16px/1.7 "Microsoft YaHei UI",sans-serif}
+body:before{content:"";display:block;height:7px;background:repeating-linear-gradient(-52deg,#ba503e 0 18px,#fffdf7 18px 36px,#176c7c 36px 54px,#fffdf7 54px 72px)}
+main{width:min(94%,1290px);margin:auto;padding:20px 0 42px}h1,h2,h3,p,figure{margin:0}h1{font-size:clamp(26px,3vw,40px);letter-spacing:.05em;line-height:1.35}h2{font-size:22px}h3{font-size:18px}
+p{color:#465e68;margin:6px 0}small{color:#49626e}.line,nav,.buttons,figcaption{display:flex;flex-wrap:wrap;align-items:center;gap:7px}.line,nav,figcaption{justify-content:space-between}
+.eyebrow{font:700 13px/1.7 Consolas,monospace;letter-spacing:.1em;color:#ac4934;margin-bottom:4px}
+nav{padding:9px 0;margin-top:16px;border-block:1px solid #bfcecb}
+button,a.play{font:600 15px/1.45 inherit;font-family:inherit;font-weight:600;font-size:15px;background:transparent;color:#24445b;border:1px solid transparent;border-radius:7px;padding:7px 11px;min-height:44px;display:inline-flex;align-items:center;cursor:pointer;text-decoration:none}
+button:hover,a.play:hover{background:#dbe9e6;color:#163b43}button[aria-pressed=true]{background:#15525c;color:#fff}button:focus-visible,a:focus-visible{outline:3px solid #ac4b2a;outline-offset:2px}
+#mask,#blind{border-color:#779995}button:disabled{opacity:.5;cursor:default}
+a.play{background:#e0ece3;color:#114c46}.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+figure{width:100%;max-width:390px;justify-self:center}.board.wide{grid-template-columns:1fr 1fr}.board.wide figure{max-width:100%}
+.photo{position:relative;display:block;border-radius:9px;overflow:hidden;cursor:zoom-in}.photo img{display:block;width:100%;height:auto}
+.masked .photo:after{content:"操作栏已遮盖";position:absolute;bottom:0;left:0;right:0;height:25%;display:grid;place-items:center;color:#48666a;background:#dce8e6;font-size:14px}
+figcaption{padding:11px 0 8px}.selected{outline:3px solid #b35135;outline-offset:6px;border-radius:7px}
+section{padding:24px 0;margin-top:26px;border-top:1px solid #bdccca}.info{display:grid;grid-template-columns:1.1fr 1fr;gap:40px}.item{display:flex;justify-content:space-between;gap:12px;align-items:center;border-bottom:1px solid #d4dddb;padding:7px 0}
+.item b{font-family:Consolas,monospace;color:#17544e}footer{padding-top:15px;color:#495f65;border-top:1px solid #bdccca;font-size:14px}
+[hidden]{display:none!important}#vote{margin:12px 0;min-height:28px;font-weight:600}#vote button{background:#dfece5}
+@media(max-width:920px){.board{gap:10px}h3{font-size:15px}.info{display:block}.info>div+div{margin-top:20px}.buttons{gap:0}button,a.play{font-size:14px;padding:6px 8px}}
+@media(max-width:640px){main{padding-top:14px}.board,.board.wide{grid-template-columns:1fr}.board figure{max-width:355px}h3{font-size:17px}.item{font-size:14px}.line p{font-size:14px}nav{margin-top:9px;justify-content:start}}
+@media(max-width:440px){h1{font-size:clamp(19px,6.55vw,26px);letter-spacing:.01em}.line p{font-size:13px}.buttons{column-gap:2px}}
+</style>
+</head>
+<body><main>
+<header class="line"><div><div class="eyebrow">云邮局　/　2026.12.15</div><h1>现在投，还是留到下一站？</h1></div>
+<div><b>先盖住操作栏，在前两站之间切换。</b><p>看看能否找到下一座岛，再判断哪一站的信更多。</p></div></header>
+<nav aria-label="对比设置">
+<div id="size" class="buttons"><button>桌面 1440</button><button>手机 390</button><button>短屏 320</button></div>
+<div id="phase" class="buttons"><button>第 1 站</button><button>第 2 站</button><button>末站</button><button>结算</button></div>
+<div class="buttons"><button id="mask">盖住操作栏</button><button id="blind">随机盲选</button></div>
+</nav>
+<div id="vote" aria-live="polite" hidden></div>
+<div id="board" class="board"></div>
+<section class="info" id="notes">
+<div><div class="eyebrow">01 / 从第一次试玩看起</div><h2>若境在哪一步把信量放进了画面？</h2>
+<p>新版前三次请求写入口、样式和脚本。第 4 次请求才打开浏览器。<a href="first.png" target="_blank" rel="noopener">首次手机试玩原图</a>上已经有两座邮局，各自标出了信量。第 1 站的蓝顶小邮局到了第 2 站成了近景。</p>
+<p>本次只新生成了一份作品。三份同题游戏都由各自的制作程序生成，没有手工改画。上一轮若境原作与存档 Codex 来自本机留存的工程。新版没收到其他作品、参考截图或手工样例。单次结果无法证明稳定胜率。</p>
+<p>每局五站，初始燃料 1 格，上限 2 格。按 Enter 开始或再玩，按 1 用 1 格油投递本站全部信件，按 2 跳过补油。手机点按钮。此页实拍依次选择 2、1、2、1、2，送达 9 封。</p></div>
+<div><div class="eyebrow">02 / 若境两次实测</div><h2>旧版与新版的制作消耗</h2>
+<div class="item"><span>模型请求</span><b>20 → 15</b></div>
+<div class="item"><span>起稿 Token</span><b>70,644 → 56,207</b></div>
+<div class="item"><span>接入与修订 Token</span><b>229,800 → 205,613</b></div>
+<div class="item"><span>评审 Token</span><b>70,090 → 35,451</b></div>
+<div class="item"><strong>总 Token</strong><b>370,534 → 297,271</b></div>
+<p>新版交稿后用了 241,064 Token，仍占 81.1%。首次交付未通过素材检查，系统暂缓了评图。改正后，桌面和手机各评一次。后来对缓存图案识别和重复输入的修复只做了本机回放。</p>
+<small>新版通过 11 项交付检查、3 种屏幕共 6 组独立重放和 19 条合法路线。一路桌面测试在首帧断开，保留记录后同路线补测通过。</small></div>
+</section>
+<footer>点击截图可看原图。遮挡仅盖住图片底部四分之一。所有游戏均可单独离线打开。盲选只在当前页面暂存，刷新后清空。</footer>
+</main>
+<script>
+const arms=[['prior','若境上一轮'],['codex','Codex 源码版'],['generated','若境本次生成']];
+const $=id=>document.getElementById(id);
+let size=1,phase=1,mask=false,blind=false,order=[0,1,2],pick=null;
+const letter=n=>'ABC'[n];
+function pressed(key,n){document.querySelectorAll('#'+key+' button').forEach((e,i)=>e.setAttribute('aria-pressed',String(i===n)))}
+function render(){
+ pressed('size',size);pressed('phase',phase);
+ if(phase===3)mask=false;
+ $('mask').disabled=phase===3;$('mask').textContent=mask?'显示操作栏':'盖住操作栏';$('mask').setAttribute('aria-pressed',String(mask));
+ $('blind').textContent=blind?'取消盲选':'随机盲选';$('blind').setAttribute('aria-pressed',String(blind));
+ $('notes').hidden=blind;
+ const w=[1440,390,320][size],h=[900,844,568][size], board=$('board');
+ board.className='board'+(mask?' masked':'')+(size===0?' wide':'');
+ board.replaceChildren();
+ for(const [slot,i] of order.entries()){
+  const [key,title]=arms[i],fig=document.createElement('figure');
+  const name=blind?'作品 '+letter(slot):(pick!==null?letter(slot)+' · ':'')+title;
+  fig.innerHTML='<figcaption><h3></h3></figcaption><a class="photo" target="_blank" rel="noopener"><img></a>';
+  fig.querySelector('h3').textContent=name;
+  if(pick===slot)fig.className='selected';
+  let action;
+  if(!blind){
+   action=document.createElement('a');action.className='play';action.textContent='试玩 ↗';
+   action.href=key+'.html';action.target='_blank';action.rel='noopener';
+  }else{
+   action=document.createElement('button');action.textContent='选 '+letter(slot);action.onclick=()=>choose(slot);
+  }
+  fig.querySelector('figcaption').append(action);
+  let img=fig.querySelector('img');
+  img.width=w;img.height=h;img.alt=name+'游戏画面';
+  img.src=key+'-'+w+'-'+phase+'.png';if(!blind)img.parentElement.href=img.src;
+  board.append(fig);
+ }
+ const vote=$('vote');vote.hidden=!blind&&pick===null;
+ vote.textContent=blind?'哪一幅最容易让你判断下一步？ ':pick===null?'':pick<0?'本次选择了难分高下。':'你选了 '+letter(pick)+' · '+arms[order[pick]][1]+'。';
+ if(blind){
+  const tie=document.createElement('button');tie.textContent='难分高下';tie.onclick=()=>choose(-1);vote.append(tie);
+ }
+}
+function choose(n){blind=false;pick=n;render()}
+$('blind').onclick=()=>{
+ pick=null;blind=!blind;order=[0,1,2];
+ if(blind)for(let i=2;i>0;i--){const j=Math.floor(Math.random()*(i+1));[order[i],order[j]]=[order[j],order[i]]}
+ render();
+};
+$('mask').onclick=()=>{mask=!mask;render()};
+document.querySelectorAll('#size button').forEach((e,i)=>e.onclick=()=>{size=i;render()});
+document.querySelectorAll('#phase button').forEach((e,i)=>e.onclick=()=>{phase=i;render()});
+if(location.hash==='#blind')$('blind').click();else render();
+</script></body></html>

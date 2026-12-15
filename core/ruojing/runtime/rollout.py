@@ -79,12 +79,12 @@ def saved_state(ctx):
             "skill_reference_reads", "knowledge_reads", "canvas_reads", "game_wiki_searches", "playtests", "experience", "blender_artifacts", "blender_modeling_scene",
             "file_changes", "mcp_annotations", "mcp_ui_catalogs", "visual_reviews", "hook_notes", "peer_review_report", "strategy_comparisons",
             "decision_trials", "choice_previews", "used_playtest_pages", "route_repair", "loaded_tools", "tool_catalog_hash",
-            "mcp_promotions", "task_continuity")
+            "mcp_promotions", "task_continuity", "mind_next_pages")
     return {key: ctx.state[key] for key in keys if key in ctx.state}
 
 
 def restore_state(ctx, state):
-    for key in ("task_continuity", "route_repair"):
+    for key in ("task_continuity", "route_repair", "mind_next_pages"):
         if key not in state:
             ctx.state.pop(key, None)
     for key, value in state.items():
@@ -94,7 +94,7 @@ def restore_state(ctx, state):
         elif key in {"file_revisions", "output_references", "engine_checks", "plan", "execution_plan", "qa", "playtests", "experience",
                      "blender_artifacts", "blender_modeling_scene", "file_changes", "mcp_annotations", "mcp_ui_catalogs", "visual_reviews", "hook_notes", "peer_review_report", "strategy_comparisons",
                      "decision_trials", "choice_previews", "used_playtest_pages", "route_repair", "loaded_tools", "tool_catalog_hash",
-                     "mcp_promotions", "task_continuity"}:
+                     "mcp_promotions", "task_continuity", "mind_next_pages"}:
             ctx.state[key] = json.loads(json.dumps(value))
 
 
@@ -269,6 +269,26 @@ class SessionJournal:
         if receipts:
             snapshot["tool_receipts"] = receipts
         return snapshot
+
+    def restore_after_checkpoint(self, ctx, model_calls: list[dict]) -> None:
+        """Replay runtime facts in durable completion order, including calls outside the main batch."""
+        # Sequence numbers start at one, so the checkpoint's seq indexes its successor.
+        for event in self.events[self._latest["checkpoint"]["seq"]:]:
+            if event["type"] == "tool.completed":
+                restore_state(ctx, event["data"]["state"])
+            elif event["type"] == "model.call":
+                model_calls.append(json.loads(json.dumps(event["data"])))
+
+    def restore_batch_state(self, ctx, step: int, count: int) -> None:
+        """Use the last durable state, even if a write finished before another tool paused."""
+        completed = (
+            record for index in range(count)
+            if (record := self.tool_record(f"{step}:{index}"))
+            and record["type"] == "tool.completed" and record["data"].get("state")
+        )
+        latest = max(completed, key=lambda record: record["seq"], default=None)
+        if latest:
+            restore_state(ctx, latest["data"]["state"])
 
     def tool_record(self, key):
         key = key.split("@approval:", 1)[0]

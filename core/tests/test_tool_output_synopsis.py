@@ -28,7 +28,7 @@ def run_tool(ctx, text, name="large", *, fail=False):
     async def fixture(context, args):
         if fail:
             raise ToolFailure(text, error_code="ENGINE_ACTION_FAILED")
-        return ToolOutput(text, artifacts=["build.txt"], source_spans=[{"start": 0, "end": 10}])
+        return ToolOutput(text, artifacts=["build.txt"])
 
     return asyncio.run(local.call(ctx, name, {}, [name]))
 
@@ -128,7 +128,7 @@ def test_preview_is_frozen_and_smaller_than_head_tail(ctx, frozen, enabled):
         ctx.services.settings.update({"agent": {"tool_output_synopsis": not enabled}})
     original = log_text()
     ok, output = run_tool(ctx, original)
-    assert ok and output.artifacts == ["build.txt"] and not output.source_spans
+    assert ok and output.artifacts == ["build.txt"]
     assert (MARKER in output.text) is enabled and ("missingHealth" in output.text) is enabled
     saved, = [event["data"] for event in ctx.services.bus.history(ctx.run_id) if event["type"] == "tool.output_saved"]
     assert saved["synopsis"] is enabled
@@ -178,7 +178,7 @@ def test_numbered_read_file_uses_real_line_numbers_and_archive_offsets(ctx):
 def test_short_outputs_and_archive_failure_keep_original_behavior(ctx, monkeypatch):
     small = "ERROR: short"
     ok, output = run_tool(ctx, small)
-    assert ok and output.text == small and output.source_spans and not ctx.state.get("output_references")
+    assert ok and output.text == small and not ctx.state.get("output_references")
 
     def disk_full(text):
         raise OSError("full")

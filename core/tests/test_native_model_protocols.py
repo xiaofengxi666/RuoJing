@@ -10,6 +10,7 @@ from ruojing.model_api import _service_url
 from ruojing.model_policy import connection_config
 from ruojing.model_protocols import chat_url, native_request
 from test_api import client
+from test_llm import client as llm_client
 
 
 def sse(*events):
@@ -297,3 +298,118 @@ def test_openai_responses_stateless_tool_turn_with_encrypted_reasoning(monkeypat
     assert first["input"][0]["content"][0]["type"] == "input_image"
     assert second["input"][1:] == [reasoning, call, other, {"type": "function_call_output", "call_id": "call_1", "output": "result"},
                                    {"type": "function_call_output", "call_id": "call_2", "output": "second result"}]
+
+
+def persistent_client(monkeypatch, host, *responses):
+    model, requests = llm_client(monkeypatch, list(responses))
+    config = {"base_url": f"https://{host}/v1", "api_key": "test", "model": "gpt-6.3-astra",
+              "protocol": "openai_responses", "reasoning_effort": "persistent", "max_tokens": 4096}
+    return model.for_connection(config), requests
+
+
+@pytest.mark.parametrize("host", ["api.openai.com", "8888.name", "api.orange30.top"])
+def test_persistent_responses_replays_clock_and_reasoning_across_tool_turn(monkeypatch, host):
+    output = [
+        {"type": "reasoning_deadline", "id": "rd_1"},
+        {"type": "current_time_reminder", "id": "ct_1"},
+        {"type": "clock_call", "call_id": "clock_1"},
+        {"type": "clock_call_output", "call_id": "clock_1"},
+        {"type": "reasoning", "summary": [], "encrypted_content": "opaque"},
+        {"type": "message", "role": "assistant", "phase": "commentary",
+         "content": [{"type": "output_text", "text": "Checking"}]},
+        {"type": "function_call", "call_id": "call_1", "name": "lookup", "arguments": "{}"},
+    ]
+    answer = {"type": "message", "role": "assistant", "phase": "final_answer",
+              "content": [{"type": "output_text", "text": "OK"}]}
+    model, requests = persistent_client(monkeypatch, host,
+        sse(*({"type": "response.output_item.done", "output_index": i, "item": item} for i, item in enumerate(output)),
+            {"type": "response.completed", "response": {"output": output}}),
+        sse({"type": "response.completed", "response": {"output": [answer]}}))
+    messages = [{"role": "user", "content": "check"}]
+    tools = [{"type": "function", "function": {"name": "lookup", "parameters": {"type": "object"}}}]
+
+    async def run():
+        calls = []
+        result = await model.chat(messages, tools, on_tool_call=lambda call, index: calls.append((index, call.name)))
+        assert calls == [(0, "lookup")] and [call.id for call in result.tool_calls] == ["call_1"]
+        call, = result.tool_calls
+        assistant = {"role": "assistant", "content": result.content, "_native_history": result.native_history,
+                     "tool_calls": [{"id": call.id, "type": "function",
+                                     "function": {"name": call.name, "arguments": call.arguments}}]}
+        result = await model.chat([*messages, assistant, {"role": "tool", "tool_call_id": call.id, "content": "found"}])
+        assert result.content == "OK" and result.finish_reason == "stop"
+
+    asyncio.run(run())
+    first, second = requests
+    for body in requests:
+        assert body["reasoning"] == {"experimental": {"persistent": {"deadline": "24h"}}}
+        assert not {"reasoning_effort", "temperature"}.intersection(body)
+        assert body["max_output_tokens"] == 4096 and body["store"] is False
+        assert "reasoning.encrypted_content" in body["include"]
+        assert [tool for tool in body["tools"] if tool["type"] != "function"] == [{"type": "clock"}]
+    assert [t["name"] for t in first["tools"] if t["type"] == "function"] == ["lookup"]
+    assert second["tools"] == [{"type": "clock"}]
+    assert second["input"] == [*messages, *output, {"type": "function_call_output", "call_id": "call_1", "output": "found"}]
+
+
+def test_persistent_responses_deadline_exceeded(monkeypatch):
+    reason = "reasoning_deadline_exceeded"
+    model, _ = persistent_client(monkeypatch, "api.openai.com", sse(
+        {"type": "response.incomplete", "response": {"output": [], "incomplete_details": {"reason": reason}}}))
+    with pytest.raises(LLMError) as error:
+        asyncio.run(model.chat([{"role": "user", "content": "check"}]))
+    assert error.value.code == reason
+
+
+def test_ultra_responses_streams_root_text_and_forwards_child_tool_calls(monkeypatch):
+    root, child = {"agent_name": "/root"}, {"agent_name": "/root/child"}
+    message = {"type": "message", "role": "assistant", "agent": root,
+               "content": [{"type": "output_text", "text": "Ready"}]}
+    private = {**message, "agent": child, "content": [{"type": "output_text", "text": "Internal"}]}
+    call = {"type": "function_call", "agent": child, "call_id": "lookup_1", "name": "lookup", "arguments": "{}"}
+    output = [
+        {"type": "multi_agent_call", "agent": root, "call_id": "spawn_1"},
+        {"type": "multi_agent_call_output", "agent": root, "call_id": "spawn_1"},
+        private, message, call,
+    ]
+    replies = [
+        sse({"type": "response.output_item.added", "output_index": 2, "item": {**private, "content": []}},
+            {"type": "response.output_item.added", "output_index": 3, "item": {**message, "content": []}},
+            {"type": "response.output_text.delta", "output_index": 2, "delta": "Int"},
+            {"type": "response.output_text.delta", "output_index": 3, "delta": "Re"},
+            {"type": "response.output_item.added", "output_index": 4, "item": {**call, "arguments": ""}},
+            {"type": "response.output_item.done", "output_index": 4, "item": call},
+            {"type": "response.completed", "response": {"output": output}}),
+        sse({"type": "response.completed", "response": {"output": [private, message]}}),
+    ]
+    requests = []
+
+    def handle(request):
+        assert request.headers["OpenAI-Beta"] == "responses_multi_agent=v1"
+        body = json.loads(request.content)
+        assert body["reasoning"] == {"effort": "max"} and body["multi_agent"]["enabled"] is True
+        assert all(tool["type"] != "clock" for tool in body.get("tools", []))
+        requests.append(body)
+        return replies.pop(0)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+            model = OpenAICompatible(lambda: {"base_url": "https://api.openai.com/v1", "api_key": "test",
+                "model": "gpt-6.3-astra", "protocol": "openai_responses", "reasoning_effort": "ultra"})
+            monkeypatch.setattr(model, "_client", lambda: http)
+            tools = [{"type": "function", "function": {"name": "lookup", "parameters": {"type": "object"}}}]
+            messages = [{"role": "user", "content": "check"}]
+            deltas, calls = [], []
+            result = await model.chat(messages, tools, on_delta=deltas.append,
+                                      on_tool_call=lambda tool, index: calls.append((index, tool.id)))
+            assert result.content == "Ready" and deltas == ["Re", "ady"]
+            tool, = result.tool_calls
+            assert calls == [(0, "lookup_1")] and tool.name == "lookup" and tool.arguments == "{}"
+            messages.extend([{"role": "assistant", "_native_history": result.native_history},
+                             {"role": "tool", "tool_call_id": tool.id, "content": "found"}])
+            result = await model.chat(messages, tools, on_delta=deltas.append)
+            assert result.content == "Ready" and deltas == ["Re", "ady", "Ready"]
+
+    asyncio.run(run())
+    assert requests[1]["input"] == [*requests[0]["input"], *output,
+                                    {"type": "function_call_output", "call_id": "lookup_1", "output": "found"}]

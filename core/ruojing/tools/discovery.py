@@ -68,7 +68,18 @@ async def discover_tools(ctx, args):
     catalog = ctx.state.get("discoverable_tools", {})
     if not args.query:
         return "可按需载入：" + "、".join(catalog)
-    matches = search_tool_catalog(catalog, args.query, limit=len(catalog) or 1)
+    # A tool in the current request is usable already, even if it is absent from
+    # the optional catalog. Only accept explicit lists of authorized names.
+    presented = ctx.presented_tools
+    names = list(dict.fromkeys(re.split(r"[\s,:;，、；]+", args.query.strip())))
+    existing = []
+    if all(name in catalog or name in presented for name in names):
+        existing = [name for name in names if name in presented]
+        matches = [name for name in names if name not in presented]
+        if not matches:
+            return "已提供这些工具，可直接调用，无需再次查询：" + "、".join(existing)
+    else:
+        matches = search_tool_catalog(catalog, args.query, limit=len(catalog) or 1)
     if not matches:
         raise ToolFailure("当前工具目录中找不到匹配项。可选：" + "、".join(catalog), error_code="INVALID_ARGUMENTS")
     if len(matches) > 4:
@@ -77,4 +88,5 @@ async def discover_tools(ctx, args):
     for name in matches:
         if name not in loaded:
             loaded.append(name)
-    return "下一轮可使用以下工具及完整参数：" + "、".join(matches)
+    prior = "以下工具已可直接使用：" + "、".join(existing) + "。" if existing else ""
+    return prior + "下一轮可使用以下工具及完整参数：" + "、".join(matches)

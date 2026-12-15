@@ -1,0 +1,34 @@
+.rjh-panel.rjh-dialogue { padding:0; background:#151931; }
+.rjh-story { display:flex; flex-direction:column; justify-content:flex-end; min-height:100%; position:relative; isolation:isolate; overflow:hidden; }
+.rjh-dialogue .rjh-bay { position:absolute; inset:0; z-index:-1; background:var(--art-dusk) center/cover; }
+.rjh-dialogue .rjh-landscape { width:100%; height:100%; object-fit:cover; }
+.rjh-dialogue .rjh-figure {
+  position:absolute; width:65%; height:108%; left:8%; top:0;
+  background:var(--art-spirit) center top / contain no-repeat;
+  filter:drop-shadow(0 9px 14px #33316f8a);
+}
+.rjh-dialogue .rjh-figure.is-whale { background-image:var(--art-whale); height:78%; left:2%; }
+.rjh-dialogue .rjh-copy {
+  position:relative; width:100%; padding:24px 8% 18px; margin-top:34%;
+  background:linear-gradient(90deg,#0c0e1bde,#0e1221e8 50%,#100f20de); border-top:1px solid #eee0ae9e;
+  box-shadow:0 -15px 27px #10112a26;
+}
+.rjh-dialogue .rjh-speaker {
+  display:inline-flex; position:absolute; bottom:100%; left:7%;
+  padding:8px 34px; color:#372034; background:linear-gradient(108deg,#fff6d6,#eed09a); font:700 clamp(15px,2.15cqi,22px)/1.24 var(--rh-display);
+  clip-path:polygon(12px 0,calc(100% - 8px) 0,100% 50%,calc(100% - 8px) 100%,0 100%,10px 50%);
+}
+.rjh-dialogue .rjh-speaker::before { content:"✦"; position:absolute; left:14px; color:#9e5b42; }
+.rjh-dialogue .rjh-speech { font-size:clamp(16px,2.2cqi,22px); line-height:1.75; letter-spacing:.025em; min-height:2.2em; cursor:pointer; }
+.rjh-dialogue .rjh-row { justify-content:flex-end; margin-top:10px; gap:14px; }
+.rjh-dialogue .rjh-row button { min-width:142px; border:1px solid #f8ddbda6; padding:10px 22px; border-radius:24px; font-weight:500; }
+.rjh-dialogue .rjh-row button:not(.rjh-primary)::before { content:"✦"; color:#f9db9e; }
+.rjh-dialogue .rjh-row button:hover { color:#2d2033; background:#fff3d8; }
+@container(max-width:520px) {
+  .rjh-dialogue .rjh-figure { width:120%; left:-10%; height:72%; top:5%; }
+  .rjh-dialogue .rjh-bay { background-position:67% center; }
+  .rjh-dialogue .rjh-copy { padding:18px 5% 22px; margin-top:70%; }
+  .rjh-dialogue .rjh-speech { min-height:4em; }
+  .rjh-dialogue .rjh-row { justify-content:space-evenly; gap:8px; }
+  .rjh-dialogue .rjh-row button { min-width:0; flex:1; padding-inline:10px; }
+}

@@ -9,9 +9,10 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from .agent_features import AGENT_FEATURES
+from .agent_features import AGENT_FEATURES, REMOVED_AGENT_KEYS
 from .cloud_model.client import CloudConnection
 from .credentials import SecretFilter, settings_secrets
+from .model_policy import REASONING_EFFORTS, RESPONSES_MODES, model_profile, supports_responses_mode
 from .model_protocols import MODEL_PROTOCOLS, ModelProtocol
 from .quality import Quality
 
@@ -95,7 +96,7 @@ DEFAULTS = {
               # With a finite cap, build leaves separate shares for verification and repair.
               "verification_reserve": 0.2,
               "repair_reserve": 0.15,
-              **{key: feature.default for key, feature in AGENT_FEATURES.items() if feature.stage != "已移除"}},
+              **{key: feature.default for key, feature in AGENT_FEATURES.items() if key not in REMOVED_AGENT_KEYS}},
     "creation": {"engine": "web", "dimension": "2d", "mode": "agent", "quality": "high", "project_directory": ""},
     "appearance": {"theme": "light", "reduce_motion": False},
     "memory": {"enabled": True, "items": []},
@@ -256,6 +257,13 @@ class AppearanceSettings(BaseModel):
     reduce_motion: bool = False
 
 
+def _drop_removed_agent_keys(data: dict) -> None:
+    agent = data.get("agent") if isinstance(data, dict) else None
+    if isinstance(agent, dict):
+        for key in REMOVED_AGENT_KEYS:
+            agent.pop(key, None)
+
+
 def validate_settings(data: dict) -> dict:
     def shape(value, default, path=""):
         if not isinstance(value, dict):
@@ -278,6 +286,7 @@ def validate_settings(data: dict) -> dict:
                     raise ValueError(f"{label} 必须是有效数字")
             elif not isinstance(item, str):
                 raise ValueError(f"{label} 必须是文本")
+    _drop_removed_agent_keys(data)
     shape(data, DEFAULTS)
     for section, model in (("memory", MemorySettings), ("creation", CreationSettings), ("appearance", AppearanceSettings),
                            ("skill_market", SkillMarketSettings)):
@@ -296,7 +305,7 @@ def validate_settings(data: dict) -> dict:
                                     ("agent", "max_context_retries", 0, 5),
                                     ("agent", "max_continuations", 0, 3), ("agent", "max_session_resumes", 0, 3),
                                     ("agent", "max_task_output_tokens", 1024, 2000000),
-                                    ("agent", "max_task_seconds", 60, 14400),
+                                    ("agent", "max_task_seconds", 60, 86400),
                                     ("agent", "max_run_tokens", 0, 100000000), ("agent", "verification_reserve", 0, 0.5),
                                     ("agent", "repair_reserve", 0, 0.5),
                                     ("llm", "max_retries", 0, 8), ("llm", "max_stream_retries", 0, 5),
@@ -393,8 +402,8 @@ def validate_settings(data: dict) -> dict:
         raise ValueError("请填写大模型名称")
     if data["llm"]["protocol"] not in MODEL_PROTOCOLS:
         raise ValueError("未知的大模型协议")
-    if data["llm"]["reasoning_effort"] not in {"auto", "off", "low", "medium", "high", "max"}:
-        raise ValueError("思考强度须为 auto / off / low / medium / high / max")
+    if data["llm"]["reasoning_effort"] not in REASONING_EFFORTS:
+        raise ValueError("思考强度须为 " + " / ".join(REASONING_EFFORTS))
     fusion = TeamFusionSettings.model_validate(data["llm"]["team_fusion"])
     if fusion.enabled and not (fusion.lead_model and fusion.executor_model):
         raise ValueError("启用专家团混合模式前，请填写领导模型和执行模型")
@@ -516,6 +525,7 @@ class Settings:
         self.path = path or home() / "settings.json"
         self._lock = threading.Lock()
         stored = json.loads(self.path.read_text("utf-8")) if self.path.is_file() else {}
+        _drop_removed_agent_keys(stored)
         self._data = _merge(DEFAULTS, stored, keep_masked=False)
         self._redact = SecretFilter(settings_secrets(self._data, SECRET_KEYS))
         self.cloud = CloudConnection(self.path.parent)
@@ -549,6 +559,16 @@ class Settings:
     def update(self, patch: dict) -> dict:
         with self._lock:
             data = validate_settings(_merge(self._data, patch, keep_masked=True))
+            llm = data["llm"]
+            mode = llm["reasoning_effort"]
+            if mode in RESPONSES_MODES:
+                profile = model_profile(llm["model"], llm["model_limits"]) or {}
+                if (not supports_responses_mode(llm, llm["model"], mode)
+                        or profile.get("tools") is False or profile.get("reasoning") is False):
+                    if "reasoning_effort" in patch.get("llm", {}):
+                        raise ValueError("请使用支持该模式的 OpenAI Responses 模型，并允许工具和思考控制。持续推理仅适用于 GPT-6.3 Astra。")
+                    # Switching the main model/connection must not re-enable an expensive mode later.
+                    llm["reasoning_effort"] = "auto"
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), "utf-8")

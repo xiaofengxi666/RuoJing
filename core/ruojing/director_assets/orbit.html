@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>星环邮差</title>
+  <link rel="stylesheet" href="orbit.css">
+  <script>window.__ruojingReady = false</script>
+  <script src="postcard.js" defer></script>
+  <script src="orbit.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="title"><span class="badge" aria-hidden="true">✧</span><div><h1>星环邮差</h1><small>LUNAR EXPRESS</small></div></div>
+      <div class="steps" aria-label="投递目标"><span id="ring">穿星环</span><b>···</b><span id="land">落到灯塔</span></div>
+    </header>
+    <div class="stage">
+      <canvas id="sky" width="1440" height="836" aria-label="从左侧空岛飞过金色星环，落在右侧灯塔的平台上"></canvas>
+      <div class="stats"><span id="flight"></span><span id="height"></span><span id="boost"></span></div>
+    </div>
+    <section>
+      <div class="reading" role="status" aria-live="polite"><strong id="result">准备启程</strong><p id="tip">空格起跳，上升时再按一次补跳。</p></div>
+      <div class="controls">
+        <button id="reset" aria-label="重新开始" title="重新开始 (R)">↻</button>
+        <button id="sound" aria-pressed="false" aria-label="音效" title="音效 (M)">音效关</button>
+        <button id="jump">起跳 <kbd>空格</kbd></button>
+      </div>
+    </section>
+    <footer>星环高 180 · 灯塔距起点 510 · <span id="guide">按回车观察远景</span></footer>
+  </main>
+</body>
+</html>

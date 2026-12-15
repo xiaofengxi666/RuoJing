@@ -1,0 +1,1040 @@
+{
+  "model": "gpt-6.3-astra",
+  "dimensions": [
+    "art",
+    "layout",
+    "feedback",
+    "clarity",
+    "continuity"
+  ],
+  "usage": {
+    "attempts": 9,
+    "completed": 8,
+    "failures": [
+      503
+    ],
+    "known_tokens": 135860
+  },
+  "routes": {
+    "rj17/codex": {
+      "before": 194,
+      "after": 194,
+      "count": 198,
+      "changed": []
+    },
+    "rj17/mind": {
+      "before": 102,
+      "after": 102,
+      "count": 102,
+      "changed": []
+    },
+    "rq01/codex": {
+      "before": 24,
+      "after": 24,
+      "count": 24,
+      "changed": []
+    },
+    "rq01/mind": {
+      "before": 18,
+      "after": 24,
+      "count": 24,
+      "changed": [
+        "cloud2/1440-0",
+        "cloud2/1440-1",
+        "cloud2/390-0",
+        "cloud2/390-1",
+        "cloud2/320-0",
+        "cloud2/320-1"
+      ]
+    }
+  },
+  "historical_pairs": 15,
+  "historical_completed": {
+    "codex": 13,
+    "mind": 11
+  },
+  "historical_visual": {
+    "pairs": 15,
+    "votes": 30,
+    "points": {
+      "mind": 44.2333,
+      "codex": 42.9333
+    },
+    "items": {
+      "mind": {
+        "art": 8.8333,
+        "layout": 8.6667,
+        "feedback": 8.9667,
+        "clarity": 8.9667,
+        "continuity": 8.8
+      },
+      "codex": {
+        "art": 8.8,
+        "layout": 8.5,
+        "feedback": 8.0333,
+        "clarity": 8.4333,
+        "continuity": 9.1667
+      }
+    },
+    "pair_result": {
+      "win": 10,
+      "tie": 1,
+      "loss": 4
+    },
+    "consistency": {
+      "double_win": 7,
+      "double_tie": 1,
+      "one_tie": 4,
+      "opposite": 2,
+      "double_loss": 1
+    },
+    "vote_result": {
+      "win": 17,
+      "tie": 6,
+      "loss": 7
+    },
+    "first_position": {
+      "win": 13,
+      "tie": 6,
+      "loss": 11
+    },
+    "difference": {
+      "pairs": 15,
+      "questions": 10,
+      "average_pair_delta": 1.3,
+      "equal_question_delta": 1.3,
+      "by_question": {
+        "cloud": 1.25,
+        "fern": 2.5,
+        "ferry": 1.0,
+        "keys": 0.25,
+        "tram": 1.5,
+        "loom": 4.5,
+        "snow": 0.5,
+        "baker": 2.5,
+        "pond": -0.5,
+        "dive": -0.5
+      },
+      "question_signs": {
+        "win": 8,
+        "tie": 0,
+        "loss": 2
+      },
+      "cluster_bootstrap_95": [
+        0.45,
+        2.25
+      ],
+      "leave_one_question_out": [
+        1.3056,
+        1.1667,
+        1.3333,
+        1.4167,
+        1.2778,
+        0.9444,
+        1.3889,
+        1.1667,
+        1.5,
+        1.5
+      ],
+      "descriptive_two_sided_sign_p": 0.1094
+    }
+  },
+  "historical_incomplete": {
+    "keys1": {
+      "status": "incomplete",
+      "mind_active": false,
+      "starter": "雨滴织谱",
+      "stage_budget": true,
+      "gates": {}
+    },
+    "fern2": {
+      "status": "incomplete",
+      "mind_active": true,
+      "starter": null,
+      "stage_budget": false,
+      "gates": {
+        "mobile_hud": "failed"
+      }
+    },
+    "ferry2": {
+      "status": "incomplete",
+      "mind_active": true,
+      "starter": null,
+      "stage_budget": false,
+      "gates": {
+        "mobile_hud": "unverified",
+        "audio": "failed",
+        "feedback": "failed",
+        "design": "failed",
+        "assets": "failed"
+      }
+    },
+    "keys2": {
+      "status": "interrupted",
+      "mind_active": false,
+      "starter": "雨滴织谱",
+      "stage_budget": false,
+      "gates": {}
+    }
+  },
+  "historical_costs": {
+    "missing": {
+      "codex": [
+        "ferry2"
+      ],
+      "mind": [
+        "keys2"
+      ]
+    },
+    "tokens": {
+      "n": 13,
+      "mind": {
+        "n": 13,
+        "total": 3360855,
+        "mean": 258527.3077,
+        "median": 197218,
+        "min": 118277,
+        "max": 693926
+      },
+      "codex": {
+        "n": 13,
+        "total": 1254124,
+        "mean": 96471.0769,
+        "median": 90326,
+        "min": 43901,
+        "max": 195074
+      },
+      "ratio_of_totals": 2.6798
+    },
+    "seconds": {
+      "n": 13,
+      "mind": {
+        "n": 13,
+        "total": 4820.04,
+        "mean": 370.7723,
+        "median": 344.33,
+        "min": 213.12,
+        "max": 611.53
+      },
+      "codex": {
+        "n": 13,
+        "total": 2429.46,
+        "mean": 186.8815,
+        "median": 178.41,
+        "min": 111.92,
+        "max": 317.75
+      },
+      "ratio_of_totals": 1.984
+    },
+    "active_tokens": {
+      "n": 12,
+      "mind": {
+        "n": 12,
+        "total": 2666929,
+        "mean": 222244.0833,
+        "median": 196669.5,
+        "min": 118277,
+        "max": 448440
+      },
+      "codex": {
+        "n": 12,
+        "total": 1131053,
+        "mean": 94254.4167,
+        "median": 88618.5,
+        "min": 43901,
+        "max": 195074
+      },
+      "ratio_of_totals": 2.3579
+    }
+  },
+  "cases": {
+    "snow1": {
+      "title": "雪山气象站",
+      "revision": "abc047a68a608b2a65edb8e29d43c46721536c800d5a0d3e7a8ab6e28a3f42ac",
+      "original": "incomplete",
+      "failed": [
+        "production_assets"
+      ],
+      "replay": "completed",
+      "checks": {
+        "validate": "passed",
+        "run": "passed",
+        "gameplay": "passed",
+        "production_scaffold": "passed",
+        "production_input": "passed",
+        "production_mobile_hud": "passed",
+        "production_touch_targets": "passed",
+        "production_audio": "passed",
+        "production_visual": "passed",
+        "production_feedback": "passed",
+        "production_tuning": "passed",
+        "production_design": "passed",
+        "production_assets": "passed",
+        "production_performance": "passed"
+      },
+      "devices": {
+        "desktop": {
+          "sha": "1bd1be0482e2ae4c9b3c4b3b5c47624904fdd8a54488d8651a60bd1138cdcd3e",
+          "scores": {
+            "readability": 2,
+            "coherence": 2,
+            "feedback": 2,
+            "layout": 2,
+            "assets": 2
+          },
+          "before": {
+            "pages": 2,
+            "audio": true,
+            "actions": [
+              {
+                "purpose": "muted_core",
+                "previous": 3,
+                "actual": 4,
+                "levels": {
+                  "music": 0,
+                  "sfx": 0
+                }
+              },
+              {
+                "purpose": "core",
+                "previous": 3,
+                "actual": 4,
+                "levels": {
+                  "music": 0.065519,
+                  "sfx": 0.100731
+                }
+              }
+            ],
+            "rearm": [
+              2
+            ],
+            "assets": [],
+            "pixels": {}
+          },
+          "after": {
+            "pages": 2,
+            "audio": true,
+            "actions": [
+              {
+                "purpose": "muted_core",
+                "previous": 3,
+                "actual": 4,
+                "levels": {
+                  "music": 0,
+                  "sfx": 0
+                }
+              },
+              {
+                "purpose": "core",
+                "previous": 3,
+                "actual": 4,
+                "levels": {
+                  "music": 0.066856,
+                  "sfx": 0.104062
+                }
+              }
+            ],
+            "rearm": [
+              2
+            ],
+            "assets": [
+              "assets/station.svg"
+            ],
+            "pixels": {
+              "assets/station.svg": {
+                "matched": 164,
+                "sampled": 210
+              }
+            }
+          }
+        },
+        "mobile": {
+          "sha": "519b22df74da6fb4ae9fc59315ac4e2eda53c4d9d150ea3a1c41916969c609e0",
+          "scores": {
+            "readability": 2,
+            "coherence": 2,
+            "feedback": 2,
+            "layout": 2,
+            "assets": 2
+          },
+          "before": {
+            "pages": 2,
+            "audio": true,
+            "actions": [
+              {
+                "purpose": "muted_core",
+                "previous": 3,
+                "actual": 4,
+                "levels": {
+                  "music": 0,
+                  "sfx": 0
+                }
+              },
+              {
+                "purpose": "core",
+                "previous": 3,
+                "actual": 4,
+                "levels": {
+                  "music": 0.066164,
+                  "sfx": 0.110273
+                }
+              }
+            ],
+            "rearm": [
+              2
+            ],
+            "assets": [],
+            "pixels": {}
+          },
+          "after": {
+            "pages": 2,
+            "audio": true,
+            "actions": [
+              {
+                "purpose": "muted_core",
+                "previous": 3,
+                "actual": 4,
+                "levels": {
+                  "music": 0,
+                  "sfx": 0
+                }
+              },
+              {
+                "purpose": "core",
+                "previous": 3,
+                "actual": 4,
+                "levels": {
+                  "music": 0.066856,
+                  "sfx": 0.11166
+                }
+              }
+            ],
+            "rearm": [
+              2
+            ],
+            "assets": [
+              "assets/station.svg"
+            ],
+            "pixels": {
+              "assets/station.svg": {
+                "matched": 48,
+                "sampled": 60
+              }
+            }
+          }
+        }
+      },
+      "blind": {
+        "codex": [
+          9.0,
+          9.0,
+          9.0,
+          9.0,
+          9.5
+        ],
+        "mind": [
+          8.0,
+          7.5,
+          8.5,
+          8.0,
+          9.0
+        ]
+      },
+      "sibling": {
+        "revision": "d95f80719e73b3e4902f12d416136422754a62ebee936f456812fbe19d130079",
+        "gate": "production_assets",
+        "old": "failed",
+        "current": "passed"
+      },
+      "historical_review_tokens": 75945,
+      "historical_tokens_after_first_reviews": 113198
+    },
+    "tram1": {
+      "title": "枫叶缆车",
+      "revision": "bd6b76fb01299cf6b3e343da3c4531e9f6be190e6ca0e6a727ccda761de5fd9d",
+      "original": "incomplete",
+      "failed": [
+        "production_audio"
+      ],
+      "replay": "completed",
+      "checks": {
+        "validate": "passed",
+        "run": "passed",
+        "gameplay": "passed",
+        "production_scaffold": "passed",
+        "production_input": "passed",
+        "production_mobile_hud": "passed",
+        "production_touch_targets": "passed",
+        "production_audio": "passed",
+        "production_visual": "passed",
+        "production_feedback": "passed",
+        "production_tuning": "passed",
+        "production_design": "passed",
+        "production_assets": "passed",
+        "production_performance": "passed"
+      },
+      "devices": {
+        "desktop": {
+          "sha": "4f4edac528d3c74e61f2508a37d3e58d68e81a5b414a8d2e121bc6bdc07ad21a",
+          "scores": {
+            "readability": 2,
+            "coherence": 1,
+            "feedback": 2,
+            "layout": 2,
+            "assets": 2
+          },
+          "before": {
+            "pages": 2,
+            "audio": false,
+            "actions": [
+              {
+                "purpose": "muted_core",
+                "previous": 0,
+                "actual": 1,
+                "levels": {
+                  "music": 0,
+                  "sfx": 0
+                }
+              },
+              {
+                "purpose": "core",
+                "previous": 1,
+                "actual": 1,
+                "levels": {
+                  "music": 0.061586,
+                  "sfx": 0.101544
+                }
+              }
+            ],
+            "rearm": [],
+            "assets": [
+              "assets/car.svg"
+            ],
+            "pixels": {}
+          },
+          "after": {
+            "pages": 2,
+            "audio": true,
+            "actions": [
+              {
+                "purpose": "muted_core",
+                "previous": 0,
+                "actual": 1,
+                "levels": {
+                  "music": 0,
+                  "sfx": 0
+                }
+              },
+              {
+                "purpose": "core",
+                "previous": 0,
+                "actual": 1,
+                "levels": {
+                  "music": 0.067534,
+                  "sfx": 0.101501
+                }
+              }
+            ],
+            "rearm": [
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13
+            ],
+            "assets": [
+              "assets/car.svg"
+            ],
+            "pixels": {}
+          }
+        },
+        "mobile": {
+          "sha": "99ffce3ac8ef14fd10c4b6130abdf03c6bc041686565b90c6253d5a1f5a95aa1",
+          "scores": {
+            "readability": 2,
+            "coherence": 1,
+            "feedback": 1,
+            "layout": 2,
+            "assets": 2
+          },
+          "before": {
+            "pages": 2,
+            "audio": false,
+            "actions": [
+              {
+                "purpose": "muted_core",
+                "previous": 0,
+                "actual": 1,
+                "levels": {
+                  "music": 0,
+                  "sfx": 0
+                }
+              },
+              {
+                "purpose": "core",
+                "previous": 1,
+                "actual": 1,
+                "levels": {
+                  "music": 0.083334,
+                  "sfx": 0.10145
+                }
+              }
+            ],
+            "rearm": [],
+            "assets": [
+              "assets/car.svg"
+            ],
+            "pixels": {}
+          },
+          "after": {
+            "pages": 2,
+            "audio": true,
+            "actions": [
+              {
+                "purpose": "muted_core",
+                "previous": 0,
+                "actual": 1,
+                "levels": {
+                  "music": 0,
+                  "sfx": 0
+                }
+              },
+              {
+                "purpose": "core",
+                "previous": 0,
+                "actual": 1,
+                "levels": {
+                  "music": 0.090263,
+                  "sfx": 0.110291
+                }
+              }
+            ],
+            "rearm": [
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13
+            ],
+            "assets": [
+              "assets/car.svg"
+            ],
+            "pixels": {}
+          }
+        }
+      },
+      "blind": {
+        "codex": [
+          9.0,
+          9.0,
+          8.0,
+          9.0,
+          9.0
+        ],
+        "mind": [
+          8.0,
+          8.0,
+          9.0,
+          8.0,
+          8.5
+        ]
+      },
+      "sibling": {
+        "revision": "17737e4303e229b84987ce3c07177255a83e10d844947a47f13fe18ba508e8eb",
+        "gate": "production_audio",
+        "old": "failed",
+        "current": "failed"
+      },
+      "historical_review_tokens": 74855,
+      "historical_tokens_after_first_reviews": 110446
+    },
+    "pond1": {
+      "title": "荷塘踏石",
+      "revision": "a0f6a302138e4cf1b201a9bf1092723ca7518fd367830f82611be7cbf9787fac",
+      "original": "completed",
+      "failed": [],
+      "replay": "completed",
+      "checks": {
+        "validate": "passed",
+        "run": "passed",
+        "gameplay": "passed",
+        "production_scaffold": "passed",
+        "production_input": "passed",
+        "production_mobile_hud": "passed",
+        "production_touch_targets": "passed",
+        "production_audio": "passed",
+        "production_visual": "passed",
+        "production_feedback": "passed",
+        "production_tuning": "passed",
+        "production_design": "passed",
+        "production_assets": "passed",
+        "production_performance": "passed"
+      },
+      "devices": {
+        "desktop": {
+          "sha": "9cf1d86d364a081ba2ca86fb1362ca62702235e40ae66fc47ebda8bbd09df375",
+          "scores": {
+            "readability": 2,
+            "coherence": 2,
+            "feedback": 2,
+            "layout": 2,
+            "assets": 2
+          },
+          "before": {
+            "pages": 2,
+            "audio": true,
+            "actions": [
+              {
+                "purpose": "muted_core",
+                "previous": 0,
+                "actual": 1,
+                "levels": {
+                  "music": 0,
+                  "sfx": 0
+                }
+              },
+              {
+                "purpose": "core",
+                "previous": 0,
+                "actual": 1,
+                "levels": {
+                  "music": 0.057716,
+                  "sfx": 0.099619
+                }
+              }
+            ],
+            "rearm": [
+              2
+            ],
+            "assets": [
+              "assets/frog.svg"
+            ],
+            "pixels": {}
+          },
+          "after": {
+            "pages": 2,
+            "audio": true,
+            "actions": [
+              {
+                "purpose": "muted_core",
+                "previous": 0,
+                "actual": 1,
+                "levels": {
+                  "music": 0,
+                  "sfx": 0
+                }
+              },
+              {
+                "purpose": "core",
+                "previous": 0,
+                "actual": 1,
+                "levels": {
+                  "music": 0.036743,
+                  "sfx": 0.099525
+                }
+              }
+            ],
+            "rearm": [
+              2
+            ],
+            "assets": [
+              "assets/frog.svg"
+            ],
+            "pixels": {}
+          }
+        },
+        "mobile": {
+          "sha": "a17e59f73f046ff375d5d84dd12a2d1f5443aa0e37d93a9be8a9c317bb282457",
+          "scores": {
+            "readability": 2,
+            "coherence": 2,
+            "feedback": 2,
+            "layout": 2,
+            "assets": 2
+          },
+          "before": {
+            "pages": 2,
+            "audio": true,
+            "actions": [
+              {
+                "purpose": "muted_core",
+                "previous": 0,
+                "actual": 1,
+                "levels": {
+                  "music": 0,
+                  "sfx": 0
+                }
+              },
+              {
+                "purpose": "core",
+                "previous": 0,
+                "actual": 1,
+                "levels": {
+                  "music": 0.065519,
+                  "sfx": 0.099882
+                }
+              }
+            ],
+            "rearm": [
+              2
+            ],
+            "assets": [
+              "assets/frog.svg"
+            ],
+            "pixels": {}
+          },
+          "after": {
+            "pages": 2,
+            "audio": true,
+            "actions": [
+              {
+                "purpose": "muted_core",
+                "previous": 0,
+                "actual": 1,
+                "levels": {
+                  "music": 0,
+                  "sfx": 0
+                }
+              },
+              {
+                "purpose": "core",
+                "previous": 0,
+                "actual": 1,
+                "levels": {
+                  "music": 0.066856,
+                  "sfx": 0.099882
+                }
+              }
+            ],
+            "rearm": [
+              2
+            ],
+            "assets": [
+              "assets/frog.svg"
+            ],
+            "pixels": {}
+          }
+        }
+      },
+      "blind": {
+        "codex": [
+          9.0,
+          9.0,
+          7.0,
+          8.5,
+          9.0
+        ],
+        "mind": [
+          8.0,
+          9.0,
+          9.0,
+          9.0,
+          9.0
+        ]
+      }
+    },
+    "cloud2": {
+      "title": "云邮局",
+      "revision": "defb888d5b5843d899496d6aa45e8789bfde6b5183b67dbb7113e8e5cb333199",
+      "original": "completed",
+      "failed": [],
+      "replay": "completed",
+      "checks": {
+        "validate": "passed",
+        "run": "passed",
+        "gameplay": "passed",
+        "production_scaffold": "passed",
+        "production_input": "passed",
+        "production_mobile_hud": "passed",
+        "production_touch_targets": "passed",
+        "production_audio": "passed",
+        "production_visual": "passed",
+        "production_feedback": "passed",
+        "production_tuning": "passed",
+        "production_design": "passed",
+        "production_assets": "passed",
+        "production_performance": "passed"
+      },
+      "devices": {
+        "desktop": {
+          "sha": "c044563bffe1454983ab2fed6cac148d3f3d266b9bccddd1919f711a4378175b",
+          "scores": {
+            "readability": 2,
+            "coherence": 2,
+            "feedback": 2,
+            "layout": 2,
+            "assets": 2
+          },
+          "before": {
+            "pages": 2,
+            "audio": true,
+            "actions": [
+              {
+                "purpose": "muted_core",
+                "previous": 1,
+                "actual": 2,
+                "levels": {
+                  "music": 0,
+                  "sfx": 0
+                }
+              },
+              {
+                "purpose": "core",
+                "previous": 1,
+                "actual": 2,
+                "levels": {
+                  "music": 0.003709,
+                  "sfx": 0.108792
+                }
+              }
+            ],
+            "rearm": [
+              2
+            ],
+            "assets": [
+              "assets/post.svg",
+              "assets/island.svg"
+            ],
+            "pixels": {}
+          },
+          "after": {
+            "pages": 2,
+            "audio": true,
+            "actions": [
+              {
+                "purpose": "muted_core",
+                "previous": 1,
+                "actual": 2,
+                "levels": {
+                  "music": 0,
+                  "sfx": 0
+                }
+              },
+              {
+                "purpose": "core",
+                "previous": 1,
+                "actual": 2,
+                "levels": {
+                  "music": 0.004188,
+                  "sfx": 0.106322
+                }
+              }
+            ],
+            "rearm": [
+              2
+            ],
+            "assets": [
+              "assets/post.svg",
+              "assets/island.svg"
+            ],
+            "pixels": {}
+          }
+        },
+        "mobile": {
+          "sha": "492406b8bddd12c4a6d49718fbfd2d3056b79951681d98a369fb105fd039cf5b",
+          "scores": {
+            "readability": 2,
+            "coherence": 2,
+            "feedback": 2,
+            "layout": 2,
+            "assets": 2
+          },
+          "before": {
+            "pages": 2,
+            "audio": true,
+            "actions": [
+              {
+                "purpose": "muted_core",
+                "previous": 1,
+                "actual": 2,
+                "levels": {
+                  "music": 0,
+                  "sfx": 0
+                }
+              },
+              {
+                "purpose": "core",
+                "previous": 1,
+                "actual": 2,
+                "levels": {
+                  "music": 0.07972,
+                  "sfx": 0.111117
+                }
+              }
+            ],
+            "rearm": [
+              2
+            ],
+            "assets": [
+              "assets/island.svg",
+              "assets/post.svg"
+            ],
+            "pixels": {}
+          },
+          "after": {
+            "pages": 2,
+            "audio": true,
+            "actions": [
+              {
+                "purpose": "muted_core",
+                "previous": 1,
+                "actual": 2,
+                "levels": {
+                  "music": 0,
+                  "sfx": 0
+                }
+              },
+              {
+                "purpose": "core",
+                "previous": 1,
+                "actual": 2,
+                "levels": {
+                  "music": 0.080767,
+                  "sfx": 0.099536
+                }
+              }
+            ],
+            "rearm": [
+              2
+            ],
+            "assets": [
+              "assets/island.svg",
+              "assets/post.svg"
+            ],
+            "pixels": {}
+          }
+        }
+      },
+      "blind": {
+        "codex": [
+          9.0,
+          8.0,
+          8.5,
+          8.0,
+          9.0
+        ],
+        "mind": [
+          8.0,
+          9.0,
+          8.5,
+          9.0,
+          9.0
+        ]
+      }
+    }
+  }
+}

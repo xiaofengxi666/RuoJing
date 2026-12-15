@@ -7,8 +7,7 @@ import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .adapters import AgentRuntimeError
-from .agent import AgentResult
+from .adapters import AgentResult, AgentRuntimeError
 from .codex_app_server import CodexAppServerError, CodexAppServerRpcError, CodexAppServerTransport
 
 

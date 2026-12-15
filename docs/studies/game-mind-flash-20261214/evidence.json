@@ -1,0 +1,475 @@
+{
+  "model": "deepseek-flash",
+  "temperature": 0.2,
+  "thinking": "disabled",
+  "limits": {
+    "timeout": 900,
+    "max_requests": 24,
+    "max_run_tokens": 800000,
+    "pages": 12
+  },
+  "prompts": {
+    "light": "做一款《守灯人》回合策略游戏。雾里每晚有船来，你可以点亮灯塔引航或熄灯补充灯油。五晚后看救回多少船。要能从海面提前看出哪一晚更值得点灯。做成中文、原创、可离线部署的静态网页游戏，入口为 index.html。桌面键盘和手机触控都能玩完和重开。请把局内画面、操作反馈和玩法做精致。",
+    "parcel": "做一款《留在站台的伞》短篇叙事游戏。雨夜末班车前，决定把唯一的伞借给谁。选择要真正改变下一站遇见的人和可做的事，重玩能看到另一段结局。做成中文、原创、可离线部署的静态网页游戏，入口为 index.html。桌面键盘和手机触控都能玩完和重开。请把局内画面、操作反馈和玩法做精致。",
+    "bell": "做一款《雨落铜铃》单键小游戏。雨珠落到铜铃时按一下敲响，连续敲准会让整排屋檐逐渐亮起来。漏拍会断连击，一小段雨奏完后结算。做成中文、原创、可离线部署的静态网页游戏，入口为 index.html。桌面键盘和手机触控都能玩完和重开。请把局内画面、操作反馈和玩法做精致。",
+    "garden": "做一款《晴日花田》九格解谜游戏。明亮的白天，3×3 花田里有花苞和盛开的花。点一格会让它和上下左右相邻格的花都切换一次开合，目标是让九朵花全部盛开。做三关，逐关变难，能撤销和重置本关，通关后可从头再玩。做成中文、原创、可离线部署的静态网页游戏，入口为 index.html。桌面键盘和手机触控都能玩完和重开。请把局内画面、操作反馈和玩法做精致。"
+  },
+  "source": "5aaeb9ba024e78d60baa68c5aa60da0ba56be295c0aede6a2c687d94c9c30280",
+  "codex": {
+    "binary_sha": "e117a54303968441cc439813dfa111a590ce5e4c87b05be3bbe99318ef74538d",
+    "catalog_sha": "46a084eb29fd60c0c70794695f30cf0a427f02622e5c5888001bd010de64d8cb",
+    "template_sha": "6e6fec53f844610a8e2283eb363f6796ac96ae04a6ac9cdbaab04edc1b968655"
+  },
+  "arms": {
+    "codex": {
+      "light": {
+        "revision": "507c6df54b3d3366f66f03245f0352f43374df86903f95b3a6818f7b31268647",
+        "status": "interrupted",
+        "stop": "token_budget",
+        "seconds": 239.09,
+        "requests": 24,
+        "pages": 12,
+        "non_initial_trials": null,
+        "input": 810116,
+        "output": 20483,
+        "cached": 756224,
+        "read_file": 0,
+        "first_write_request": 1,
+        "prewrite_tokens": 0,
+        "first_play_tokens": 29405,
+        "maker_images": 22,
+        "mind_seen": false,
+        "world_seen": false,
+        "world_observations": 0,
+        "tests": {
+          "desktop": "loop",
+          "mobile": "loop"
+        },
+        "offline_sha256": "21ca715740f9c3fd60aa79a27396c18e9aa09d58849df0b4ed2046c66457268a"
+      },
+      "bell": {
+        "revision": "f6e1de6906082a5a643ee23998ed891821d9de9fe209a3fa6420137e357d505c",
+        "status": "interrupted",
+        "stop": "token_budget",
+        "seconds": 196.56,
+        "requests": 19,
+        "pages": 0,
+        "non_initial_trials": null,
+        "input": 784418,
+        "output": 85383,
+        "cached": 779136,
+        "read_file": 1,
+        "first_write_request": 2,
+        "prewrite_tokens": 4481,
+        "first_play_tokens": null,
+        "maker_images": 0,
+        "mind_seen": false,
+        "world_seen": false,
+        "world_observations": 0,
+        "tests": {
+          "desktop": "missing_files",
+          "mobile": "missing_files"
+        }
+      },
+      "parcel": {
+        "revision": "9353cb74bfae81e351d6ca11dead7e3f2098a6808f4970430c787d5ba9f1529f",
+        "status": "interrupted",
+        "stop": "token_budget",
+        "seconds": 144.8,
+        "requests": 19,
+        "pages": 2,
+        "non_initial_trials": null,
+        "input": 790428,
+        "output": 44890,
+        "cached": 730880,
+        "read_file": 2,
+        "first_write_request": 2,
+        "prewrite_tokens": 4491,
+        "first_play_tokens": 30763,
+        "maker_images": 16,
+        "mind_seen": false,
+        "world_seen": false,
+        "world_observations": 0,
+        "tests": {
+          "desktop": "loop",
+          "mobile": "loop"
+        },
+        "offline_sha256": "ffae2a2f75ac2de693d1ecc5172d4989fae421fe5f3006c5ee5feb73ed5505f5"
+      },
+      "garden": {
+        "revision": "8a63b91ca3b31aeb89bff58540b6ed243b9601dbc4bc9a2869ebd8dccc60d480",
+        "status": "interrupted",
+        "stop": "token_budget",
+        "seconds": 201.88,
+        "requests": 22,
+        "pages": 12,
+        "non_initial_trials": null,
+        "input": 838544,
+        "output": 23376,
+        "cached": 784768,
+        "read_file": 2,
+        "first_write_request": 1,
+        "prewrite_tokens": 0,
+        "first_play_tokens": 33476,
+        "maker_images": 20,
+        "mind_seen": false,
+        "world_seen": false,
+        "world_observations": 0,
+        "tests": {
+          "desktop": "loop",
+          "mobile": "loop"
+        },
+        "offline_sha256": "453e8589462118da73f769d5fdcb77c75fc0fe3879b3c98adb2a1783faf2dcbe"
+      }
+    },
+    "current": {
+      "light": {
+        "revision": "b54ec0f7d6f8d86fcfc85519034c1e42efa6960a7b8e5bd9fec656add155bfdc",
+        "status": "interrupted",
+        "stop": "run_token_budget",
+        "seconds": 41.56,
+        "requests": 17,
+        "pages": 2,
+        "non_initial_trials": 0,
+        "input": 768186,
+        "output": 1691,
+        "cached": 639616,
+        "read_file": 23,
+        "first_write_request": null,
+        "prewrite_tokens": 769877,
+        "first_play_tokens": 577451,
+        "maker_images": 0,
+        "mind_seen": false,
+        "world_seen": false,
+        "world_observations": 0,
+        "tests": {
+          "desktop": "scaffold",
+          "mobile": "scaffold"
+        }
+      },
+      "bell": {
+        "revision": "e29d21316c172359500cbb833648a2cfac45ea19d7437eadcbe9300208a97547",
+        "status": "interrupted",
+        "stop": "run_token_budget",
+        "seconds": 112.39,
+        "requests": 17,
+        "pages": 1,
+        "non_initial_trials": 0,
+        "input": 740854,
+        "output": 35817,
+        "cached": 667136,
+        "read_file": 15,
+        "first_write_request": 12,
+        "prewrite_tokens": 427207,
+        "first_play_tokens": 665040,
+        "maker_images": 0,
+        "mind_seen": false,
+        "world_seen": false,
+        "world_observations": 0,
+        "tests": {
+          "desktop": "scaffold",
+          "mobile": "scaffold"
+        }
+      },
+      "parcel": {
+        "revision": "231e4c38f504435299effda249411ab7e7bf0e448d07d754fe6fc82f890b1165",
+        "status": "incomplete",
+        "stop": "build_budget",
+        "seconds": 25.19,
+        "requests": 15,
+        "pages": 0,
+        "non_initial_trials": 0,
+        "input": 646355,
+        "output": 1191,
+        "cached": 553600,
+        "read_file": 16,
+        "first_write_request": null,
+        "prewrite_tokens": 647546,
+        "first_play_tokens": null,
+        "maker_images": 0,
+        "mind_seen": false,
+        "world_seen": false,
+        "world_observations": 0,
+        "tests": {
+          "desktop": "scaffold",
+          "mobile": "scaffold"
+        }
+      },
+      "garden": {
+        "revision": "1b62809916d22c2faa467705c4762be647251679a05ac4f50612af3b27de694d",
+        "status": "incomplete",
+        "stop": "build_budget",
+        "seconds": 74.66,
+        "requests": 16,
+        "pages": 0,
+        "non_initial_trials": 0,
+        "input": 660794,
+        "output": 17075,
+        "cached": 551808,
+        "read_file": 10,
+        "first_write_request": 8,
+        "prewrite_tokens": 250717,
+        "first_play_tokens": null,
+        "maker_images": 0,
+        "mind_seen": false,
+        "world_seen": false,
+        "world_observations": 0,
+        "tests": {
+          "desktop": "scaffold",
+          "mobile": "scaffold"
+        }
+      }
+    },
+    "mind": {
+      "light": {
+        "revision": "b54ec0f7d6f8d86fcfc85519034c1e42efa6960a7b8e5bd9fec656add155bfdc",
+        "status": "incomplete",
+        "stop": "build_budget",
+        "seconds": 33.55,
+        "requests": 15,
+        "pages": 0,
+        "non_initial_trials": 0,
+        "input": 670046,
+        "output": 1529,
+        "cached": 551296,
+        "read_file": 23,
+        "first_write_request": null,
+        "prewrite_tokens": 671575,
+        "first_play_tokens": null,
+        "maker_images": 0,
+        "mind_seen": true,
+        "world_seen": false,
+        "world_observations": 0,
+        "tests": {
+          "desktop": "scaffold",
+          "mobile": "scaffold"
+        }
+      },
+      "bell": {
+        "revision": "412eefcacbd0f6c7f5fe319daf1762d8d92d896217e7dbc9a59e790cf7d735c9",
+        "status": "interrupted",
+        "stop": "run_token_budget",
+        "seconds": 48.17,
+        "requests": 18,
+        "pages": 1,
+        "non_initial_trials": 0,
+        "input": 779465,
+        "output": 4744,
+        "cached": 652032,
+        "read_file": 17,
+        "first_write_request": 16,
+        "prewrite_tokens": 631754,
+        "first_play_tokens": 631754,
+        "maker_images": 0,
+        "mind_seen": true,
+        "world_seen": false,
+        "world_observations": 0,
+        "tests": {
+          "desktop": "scaffold",
+          "mobile": "scaffold"
+        }
+      },
+      "parcel": {
+        "revision": "231e4c38f504435299effda249411ab7e7bf0e448d07d754fe6fc82f890b1165",
+        "status": "incomplete",
+        "stop": "final_response",
+        "seconds": 37.34,
+        "requests": 15,
+        "pages": 1,
+        "non_initial_trials": 0,
+        "input": 645028,
+        "output": 2201,
+        "cached": 576896,
+        "read_file": 20,
+        "first_write_request": null,
+        "prewrite_tokens": 647229,
+        "first_play_tokens": 600594,
+        "maker_images": 1,
+        "mind_seen": true,
+        "world_seen": false,
+        "world_observations": 0,
+        "tests": {
+          "desktop": "scaffold",
+          "mobile": "scaffold"
+        }
+      },
+      "garden": {
+        "revision": "510467d24ba0a300afc5066f86d7f09e0729e53240a70914e440faeed18afc09",
+        "status": "interrupted",
+        "stop": "run_token_budget",
+        "seconds": 39.66,
+        "requests": 17,
+        "pages": 1,
+        "non_initial_trials": 0,
+        "input": 790535,
+        "output": 1851,
+        "cached": 657536,
+        "read_file": 19,
+        "first_write_request": null,
+        "prewrite_tokens": 792386,
+        "first_play_tokens": 589940,
+        "maker_images": 0,
+        "mind_seen": true,
+        "world_seen": false,
+        "world_observations": 0,
+        "tests": {
+          "desktop": "scaffold",
+          "mobile": "scaffold"
+        }
+      }
+    },
+    "compact": {
+      "light": {
+        "revision": "9738deaccfbafe911d39e816c0f1b73dcd386328483f2a4417b76e2a8cfb58e0",
+        "status": "failed",
+        "stop": "benchmark_request_limit",
+        "seconds": 105.52,
+        "requests": 24,
+        "pages": 1,
+        "non_initial_trials": 1,
+        "input": 636323,
+        "output": 15659,
+        "cached": 505728,
+        "read_file": 5,
+        "first_write_request": 13,
+        "prewrite_tokens": 198419,
+        "first_play_tokens": 605492,
+        "maker_images": 1,
+        "mind_seen": true,
+        "world_seen": false,
+        "world_observations": 0,
+        "tests": {
+          "desktop": "no_restart",
+          "mobile": "no_restart"
+        },
+        "offline_sha256": "89d6474d1605c95b3a902f9cd4029a775133bf928239ba3c9e7498e904afe54f"
+      },
+      "bell": {
+        "revision": "4b815376db79ac0852274d8c460341501d8904c57811993f5b463581950fefb7",
+        "status": "incomplete",
+        "stop": "build_budget",
+        "seconds": 76.08,
+        "requests": 22,
+        "pages": 0,
+        "non_initial_trials": 0,
+        "input": 634763,
+        "output": 15150,
+        "cached": 493184,
+        "read_file": 7,
+        "first_write_request": 15,
+        "prewrite_tokens": 292831,
+        "first_play_tokens": null,
+        "maker_images": 0,
+        "mind_seen": true,
+        "world_seen": false,
+        "world_observations": 0,
+        "tests": {
+          "desktop": "zero_notes",
+          "mobile": "zero_notes"
+        },
+        "offline_sha256": "2fa8e9e0a1ade9acd6931c150b8cf1d35790a1d5aaf0fd9089fe63cea7bca158"
+      },
+      "parcel": {
+        "revision": "83a1885add831bc3217732c290f5baed55499ba50b844f8ac6ed6c933115c2f8",
+        "status": "incomplete",
+        "stop": "build_budget",
+        "seconds": 208.2,
+        "requests": 22,
+        "pages": 1,
+        "non_initial_trials": 1,
+        "input": 632626,
+        "output": 45181,
+        "cached": 442240,
+        "read_file": 6,
+        "first_write_request": 8,
+        "prewrite_tokens": 87301,
+        "first_play_tokens": 230809,
+        "maker_images": 9,
+        "mind_seen": true,
+        "world_seen": false,
+        "world_observations": 0,
+        "tests": {
+          "desktop": "loop",
+          "mobile": "loop"
+        },
+        "offline_sha256": "d22d3d841bb311a950f332cab89d7c01844bec70f6f333f903e5f674c72b709d"
+      },
+      "garden": {
+        "revision": "db67f9cc2384123a8174b68d10865d76e82c158486d0de37a07e6a392d38ef11",
+        "status": "incomplete",
+        "stop": "build_budget",
+        "seconds": 121.8,
+        "requests": 23,
+        "pages": 1,
+        "non_initial_trials": 1,
+        "input": 644242,
+        "output": 21206,
+        "cached": 542336,
+        "read_file": 5,
+        "first_write_request": 8,
+        "prewrite_tokens": 87930,
+        "first_play_tokens": 241742,
+        "maker_images": 10,
+        "mind_seen": true,
+        "world_seen": true,
+        "world_observations": 0,
+        "tests": {
+          "desktop": "loop",
+          "mobile": "loop"
+        },
+        "offline_sha256": "42370f7e546be6e73dddfee792ee2fe0384e7d2e53775b691d0515ceca9d43c7"
+      }
+    }
+  },
+  "posthoc": {
+    "light": {
+      "nodes": 13,
+      "links": 26,
+      "observed": 26,
+      "observed_fields": [
+        "state:lastAction",
+        "state:lost",
+        "state:night",
+        "state:nights",
+        "state:oil",
+        "state:phase",
+        "state:saved"
+      ]
+    },
+    "bell": {
+      "nodes": 5,
+      "links": 4,
+      "observed": 4,
+      "observed_fields": [
+        "state:lastGrade",
+        "state:phase"
+      ]
+    },
+    "garden": {
+      "nodes": 40,
+      "links": 202,
+      "observed": 170,
+      "observed_fields": [
+        "state:bloomed",
+        "state:board.0",
+        "state:board.1",
+        "state:board.2",
+        "state:board.3",
+        "state:board.4",
+        "state:board.5",
+        "state:board.6",
+        "state:board.7",
+        "state:board.8",
+        "state:canUndo",
+        "state:history",
+        "state:lastAction",
+        "state:level",
+        "state:levelName",
+        "state:moves",
+        "state:overlay",
+        "state:phase",
+        "state:totalMoves"
+      ]
+    }
+  }
+}

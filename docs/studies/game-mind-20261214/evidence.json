@@ -1,0 +1,2786 @@
+{
+  "protocol": 1,
+  "prompts": {
+    "light": "做一款《守灯人》回合策略游戏。雾里每晚有船来，你可以点亮灯塔引航或熄灯补充灯油。五晚后看救回多少船。要能从海面提前看出哪一晚更值得点灯。做成中文、原创、可离线部署的静态网页游戏，入口为 index.html。桌面键盘和手机触控都能玩完和重开。请把局内画面、操作反馈和玩法做精致。",
+    "parcel": "做一款《留在站台的伞》短篇叙事游戏。雨夜末班车前，决定把唯一的伞借给谁。选择要真正改变下一站遇见的人和可做的事，重玩能看到另一段结局。做成中文、原创、可离线部署的静态网页游戏，入口为 index.html。桌面键盘和手机触控都能玩完和重开。请把局内画面、操作反馈和玩法做精致。",
+    "bell": "做一款《雨落铜铃》单键小游戏。雨珠落到铜铃时按一下敲响，连续敲准会让整排屋檐逐渐亮起来。漏拍会断连击，一小段雨奏完后结算。做成中文、原创、可离线部署的静态网页游戏，入口为 index.html。桌面键盘和手机触控都能玩完和重开。请把局内画面、操作反馈和玩法做精致。",
+    "garden": "做一款《晴日花田》九格解谜游戏。明亮的白天，3×3 花田里有花苞和盛开的花。点一格会让它和上下左右相邻格的花都切换一次开合，目标是让九朵花全部盛开。做三关，逐关变难，能撤销和重置本关，通关后可从头再玩。做成中文、原创、可离线部署的静态网页游戏，入口为 index.html。桌面键盘和手机触控都能玩完和重开。请把局内画面、操作反馈和玩法做精致。"
+  },
+  "limits": {
+    "timeout": 900,
+    "max_requests": 24,
+    "max_run_tokens": 800000,
+    "pages": 12
+  },
+  "original": {
+    "low": "33f98d68e85140807bcb985d1ce53ecb548a925415e613c040d5f00cf6db58ca",
+    "high": "59e8222811a7dc876b162d9122b6558bb0c105f8d79fe89591524aff7cbbce71"
+  },
+  "codex": {
+    "binary_sha": "e117a54303968441cc439813dfa111a590ce5e4c87b05be3bbe99318ef74538d",
+    "catalog_sha": "46a084eb29fd60c0c70794695f30cf0a427f02622e5c5888001bd010de64d8cb",
+    "template_sha": "6e6fec53f844610a8e2283eb363f6796ac96ae04a6ac9cdbaab04edc1b968655"
+  },
+  "gates": [
+    "production_assets",
+    "production_audio",
+    "production_design",
+    "production_feedback",
+    "production_input",
+    "production_mobile_hud",
+    "production_performance",
+    "production_scaffold",
+    "production_touch_targets",
+    "production_tuning",
+    "production_visual"
+  ],
+  "models": {
+    "deepseek": [
+      "codex",
+      "current",
+      "mind",
+      "compact",
+      "v1",
+      "v2"
+    ],
+    "astra": [
+      "source",
+      "focus14",
+      "a1",
+      "a2",
+      "a3"
+    ]
+  },
+  "model_names": {
+    "deepseek": "deepseek-flash",
+    "astra": "gpt-6.3-astra"
+  },
+  "dimensions": [
+    "art",
+    "clarity",
+    "storytelling",
+    "feedback",
+    "layout"
+  ],
+  "arms": {
+    "codex": {
+      "light": {
+        "revision": "507c6df54b3d3366f66f03245f0352f43374df86903f95b3a6818f7b31268647",
+        "status": "interrupted",
+        "seconds": 239.09,
+        "requests": 24,
+        "pages": 12,
+        "input": 810116,
+        "output": 20483,
+        "first_write_request": 1,
+        "first_play_tokens": 29405,
+        "mind_seen": false,
+        "world_seen": false,
+        "stop": "token_budget",
+        "world_observations": 0,
+        "tests": {
+          "desktop": "loop",
+          "mobile": "loop"
+        },
+        "complete": false,
+        "loop": true
+      },
+      "bell": {
+        "revision": "f6e1de6906082a5a643ee23998ed891821d9de9fe209a3fa6420137e357d505c",
+        "status": "interrupted",
+        "seconds": 196.56,
+        "requests": 19,
+        "pages": 0,
+        "input": 784418,
+        "output": 85383,
+        "first_write_request": 2,
+        "first_play_tokens": null,
+        "mind_seen": false,
+        "world_seen": false,
+        "stop": "token_budget",
+        "world_observations": 0,
+        "tests": {
+          "desktop": "missing_files",
+          "mobile": "missing_files"
+        },
+        "complete": false,
+        "loop": false
+      },
+      "garden": {
+        "revision": "8a63b91ca3b31aeb89bff58540b6ed243b9601dbc4bc9a2869ebd8dccc60d480",
+        "status": "interrupted",
+        "seconds": 201.88,
+        "requests": 22,
+        "pages": 12,
+        "input": 838544,
+        "output": 23376,
+        "first_write_request": 1,
+        "first_play_tokens": 33476,
+        "mind_seen": false,
+        "world_seen": false,
+        "stop": "token_budget",
+        "world_observations": 0,
+        "tests": {
+          "desktop": "loop",
+          "mobile": "loop"
+        },
+        "complete": false,
+        "loop": true
+      },
+      "parcel": {
+        "revision": "9353cb74bfae81e351d6ca11dead7e3f2098a6808f4970430c787d5ba9f1529f",
+        "status": "interrupted",
+        "seconds": 144.8,
+        "requests": 19,
+        "pages": 2,
+        "input": 790428,
+        "output": 44890,
+        "first_write_request": 2,
+        "first_play_tokens": 30763,
+        "mind_seen": false,
+        "world_seen": false,
+        "stop": "token_budget",
+        "world_observations": 0,
+        "tests": {
+          "desktop": "loop",
+          "mobile": "loop"
+        },
+        "complete": false,
+        "loop": true
+      }
+    },
+    "current": {
+      "light": {
+        "revision": "b54ec0f7d6f8d86fcfc85519034c1e42efa6960a7b8e5bd9fec656add155bfdc",
+        "status": "interrupted",
+        "seconds": 41.56,
+        "requests": 17,
+        "pages": 2,
+        "input": 768186,
+        "output": 1691,
+        "first_write_request": null,
+        "first_play_tokens": 577451,
+        "mind_seen": false,
+        "world_seen": false,
+        "stop": "run_token_budget",
+        "world_observations": 0,
+        "tests": {
+          "desktop": "scaffold",
+          "mobile": "scaffold"
+        },
+        "complete": false,
+        "loop": false
+      },
+      "bell": {
+        "revision": "e29d21316c172359500cbb833648a2cfac45ea19d7437eadcbe9300208a97547",
+        "status": "interrupted",
+        "seconds": 112.39,
+        "requests": 17,
+        "pages": 1,
+        "input": 740854,
+        "output": 35817,
+        "first_write_request": 12,
+        "first_play_tokens": 665040,
+        "mind_seen": false,
+        "world_seen": false,
+        "stop": "run_token_budget",
+        "world_observations": 0,
+        "tests": {
+          "desktop": "scaffold",
+          "mobile": "scaffold"
+        },
+        "complete": false,
+        "loop": false
+      },
+      "garden": {
+        "revision": "1b62809916d22c2faa467705c4762be647251679a05ac4f50612af3b27de694d",
+        "status": "incomplete",
+        "seconds": 74.66,
+        "requests": 16,
+        "pages": 0,
+        "input": 660794,
+        "output": 17075,
+        "first_write_request": 8,
+        "first_play_tokens": null,
+        "mind_seen": false,
+        "world_seen": false,
+        "stop": "build_budget",
+        "world_observations": 0,
+        "tests": {
+          "desktop": "scaffold",
+          "mobile": "scaffold"
+        },
+        "complete": false,
+        "loop": false
+      },
+      "parcel": {
+        "revision": "231e4c38f504435299effda249411ab7e7bf0e448d07d754fe6fc82f890b1165",
+        "status": "incomplete",
+        "seconds": 25.19,
+        "requests": 15,
+        "pages": 0,
+        "input": 646355,
+        "output": 1191,
+        "first_write_request": null,
+        "first_play_tokens": null,
+        "mind_seen": false,
+        "world_seen": false,
+        "stop": "build_budget",
+        "world_observations": 0,
+        "tests": {
+          "desktop": "scaffold",
+          "mobile": "scaffold"
+        },
+        "complete": false,
+        "loop": false
+      }
+    },
+    "mind": {
+      "light": {
+        "revision": "b54ec0f7d6f8d86fcfc85519034c1e42efa6960a7b8e5bd9fec656add155bfdc",
+        "status": "incomplete",
+        "seconds": 33.55,
+        "requests": 15,
+        "pages": 0,
+        "input": 670046,
+        "output": 1529,
+        "first_write_request": null,
+        "first_play_tokens": null,
+        "mind_seen": true,
+        "world_seen": false,
+        "stop": "build_budget",
+        "world_observations": 0,
+        "tests": {
+          "desktop": "scaffold",
+          "mobile": "scaffold"
+        },
+        "complete": false,
+        "loop": false
+      },
+      "bell": {
+        "revision": "412eefcacbd0f6c7f5fe319daf1762d8d92d896217e7dbc9a59e790cf7d735c9",
+        "status": "interrupted",
+        "seconds": 48.17,
+        "requests": 18,
+        "pages": 1,
+        "input": 779465,
+        "output": 4744,
+        "first_write_request": 16,
+        "first_play_tokens": 631754,
+        "mind_seen": true,
+        "world_seen": false,
+        "stop": "run_token_budget",
+        "world_observations": 0,
+        "tests": {
+          "desktop": "scaffold",
+          "mobile": "scaffold"
+        },
+        "complete": false,
+        "loop": false
+      },
+      "garden": {
+        "revision": "510467d24ba0a300afc5066f86d7f09e0729e53240a70914e440faeed18afc09",
+        "status": "interrupted",
+        "seconds": 39.66,
+        "requests": 17,
+        "pages": 1,
+        "input": 790535,
+        "output": 1851,
+        "first_write_request": null,
+        "first_play_tokens": 589940,
+        "mind_seen": true,
+        "world_seen": false,
+        "stop": "run_token_budget",
+        "world_observations": 0,
+        "tests": {
+          "desktop": "scaffold",
+          "mobile": "scaffold"
+        },
+        "complete": false,
+        "loop": false
+      },
+      "parcel": {
+        "revision": "231e4c38f504435299effda249411ab7e7bf0e448d07d754fe6fc82f890b1165",
+        "status": "incomplete",
+        "seconds": 37.34,
+        "requests": 15,
+        "pages": 1,
+        "input": 645028,
+        "output": 2201,
+        "first_write_request": null,
+        "first_play_tokens": 600594,
+        "mind_seen": true,
+        "world_seen": false,
+        "stop": "final_response",
+        "world_observations": 0,
+        "tests": {
+          "desktop": "scaffold",
+          "mobile": "scaffold"
+        },
+        "complete": false,
+        "loop": false
+      }
+    },
+    "compact": {
+      "light": {
+        "revision": "9738deaccfbafe911d39e816c0f1b73dcd386328483f2a4417b76e2a8cfb58e0",
+        "status": "failed",
+        "seconds": 105.52,
+        "requests": 24,
+        "pages": 1,
+        "input": 636323,
+        "output": 15659,
+        "first_write_request": 13,
+        "first_play_tokens": 605492,
+        "mind_seen": true,
+        "world_seen": false,
+        "stop": "benchmark_request_limit",
+        "world_observations": 0,
+        "tests": {
+          "desktop": "no_restart",
+          "mobile": "no_restart"
+        },
+        "complete": false,
+        "loop": false
+      },
+      "bell": {
+        "revision": "4b815376db79ac0852274d8c460341501d8904c57811993f5b463581950fefb7",
+        "status": "incomplete",
+        "seconds": 76.08,
+        "requests": 22,
+        "pages": 0,
+        "input": 634763,
+        "output": 15150,
+        "first_write_request": 15,
+        "first_play_tokens": null,
+        "mind_seen": true,
+        "world_seen": false,
+        "stop": "build_budget",
+        "world_observations": 0,
+        "tests": {
+          "desktop": "zero_notes",
+          "mobile": "zero_notes"
+        },
+        "complete": false,
+        "loop": false
+      },
+      "garden": {
+        "revision": "db67f9cc2384123a8174b68d10865d76e82c158486d0de37a07e6a392d38ef11",
+        "status": "incomplete",
+        "seconds": 121.8,
+        "requests": 23,
+        "pages": 1,
+        "input": 644242,
+        "output": 21206,
+        "first_write_request": 8,
+        "first_play_tokens": 241742,
+        "mind_seen": true,
+        "world_seen": true,
+        "stop": "build_budget",
+        "world_observations": 0,
+        "tests": {
+          "desktop": "loop",
+          "mobile": "loop"
+        },
+        "complete": false,
+        "loop": true
+      },
+      "parcel": {
+        "revision": "83a1885add831bc3217732c290f5baed55499ba50b844f8ac6ed6c933115c2f8",
+        "status": "incomplete",
+        "seconds": 208.2,
+        "requests": 22,
+        "pages": 1,
+        "input": 632626,
+        "output": 45181,
+        "first_write_request": 8,
+        "first_play_tokens": 230809,
+        "mind_seen": true,
+        "world_seen": false,
+        "stop": "build_budget",
+        "world_observations": 0,
+        "tests": {
+          "desktop": "loop",
+          "mobile": "loop"
+        },
+        "complete": false,
+        "loop": true
+      }
+    },
+    "source": {
+      "light": {
+        "revision": "ef686572042ea424488fdee03f8f476aa9b2a1c0c912c9bc5460025ba4118971",
+        "status": "completed",
+        "seconds": 221.42,
+        "requests": 11,
+        "pages": 3,
+        "input": 108374,
+        "output": 8803,
+        "qa": null,
+        "usage_complete": true,
+        "portable": "3c6f8f504087181ebbe375e8ed85ebef3fbb61fb052364341d1d3da363749486",
+        "frozen": "e117a54303968441cc439813dfa111a590ce5e4c87b05be3bbe99318ef74538d",
+        "first_play_tokens": 45596,
+        "gates": {},
+        "complete": true,
+        "loop": true
+      },
+      "bell": {
+        "revision": "52d61b02798757e61883991266ce9994279d754111413232149f3e7bb2767b7d",
+        "status": "completed",
+        "seconds": 293.58,
+        "requests": 14,
+        "pages": 5,
+        "input": 179807,
+        "output": 8737,
+        "qa": null,
+        "usage_complete": true,
+        "portable": "8c398dd987fa3278eb2a4d14306f7fdb653fb1952b3a271fdfb153808678311a",
+        "frozen": "e117a54303968441cc439813dfa111a590ce5e4c87b05be3bbe99318ef74538d",
+        "first_play_tokens": 37492,
+        "gates": {},
+        "complete": true,
+        "loop": true
+      },
+      "garden": {
+        "revision": "70a837936e95d2fd54286195e9a24356d95aef522d4233f2f29d11430af33dde",
+        "status": "completed",
+        "seconds": 283.44,
+        "requests": 13,
+        "pages": 5,
+        "input": 196845,
+        "output": 8888,
+        "qa": null,
+        "usage_complete": true,
+        "portable": "8bcc3489cc584b153821b99e0fa1e7991bf2f7ff3f731f51958255a4104ce3d6",
+        "frozen": "e117a54303968441cc439813dfa111a590ce5e4c87b05be3bbe99318ef74538d",
+        "first_play_tokens": 40885,
+        "gates": {},
+        "complete": true,
+        "loop": true
+      },
+      "parcel": {
+        "revision": "295d0921dd99eff9f63181450dfdf08efaf427eee7da0d7eae88ff83ebedeb94",
+        "status": "completed",
+        "seconds": 203.95,
+        "requests": 8,
+        "pages": 3,
+        "input": 107119,
+        "output": 9055,
+        "qa": null,
+        "usage_complete": true,
+        "portable": "27a6ae94ab163184291374a5a30335d89b5dfee666044255c4187e0925d3b6d9",
+        "frozen": "e117a54303968441cc439813dfa111a590ce5e4c87b05be3bbe99318ef74538d",
+        "first_play_tokens": 40139,
+        "gates": {},
+        "complete": true,
+        "loop": true
+      }
+    },
+    "focus14": {
+      "light": {
+        "revision": "13ea27858ec0eaece738fa8ed2d42789d6b8a9813c8976d17f36b760fb7ff5e5",
+        "status": "completed",
+        "seconds": 329.8,
+        "requests": 13,
+        "pages": 4,
+        "input": 313269,
+        "output": 11465,
+        "qa": true,
+        "usage_complete": true,
+        "portable": "f7b47c17538b94bf7648cf5c7cad889fd3eb46e4c18705e6f1ed596331371122",
+        "frozen": "3b8d017c974669330ae3ea3138f1d7fbb8fbeae34694c048e72d93ec3532bd6e",
+        "first_play_tokens": 170114,
+        "gates": {
+          "production_scaffold": "passed",
+          "production_input": "passed",
+          "production_mobile_hud": "passed",
+          "production_touch_targets": "passed",
+          "production_audio": "passed",
+          "production_visual": "passed",
+          "production_feedback": "passed",
+          "production_tuning": "passed",
+          "production_design": "passed",
+          "production_assets": "passed",
+          "production_performance": "passed"
+        },
+        "complete": true,
+        "loop": true
+      },
+      "bell": {
+        "revision": "5b4a914c3a9f40c5c36c0a240034abf7242c567defa5b02b48777de64dd9711b",
+        "status": "completed",
+        "seconds": 362.55,
+        "requests": 15,
+        "pages": 4,
+        "input": 364973,
+        "output": 11538,
+        "qa": true,
+        "usage_complete": true,
+        "portable": "80c5f6982f5b60fa7c4f8cd1813ec4b17b99be22344129fe29d46ecbbd00c950",
+        "frozen": "3b8d017c974669330ae3ea3138f1d7fbb8fbeae34694c048e72d93ec3532bd6e",
+        "first_play_tokens": 223650,
+        "gates": {
+          "production_scaffold": "passed",
+          "production_input": "passed",
+          "production_mobile_hud": "passed",
+          "production_touch_targets": "passed",
+          "production_audio": "passed",
+          "production_visual": "passed",
+          "production_feedback": "passed",
+          "production_tuning": "passed",
+          "production_design": "passed",
+          "production_assets": "passed",
+          "production_performance": "passed"
+        },
+        "complete": true,
+        "loop": true
+      },
+      "garden": {
+        "revision": "1baed20fc39ec162984352cb0690a2d307cd98ef77d12b65469b8530cd350b45",
+        "status": "interrupted",
+        "seconds": 353.77,
+        "requests": 15,
+        "pages": 6,
+        "input": 375852,
+        "output": 10179,
+        "qa": null,
+        "usage_complete": false,
+        "portable": "c8d3112fb664d9f03caba3bf465b5adb488ec450bccc1ded8fcdd3d2e1911f97",
+        "frozen": "3b8d017c974669330ae3ea3138f1d7fbb8fbeae34694c048e72d93ec3532bd6e",
+        "first_play_tokens": 250581,
+        "gates": {},
+        "complete": false,
+        "loop": true
+      },
+      "parcel": {
+        "revision": "6a781075753f9da9562b78617f744063bab4525d1a30ea19313d03f861f6250e",
+        "status": "completed",
+        "seconds": 351.67,
+        "requests": 14,
+        "pages": 6,
+        "input": 370076,
+        "output": 13168,
+        "qa": true,
+        "usage_complete": true,
+        "portable": "93e144638feaadc0ddbf2f4e4898d4b61a5034e5f9c9ded4054af4174c46b9cc",
+        "frozen": "3b8d017c974669330ae3ea3138f1d7fbb8fbeae34694c048e72d93ec3532bd6e",
+        "first_play_tokens": 223102,
+        "gates": {
+          "production_scaffold": "passed",
+          "production_input": "passed",
+          "production_mobile_hud": "passed",
+          "production_touch_targets": "passed",
+          "production_audio": "passed",
+          "production_visual": "passed",
+          "production_feedback": "passed",
+          "production_tuning": "passed",
+          "production_design": "passed",
+          "production_assets": "passed",
+          "production_performance": "passed"
+        },
+        "complete": true,
+        "loop": true
+      }
+    },
+    "v1": {
+      "light": {
+        "revision": "06d40ad4cc8f9f806f33c7fe15d4afccdcc2b22d578638f533af8f7f782e47e6",
+        "frozen": "d434365cbeff06b5331359117434d34b98a8d692ba1872ff158ca1ebdfb58f12",
+        "status": "incomplete",
+        "seconds": 143.91,
+        "requests": 20,
+        "pages": 3,
+        "task_pages": 3,
+        "input": 648805,
+        "output": 30517,
+        "usage_complete": true,
+        "first_write_request": 2,
+        "first_play_request": 10,
+        "first_play_tokens": 241095,
+        "mind_seen": true,
+        "world_seen": true,
+        "world_observations": 33,
+        "valid_routes": 2,
+        "paired_routes": 0,
+        "vision_requests": 8,
+        "transport": [],
+        "qa": null,
+        "gates": {},
+        "revision_confirmed": false,
+        "complete": false,
+        "portable": "f42e2d69ff8f8b16172d5d8f0eabe5e7d1ed1e5e6725e117a29b7a36d8d12d84",
+        "warnings": 0,
+        "polish": [],
+        "loop": true,
+        "routes": {
+          "full-light-1440": true,
+          "full-light-390": true
+        },
+        "limitation": null
+      },
+      "bell": {
+        "revision": "c3d0299c059966397ed8d7df4d06b384ad66d4d99df1a43977f52795a92af171",
+        "frozen": "d434365cbeff06b5331359117434d34b98a8d692ba1872ff158ca1ebdfb58f12",
+        "status": "failed",
+        "seconds": 142.78,
+        "requests": 24,
+        "pages": 0,
+        "task_pages": 0,
+        "input": 580491,
+        "output": 46636,
+        "usage_complete": true,
+        "first_write_request": 2,
+        "first_play_request": 9,
+        "first_play_tokens": null,
+        "mind_seen": true,
+        "world_seen": false,
+        "world_observations": 0,
+        "valid_routes": 0,
+        "paired_routes": 0,
+        "vision_requests": 0,
+        "transport": [],
+        "qa": null,
+        "gates": {},
+        "revision_confirmed": false,
+        "complete": false,
+        "portable": "70fcf50d10bb7ac039640f650dd9dfa685807ff101f632e9d7863771ccdfed69",
+        "warnings": 0,
+        "polish": [],
+        "loop": false,
+        "routes": {
+          "full-bell-1440": false,
+          "full-bell-390": false,
+          "later-bell-390": false
+        },
+        "limitation": "runtime_or_hit_test"
+      },
+      "garden": {
+        "revision": "1d74276819ff76d07106b9e422414584a56f722108d47d8a95745fa586a34ac6",
+        "frozen": "d434365cbeff06b5331359117434d34b98a8d692ba1872ff158ca1ebdfb58f12",
+        "status": "interrupted",
+        "seconds": 77.73,
+        "requests": 24,
+        "pages": 0,
+        "task_pages": 0,
+        "input": 558271,
+        "output": 15032,
+        "usage_complete": false,
+        "first_write_request": 2,
+        "first_play_request": null,
+        "first_play_tokens": null,
+        "mind_seen": true,
+        "world_seen": false,
+        "world_observations": 0,
+        "valid_routes": 0,
+        "paired_routes": 0,
+        "vision_requests": 0,
+        "transport": [
+          "ConnectError"
+        ],
+        "qa": null,
+        "gates": {},
+        "revision_confirmed": false,
+        "complete": false,
+        "portable": "3fc616efb0a26959c59419a25d3f7437b6d0b2eb10c9514bbb875f05e3c9bf2b",
+        "warnings": 0,
+        "polish": [],
+        "loop": true,
+        "routes": {
+          "keypad-garden-1440": true,
+          "keypad-garden_aux-1440": true,
+          "full-garden-390": true
+        },
+        "limitation": "shortest_paths_5_6_1"
+      },
+      "parcel": {
+        "revision": "c42fb153fb5a413324ead176d17c62f1402fa82488097948b0f624d9cc20fa70",
+        "frozen": "d434365cbeff06b5331359117434d34b98a8d692ba1872ff158ca1ebdfb58f12",
+        "status": "interrupted",
+        "seconds": 129.5,
+        "requests": 19,
+        "pages": 1,
+        "task_pages": 1,
+        "input": 672792,
+        "output": 27914,
+        "usage_complete": false,
+        "first_write_request": 1,
+        "first_play_request": 17,
+        "first_play_tokens": null,
+        "mind_seen": true,
+        "world_seen": true,
+        "world_observations": 0,
+        "valid_routes": 0,
+        "paired_routes": 0,
+        "vision_requests": 2,
+        "transport": [
+          "ReadError"
+        ],
+        "qa": null,
+        "gates": {},
+        "revision_confirmed": false,
+        "complete": false,
+        "portable": "5c7d548c16d541360e642653153b516b7ddf1c897e036fc61b140f8654252445",
+        "warnings": 0,
+        "polish": [],
+        "loop": true,
+        "routes": {
+          "full-parcel-1440": true,
+          "full-parcel_1-1440": true,
+          "full-parcel_2-1440": true,
+          "full-parcel-390": true,
+          "full-parcel_1-390": true,
+          "full-parcel_2-390": true
+        },
+        "limitation": null
+      }
+    },
+    "v2": {
+      "light": {
+        "revision": "361a1ece9b60ff3e980daa6b7bfce000554b4837313836c3221e0f3c103093f7",
+        "frozen": "cb773139d8cf9a68f81ecfc98273e4b8ff4494463198342575d1e965175bb6dc",
+        "status": "incomplete",
+        "seconds": 153.64,
+        "requests": 20,
+        "pages": 2,
+        "task_pages": 2,
+        "input": 715034,
+        "output": 31935,
+        "usage_complete": true,
+        "first_write_request": 2,
+        "first_play_request": 6,
+        "first_play_tokens": 125944,
+        "mind_seen": true,
+        "world_seen": true,
+        "world_observations": 1,
+        "valid_routes": 1,
+        "paired_routes": 0,
+        "vision_requests": 13,
+        "transport": [],
+        "qa": null,
+        "gates": {},
+        "revision_confirmed": false,
+        "complete": false,
+        "portable": "db87a42bc6a0b5e65f97beb86993a583af3eb570c0bfc14f8816959f22cf5388",
+        "warnings": 0,
+        "polish": [],
+        "loop": true,
+        "routes": {
+          "full-light-1440": true,
+          "input-light-390": true
+        },
+        "limitation": "zero_rescues"
+      },
+      "bell": {
+        "revision": "194fdb0e101237e5dfd91e8a6e1e3de1da10d132ed5279171a4965ed8d62e943",
+        "frozen": "cb773139d8cf9a68f81ecfc98273e4b8ff4494463198342575d1e965175bb6dc",
+        "status": "incomplete",
+        "seconds": 172.36,
+        "requests": 16,
+        "pages": 3,
+        "task_pages": 3,
+        "input": 627607,
+        "output": 33927,
+        "usage_complete": true,
+        "first_write_request": 2,
+        "first_play_request": 4,
+        "first_play_tokens": 70234,
+        "mind_seen": true,
+        "world_seen": true,
+        "world_observations": 8,
+        "valid_routes": 1,
+        "paired_routes": 0,
+        "vision_requests": 12,
+        "transport": [],
+        "qa": null,
+        "gates": {},
+        "revision_confirmed": false,
+        "complete": false,
+        "portable": "19f7e840dfff58b2cf2033adcc37dde8e5a29432639ee5367b2dce735af5f8ef",
+        "warnings": 0,
+        "polish": [],
+        "loop": false,
+        "routes": {
+          "full-bell-1440": true,
+          "touch-bell-390": true
+        },
+        "limitation": "offscreen_controls_hud"
+      },
+      "garden": {
+        "revision": "45470b736a9f6d11a3f1e71c3f6c4237bc64d71e3818298b6464bac2455090fe",
+        "frozen": "cb773139d8cf9a68f81ecfc98273e4b8ff4494463198342575d1e965175bb6dc",
+        "status": "interrupted",
+        "seconds": 89.69,
+        "requests": 13,
+        "pages": 3,
+        "task_pages": 3,
+        "input": 259869,
+        "output": 15282,
+        "usage_complete": false,
+        "first_write_request": 2,
+        "first_play_request": 5,
+        "first_play_tokens": 87875,
+        "mind_seen": true,
+        "world_seen": true,
+        "world_observations": 0,
+        "valid_routes": 0,
+        "paired_routes": 0,
+        "vision_requests": 3,
+        "transport": [
+          402
+        ],
+        "qa": null,
+        "gates": {},
+        "revision_confirmed": false,
+        "complete": false,
+        "portable": "e310a9f16c3ed34e8d246264304575f82a969d18fc596dc79edc640a06996093",
+        "warnings": 0,
+        "polish": [],
+        "loop": false,
+        "routes": {
+          "full-garden-1440": false,
+          "full-garden-390": false
+        },
+        "limitation": "stage_skip"
+      },
+      "parcel": {
+        "revision": "3d1893bd2e2f44b84ec5e10f7aef52223d1988353def8192b308460d33444542",
+        "frozen": "cb773139d8cf9a68f81ecfc98273e4b8ff4494463198342575d1e965175bb6dc",
+        "status": "interrupted",
+        "seconds": 90.25,
+        "requests": 8,
+        "pages": 1,
+        "task_pages": 1,
+        "input": 170429,
+        "output": 23919,
+        "usage_complete": false,
+        "first_write_request": 2,
+        "first_play_request": 5,
+        "first_play_tokens": 114867,
+        "mind_seen": true,
+        "world_seen": true,
+        "world_observations": 3,
+        "valid_routes": 1,
+        "paired_routes": 0,
+        "vision_requests": 3,
+        "transport": [
+          402
+        ],
+        "qa": null,
+        "gates": {},
+        "revision_confirmed": false,
+        "complete": false,
+        "portable": "b45553e7f19d1964d3fc6b08eee1610a2bc87ea088e434bc0fe6035ca21aba06",
+        "warnings": 0,
+        "polish": [],
+        "loop": true,
+        "routes": {
+          "full-parcel-1440": true,
+          "full-parcel_1-1440": true,
+          "hit-parcel-390": true,
+          "hit-parcel_1-390": true
+        },
+        "limitation": "touch_release_sensitive"
+      }
+    },
+    "a1": {
+      "light": {
+        "revision": "c5a9ee116938af3db99753cfefb7f63a14fda6320c0a66e0275bb6e804ce8ecf",
+        "frozen": "4252e719b21dbd5411b7a099a9e1866e8e15f6e61149e3b9b8d2854a3d4f4081",
+        "status": "completed",
+        "seconds": 233.98,
+        "requests": 8,
+        "pages": 5,
+        "task_pages": 5,
+        "input": 110406,
+        "output": 10089,
+        "usage_complete": true,
+        "first_write_request": 1,
+        "first_play_request": 4,
+        "first_play_tokens": 48879,
+        "mind_seen": true,
+        "world_seen": true,
+        "world_observations": 44,
+        "valid_routes": 3,
+        "paired_routes": 0,
+        "vision_requests": 4,
+        "transport": [],
+        "qa": true,
+        "gates": {
+          "production_scaffold": "passed",
+          "production_input": "passed",
+          "production_mobile_hud": "passed",
+          "production_touch_targets": "passed",
+          "production_audio": "passed",
+          "production_visual": "passed",
+          "production_feedback": "passed",
+          "production_tuning": "passed",
+          "production_design": "passed",
+          "production_assets": "passed",
+          "production_performance": "passed"
+        },
+        "revision_confirmed": true,
+        "complete": true,
+        "portable": "69f8fc4d818cff5e80adf028883e5ade65bf21713a144b74a6d48541aec87383",
+        "warnings": 0,
+        "polish": [
+          "skipped"
+        ],
+        "loop": true,
+        "routes": 9,
+        "steps": 234,
+        "clipped_observations": 0,
+        "small_observations": 0,
+        "page_overflow": 0,
+        "detail": {
+          "plans": [
+            [
+              3,
+              1,
+              5,
+              2,
+              4
+            ],
+            [
+              2,
+              5,
+              1,
+              3,
+              4
+            ],
+            [
+              4,
+              2,
+              3,
+              1,
+              5
+            ],
+            [
+              1,
+              4,
+              2,
+              5,
+              3
+            ],
+            [
+              3,
+              2,
+              5,
+              1,
+              4
+            ]
+          ],
+          "mode": "read",
+          "best": [
+            12,
+            12,
+            12,
+            12,
+            12
+          ],
+          "scores": {
+            "greedy": [
+              12,
+              7,
+              12,
+              6,
+              12
+            ],
+            "read": [
+              12,
+              12,
+              12,
+              12,
+              12
+            ]
+          }
+        }
+      },
+      "bell": {
+        "revision": "498d75272ffd09061d4ff1cb4ca0e81cc300eb886a5b9fecab46a6edecb4fde2",
+        "frozen": "4252e719b21dbd5411b7a099a9e1866e8e15f6e61149e3b9b8d2854a3d4f4081",
+        "status": "completed",
+        "seconds": 287.88,
+        "requests": 8,
+        "pages": 5,
+        "task_pages": 5,
+        "input": 110550,
+        "output": 10305,
+        "usage_complete": true,
+        "first_write_request": 1,
+        "first_play_request": 4,
+        "first_play_tokens": 49326,
+        "mind_seen": true,
+        "world_seen": true,
+        "world_observations": 24,
+        "valid_routes": 3,
+        "paired_routes": 0,
+        "vision_requests": 4,
+        "transport": [],
+        "qa": true,
+        "gates": {
+          "production_scaffold": "passed",
+          "production_input": "passed",
+          "production_mobile_hud": "passed",
+          "production_touch_targets": "passed",
+          "production_audio": "passed",
+          "production_visual": "passed",
+          "production_feedback": "passed",
+          "production_tuning": "passed",
+          "production_design": "passed",
+          "production_assets": "passed",
+          "production_performance": "passed"
+        },
+        "revision_confirmed": true,
+        "complete": true,
+        "portable": "963fd5dea315841e02b73a2435629103a8f8edb217ddddf5645d02d1db660625",
+        "warnings": 0,
+        "polish": [
+          "skipped"
+        ],
+        "loop": true,
+        "routes": 6,
+        "steps": 144,
+        "clipped_observations": 0,
+        "small_observations": 0,
+        "page_overflow": 0,
+        "detail": {
+          "beats": 24,
+          "sample": [
+            {
+              "phase": "ended",
+              "hits": 11,
+              "best": 8,
+              "score": 1245,
+              "combo": 1,
+              "lights": 8
+            },
+            {
+              "phase": "ended",
+              "hits": 24,
+              "best": 24,
+              "score": 3180,
+              "combo": 24,
+              "lights": 8
+            }
+          ]
+        }
+      },
+      "garden": {
+        "revision": "5eb55bb741fff4ca53daf7f2b18f7dabd75d8401023e8f3cded7970f33392fa5",
+        "frozen": "4252e719b21dbd5411b7a099a9e1866e8e15f6e61149e3b9b8d2854a3d4f4081",
+        "status": "completed",
+        "seconds": 320.91,
+        "requests": 10,
+        "pages": 8,
+        "task_pages": 8,
+        "input": 177439,
+        "output": 11329,
+        "usage_complete": true,
+        "first_write_request": 1,
+        "first_play_request": 4,
+        "first_play_tokens": 48591,
+        "mind_seen": true,
+        "world_seen": true,
+        "world_observations": 126,
+        "valid_routes": 4,
+        "paired_routes": 0,
+        "vision_requests": 6,
+        "transport": [],
+        "qa": true,
+        "gates": {
+          "production_scaffold": "passed",
+          "production_input": "passed",
+          "production_mobile_hud": "passed",
+          "production_touch_targets": "passed",
+          "production_audio": "passed",
+          "production_visual": "passed",
+          "production_feedback": "passed",
+          "production_tuning": "passed",
+          "production_design": "passed",
+          "production_assets": "passed",
+          "production_performance": "passed"
+        },
+        "revision_confirmed": true,
+        "complete": true,
+        "portable": "bab28a806defa0957f0ef5d5fa951752f4f48d8daf8ff632efd56d0a8c973030",
+        "warnings": 0,
+        "polish": [
+          "skipped"
+        ],
+        "loop": true,
+        "routes": 3,
+        "steps": 87,
+        "clipped_observations": 0,
+        "small_observations": 0,
+        "page_overflow": 0,
+        "detail": {
+          "boards": [
+            "001010100",
+            "110101010",
+            "100000101"
+          ],
+          "solutions": [
+            [
+              0,
+              8
+            ],
+            [
+              1,
+              3,
+              4,
+              8
+            ],
+            [
+              0,
+              2,
+              3,
+              4,
+              7,
+              8
+            ]
+          ]
+        }
+      },
+      "parcel": {
+        "revision": "83ec7e2f5a1e9937b1e6c7dfa5ea1deca373e9e41618f287f550e4141a1da36e",
+        "frozen": "4252e719b21dbd5411b7a099a9e1866e8e15f6e61149e3b9b8d2854a3d4f4081",
+        "status": "completed",
+        "seconds": 461.98,
+        "requests": 13,
+        "pages": 12,
+        "task_pages": 12,
+        "input": 267554,
+        "output": 15915,
+        "usage_complete": true,
+        "first_write_request": 1,
+        "first_play_request": 3,
+        "first_play_tokens": 40238,
+        "mind_seen": true,
+        "world_seen": true,
+        "world_observations": 64,
+        "valid_routes": 6,
+        "paired_routes": 0,
+        "vision_requests": 10,
+        "transport": [],
+        "qa": true,
+        "gates": {
+          "production_scaffold": "passed",
+          "production_input": "passed",
+          "production_mobile_hud": "passed",
+          "production_touch_targets": "passed",
+          "production_audio": "passed",
+          "production_visual": "passed",
+          "production_feedback": "passed",
+          "production_tuning": "passed",
+          "production_design": "passed",
+          "production_assets": "passed",
+          "production_performance": "passed"
+        },
+        "revision_confirmed": true,
+        "complete": true,
+        "portable": "1318b68e1c8956671f73f7fff5a5277fdb91f524cdfdf7674387aad8b6217c6a",
+        "warnings": 0,
+        "polish": [
+          "skipped"
+        ],
+        "loop": true,
+        "routes": 3,
+        "steps": 105,
+        "clipped_observations": 0,
+        "small_observations": 0,
+        "page_overflow": 0,
+        "detail": {
+          "endings": [
+            {
+              "ending": 0,
+              "route": 0,
+              "step": 3,
+              "phase": "won"
+            },
+            {
+              "ending": 0,
+              "route": 1,
+              "step": 3,
+              "phase": "won"
+            },
+            {
+              "ending": 1,
+              "route": 0,
+              "step": 3,
+              "phase": "won"
+            },
+            {
+              "ending": 1,
+              "route": 1,
+              "step": 3,
+              "phase": "won"
+            }
+          ]
+        }
+      }
+    },
+    "a2": {
+      "light": {
+        "revision": "4e9b418d1c1609d22695a737c7d1a23044e3b404262342c5e4bb07d4deaf5af3",
+        "frozen": "30d9fefbe2097b2b0d80ebaa748baf8ffdf500a3b4982ca66acb56453b3236d2",
+        "status": "completed",
+        "seconds": 337.36,
+        "requests": 11,
+        "pages": 9,
+        "task_pages": 5,
+        "input": 142458,
+        "output": 13323,
+        "usage_complete": true,
+        "first_write_request": 1,
+        "first_play_request": 3,
+        "first_play_tokens": 37022,
+        "mind_seen": true,
+        "world_seen": true,
+        "world_observations": 81,
+        "valid_routes": 5,
+        "paired_routes": 5,
+        "vision_requests": 7,
+        "transport": [],
+        "qa": true,
+        "gates": {
+          "production_scaffold": "passed",
+          "production_input": "passed",
+          "production_mobile_hud": "passed",
+          "production_touch_targets": "passed",
+          "production_audio": "passed",
+          "production_visual": "passed",
+          "production_feedback": "passed",
+          "production_tuning": "passed",
+          "production_design": "passed",
+          "production_assets": "passed",
+          "production_performance": "passed"
+        },
+        "revision_confirmed": true,
+        "complete": true,
+        "portable": "f18d1ca2f29dfe786663326ee4e5952e60389215ee5ac31af3b5ef87899eeada",
+        "warnings": 0,
+        "polish": [
+          "retained"
+        ],
+        "loop": true,
+        "routes": 9,
+        "steps": 270,
+        "clipped_observations": 0,
+        "small_observations": 0,
+        "page_overflow": 0,
+        "detail": {
+          "plans": [
+            [
+              2,
+              5,
+              1,
+              4,
+              3
+            ],
+            [
+              5,
+              1,
+              4,
+              3,
+              2
+            ],
+            [
+              1,
+              4,
+              3,
+              2,
+              5
+            ],
+            [
+              4,
+              3,
+              2,
+              5,
+              1
+            ],
+            [
+              3,
+              2,
+              5,
+              1,
+              4
+            ]
+          ],
+          "mode": "read",
+          "best": [
+            12,
+            11,
+            12,
+            10,
+            12
+          ],
+          "scores": {
+            "greedy": [
+              6,
+              11,
+              9,
+              7,
+              12
+            ],
+            "read": [
+              12,
+              11,
+              12,
+              10,
+              12
+            ]
+          }
+        }
+      },
+      "bell": {
+        "revision": "f3d8b8c83cae56c98a2aee269f162751ca4691e255a00951007d79f881b254c4",
+        "frozen": "30d9fefbe2097b2b0d80ebaa748baf8ffdf500a3b4982ca66acb56453b3236d2",
+        "status": "completed",
+        "seconds": 483.31,
+        "requests": 12,
+        "pages": 11,
+        "task_pages": 11,
+        "input": 293849,
+        "output": 13023,
+        "usage_complete": true,
+        "first_write_request": 1,
+        "first_play_request": 3,
+        "first_play_tokens": 38532,
+        "mind_seen": true,
+        "world_seen": true,
+        "world_observations": 44,
+        "valid_routes": 5,
+        "paired_routes": 5,
+        "vision_requests": 9,
+        "transport": [],
+        "qa": true,
+        "gates": {
+          "production_scaffold": "passed",
+          "production_input": "passed",
+          "production_mobile_hud": "passed",
+          "production_touch_targets": "passed",
+          "production_audio": "passed",
+          "production_visual": "passed",
+          "production_feedback": "passed",
+          "production_tuning": "passed",
+          "production_design": "passed",
+          "production_assets": "passed",
+          "production_performance": "passed"
+        },
+        "revision_confirmed": true,
+        "complete": true,
+        "portable": "d4b9124ad3c781e5a671ad460588af68c3b063ddf16bb985be076e8187b4c954",
+        "warnings": 0,
+        "polish": [
+          "skipped"
+        ],
+        "loop": true,
+        "routes": 6,
+        "steps": 132,
+        "clipped_observations": 0,
+        "small_observations": 0,
+        "page_overflow": 0,
+        "detail": {
+          "beats": 16,
+          "sample": [
+            {
+              "phase": "won",
+              "hits": 15,
+              "misses": 1,
+              "best": 13,
+              "score": 2190,
+              "combo": 13
+            },
+            {
+              "phase": "won",
+              "hits": 16,
+              "misses": 0,
+              "best": 16,
+              "score": 2520,
+              "combo": 16
+            }
+          ]
+        }
+      },
+      "garden": {
+        "revision": "18923d065219fe5a11fe33975e29ce56ba949f327ab39b5be8a5aaa5eaf9bd9c",
+        "frozen": "30d9fefbe2097b2b0d80ebaa748baf8ffdf500a3b4982ca66acb56453b3236d2",
+        "status": "completed",
+        "seconds": 257.89,
+        "requests": 8,
+        "pages": 5,
+        "task_pages": 5,
+        "input": 115475,
+        "output": 10815,
+        "usage_complete": true,
+        "first_write_request": 1,
+        "first_play_request": 4,
+        "first_play_tokens": 50767,
+        "mind_seen": true,
+        "world_seen": true,
+        "world_observations": 120,
+        "valid_routes": 3,
+        "paired_routes": 3,
+        "vision_requests": 4,
+        "transport": [],
+        "qa": true,
+        "gates": {
+          "production_scaffold": "passed",
+          "production_input": "passed",
+          "production_mobile_hud": "passed",
+          "production_touch_targets": "passed",
+          "production_audio": "passed",
+          "production_visual": "passed",
+          "production_feedback": "passed",
+          "production_tuning": "passed",
+          "production_design": "passed",
+          "production_assets": "passed",
+          "production_performance": "passed"
+        },
+        "revision_confirmed": true,
+        "complete": true,
+        "portable": "54762f6a1aa95be8e242f3ba80eef6477d752db8fb3c67bb4580ad9ceb817283",
+        "warnings": 0,
+        "polish": [
+          "skipped"
+        ],
+        "loop": true,
+        "routes": 3,
+        "steps": 87,
+        "clipped_observations": 84,
+        "small_observations": 0,
+        "page_overflow": 0,
+        "detail": {
+          "boards": [
+            "100011011",
+            "010101011",
+            "011001111"
+          ],
+          "solutions": [
+            [
+              1,
+              3
+            ],
+            [
+              0,
+              4,
+              5,
+              7
+            ],
+            [
+              0,
+              1,
+              3,
+              5,
+              6,
+              8
+            ]
+          ]
+        }
+      },
+      "parcel": {
+        "revision": "d4cd5d94a096286efd4c698a28bc15ac6f8ed589e3cfa379ba069ce6b7c5fe67",
+        "frozen": "30d9fefbe2097b2b0d80ebaa748baf8ffdf500a3b4982ca66acb56453b3236d2",
+        "status": "completed",
+        "seconds": 378.98,
+        "requests": 11,
+        "pages": 9,
+        "task_pages": 5,
+        "input": 134288,
+        "output": 13884,
+        "usage_complete": true,
+        "first_write_request": 1,
+        "first_play_request": 4,
+        "first_play_tokens": 50295,
+        "mind_seen": true,
+        "world_seen": true,
+        "world_observations": 42,
+        "valid_routes": 5,
+        "paired_routes": 4,
+        "vision_requests": 6,
+        "transport": [],
+        "qa": true,
+        "gates": {
+          "production_scaffold": "passed",
+          "production_input": "passed",
+          "production_mobile_hud": "passed",
+          "production_touch_targets": "passed",
+          "production_audio": "passed",
+          "production_visual": "passed",
+          "production_feedback": "passed",
+          "production_tuning": "passed",
+          "production_design": "passed",
+          "production_assets": "passed",
+          "production_performance": "passed"
+        },
+        "revision_confirmed": true,
+        "complete": true,
+        "portable": "1199130f88aac6b104ee574be441523fcb950531d16f0025539313c74be71037",
+        "warnings": 0,
+        "polish": [
+          "retained"
+        ],
+        "loop": true,
+        "routes": 3,
+        "steps": 93,
+        "clipped_observations": 0,
+        "small_observations": 0,
+        "page_overflow": 0,
+        "detail": {
+          "endings": [
+            {
+              "ending": "会开花的站名",
+              "choice": 0,
+              "route": 0,
+              "step": 3,
+              "phase": "won"
+            },
+            {
+              "ending": "零点的雨声",
+              "choice": 0,
+              "route": 1,
+              "step": 3,
+              "phase": "won"
+            },
+            {
+              "ending": "一路栀子",
+              "choice": 1,
+              "route": 0,
+              "step": 3,
+              "phase": "won"
+            },
+            {
+              "ending": "下一站，故乡",
+              "choice": 1,
+              "route": 1,
+              "step": 3,
+              "phase": "won"
+            }
+          ]
+        }
+      }
+    },
+    "a3": {
+      "light": {
+        "revision": "d5576513f4d4aef7199d43cf8550a58fafac8522e5fd50522c7d47f78f2dd788",
+        "frozen": "b3df97442553e3a15f0eb22f63c19f548c1f25a908a1b02eee9e765517a48026",
+        "status": "completed",
+        "seconds": 376.95,
+        "requests": 10,
+        "pages": 9,
+        "task_pages": 9,
+        "input": 129206,
+        "output": 14062,
+        "usage_complete": true,
+        "first_write_request": 1,
+        "first_play_request": 3,
+        "first_play_tokens": 39529,
+        "mind_seen": true,
+        "world_seen": true,
+        "world_observations": 68,
+        "valid_routes": 5,
+        "paired_routes": 5,
+        "vision_requests": 6,
+        "transport": [],
+        "qa": true,
+        "gates": {
+          "production_scaffold": "passed",
+          "production_input": "passed",
+          "production_mobile_hud": "passed",
+          "production_touch_targets": "passed",
+          "production_audio": "passed",
+          "production_visual": "passed",
+          "production_feedback": "passed",
+          "production_tuning": "passed",
+          "production_design": "passed",
+          "production_assets": "passed",
+          "production_performance": "passed"
+        },
+        "revision_confirmed": true,
+        "complete": true,
+        "portable": "396684680c3133ea6b7275890ea82752c42f0360d2a4a86e2c96e49f0b47ce1b",
+        "warnings": 0,
+        "polish": [
+          "adopted"
+        ],
+        "loop": true,
+        "routes": 9,
+        "steps": 234,
+        "clipped_observations": 0,
+        "small_observations": 0,
+        "page_overflow": 0,
+        "detail": {
+          "plans": [
+            [
+              2,
+              5,
+              1,
+              4,
+              3
+            ],
+            [
+              4,
+              1,
+              3,
+              2,
+              5
+            ],
+            [
+              1,
+              4,
+              5,
+              2,
+              3
+            ],
+            [
+              3,
+              2,
+              5,
+              1,
+              4
+            ]
+          ],
+          "mode": "read",
+          "best": [
+            12,
+            12,
+            12,
+            12
+          ],
+          "scores": {
+            "greedy": [
+              6,
+              12,
+              9,
+              12
+            ],
+            "read": [
+              12,
+              12,
+              12,
+              12
+            ]
+          }
+        }
+      },
+      "bell": {
+        "revision": "a4b95761d92df566d727f82fb03d05550468df849c35bb02d554dd7bca2db32c",
+        "frozen": "b3df97442553e3a15f0eb22f63c19f548c1f25a908a1b02eee9e765517a48026",
+        "status": "completed",
+        "seconds": 312.23,
+        "requests": 9,
+        "pages": 5,
+        "task_pages": 5,
+        "input": 118590,
+        "output": 11559,
+        "usage_complete": true,
+        "first_write_request": 1,
+        "first_play_request": 4,
+        "first_play_tokens": 52693,
+        "mind_seen": true,
+        "world_seen": true,
+        "world_observations": 29,
+        "valid_routes": 3,
+        "paired_routes": 3,
+        "vision_requests": 4,
+        "transport": [],
+        "qa": true,
+        "gates": {
+          "production_scaffold": "passed",
+          "production_input": "passed",
+          "production_mobile_hud": "passed",
+          "production_touch_targets": "passed",
+          "production_audio": "passed",
+          "production_visual": "passed",
+          "production_feedback": "passed",
+          "production_tuning": "passed",
+          "production_design": "passed",
+          "production_assets": "passed",
+          "production_performance": "passed"
+        },
+        "revision_confirmed": true,
+        "complete": true,
+        "portable": "d3b8437fc23eadc817fd2ae1558b8a7db006c8274feec5265458fde14e14e517",
+        "warnings": 0,
+        "polish": [
+          "retained"
+        ],
+        "loop": true,
+        "routes": 6,
+        "steps": 132,
+        "clipped_observations": 0,
+        "small_observations": 0,
+        "page_overflow": 0,
+        "detail": {
+          "beats": 16,
+          "sample": [
+            {
+              "phase": "won",
+              "hits": 15,
+              "miss": 1,
+              "best": 13,
+              "score": 1895,
+              "combo": 13,
+              "lights": 8
+            },
+            {
+              "phase": "won",
+              "hits": 16,
+              "miss": 0,
+              "best": 16,
+              "score": 2200,
+              "combo": 16,
+              "lights": 8
+            }
+          ]
+        }
+      },
+      "garden": {
+        "revision": "75679ddda00562c0024194a6c55913913f591ad14a507c0be8c15800bebd3235",
+        "frozen": "b3df97442553e3a15f0eb22f63c19f548c1f25a908a1b02eee9e765517a48026",
+        "status": "completed",
+        "seconds": 305.14,
+        "requests": 9,
+        "pages": 8,
+        "task_pages": 8,
+        "input": 168608,
+        "output": 11987,
+        "usage_complete": true,
+        "first_write_request": 1,
+        "first_play_request": 3,
+        "first_play_tokens": 35498,
+        "mind_seen": true,
+        "world_seen": true,
+        "world_observations": 130,
+        "valid_routes": 4,
+        "paired_routes": 4,
+        "vision_requests": 6,
+        "transport": [],
+        "qa": true,
+        "gates": {
+          "production_scaffold": "passed",
+          "production_input": "passed",
+          "production_mobile_hud": "passed",
+          "production_touch_targets": "passed",
+          "production_audio": "passed",
+          "production_visual": "passed",
+          "production_feedback": "passed",
+          "production_tuning": "passed",
+          "production_design": "passed",
+          "production_assets": "passed",
+          "production_performance": "passed"
+        },
+        "revision_confirmed": true,
+        "complete": true,
+        "portable": "5e217d4010648979ed168b2dfa91dd20344a55960e38bc3b4e3bb9bd3b7113ba",
+        "warnings": 0,
+        "polish": [
+          "skipped"
+        ],
+        "loop": true,
+        "routes": 3,
+        "steps": 87,
+        "clipped_observations": 113,
+        "small_observations": 0,
+        "page_overflow": 0,
+        "detail": {
+          "boards": [
+            "001010100",
+            "110101010",
+            "111100110"
+          ],
+          "solutions": [
+            [
+              0,
+              8
+            ],
+            [
+              1,
+              3,
+              4,
+              8
+            ],
+            [
+              0,
+              2,
+              3,
+              5,
+              7,
+              8
+            ]
+          ]
+        }
+      },
+      "parcel": {
+        "revision": "17157c6ceee1d847e7613cd093827f742332ed4a923880ff6c304bca24696ad0",
+        "frozen": "b3df97442553e3a15f0eb22f63c19f548c1f25a908a1b02eee9e765517a48026",
+        "status": "completed",
+        "seconds": 398.27,
+        "requests": 11,
+        "pages": 9,
+        "task_pages": 5,
+        "input": 138196,
+        "output": 15442,
+        "usage_complete": true,
+        "first_write_request": 1,
+        "first_play_request": 4,
+        "first_play_tokens": 51976,
+        "mind_seen": true,
+        "world_seen": true,
+        "world_observations": 65,
+        "valid_routes": 5,
+        "paired_routes": 5,
+        "vision_requests": 6,
+        "transport": [],
+        "qa": true,
+        "gates": {
+          "production_scaffold": "passed",
+          "production_input": "passed",
+          "production_mobile_hud": "passed",
+          "production_touch_targets": "passed",
+          "production_audio": "passed",
+          "production_visual": "passed",
+          "production_feedback": "passed",
+          "production_tuning": "passed",
+          "production_design": "passed",
+          "production_assets": "passed",
+          "production_performance": "passed"
+        },
+        "revision_confirmed": true,
+        "complete": true,
+        "portable": "3bf53fd0e3ed6af9ce1a0bb83883e697258ea2199f7042a59c01b4ec05fdf9f6",
+        "warnings": 0,
+        "polish": [
+          "retained"
+        ],
+        "loop": true,
+        "routes": 3,
+        "steps": 93,
+        "clipped_observations": 12,
+        "small_observations": 0,
+        "page_overflow": 0,
+        "detail": {
+          "endings": [
+            {
+              "ending": "多坐了一站的花",
+              "choice": 0,
+              "route": 0,
+              "step": 3,
+              "phase": "won"
+            },
+            {
+              "ending": "空白处的人",
+              "choice": 0,
+              "route": 1,
+              "step": 3,
+              "phase": "won"
+            },
+            {
+              "ending": "夜班的太阳",
+              "choice": 1,
+              "route": 0,
+              "step": 3,
+              "phase": "won"
+            },
+            {
+              "ending": "合影里的一角",
+              "choice": 1,
+              "route": 1,
+              "step": 3,
+              "phase": "won"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "reviews": {
+    "a1": {
+      "light": {
+        "source": [
+          {
+            "maker": [
+              4,
+              5,
+              5,
+              5,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              3,
+              4,
+              5
+            ]
+          },
+          {
+            "maker": [
+              5,
+              5,
+              5,
+              5,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              4,
+              4,
+              5
+            ]
+          }
+        ],
+        "focus14": [
+          {
+            "maker": [
+              5,
+              4,
+              5,
+              5,
+              4
+            ],
+            "reference": [
+              5,
+              5,
+              4,
+              4,
+              5
+            ]
+          },
+          {
+            "maker": [
+              5,
+              4,
+              5,
+              4,
+              4
+            ],
+            "reference": [
+              5,
+              5,
+              4,
+              5,
+              4
+            ]
+          }
+        ]
+      },
+      "bell": {
+        "source": [
+          {
+            "maker": [
+              4,
+              5,
+              5,
+              5,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              5,
+              4,
+              4
+            ]
+          },
+          {
+            "maker": [
+              5,
+              5,
+              5,
+              4,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              4,
+              5,
+              5
+            ]
+          }
+        ],
+        "focus14": [
+          {
+            "maker": [
+              4,
+              4,
+              4,
+              5,
+              5
+            ],
+            "reference": [
+              5,
+              5,
+              5,
+              4,
+              4
+            ]
+          },
+          {
+            "maker": [
+              5,
+              4,
+              5,
+              5,
+              4
+            ],
+            "reference": [
+              5,
+              5,
+              4,
+              4,
+              4
+            ]
+          }
+        ]
+      },
+      "garden": {
+        "source": [
+          {
+            "maker": [
+              4,
+              5,
+              4,
+              4,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              4,
+              5,
+              4
+            ]
+          },
+          {
+            "maker": [
+              4,
+              4,
+              4,
+              4,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              4,
+              5,
+              4
+            ]
+          }
+        ],
+        "focus14": [
+          {
+            "maker": [
+              4,
+              4,
+              4,
+              5,
+              4
+            ],
+            "reference": [
+              5,
+              5,
+              4,
+              4,
+              4
+            ]
+          },
+          {
+            "maker": [
+              4,
+              4,
+              4,
+              4,
+              4
+            ],
+            "reference": [
+              5,
+              5,
+              4,
+              4,
+              4
+            ]
+          }
+        ]
+      },
+      "parcel": {
+        "source": [
+          {
+            "maker": [
+              4,
+              4,
+              5,
+              4,
+              4
+            ],
+            "reference": [
+              5,
+              5,
+              4,
+              5,
+              5
+            ]
+          },
+          {
+            "maker": [
+              4,
+              4,
+              5,
+              4,
+              4
+            ],
+            "reference": [
+              5,
+              5,
+              4,
+              5,
+              5
+            ]
+          }
+        ],
+        "focus14": [
+          {
+            "maker": [
+              4,
+              5,
+              4,
+              4,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              5,
+              5,
+              4
+            ]
+          },
+          {
+            "maker": [
+              4,
+              5,
+              4,
+              3,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              5,
+              5,
+              4
+            ]
+          }
+        ]
+      }
+    },
+    "a2": {
+      "light": {
+        "source": [
+          {
+            "maker": [
+              5,
+              5,
+              5,
+              5,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              3,
+              4,
+              5
+            ]
+          },
+          {
+            "maker": [
+              5,
+              5,
+              5,
+              4,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              3,
+              5,
+              5
+            ]
+          }
+        ],
+        "focus14": [
+          {
+            "maker": [
+              5,
+              5,
+              5,
+              4,
+              5
+            ],
+            "reference": [
+              5,
+              5,
+              4,
+              5,
+              4
+            ]
+          },
+          {
+            "maker": [
+              5,
+              4,
+              5,
+              4,
+              4
+            ],
+            "reference": [
+              4,
+              5,
+              4,
+              5,
+              4
+            ]
+          }
+        ]
+      },
+      "bell": {
+        "source": [
+          {
+            "maker": [
+              5,
+              5,
+              4,
+              4,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              5,
+              5,
+              4
+            ]
+          },
+          {
+            "maker": [
+              5,
+              4,
+              5,
+              4,
+              4
+            ],
+            "reference": [
+              5,
+              5,
+              4,
+              5,
+              4
+            ]
+          }
+        ],
+        "focus14": [
+          {
+            "maker": [
+              4,
+              4,
+              4,
+              4,
+              4
+            ],
+            "reference": [
+              5,
+              5,
+              5,
+              4,
+              4
+            ]
+          },
+          {
+            "maker": [
+              4,
+              4,
+              5,
+              4,
+              4
+            ],
+            "reference": [
+              5,
+              5,
+              4,
+              5,
+              4
+            ]
+          }
+        ]
+      },
+      "garden": {
+        "source": [
+          {
+            "maker": [
+              4,
+              5,
+              4,
+              5,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              4,
+              4,
+              4
+            ]
+          },
+          {
+            "maker": [
+              5,
+              5,
+              4,
+              5,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              4,
+              4,
+              4
+            ]
+          }
+        ],
+        "focus14": [
+          {
+            "maker": [
+              4,
+              5,
+              4,
+              5,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              4,
+              4,
+              4
+            ]
+          },
+          {
+            "maker": [
+              4,
+              4,
+              4,
+              5,
+              4
+            ],
+            "reference": [
+              5,
+              5,
+              4,
+              4,
+              4
+            ]
+          }
+        ]
+      },
+      "parcel": {
+        "source": [
+          {
+            "maker": [
+              5,
+              5,
+              5,
+              5,
+              4
+            ],
+            "reference": [
+              5,
+              5,
+              4,
+              4,
+              5
+            ]
+          },
+          {
+            "maker": [
+              5,
+              4,
+              5,
+              5,
+              4
+            ],
+            "reference": [
+              5,
+              5,
+              4,
+              4,
+              5
+            ]
+          }
+        ],
+        "focus14": [
+          {
+            "maker": [
+              5,
+              5,
+              5,
+              4,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              5,
+              5,
+              4
+            ]
+          },
+          {
+            "maker": [
+              5,
+              5,
+              4,
+              4,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              5,
+              5,
+              4
+            ]
+          }
+        ]
+      }
+    },
+    "a3": {
+      "light": {
+        "source": [
+          {
+            "maker": [
+              5,
+              5,
+              5,
+              5,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              3,
+              4,
+              4
+            ]
+          },
+          {
+            "maker": [
+              5,
+              5,
+              5,
+              5,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              4,
+              4,
+              5
+            ]
+          }
+        ],
+        "focus14": [
+          {
+            "maker": [
+              5,
+              4,
+              5,
+              5,
+              5
+            ],
+            "reference": [
+              5,
+              5,
+              4,
+              4,
+              4
+            ]
+          },
+          {
+            "maker": [
+              5,
+              4,
+              5,
+              5,
+              5
+            ],
+            "reference": [
+              5,
+              5,
+              4,
+              4,
+              4
+            ]
+          }
+        ]
+      },
+      "bell": {
+        "source": [
+          {
+            "maker": [
+              5,
+              5,
+              5,
+              5,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              4,
+              4,
+              4
+            ]
+          },
+          {
+            "maker": [
+              5,
+              5,
+              5,
+              4,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              4,
+              4,
+              5
+            ]
+          }
+        ],
+        "focus14": [
+          {
+            "maker": [
+              5,
+              5,
+              4,
+              5,
+              4
+            ],
+            "reference": [
+              5,
+              5,
+              5,
+              4,
+              5
+            ]
+          },
+          {
+            "maker": [
+              5,
+              5,
+              5,
+              5,
+              4
+            ],
+            "reference": [
+              5,
+              5,
+              4,
+              4,
+              5
+            ]
+          }
+        ]
+      },
+      "garden": {
+        "source": [
+          {
+            "maker": [
+              4,
+              5,
+              5,
+              5,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              4,
+              4,
+              4
+            ]
+          },
+          {
+            "maker": [
+              4,
+              5,
+              4,
+              5,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              4,
+              4,
+              4
+            ]
+          }
+        ],
+        "focus14": [
+          {
+            "maker": [
+              4,
+              5,
+              4,
+              5,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              4,
+              4,
+              4
+            ]
+          },
+          {
+            "maker": [
+              4,
+              5,
+              4,
+              5,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              4,
+              4,
+              4
+            ]
+          }
+        ]
+      },
+      "parcel": {
+        "source": [
+          {
+            "maker": [
+              4,
+              5,
+              5,
+              5,
+              4
+            ],
+            "reference": [
+              5,
+              4,
+              4,
+              4,
+              4
+            ]
+          },
+          {
+            "maker": [
+              4,
+              5,
+              5,
+              5,
+              4
+            ],
+            "reference": [
+              5,
+              5,
+              4,
+              4,
+              4
+            ]
+          }
+        ],
+        "focus14": [
+          {
+            "maker": [
+              4,
+              5,
+              5,
+              4,
+              5
+            ],
+            "reference": [
+              5,
+              4,
+              5,
+              5,
+              4
+            ]
+          },
+          {
+            "maker": [
+              5,
+              5,
+              5,
+              4,
+              5
+            ],
+            "reference": [
+              5,
+              4,
+              4,
+              5,
+              4
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "repaired": {
+    "light": {
+      "base": "9738deaccfbafe911d39e816c0f1b73dcd386328483f2a4417b76e2a8cfb58e0",
+      "portable": "ced3a955925b6bdc86314f3c8261a8e7f55cdb3db52cee5e3326539e35ec71db",
+      "checks": 3
+    },
+    "bell": {
+      "base": "4b815376db79ac0852274d8c460341501d8904c57811993f5b463581950fefb7",
+      "portable": "858920f111f4147774f6a101c47b3e1383ac6efde284a0a99b079bd181eb00f6",
+      "checks": 3
+    },
+    "parcel": {
+      "base": "17157c6ceee1d847e7613cd093827f742332ed4a923880ff6c304bca24696ad0",
+      "portable": "4c1a2b160843b06f2f9f3295eeb7a2d936239fedf416a189aba92e4409e32937",
+      "checks": 4
+    },
+    "relight": {
+      "base": "361a1ece9b60ff3e980daa6b7bfce000554b4837313836c3221e0f3c103093f7",
+      "revision": "f65bf4e3338e5ade6617e066f5c1fb1802d114b103ca7353d86da1314fa1ddbb",
+      "portable": "d2c116967592568225063810e2e73141c7bf65c7f00c1db9536bc949732e5ae2",
+      "checks": 9,
+      "tallies": {
+        "1440": {
+          "dark": 0,
+          "greedy": 41,
+          "read": 47
+        },
+        "390": {
+          "dark": 0,
+          "greedy": 41,
+          "read": 47
+        },
+        "320": {
+          "dark": 0,
+          "greedy": 41,
+          "read": 47
+        }
+      }
+    }
+  }
+}

@@ -57,6 +57,10 @@ class DependencyTrace:
             if digest != self.files.get(path, {}).get("hash"):
                 self._bytes_matched = False
 
+    def verified_load(self, path):
+        with self._server_lock:
+            return self._bytes_matched and path in self._served_files and path in self.requested and path in self.loaded
+
     def _path(self, origin, url):
         if not url or url.startswith(("about:", "data:")):
             return None

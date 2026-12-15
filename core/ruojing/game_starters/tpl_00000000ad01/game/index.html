@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+  <meta name="theme-color" content="#132433">
+  <title>潮痕防线</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script>window.__ruojingReady = false</script>
+  <script type="module" src="src/main.js"></script>
+</head>
+<body>
+  <main id="game" tabindex="-1" aria-label="潮痕防线">
+    <canvas id="scenery" aria-hidden="true"></canvas>
+    <canvas id="field" aria-hidden="true"></canvas>
+    <div id="squares" role="group" aria-label="战场部署"></div>
+    <div class="shade"></div>
+    <header id="top">
+      <button id="mission" aria-label="选择关卡">
+        <i data-icon="tide"></i>
+        <span><small>潮痕防线 <em>/</em> <span id="code"></span></small><b id="title"></b></span>
+        <i data-icon="down"></i>
+      </button>
+      <button id="intel" aria-label="查看波次和敌情">
+        <span id="wave"><i data-icon="waves"></i><strong id="wave-no"></strong><small id="wave-count"></small></span>
+        <span><i data-icon="enemy"></i><strong id="kills"></strong><small id="total"></small></span>
+        <span id="health"><i data-icon="life"></i><strong id="lives"></strong></span>
+        <i data-icon="down"></i>
+      </button>
+      <nav aria-label="作战控制">
+        <button id="help" aria-label="操作手册" title="操作手册"><i data-icon="help"></i></button>
+        <button id="mute" aria-label="静音" aria-pressed="false" title="静音"></button>
+        <button id="speed" aria-label="切换战斗速度" title="切换速度 F"><i data-icon="fast"></i><b>1×</b></button>
+        <button id="pause" aria-label="暂停和设置" title="暂停和设置"><i data-icon="pause"></i></button>
+      </nav>
+    </header>
+    <button id="forecast" title="查看敌情与进场路线"></button>
+    <div id="boss" hidden><strong>渊冠</strong><div><i></i></div></div>
+    <div id="toast" role="status" aria-live="polite" hidden></div>
+    <aside id="cutin" role="status" aria-live="polite" hidden>
+      <div id="closeup"></div>
+      <div><small id="callsign"></small><b id="ability"></b></div>
+    </aside>
+    <div id="rose" role="group" aria-label="选择队员朝向" hidden>
+      <button id="back-cell" aria-label="重新选择位置"><i data-icon="close"></i></button>
+    </div>
+    <footer id="dock">
+      <div id="tip"></div>
+      <div id="coach" hidden><span id="lesson"></span><button id="takeover">接管演习</button></div>
+      <div id="crew" role="group" aria-label="队员"></div>
+      <div id="command">
+        <div id="resources">
+          <div id="cost"><i data-icon="dp"></i><strong id="dp"></strong><small>费用</small></div>
+          <span id="slots"></span>
+        </div>
+        <div class="dp-track"><i id="income"></i></div>
+        <button class="primary" id="start">开始守港<i data-icon="waves"></i></button>
+        <button id="preview" aria-pressed="false" hidden><i data-icon="route"></i>路线</button>
+      </div>
+      <section id="detail" hidden aria-label="队员详情">
+        <div id="profile"></div>
+        <div class="facts">
+          <h2><b id="name"></b><span id="job"></span><small id="stats"></small></h2>
+          <p id="trait"></p>
+          <p id="skill-copy"></p>
+        </div>
+        <div class="orders">
+          <span id="prompt"></span>
+          <button id="retreat"><i data-icon="out"></i><span></span></button>
+          <button id="turn" class="primary"><i data-icon="rotate"></i>转向</button>
+          <button id="cast" class="primary"><i data-icon="bolt"></i><span></span></button>
+        </div>
+        <button id="cancel" aria-label="取消选择"><i data-icon="close"></i></button>
+      </section>
+    </footer>
+  </main>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <div class="panel">
+      <div class="cap"><small id="eyebrow"></small><h2 id="dialog-title"></h2></div>
+      <button id="dismiss" aria-label="关闭"><i data-icon="close"></i></button>
+      <div id="content"></div>
+      <div id="actions"></div>
+    </div>
+    <section id="recon" hidden>
+      <header>
+        <button id="back-intel"><i data-icon="arrow"></i>简报</button>
+        <span id="recon-heading"></span>
+        <button id="back-field">返回战场<i data-icon="close"></i></button>
+      </header>
+      <div class="scan">
+        <button id="prev-group" aria-label="上一组敌人"><i data-icon="arrow"></i></button>
+        <canvas id="specimen" width="320" height="280" aria-hidden="true"></canvas>
+        <div id="scan-data" aria-live="polite"></div>
+        <button id="next-group" aria-label="下一组敌人"><i data-icon="arrow"></i></button>
+      </div>
+    </section>
+  </dialog>
+  <div id="loading" role="status"><i data-icon="tide"></i><strong>潮痕防线</strong><span>正在接入晴湾港…</span></div>
+</body>
+</html>

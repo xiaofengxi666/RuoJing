@@ -15,3 +15,22 @@
 .game-tuning-field { display: grid; grid-template-columns: minmax(4rem, 1fr) minmax(4rem, 2fr) minmax(3rem, auto); align-items: center; gap: 8px; font-size: 13px; }
 .game-tuning-field input { width: 100%; min-width: 0; }
 .game-tuning-field output { text-align: right; font-variant-numeric: tabular-nums; }
+.game-tuning-field input[type="range"] { min-height: 26px; margin: 0; padding: 0; accent-color: var(--brand-strong); cursor: pointer; }
+.game-tuning-field input[type="range"]:disabled { cursor: default; }
+.tuning-presets, .tuning-fixes { display: flex; gap: 6px; flex-wrap: wrap; }
+.tuning-presets button, .tuning-fixes button { min-height: 32px; font-size: 13px; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--control); }
+.tuning-presets button[aria-pressed="true"] { color: var(--brand-ink); border-color: var(--brand-deep); background: var(--brand-soft); font-weight: 600; }
+.tuning-presets button:focus-visible, .tuning-fixes button:focus-visible,
+.game-tuning-field input:focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 1px; }
+.tuning-check { display: grid; gap: 6px; min-width: 0; font-size: 12px; line-height: 1.6; color: var(--text-2); }
+.tuning-check [role="status"] { display: flex; align-items: flex-start; gap: 6px; }
+.tuning-check [role="status"] svg { margin-top: 2px; flex-shrink: 0; }
+.tuning-check[data-status="won"] :is(strong, svg) { color: var(--ok); }
+.tuning-check[data-status="unreachable"] [role="status"], .tuning-error { color: var(--danger); }
+.tuning-check details { margin-inline-start: 21px; }
+.tuning-check summary { cursor: pointer; color: var(--text); width: fit-content; }
+.tuning-check p, .tuning-error { margin: 4px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+.tuning-check details p:first-of-type { color: var(--text); font-weight: 600; }
+@media (pointer: coarse) {
+  .game-tuning-field input[type="range"], .tuning-presets button, .tuning-fixes button { min-height: 42px; }
+}

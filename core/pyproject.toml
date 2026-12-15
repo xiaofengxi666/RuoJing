@@ -21,6 +21,7 @@ ruojing-mcp = "ruojing.mcp_server:main"
 testpaths = ["tests"]
 
 [tool.setuptools.package-data]
+"ruojing.component_assets" = ["*.json", "*.js", "*.css", "art/*.svg", "art/*.webp"]
 "ruojing.player_web" = ["*.js", "*.css"]
 "ruojing.modeling" = ["vendor/*.mjs", "vendor/*LICENSE.txt"]
 "ruojing.engines" = ["*.json", "templates/aot/*.rs", "scripts/*.cjs", "scripts/*.gd", "vendor/ruojing-*.js", "vendor/ruojing-*.css", "vendor/ruojing-starters/*.js", "vendor/ruojing-starters/*.css"]
@@ -29,7 +30,7 @@ testpaths = ["tests"]
     "*/pack.json", "*/LICENSE", "*/NOTICE", "*/skills/**/*.md", "*/skills/**/*.json", "*/skills/**/*.txt", "*/skills/**/assets/*.js",
     "*/examples/*/*.md", "*/examples/*/project.godot", "*/examples/*/*.gd", "*/examples/*/*.tscn", "*/examples/*/*.json",
 ]
-"ruojing" = ["preview_assets/*.js", "preview_assets/*.mjs", "preview_assets/*LICENSE.txt", "codex_catalog/catalog.json", "codex_catalog/*.zip", "game_probe.js", "canvas_runtime.mjs", "canvas_bindings.mjs", "key_source_probe.js", "game_assets/*.json", "game_assets/*.glb", "game_assets/*.png", "game_assets/*.txt", "tool-guides.json", "lifecycle.json", "agent-runtimes.json", "pinoc-browser.mjs", "roles/*.md", "promo_templates/*.html", "engines/guides/*.md", "engines/vendor/three/three.module.js", "engines/vendor/three/three.core.js", "engines/vendor/three/LICENSE", "engines/vendor/three/addons/**/*.js", "examples/*/template.json", "examples/*/cover.webp", "examples/*/playtests/*.json", "examples/*/game/**/*", "game_starters/*/template.json", "game_starters/*/cover.webp", "game_starters/*/playtests/*.json", "game_starters/*/game/.gitignore", "game_starters/*/game/**/*"]
+"ruojing" = ["art_references.webp", "tuning_guides/*.json", "tuning_guides/*.svg", "tuning_guides/*.css", "director_assets/*.html", "director_assets/*.css", "director_assets/*.js", "preview_assets/*.js", "preview_assets/*.mjs", "preview_assets/*LICENSE.txt", "codex_catalog/catalog.json", "codex_catalog/*.zip", "game_probe.js", "canvas_runtime.mjs", "canvas_bindings.mjs", "key_source_probe.js", "game_assets/*.json", "game_assets/*.glb", "game_assets/*.png", "game_assets/*.txt", "tool-guides.json", "lifecycle.json", "agent-runtimes.json", "pinoc-browser.mjs", "roles/*.md", "promo_templates/*.html", "engines/guides/*.md", "engines/vendor/three/three.module.js", "engines/vendor/three/three.core.js", "engines/vendor/three/LICENSE", "engines/vendor/three/addons/**/*.js", "examples/*/template.json", "examples/*/cover.webp", "examples/*/playtests/*.json", "examples/*/game/**/*", "game_starters/*/template.json", "game_starters/*/cover.webp", "game_starters/*/playtests/*.json", "game_starters/*/game/.gitignore", "game_starters/*/game/**/*"]
 
 [tool.setuptools.packages.find]
 include = ["ruojing*"]

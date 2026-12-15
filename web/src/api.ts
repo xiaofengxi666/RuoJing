@@ -60,7 +60,7 @@ import type {
   FileNode,
   NativePlayStatus,
   Project,
-  ProjectVersion, VersionDetail, ProjectMemory, ProjectBaseline, RecordedBaselinePayload, RecordedBaselineResponse, WorkspaceContext, WorkspacePolicy, WorkspaceSchedule, ScheduleFields,
+  ProjectVersion, VersionDetail, ProjectMemory, ProjectBaseline, RecordedBaselinePayload, RecordedBaselineResponse, BranchRequest, BranchComparison, WorkspaceContext, WorkspacePolicy, WorkspaceSchedule, ScheduleFields,
   MemoryDream, MemoryRuleChange, WorkspaceReport, WorkspaceSkillFields, SkillDraft, SkillCandidate, SkillEvaluationReport, WorkspaceUsage, FailurePattern, FailurePatternsReport,
   Providers,
   Role,
@@ -198,6 +198,8 @@ async function archiveResponse(path: string, file?: File) {
 }
 
 export const api = {
+  discuss: (body: components['schemas']['DiscussionRequest'], signal: AbortSignal) =>
+    request<components['schemas']['DiscussionTurn']>('POST', '/api/creation/discuss', body, signal),
   exportCanvasRuntime: (pid: string, game_id: string, expected_revision: string, existing_only = false) =>
     request<{ path: string | null }>('POST', '/api/projects/' + enc(pid) + '/canvas/runtime/export', { game_id, expected_revision, existing_only }),
   canvasPlaytest: (pid: string, nodeId: string) =>
@@ -228,6 +230,7 @@ export const api = {
   pinBaseline: (pid: string, version_id: string, evidence_id: string) => request<ProjectBaseline>('POST', `/api/projects/${enc(pid)}/playtest-baselines`, { version_id, evidence_id }),
   replaceBaseline: (pid: string, item: ProjectBaseline, version_id: string, evidence_id: string) => request<ProjectBaseline>('PUT', `/api/projects/${enc(pid)}/playtest-baselines/${enc(item.id)}`, { version_id, evidence_id, expected_revision: item.revision }),
   recordBaseline: (pid: string, body: RecordedBaselinePayload) => request<RecordedBaselineResponse>('POST', `/api/projects/${enc(pid)}/playtest-baselines/record`, body),
+  compareBranches: (pid: string, body: BranchRequest) => request<BranchComparison>('POST', `/api/projects/${enc(pid)}/playtest-branches`, body),
   addProjectMemory: (pid: string, text: string, kind: ProjectMemory['kind']) => request<ProjectMemory>('POST', `/api/projects/${enc(pid)}/memories`, { text, kind }),
   editProjectMemory: (pid: string, mid: string, body: components['schemas']['MemoryIn'] & { expected_revision: number }) => request<ProjectMemory>('PATCH', `/api/projects/${enc(pid)}/memories/${enc(mid)}`, body),
   workspaceContext: (pid: string) => request<WorkspaceContext>('GET', `/api/projects/${enc(pid)}/workspace`),
@@ -263,6 +266,33 @@ export const api = {
   versions: (pid: string) => request<{ versions: ProjectVersion[]; current_revision: string; current_source_revision: string }>('GET', `/api/projects/${enc(pid)}/versions`),
   delivery: (pid: string) => request<import('./types').DeliveryStatus>('GET', `/api/projects/${enc(pid)}/delivery`),
   gameHealth: (pid: string) => request<import('./types').GameHealthReport>('GET', `/api/projects/${enc(pid)}/game-health`),
+  gameMind: (pid: string, signal?: AbortSignal) => request<import('./types').GameMind>('GET', `/api/projects/${enc(pid)}/game-mind`, undefined, signal),
+  worldModel: (pid: string, signal?: AbortSignal) => request<import('./types').WorldModel>('GET', `/api/projects/${enc(pid)}/world-model`, undefined, signal),
+  genes: (pid: string, signal?: AbortSignal) => request<components['schemas']['Gene'][]>('GET', `/api/projects/${enc(pid)}/mechanics`, undefined, signal),
+  solveMechanics: (pid: string, body: components['schemas']['MechanicRequest']) => request<components['schemas']['MechanicResult']>('POST', `/api/projects/${enc(pid)}/mechanics/solve`, body),
+  keepMechanic: (pid: string, body: components['schemas']['KeepMechanic']) => request<Project>('POST', `/api/projects/${enc(pid)}/mechanics/create`, body),
+  creativeDirector: (pid: string, signal?: AbortSignal) => request<components['schemas']['CreativeDeck']>('GET', `/api/projects/${enc(pid)}/creative-director`, undefined, signal),
+  previewIdea: (pid: string, body: components['schemas']['CreativeChoice'], signal?: AbortSignal) => request<components['schemas']['CreativePreview']>('POST', `/api/projects/${enc(pid)}/creative-director/preview`, body, signal),
+  keepIdea: (pid: string, body: components['schemas']['CreativeCreate']) => request<Project>('POST', `/api/projects/${enc(pid)}/creative-director/create`, body),
+  explore: (pid: string, body: components['schemas']['LabRequest']) => request<components['schemas']['LabResult']>('POST', `/api/projects/${enc(pid)}/play-lab`, body),
+  pinExploration: (pid: string, body: components['schemas']['LabPin']) => request<RecordedBaselineResponse>('POST', `/api/projects/${enc(pid)}/play-lab/pin`, body),
+  latestCohort: (pid: string, signal?: AbortSignal) => request<components['schemas']['CohortResult'] | null>('GET', `/api/projects/${enc(pid)}/player-cohort`, undefined, signal),
+  simulateCohort: (pid: string, body: components['schemas']['CohortRequest']) => request<components['schemas']['CohortResult']>('POST', `/api/projects/${enc(pid)}/player-cohort`, body),
+  latestEvolution: (pid: string, signal?: AbortSignal) => request<components['schemas']['EvolutionResult'] | null>('GET', `/api/projects/${enc(pid)}/evolution`, undefined, signal),
+  evolve: (pid: string, body: components['schemas']['EvolutionRequest']) => request<components['schemas']['EvolutionResult']>('POST', `/api/projects/${enc(pid)}/evolution`, body),
+  adoptEvolution: (pid: string, body: components['schemas']['EvolutionApply']) => request<GameTuning>('POST', `/api/projects/${enc(pid)}/evolution/apply`, body),
+  coPlayVariants: (pid: string, body: components['schemas']['CoPlayRequest'], signal?: AbortSignal) =>
+    request<components['schemas']['CoPlayVariants']>('POST', `/api/projects/${enc(pid)}/co-play/variants`, body, signal),
+  adoptCoPlay: (pid: string, body: components['schemas']['CoPlayAdopt']) =>
+    request<{ tuning: GameTuning; verified: number }>('POST', `/api/projects/${enc(pid)}/co-play/adopt`, body),
+  latestFusion: (pid: string, signal?: AbortSignal) =>
+    request<components['schemas']['FusionResult'] | null>('GET', `/api/projects/${enc(pid)}/evolution/fusion`, undefined, signal),
+  compareFusion: (pid: string, body: components['schemas']['FusionRequest']) =>
+    request<components['schemas']['FusionResult']>('POST', `/api/projects/${enc(pid)}/evolution/fusion`, body),
+  verifyFusion: (pid: string, body: components['schemas']['FusionChoice']) =>
+    request<components['schemas']['FusionResult']>('POST', `/api/projects/${enc(pid)}/evolution/fusion/verify`, body),
+  applyFusion: (pid: string, body: components['schemas']['FusionChoice']) =>
+    request<GameTuning>('POST', `/api/projects/${enc(pid)}/evolution/fusion/apply`, body),
   verifyProject: (pid: string, body: { request_id: string; expected_revision: string; acceptance: import('./types').AcceptanceContract; source_run_id?: string; max_run_tokens?: number }) =>
     request<Run>('POST', `/api/projects/${enc(pid)}/verifications`, body),
   version: (pid: string, vid: string) => request<VersionDetail>('GET', `/api/projects/${enc(pid)}/versions/${enc(vid)}`),
@@ -388,7 +418,7 @@ export const api = {
   projects: (): Promise<Project[]> => creator.GET('/api/projects').then(responseData),
   iterations: (pid: string) => request<{ current_revision: string; items: IterationFeedback[] }>('GET', '/api/projects/' + enc(pid) + '/iterations'),
   addIteration: (pid: string, body: IterationFeedbackInput) => request<IterationFeedback>('POST', '/api/projects/' + enc(pid) + '/iterations', body),
-  iterationDraft: (pid: string, id: string) => request<IterationDraft>('GET', '/api/projects/' + enc(pid) + '/iterations/' + enc(id) + '/draft'),
+  iterationDraft: (pid: string, id: string, signal?: AbortSignal) => request<IterationDraft>('GET', '/api/projects/' + enc(pid) + '/iterations/' + enc(id) + '/draft', undefined, signal),
   createProject: (body: components['schemas']['ProjectIn']): Promise<Project> =>
     creator.POST('/api/projects', { body }).then(responseData),
   openProject: (body: components['schemas']['ProjectOpen']): Promise<Project> =>

@@ -4,7 +4,7 @@ import math
 import random
 import re
 
-from .playtesting import PlayScenario, PlayStep
+from .playtesting import PlayScenario, PlayStep, _state_value
 from .quality_routes import ROUTE_FILE, _player_input, route_specs
 from .web_artifact import is_public_web_file
 
@@ -205,12 +205,11 @@ def decision_routes(game, scenario, window):
 
 def measured_outcome(report, index, metric):
     if (not report.get("ok") or report.get("errors") or report.get("blocked_requests") or report.get("blocked_inputs")
-            or report.get("nonfinite_state") or len(report.get("steps", [])) <= index):
+            or report.get("nonfinite_state") or index < -1 or len(report.get("steps", [])) <= index):
         return None
     observation = report.get("initial") if index == -1 else report["steps"][index].get("observation")
-    value = (observation or {}).get("state")
-    for field in metric.split("."):
-        value = value.get(field) if isinstance(value, dict) else None
+    # Use the same object keys and array offsets as the original play assertion.
+    value = _state_value(observation or {}, metric)
     if (type(value) not in (bool, str, int, float) or value == "" or isinstance(value, str) and len(value) > 120
             or type(value) is float and not math.isfinite(value)):
         return None

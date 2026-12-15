@@ -1,0 +1,132 @@
+{
+  "snow1": {
+    "routes": 11,
+    "expected": {
+      "观测0次": 1,
+      "观测1次": 4,
+      "温室结冰": 6
+    },
+    "results": {
+      "mind-1440": {
+        "sha": "2e163329bb9528340299dbac0c8f96dc8333fea59625df657fb86c5ff1d4953a",
+        "passed": 11,
+        "failed": []
+      },
+      "mind-390": {
+        "sha": "6ef60d0aef26db311efb7dbd2cd6f651f903c8fcf88e3e7f60ca6a936c3ea224",
+        "passed": 11,
+        "failed": []
+      },
+      "codex-1440": {
+        "sha": "1f4734823f0d501119cd0c284e5fb916ff41d164ff672befd9c4fb6913573782",
+        "passed": 11,
+        "failed": []
+      },
+      "codex-390": {
+        "sha": "6ff33fde1c5ee4b35d5d4945ee7987d1125380a8c0d97122b33685af6b516517",
+        "passed": 11,
+        "failed": []
+      }
+    }
+  },
+  "cloud2": {
+    "routes": 19,
+    "expected": {
+      "送达4封": 2,
+      "送达3封": 2,
+      "送达6封": 3,
+      "送达5封": 3,
+      "送达2封": 2,
+      "送达1封": 2,
+      "送达8封": 1,
+      "送达7封": 1,
+      "送达10封": 1,
+      "送达9封": 1,
+      "送达0封": 1
+    },
+    "results": {
+      "mind-1440": {
+        "sha": "6d3a0ef524f5621ddbb00b2d3bf89ca63003518fa607b75c97f4134e4284c63d",
+        "passed": 19,
+        "failed": []
+      },
+      "mind-390": {
+        "sha": "b8ba6961191dd3a90b1885f5d19899b8a1ecb5936ca35b529eefa8aa35a04b61",
+        "passed": 19,
+        "failed": []
+      },
+      "codex-1440": {
+        "sha": "05c0fc2bb6f697252d477d9e24584576b608745f45e2af837c7fa5cde763ce72",
+        "passed": 19,
+        "failed": []
+      },
+      "codex-390": {
+        "sha": "507ab69972d66a598b65011af90fddaf2c73a8e62c9b0774f50cbea4fb317e94",
+        "passed": 19,
+        "failed": []
+      }
+    }
+  },
+  "pond1": {
+    "routes": 20,
+    "expected": {
+      "跌进荷塘": 14,
+      "莲池彼岸": 6
+    },
+    "results": {
+      "mind-1440": {
+        "sha": "eb3f6e345319fa4918cfadabdf61036967fc6bc42ca6011d7ebb848aaffdbb52",
+        "passed": 20,
+        "failed": []
+      },
+      "mind-390": {
+        "sha": "ecd4359f7732d7f0e056bb922c185664436e721a4be683fddf69c85c16b1d213",
+        "passed": 20,
+        "failed": []
+      },
+      "codex-1440": {
+        "sha": "9406696e41dce862625e19dae871257fafd4ad3745041d9de9c8de1c8e7467d9",
+        "passed": 20,
+        "failed": []
+      },
+      "codex-390": {
+        "sha": "1b0265a9fdf482ea00e95e859b6a85657c58c0d2fc14237a4d4781ab58892920",
+        "passed": 20,
+        "failed": []
+      }
+    }
+  },
+  "tram1": {
+    "routes": 243,
+    "expected": {
+      "收集1片": 80,
+      "收集2片": 80,
+      "收集3片": 40,
+      "收集4片": 10,
+      "收集0片": 32,
+      "收集5片": 1
+    },
+    "results": {
+      "mind-1440": {
+        "sha": "d2c01ecd123f1632e78adaf5da20d63c5829cffd471f40386b89d44d9be66bf2",
+        "passed": 243,
+        "failed": []
+      },
+      "mind-390": {
+        "sha": "4116766c66e0075102644a8b6f726cf417d5a1c43fa583be852da571f9b67f96",
+        "passed": 243,
+        "failed": []
+      },
+      "codex-1440": {
+        "sha": "67c91aab67b7efbb84f19657783bde27f134bde0b7610a87f44fb10a41f1b75f",
+        "passed": 243,
+        "failed": []
+      },
+      "codex-390": {
+        "sha": "9e085e87909f098fe0cb9baa5c0bfbb037fb1ac9f8f1eaef5c9e5982e36f97d6",
+        "passed": 243,
+        "failed": []
+      }
+    }
+  }
+}

@@ -44,6 +44,11 @@ try {
   }
   assert.ok(ready, serverLog)
   const defaults = await json('/api/settings/defaults')
+  assert.equal(defaults.agent.web_game_mind, false)
+  assert.equal(defaults.agent.web_game_mind_draft, false)
+  assert.equal(defaults.agent.web_game_mind_art_guidance, false)
+  assert.equal(defaults.agent.web_game_mind_preview_guidance, true)
+  assert.equal(defaults.agent.web_free_creation, false)
   assert.equal(defaults.agent.auto_direct_web, false)
   assert.equal(defaults.agent.max_session_resumes, 0)
   browser = await openBrowser({ executable: process.env.RUOJING_BROWSER || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -99,7 +104,8 @@ try {
   const synopsisLabel = '长工具输出结构摘要'
   const historyLabel = '任务历史检索与工作便签'
   const goalLabel = '单智能体独立目标验收'
-  const runtimeExperiments = { inspect_run_status: '按需查询运行状态', memory_hybrid: '项目记忆混合排序', memory_shadow: '项目记忆影子评测' }
+  const runtimeExperiments = { web_free_creation: '自由创作（实验）', web_game_mind: 'GameMind 快速制作（实验）',
+    inspect_run_status: '按需查询运行状态', memory_hybrid: '项目记忆混合排序', memory_shadow: '项目记忆影子评测' }
   const directedNotesLabel = '定向团队笔记投递'
   const escalateLabel = '原会话原地切换更强模型'
   const stagingLabel = '整次运行暂存副本原子发布'
@@ -129,7 +135,7 @@ try {
   await reload()
   if (await evaluate(`!!document.querySelector('[aria-label="收起星灵"]')`)) await click('[aria-label="收起星灵"]')
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('.preferences-content h3')].map(el => el.textContent)`),
-    ['执行范围', '对照实验开关', '长任务与恢复', '并发控制', '生成服务商并发', 'Claude Code CLI', 'DeepSeek Harness', 'JiuwenSwarm ACP', '动态子代理'])
+    ['Web 游戏试玩与打磨', '执行范围', '对照实验开关', '长任务与恢复', '并发控制', '生成服务商并发', 'Claude Code CLI', 'DeepSeek Harness', 'JiuwenSwarm ACP', '动态子代理'])
   assert.equal(await evaluate("document.querySelector('.settings-advanced').open"), false)
   await openAdvanced()
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(directLabel))}).checked`), false)
@@ -162,6 +168,46 @@ try {
   await click(await toggle(historyLabel))
   await click(await toggle(goalLabel))
   for (const label of Object.values(runtimeExperiments)) await click(await toggle(label))
+  const freeSelector = await toggle(runtimeExperiments.web_free_creation)
+  const draftSelector = await toggle('GameMind 自主起稿（实验）')
+  const draftState = () => evaluate(`(() => {
+    const field = document.querySelector(${JSON.stringify(draftSelector)})
+    return [field.disabled, field.checked]
+  })()`)
+  const artLabel = 'GameMind 开工美术建议'
+  const artSelector = await toggle(artLabel)
+  const previewLabel = 'GameMind 首玩后美术建议'
+  const previewSelector = await toggle(previewLabel)
+  const previewState = () => evaluate(`(() => {
+    const field = document.querySelector(${JSON.stringify(previewSelector)})
+    return [field.disabled, field.checked]
+  })()`)
+  const artDisabled = () => evaluate(`document.querySelector(${JSON.stringify(artSelector)}).disabled`)
+  const artChecked = () => evaluate(`document.querySelector(${JSON.stringify(artSelector)}).checked`)
+  assert.equal(await artDisabled(), false)
+  assert.equal(await artChecked(), false)
+  assert.deepEqual(await previewState(), [false, true])
+  await click(previewSelector)
+  assert.equal(await artChecked(), false)
+  await click(artSelector)
+  assert.deepEqual(await previewState(), [false, false])
+  assert.deepEqual(await draftState(), [false, false])
+  await click(draftSelector)
+  assert.equal(await artDisabled(), true)
+  assert.deepEqual(await previewState(), [true, false])
+  await click(draftSelector)
+  assert.equal(await artDisabled(), false)
+  assert.deepEqual(await previewState(), [false, false])
+  const freeDisabled = () => evaluate(`document.querySelector(${JSON.stringify(freeSelector)}).disabled`)
+  assert.equal(await freeDisabled(), true)
+  await click(await toggle(runtimeExperiments.web_game_mind))
+  assert.equal(await freeDisabled(), false)
+  assert.deepEqual(await draftState(), [true, false])
+  assert.equal(await artDisabled(), true)
+  assert.deepEqual(await previewState(), [true, false])
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(freeSelector)}).checked`), true)
+  await click(await toggle(runtimeExperiments.web_game_mind))
+  await click(draftSelector)
   await click(await toggle(directedNotesLabel))
   await click(await toggle(escalateLabel))
   await click(await toggle(stagingLabel))
@@ -172,6 +218,9 @@ try {
   await fill(ceiling, 65536)
   await save()
   const saved = await json('/api/settings')
+  assert.equal(saved.agent.web_game_mind_draft, true)
+  assert.equal(saved.agent.web_game_mind_art_guidance, true)
+  assert.equal(saved.agent.web_game_mind_preview_guidance, false)
   assert.equal(saved.agent.auto_direct_web, true)
   assert.equal(saved.agent.on_demand_tools, true)
   assert.equal(saved.agent.deferred_mcp_tools, true)
@@ -193,6 +242,7 @@ try {
   await choose('Agent 运行')
   await openAdvanced()
   assert.equal(await value(resumes), '2')
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(previewLabel))}).checked`), false)
   assert.equal(await value(retries), '0')
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(directLabel))}).checked`), true)
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(discoveryLabel))}).checked`), true)
@@ -203,6 +253,8 @@ try {
   for (const label of Object.values(runtimeExperiments)) {
     assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(label))}).checked`), true)
   }
+  assert.equal(await freeDisabled(), true)
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(artLabel))}).checked`), true)
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(directedNotesLabel))}).checked`), true)
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(escalateLabel))}).checked`), true)
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(stagingLabel))}).checked`), true)
@@ -255,6 +307,7 @@ try {
   assert.equal(restored.agent.tool_output_synopsis, false)
   assert.equal(restored.agent.task_continuity, true)
   assert.equal(restored.agent.agent_goal_loop, true)
+  assert.equal(restored.agent.web_game_mind_draft, true)
   for (const key of Object.keys(runtimeExperiments)) assert.equal(restored.agent[key], true)
   assert.equal(restored.agent.deferred_mcp_tools, true)
   assert.equal(restored.agent.directed_team_notes, true)

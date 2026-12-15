@@ -59,7 +59,8 @@ PRESETS = {
     "kuaishou-mini-game": Preset("小游戏", "快手小游戏技能组合", (
         "craft-kuaishou-mini-game", "craft-short-video-mini-game-analysis", "craft-hud-input-flow", "craft-frame-budget")),
     "web-threejs": Preset("引擎", "three.js 场景与模型", (
-        "gamedev-threejs-scene-setup", "gamedev-threejs-gltf-loading", "gamedev-threejs-materials-lighting")),
+        "gamedev-threejs-scene-setup", "gamedev-threejs-gltf-loading", "gamedev-threejs-materials-lighting",
+        "craft-web-3d-production")),
     "web-phaser": Preset("引擎", "Phaser 场景与物理适配", (
         "gamedev-phaser-core", "gamedev-phaser-arcade-physics", "gamedev-physics-tuning")),
     "web-pixijs": Preset("引擎", "PixiJS 渲染与资源适配", (

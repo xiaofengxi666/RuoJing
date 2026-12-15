@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import hashlib
 import json
 
 import pytest
@@ -9,7 +10,7 @@ from ruojing.runtime.agent import Agent
 from ruojing.runtime.rollout import SessionJournal
 from ruojing.runtime.native_images import (attach_native_images, native_image, native_vision_supported,
                                            retire_native_images, REFS_KEY)
-from ruojing.runtime.playtest_images import playtest_image, playtest_panels
+from ruojing.runtime.playtest_images import _contact_sheet, playtest_image, playtest_panels
 from ruojing.runtime.tools import ToolContext, registry
 from ruojing.visual import snapshot_image
 
@@ -197,6 +198,74 @@ def test_playtest_panels_collapse_only_consecutive_identical_burst_frames_withou
     assert [number for _, number, _, _ in panels] == [1, 2, 4]
     assert panels[1][-1] == dict(sha256="b", elapsed_ms=100, last_number=3, last_ms=200)
     assert "last_ms" not in frames[1]
+
+
+def _paired_playtest():
+    frames = [dict(file=f"still-{i}.png", step_index=i, sha256=str(i)) for i in range(-1, 5)]
+    frames[1]["sha256"] = frames[2]["sha256"]  # Two distinct steps can look identical.
+    frames.append(dict(step_index=1, sequence=[dict(file=f"burst-{i}", sha256=str(i)) for i in range(1, 10)]))
+    steps = [{}, dict(purpose="core", burst=True), {}, dict(purpose="peak"), dict(expect=dict(area="ending"))]
+    pair = dict(step=2, step_indices=[0, 1], before_file="still-0.png", after_file="still-1.png")
+    return dict(ok=True, checks=[], screenshots=frames, scenario=dict(steps=steps), world_model=dict(visual_check=pair))
+
+
+def test_maker_keeps_both_exact_input_stills_beside_an_oversubscribed_burst():
+    report = _paired_playtest()
+    snapshot = json.dumps(report)
+    panels = playtest_panels(report)
+    assert len(panels) == 8
+    assert [shot["file"] for *_, shot in panels[:2]] == ["still-0.png", "still-1.png"]
+    assert [p[2] for p in panels] == ["before input", "after input", "open", "burst", "burst", "burst", "peak", "ending"]
+    assert [p[1] for p in panels if p[2] == "burst"] == [2, 3, 4]
+    assert json.dumps(report) == snapshot
+
+
+@pytest.mark.parametrize("change", [
+    {"step": True}, {"step": 0}, {"step": 12}, {"step_indices": [0, 2]},
+    {"before_file": "still-1.png"}, {"after_file": "burst-1"}, {"after_file": "../other.png"},
+])
+def test_mismatched_game_mind_references_keep_the_normal_sheet(change):
+    report = _paired_playtest()
+    report["world_model"]["visual_check"].update(change)
+    panels = playtest_panels(report)
+    del report["world_model"]
+    assert panels == playtest_panels(report)
+
+
+@pytest.mark.parametrize("failure", ["status", "check", "label", "duplicate"])
+def test_game_mind_never_displaces_failed_steps_or_guesses_ambiguous_stills(failure):
+    report = _paired_playtest()
+    if failure == "status":
+        report["ok"] = False
+    elif failure == "check":
+        report["checks"].append(dict(step=2, passed=False))
+    elif failure == "label":
+        report["screenshots"][3]["label"] = "操作失败：按钮不可见"
+    else:
+        report["screenshots"].append(dict(report["screenshots"][1]))
+    panels = playtest_panels(report)
+    del report["world_model"]
+    assert panels == playtest_panels(report)
+    if failure in ("check", "label"):
+        assert any(p[:3] == (2, 0, "fail") for p in panels)
+
+
+def test_maker_input_sheet_includes_the_opening_and_validates_archived_bytes(tmp_path):
+    report = _paired_playtest()
+    report["screenshots"] = report["screenshots"][:2]
+    report["world_model"]["visual_check"].update(step=1, step_indices=[-1, 0],
+                                                 before_file="still--1.png", after_file="still-0.png")
+    digest = hashlib.sha256(PNG).hexdigest()
+    for shot in report["screenshots"]:
+        shot.update(width=1, height=1, sha256=digest)
+        (tmp_path / shot["file"]).write_bytes(PNG)
+    panels = playtest_panels(report)
+    assert [p[:3] for p in panels] == [(-1, 0, "before input"), (0, 0, "after input")]
+    _contact_sheet(tmp_path, panels)
+    assert all(file.read_bytes() == PNG for file in tmp_path.iterdir())
+    (tmp_path / "still--1.png").write_bytes(PNG + b"changed")
+    with pytest.raises(ValueError, match="截图已改变"):
+        _contact_sheet(tmp_path, panels)
 
 
 @pytest.mark.parametrize("phase,expected", [("lost", [3, 4]), ("won", [3, 4]), ("playing", [4, 5])])

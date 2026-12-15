@@ -88,6 +88,8 @@ type ProviderInfo = { id: string; name: string; configured: boolean; modes?: str
 ```ts
 type Settings = {
   llm: { base_url: string; api_key: string; model: string; vision_model: string; temperature: number; max_tokens: number;
+         protocol: "openai"|"openai_responses"|"anthropic"|"google";
+         reasoning_effort: "auto"|"off"|"low"|"medium"|"high"|"max"|"ultra"|"persistent";
          max_retries: number; max_stream_retries: number; explicit_cache: boolean;
          model_limits: ModelLimit[]; model_prices: ModelPrice[];
          role_models: { producer: string; engineer: string; qa: string; summary: string } };
@@ -103,7 +105,7 @@ type Settings = {
              android_sdk_path: string; android_java_path: string; android_gradle_path: string; android_studio_path: string;
              android_serial: string; android_avd: string };
   concurrency: { tasks: number; llm: number; image: number; model3d: number; blender: number; engine: number };
-  agent: { max_steps: number; max_fix_rounds: number; max_replans: number };
+  agent: { max_steps: number; max_fix_rounds: number; max_replans: number; max_task_seconds: number };
   creation: { engine: "web"|"dsl"|"godot"|"aot"|"wechat"|"android"|"cocos"|"unity"|"unreal"; dimension: "2d"|"3d"; mode: "auto"|"team"|"expert"; quality: "medium"|"high"|"very_high"|"maximum"|"ultra"|"low"; project_directory: string };
   appearance: { theme: "light"|"dark"|"system"; reduce_motion: boolean };
   memory: { enabled: boolean; items: {id: string; text: string; enabled: boolean}[] };
@@ -134,6 +136,17 @@ type ModelPrice = { base_url: string; model: string; currency: string;
 后端对所有带 `base_url` 和 `api_key` 的服务配置实施相同绑定：地址改变且未显式提供新密钥时清空旧密钥，省略 `api_key` 或传 `***` 都不会继承旧值。直接调用设置更新 API 也适用。`llm.vision_model` 同样跟随地址：地址改变且同一次更新未指定它时清空，空值表示视觉请求沿用主模型（默认的 `qwen-vl-max` 只在百炼可用）。设置页的服务商预设会同时填入该服务的视觉模型。
 
 模型列表使用 OpenAI 兼容的 `{data: [{id: string}]}` 响应，过滤空 ID、非字符串和超过 200 字的 ID，去除首尾空白并按服务返回顺序去重。请求不运行模型、不修改配置；连接超时 3 秒，总超时 8 秒，不跟随重定向。`localhost` 和回环 IP 地址允许不配置 API Key。未配置或鉴权失败返回 400，地址无效返回 422，服务不支持、网络失败或返回格式不兼容返回 502，超时返回 504；错误仅含安全的中文 `detail`。前端始终保留当前模型，并允许手动填写模型名称，兼容未提供列表接口的服务。
+
+## 首页创意对话
+
+`POST /api/creation/discuss` 需要创作者鉴权。请求包含 `action: "chat" | "design" | "handoff"`，可传 `prompt`、`history: {question: string, answer: string}[]`、`mode` 与 `expert_roles`。返回一对 `{question, answer}`。无服务端会话，不接受项目 ID、团队 ID、任意系统指令、附件或工具字段，不读取项目、不启动运行。
+
+- `chat` 需要 1–8000 字的 `prompt`。`design` 生成 Markdown 策划案，`handoff` 整理制作需求，均要求至少一轮历史且不能附带未发送的输入。
+- `mode` 默认为 `agent`，不传专家。`expert` 要求 `expert_roles` 中有且只有一个专家 ID。`team` 和 `auto` 可选传参与角色列表，省略时按问题选择专业视角。未知、重复或制作人角色会返回 422。仅使用系统内置的公开角色名称，每个请求一次文本模型调用，不加载制作提示词或执行工具。
+- 在前端显式引用 GameMind 时，先用只读项目概览生成可编辑摘要。只有用户发送的文字会进入对话接口。
+- `history` 按时间顺序提供最近的完整问答，最多 12 轮，每段 1–8000 字。仅 `design` 与 `handoff` 可额外提供 `earlier_questions: string[]`，包含紧接这些问答之前的已发送用户发言，按时间顺序排列，至多 48 条、合计 8000 字。两部分历史总计最多 32000 字。
+- 输入无效返回 422。模型调用失败、空白、截断、超长或带工具调用的答复返回 502。超时（120 秒）返回 504。客户端断开后取消本地等待及模型调用。
+- 保存到现有项目需要用户另行确认，分别使用 `PUT /api/projects/{pid}/canvas`（便签及画布版本检查）和 `POST /api/knowledge`（指定 `project_id`、`status: "draft"`）。转制作返回的文字不是任务提交。
 
 ## Skill 与知识库
 
@@ -257,7 +270,7 @@ type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 | GET | `/api/projects/{pid}/files` | 游戏工程文件树 `FileNode[]`（相对 `game/`） |
 | GET | `/api/projects/{pid}/file?path=` | `{path, content, revision, truncated}`（UTF-8 文本文件） |
 | PUT | `/api/projects/{pid}/file?path=` | `{content, expected_revision}` 保存已存在的文本文件，返回最新文件快照 |
-| POST | `/api/projects/{pid}/uploads` | 用户附件 `{name, data}`（`data` 为 base64，≤ 20 MB；仅图片 png/jpg/webp/gif、模型 glb/obj/fbx、音频 mp3/wav/ogg、文本 txt/md/json/csv，其他类型 415）→ `Asset`（`source: "upload"`），同时推送 `asset.created`。上传 PNG 特效图集时提供 `pixel_effect` 帧信息，可同时传 `request_id` |
+| POST | `/api/projects/{pid}/uploads` | 用户附件 `{name, data}`（`data` 为 base64，≤ 20 MB，支持图片 png/jpg/jpeg/webp/gif、视频 mp4/webm、模型 glb/vrm/obj/fbx、动作 vrma、音频 mp3/wav/ogg、Word 文档 docx 和文本 txt/md/json/csv，其他类型返回 415）→ `Asset`（`source: "upload"`），同时推送 `asset.created`。上传 PNG 特效图集时提供 `pixel_effect` 帧信息，可同时传 `request_id` |
 | POST | `/api/projects/{pid}/images` | 直接生图 `{prompt, purpose?, size?, provider?}` → `Asset` |
 | POST | `/api/projects/{pid}/speech` | 将 `{text, provider?}` 合成为项目音频资产并返回 `Asset`。服务商可选 `fishaudio`、`minimax`、`volcengine`、`qwentts`，省略时使用 `tts.default` |
 | POST | `/api/projects/{pid}/models` | 直接建模 `{mode:"parametric"|"text"|"image", prompt, image_asset_id?, provider?}` → `Asset` |
@@ -293,6 +306,12 @@ type BuildResult = { ok: boolean; action: string; log: string; artifacts: string
 原文件地址 `/files/{pid}/{path}` 需要认证头或准确资源票据，支持 `?download=true` 强制附件下载。HTML、SVG、脚本等非媒体默认附件下载，响应带禁止脚本执行的 sandbox；图片、模型等通过受限票据加载，兼容前后端使用不同端口的开发环境。
 
 源码 ZIP 只含工程及已导入工程的资源，不含设置、运行历史、资产库原件和引擎缓存；跳过符号链接与 Windows junction。构建产物下载保留目录结构，HTML 导出连同同目录依赖打包，返回 attachment 响应。
+
+## 游戏模板与试玩调参
+
+[模板接口](game-templates.md#api)支持推荐、预览、复制、直接调参和外观切换。首页用 `POST /api/templates/creation-plan` 提交 `prompt` 和 `dimension`，得到 `templates` 和 `components`。组件条目包含 ID、名称、系列、版本及匹配理由，查询不会安装文件。只查模板可继续使用 `POST /api/templates/recommend`。
+
+用 `GET /api/templates/{id}/preview` 获取冻结试玩网址，再用 `POST /api/templates/{id}/remix` 创建独立项目。保存到已有工程使用 `PUT /api/projects/{pid}/game-tuning`。参数判定的适用范围、冲突处理及撤销方法见[试玩调参与可解性数据](game-templates.md#试玩调参与可解性数据)。
 
 ## 工作空间、白盒记忆与 Always-on
 
@@ -432,6 +451,145 @@ type ExperienceReport = {
 
 `report_url` 指向 `/files/{pid}/runtime/playtests/{evidence_id}/report.json`，追加 `?download=true` 可下载操作、观测、断言及截图索引；截图 URL 使用同一记录目录。主观建议与尚未验证内容单列，基础通过不表示游戏一定有趣或所有关卡可通关。工具协议、运行条件与边界见 [游戏体验官](playtester.md)。
 
+### GameMind 智能中枢
+
+`GET /api/projects/{pid}/game-mind` 使用创作端鉴权，返回只读[项目概览与开发建议](iteration-workflow.md#gamemind-智能中枢)。不启动原作、导出网页、调用模型或提交任务。读取期间工程或画布版本不一致返回 409。
+
+- `revision`、`canvas_revision`、`stage`、`question`：工程和画布修订、中文阶段名和验证卡问题。
+- `sections`：`design`、`files`、`assets`、`memory`、`history` 的数量及每类至多 3 个 `{id, label}` 样本。排除停用节点、DSL 导出物、全局记忆及停用、非活跃或待核对的项目记忆。关闭记忆后不读取记忆内容。
+- 有对应资料时，`sections` 还会列出画布便签 `notes`、项目已发布知识 `knowledge` 和知识草稿 `drafts`。每类至多展示 3 个标题，不含正文、全局知识、已归档或其他项目的文档。便签不计入玩法节点，草稿不参与检索。
+- `plans`：按本地规则排序，包含 `id`、标题、依据、建议分工 `steps`、验收条件 `check` 和可空的 `feedback_id`。来自本版反馈的迭代草稿仍通过 `/iterations/{id}/draft` 校验。停止决定只返回 `rethink` 提案。
+- `browser_ready`、`browser_note`、`warnings`：只检查 Web 根入口或 DSL 本版网页构建记录，不保证存在可复验路线、游戏能运行或验证已通过。设计工具不依赖此标记。
+
+专家可显式调用 `read_project(game_mind=true)` 读取阶段、启用的设计节点摘要和首选建议，不返回概览中的记忆样本。运行期间使用本轮冻结的画布和创作范围，仅关联本轮指定的反馈。普通 `read_project()` 不加载这些额外信息。
+
+### GameMind 创作实验
+
+下表相对于 `/api/projects/{pid}`，均使用创作端鉴权。写入和实验请求携带当前工程的 `expected_revision`，保留新项目时它位于 `recipe` 内。版本冲突时刷新项目并重新试验。字段类型以 `/openapi.json` 及 [TypeScript 契约](../web/src/generated/creator-api.ts) 为准。[接入和验证示例](game-mind-studio.md)涵盖判定钩子、局内授权以及导出范围。
+
+| 方法与路径 | 输入和返回 |
+| --- | --- |
+| `GET /mechanics` | 机制目录。含适用玩法、输入输出、所需状态、依赖、互斥和验证方法。 |
+| `POST /mechanics/solve` | `MechanicRequest` 指定 `invent`、`compose` 或 `teach`。返回可试玩原型、各关演示链接、操作解、反例、触发前缀和淘汰计数。`fingerprint` 用于在当前工程保存原型。`gameplay_revision` 用于跨工程重算时比较规则文件、关卡和调参表的内容哈希，不含来源工程版本和临时 URL。 |
+| `POST /mechanics/create` | 传回 `recipe`、`fingerprint` 与 `request_id`。服务端重新生成并核对，成功返回 201 和独立项目。相同请求可安全重试。 |
+| `POST /mechanics/motion-example/preview` | `MotionExample` 可提供参数 `values`。返回独立预览、内容指纹和已校验的调参表，省略参数可预览原版。 |
+| `POST /mechanics/motion-example/create` | 传回同一参数、`fingerprint` 和 `request_id`，保存为独立的《星环邮差》项目。 |
+| `GET /player-twin` | 只读当前工程的授权统计和本版本最近六轮模拟。不返回样本编号、画面特征和探索路径图。 |
+| `POST /player-twin/calibrate` | `Calibration` 要求授权、UUID v4、按键或分区频数、五档按住和间隔计数、重复次数。整段合计 1 至 512 次操作，相邻间隔总数比操作数少一。可选 `action_holds` 按动作分别统计按住时长（80、150、300、500、800 毫秒）。行合计须等于各动作次数，列合计须与 `holds` 一致。相同录制编号只累计一次。 |
+| `POST /player-twin/explore` | `TwinRequest` 指定策略、3 至 32 步及种子。每次一轮，客户端可连续请求。中断不完整轮次时不提交该轮结果。 |
+| `POST /player-twin/clear` | 清除本项目的授权统计与模拟记录，返回空统计。 |
+| `GET /adaptive-director` | 返回工程版本和已经安装的可识别策略。 |
+| `POST /adaptive-director/preview` | `DirectorChange` 提供 `policy`，只创建独立预览。 |
+| `PUT /adaptive-director` | 校验实时参数刻度和导演配置，在 Web 入口安装或更新脚本，保存版本历史。 |
+| `POST /adaptive-director/remove` | 移除可核验的脚本和引用，保留手工更改的文件并报告冲突。 |
+| `GET /design-experiments` | 查询版本、体验锁、已确认反馈、本项目笔记及明确共享的本地经验。 |
+| `POST /design-experiments/compare` | `VersionTrial` 在两个版本复跑同一路线，返回截图、字段差异、断言结果及绑定项目和版本的 `ticket`。新对照替换上一份未保存的凭证。 |
+| `POST /design-experiments` | `SaveExperiment` 保存笔记，可带对照凭证和反馈编号。默认私有，请求编号用于去重。 |
+| `GET /design-experiments/{identity}/proof` | 仅本项目可以取回已保存且仍可核验的成对证据。 |
+| `POST /design-experiments/edit` | 提交笔记 `id` 和最新 `updates`，执行 `share`、`private` 或 `remove`。 |
+| `POST /documentary` | 返回 `DevelopmentFilm` 分镜、图片和诊断。制作请求、反馈、设计实验和重新拍摄由各自的选项控制。HTML 与 WebM 在前端导出。 |
+
+轨迹测量和规则推演通过已有的冻结预览及受来源校验的窗口消息完成。保存轨迹参数沿用游戏调参接口。专家调用 `read_project(game_mind=true)` 时，相关设计经验按参考资料附带，作者判断、适用边界和反例应保留。跨项目共享仅在本机工作区生效。Web 工程的显式查询另提供 `optional_web_interfaces`，用于查阅可选的时钟、判定、坐标和导演接口，实际支持情况由工程和复验确定。
+
+### 游戏世界模型
+
+`GET /api/projects/{pid}/world-model` 返回只读[玩法关系图](iteration-workflow.md#6-游戏世界模型)。所有引擎可查看设计关系，只有 Web / DSL 读取浏览器试玩、基线和探索记录。使用创作端鉴权；工程、画布或基线在读取期间发生变化返回 409。无记录时返回空集合和 `warnings`，不自动运行浏览器或生成内容。
+
+| 字段 | 含义 |
+| --- | --- |
+| `revision`、`canvas_revision` | 工程内容摘要和独立的画布修订；无可用画布时后者为 `null` |
+| `nodes` | `id`、`name`、`detail`、`canvas_id` 和 `kind`（`entity`、`level`、`rule`、`parameter`、`input`、`state`、`baseline`） |
+| `links` | `source` → `target` 为节点 ID，`kind` 区分 `design`、`binding`、`observed`、`requirement`。实测 `count` 是操作后该字段变化的次数，不是尝试次数或成功率。`samples` 含 `route`、从 1 开始的报告 `step`、`duration_ms`、`before`、`after` 和用于对照的操作前字段 `context` |
+| `routes` | 按 `id` 查找样本的 `source`、场景名、设备、种子和 `report_url`；`preview` 是时光机预演，`exploration` 是复现过的探索对照，均不能替代交付证据 |
+| `lab` | 本版最近一次自主探索的 `LabResult`，没有记录、版本不匹配或原件无法核对时为 `null`。仅 `confirmed` 的起点与候选进入图谱，不混入时光机 `decision` |
+| `decision` | 最近可核对的时光机对照；`original` / `alternate` 为操作节点 ID，`fork_step` / `first_difference` 为从 1 开始的输入序号（不含等待），`outcomes` 为至多 6 个结尾状态差异。无可用对照时为 `null` |
+| `warnings` | 缺少观测、来源失效、达到采样或图谱上限等提示。图谱最多 400 个节点、1000 条关系 |
+
+智能体已有工具 `read_project` 接受可选 `world_focus`（最长 256 字符）：`*` 取概览，节点 ID 精确查询，名称或路径可部分匹配。`world_model` 返回最多 4 个焦点和 14 条关系，含直接上游和最多 3 层下游；查无匹配时提供可用 ID 示例。运行中的智能体使用本轮冻结的画布，可纳入当前任务已核实的 `play_game` 记录。查询不改变验收状态。
+
+### 自主探索
+
+`POST /api/projects/{pid}/play-lab` 使用创作端鉴权。请求 `{expected_revision, route_id?, goal?, budget?}`，不接受调用方指定步骤、报告路径或结论。仅 Web 和已导出网页的 DSL 支持。`route_id` 可取世界模型中非 `exploration` 的本版已核对路线；省略时优先从失败局开始，指定提分时优先选有得分字段的记录。`budget` 为 3–6 的整数，默认 5，包含起点及预留的一次复跑。目标如下：
+
+- `auto`（默认）：按当前起点和世界模型选择 `win`、`score` 或 `explore`。
+- `win`：终态的字符串字段 `phase`、`status`、`result`、`outcome`、`screen`、`mode`、`state` 中识别到 `won`、`win`、`victory`、`cleared`、`clear`、`胜利` 或 `通关`。
+- `score`：比较 `score`、`points`、`coins`、`collected`、`fish`、`stars`、`progress` 中首个数值字段的终值。失败局不算提分；若起点获胜则候选也需获胜。
+- `explore`：比较去除顶层时钟和事件后的逐步标量字段组合，相对于本次重放的起点路线计算新状态。
+
+返回 `LabResult`：`revision`、`source_name`、`device`、`seed`、实际 `goal`、`metric`、`budget`、`status`、`best_index`、`detail`、`suggestion`、`trials`。`trials[0]` 是本次重放的参照；`best_index` 是从 0 开始的候选索引或 `null`。每页提供 `id`、`report_url`、`frame_url`、`actions`、`change`、`phase`、`score`、`new_states`、`discovery`、`signals`、`problem`。`confirmed` 表示独立复跑逐步一致，`unstable` 表示无法可靠对比或复现，`not_found` 表示未找到达标候选，`already_won` 表示寻路起点已获胜。无法选取起点、缺少观测或分数时返回 400；项目被占用或工程变化返回 409。
+
+`POST /api/projects/{pid}/play-lab/pin` 接收 `{expected_revision, evidence_id}`，编号必须为本版最近一次 `confirmed` 获胜或提分结果的 `trials[best_index].id`。复核报告和截图，重新独立试玩验证终态等值断言，成功返回 201 和 `{item, verification, scenario}`。不覆盖已有基线。预演原件为 `choice_preview`，带 `preview_source=play_lab`，不作为交付证据。只读 `read_project(world_focus="*")` 的 `world_model.exploration` 可提供探索摘要与复跑编号，不会启动浏览器。
+
+### 自进化：参数对照
+
+创作者接口，仅面向带 `tuning.json` 的 Web 游戏。与自主探索不同，参数对照固定输入，改变隔离副本里一个数值参数。每次最多 7 个独立浏览器页面，预演均带 `evidence_scope=choice_preview`、`preview_source=evolution`、基础工程版本与实际参数文件摘要，不进入当前工程的实测关系或交付证据。
+
+| 方法 | 接口 | 输入与结果 |
+| --- | --- | --- |
+| POST | `/api/projects/{pid}/evolution` | `{expected_revision, route_id?, parameter_id?, goal?}`，`route_id` 为本版世界模型中的 `pt_…`，`parameter_id` 为已有参数 ID；省略或传 `null` 自动选取。`goal` 为 `auto`（默认）、`win` 或 `score`。不接受自定义文件路径、参数值或操作脚本。 |
+| GET | `/api/projects/{pid}/evolution` | 本版最近一次的 `EvolutionResult`；没有记录或工程内容不匹配返回 `null`。复核报告、原始截图及逐页试验计划，不运行浏览器。 |
+| POST | `/api/projects/{pid}/evolution/apply` | `{expected_revision, evidence_id}`，仅接受最近一次 `confirmed` 的 `trials[best_index].id`。在同一项目锁内复核、按实测字节保存并记录调参版本。返回 `{current_revision, parameters, can_undo}`。 |
+| POST | `/api/projects/{pid}/game-tuning/undo` | `{expected_revision}` 使用采用后返回的工程版本，恢复前一份参数文件的原始字节。 |
+
+`EvolutionResult` 含 `parameter`、选参理由 `rationale`、目标 `goal`、比较字段 `metric`、固定操作 `actions`、额外复测的 `guard_name` 和逐页 `trials`。每页提供编号、角色、值、结尾状态、得分、排除原因及报告和截图地址。`best_index` 从 0 开始，可能是未通过复跑的初选项；只有 `status=confirmed` 可以采用。`not_found` 表示本轮没有改善，`unstable` 表示回放条件或结果无法确认，`regression` 表示丢失额外胜局。项目被占用、版本冲突、报告损坏或采用不符合条件返回 409；没有合适起点或无法确认原版加载参数返回 400。
+
+`read_project(world_focus="*")` 或指定本次 `tuning:<参数 ID>` 时，`world_model.evolution` 可返回复核后的副本摘要。它不触发试验，也不替创作者采用候选。
+
+### 平行宇宙与参数融合
+
+以下接口使用创作端鉴权，路径相对 `/api/projects/{pid}`。仅面向从 `index.html` 启动的可调参 Web 游戏。保存前须能核实参数文件加载、完整输入、状态或断言与页面稳定性。预演不会调用模型。参见[四组对照示例](iteration-workflow.md#11-平行宇宙与参数融合)。
+
+| 方法 | 相对路径 | 输入与结果 |
+| --- | --- | --- |
+| POST | `/co-play/variants` | `{expected_revision, parameter_id}`。返回 `revision`、`parameter`、`guard_count`、`versions[]`。首项为原值，后续最多两个相邻可用值。每项的 `url` 仅供隔离预览。 |
+| POST | `/co-play/adopt` | `{expected_revision, parameter_id, value, seed, width, height, events, path, observed}`。仅接受当前相邻候选。重放示范并用严格的字段值检查终点，再执行全部回归要求。通过后保存，返回 `{tuning, verified}`。 |
+| POST | `/evolution/fusion` | `{expected_revision, left, right, route_id?, demo?}`。在独立页面对照原版 A、单改左项 B、单改右项 C、同时改动 D，返回 `FusionResult`。 |
+| GET | `/evolution/fusion` | 从本版最近一次记录重建 `FusionResult`。没有记录或版本不同返回 `null`，不启动浏览器。 |
+| POST | `/evolution/fusion/verify` | `{expected_revision, evidence_id}`。用 B、C 或 D 的 **初次报告编号** `trials[i].id` 选择复验对象，返回附带 `review` 的 `FusionResult`。 |
+| POST | `/evolution/fusion/apply` | `{expected_revision, evidence_id}`。只接受最近一次通过复验的 **重放报告编号** `review.replay_id`。复核后按受测参数内容保存，返回 `{current_revision, parameters, can_undo}`。 |
+
+`left`、`right` 各为 `{id, value}`。必须选两个不同的既有参数，数值符合各自范围、步长且不同于原值。输入路线必须二选一。
+
+- `route_id` 为世界模型中当前版本的已核对报告编号 `pt_…`。沿用设备、视口、操作和种子，移除旧断言。
+- `demo` 为 `{seed, width, height, events}`。现场试玩、时光机原路线及分支选段均可使用。种子为 0–4294967295 的整数，宽 320–1920、高 320–1200。只接受桌面 `key` 和 `click` 事件，使用录制事件的 `t`、`duration_ms`、`code`、`selector` 或 `x`、`y`，不得提交游戏状态或断言。单参数采用使用相同的输入字段，`path` 为只读状态路径，`observed` 为该字段的字符串、数值或布尔值。
+
+四组对照每条路线最多 40 步、20 秒操作预算，包含录制间隙产生的等待。`FusionResult` 提供 `request`、`source_name`、`device`、`seed`、`actions`、`trials`、`guard_count` 和 `review`。每版的 `states`、`frames` 和 `first_difference` 以 0 表示初始状态，之后按操作和等待计步。截图只覆盖部分步骤。`problem` 非空时不可采用，包括观测不全、相对 A 没有状态变化或丢失胜局。
+
+`trials[i].comparable` 仅表示该版与原版是否有完整可信的观测。相同结果或丢失胜局仍可比较，但不可采用。遇到输入不完整、页面重载、资源加载异常等情况时，需查看报告并重新对照。
+
+有些内置模板提供按参数组合穷举得到的通关路线表。只有来源、规则文件和参数刻度均与该表匹配时，四组实验才检查 B、C、D 的可解性。若某个组合已证无解，完整的实测记录仍可查看，`problem` 会说明原因，`/verify` 返回 409。单条路线失败不会被推断为无解。可解性检查也不能替代对原有体验锁的复验。
+
+`review.checks` 包含 A 和所选版的独立复跑，以及所选版对所有回归要求的检查。每项含 `name`、`device`、`problem` 和 `report_url`。两次复跑必须分别与初次对照的逐步状态一致。只有 `review.passed` 为真时才可确认采用。体验锁改变会使旧复验失效。版本冲突、报告或截图损坏、使用旧编号申请采用时返回 409。保存数值后可调用 `/game-tuning/undo` 撤销。需锁定体验时另用新版本号、示范输入与所选字段断言调用 `/playtest-baselines/record`，由服务端重新验证。
+
+四组对照和复验报告带 `evidence_scope=choice_preview`、`preview_source=fusion`，不能用于交付验收。`read_project(world_focus="*")` 或查询本次任一 `tuning:<参数 ID>` 时，`world_model.fusion` 可返回已核对的参数、报告编号、首次差异、最多五个结尾变化字段及复验问题。该摘要不包含预览地址或完整操作序列。
+
+### 创意导演
+
+使用创作端鉴权。所有项目均可生成独立 Web 2D 原型，无需启动原工程、提供玩法参数文件或先导出 DSL 网页。预览与另存仍校验项目空闲、工程版本和创意指纹。
+
+| 方法 | 路径 | 输入与结果 |
+| --- | --- | --- |
+| GET | `/api/projects/{pid}/creative-director` | `{revision, fingerprint, ideas, warnings}`。每个方向有 `id`、标题、机制验证卡 `brief`、玩法 `controls`、生成说明 `transfer` 和可空的 `cue`（线索类型、路线、从 1 开始的步骤和观测）。 |
+| POST | `/api/projects/{pid}/creative-director/preview` | `{expected_revision, fingerprint, idea_id}`，`idea_id` 取 `rewind`、`switch` 或 `cargo`。返回 `{url}`，在独立游戏源临时提供冻结页面，不创建项目。 |
+| POST | `/api/projects/{pid}/creative-director/create` | 在预览参数上增加 `request_id`。成功返回 201 和新项目，含 `director_source`、`creation_stage=prototype` 和 `validation_brief`。同一来源项目、同一请求编号重试返回已有原型，换方向复用编号返回 409。 |
+
+指纹覆盖来源项目、工程和画布版本、采样路线编号、方向及生成内容。服务端复核本版原件，重新派生文件，不接受客户端传入的脚本、路径、关卡或结论。工程被占用、指纹不符或版本变化时禁止按旧卡片新建，返回 409。没有可用观测时 `cue=null`，只作为假设。`read_project(world_focus="*")` 的 `world_model.creative_hypotheses` 按需返回机制、问题和线索，不生成页面。预览不会产生原工程验收证据。
+
+### 虚拟玩家群体
+
+创作者接口。使用普通 Web 或已导出网页的 DSL 项目中已核对的短路线，发起[基于真实浏览器输入的策略对照](iteration-workflow.md#10-虚拟玩家群体)。不收集真人数据，也不接受客户端自报的脚本、策略结果或截图。
+
+| 方法 | 路径 | 输入与结果 |
+| --- | --- | --- |
+| POST | `/api/projects/{pid}/player-cohort` | `{expected_revision, route_id?, rounds?}`。`route_id` 为本版世界模型中的 `pt_…`，省略或传 `null` 时优先通关路线。`rounds` 仅接受整数 `1`（默认）或 `2`。返回 `CohortResult`。 |
+| GET | `/api/projects/{pid}/player-cohort` | 复核最近一组的报告摘要、截图原件、分组、设备、种子与操作计划，重算 `CohortResult`，不启动浏览器。不存在或版本不同返回 `null`；本版记录损坏返回 409。 |
+
+每轮各自建立 `reference`，再派生至多四个不同的单步变体 `novice`、`explorer`、`cautious`、`bold`。保留设备和视口，每条路线最多 40 步、20 秒操作预算。首轮种子为空时取 `123`，第二轮种子加一并按 32 位无符号整数回绕。项目占用或版本变化返回 409，无可用路线或参照无法重放返回 400。
+
+- `members`：逐局 `id`、角色、种子、`change`、`changed_step`、操作、状态、得分、`events`、结尾截图及报告地址。`outcome` 为 `won`、`lost`、`open`（窗口内未结束）或 `excluded`（见 `problem`）。`changed_step` 和 `events` 的步号从 1 开始，JSON 对象键为字符串。参照没有改动步骤。
+- `curve`：每步实际到达 `reached`、失败 `lost`、通关 `won`、操作后未见字段变化 `idle`、重访旧状态 `loop`。不计参照、排除项及首次胜负后的步骤。`hotspot` 为优先检查的步号；无明显信号时为 `null`。`advice` 为建议，`warnings` 说明跳过的策略。
+- 预演标记 `evidence_scope=choice_preview`、`preview_source=player_cohort`，不作为世界模型的新路线、回归基线或交付证据。`read_project(world_focus="*")` 可只读获取 `world_model.player_cohort` 的信号、样本编号和建议，不触发群测。
+
 ### 项目回归基线
 
 | 方法 | 创作者接口 | 输入与结果 |
@@ -439,8 +597,14 @@ type ExperienceReport = {
 | GET | `/api/projects/{pid}/playtest-baselines` | `{items, limit}`，列出当前项目保留的场景定义和来源，不返回历史通过结论 |
 | POST | `/api/projects/{pid}/playtest-baselines` | `{version_id, evidence_id}`，从该版本的真实成功记录保留场景；重复保留相同定义返回已有基线 |
 | PUT | `/api/projects/{pid}/playtest-baselines/{baseline_id}` | `{version_id, evidence_id, expected_revision}`，明确替换；修订冲突返回 409 |
+| POST | `/api/projects/{pid}/playtest-branches` | `{expected_revision, events, fork_index, replacement, seed?, device?, width?, height?}`，在同一工程版本上只替换一次输入，返回 `original`、`alternate` 两条预演轨迹及 `status`、`first_difference`、`detail`、`revision`、`seed`，不写基线 |
+| POST | `/api/projects/{pid}/playtest-baselines/record` | `{expected_revision, name, events, expect?, initial_state?, final_state?, seed?, device?, width?, height?}`，隔离重放并验证指定或推导的断言，通过才保存，返回 201 和 `{item, verification, scenario}`；替换时同时传 `replace_id`、`replace_expected_revision` |
 
-接口不接受调用者提供的步骤、文件路径或通过状态。新运行的 `project_baselines` 是提交时的快照；`baseline_results` 按基线 id 保存本次 `run_id`、基线修订 `baseline_revision`、工程 `revision`、`status`、`detail` 及实际生成的 `evidence_id/report_url`。两者随产出版本进入版本详情 `evidence`。适用范围见[按制作任务验收](task-acceptance.md#跨运行的项目回归基线)。
+从历史版本保留或替换基线的接口不接受调用者提供的步骤。录制和分支接口接受输入事件，`expected_revision` 为当前工程内容摘要，不是基线修订号。所有接口都不接受调用者声明的通过状态或报告文件路径。
+
+[试玩时光机](iteration-workflow.md#5-试玩时光机与体验锁)的 `fork_index` 和 `first_difference` 都是从 0 开始的输入事件索引，不计系统插入的等待。`replacement` 沿用原操作的时间和时长；桌面使用 `key` 或 `click`，手机使用 `touch`。分支预演默认种子为 `123`，可选范围为 `0` 至 `4294967295`。每条轨迹包含 `before`、`steps` 和 `report_url`。`changed` 表示观察到差异，`matched` 表示所测字段或文字未见差异，`unverified` 表示无法可靠对照；没有可靠差异时索引为 `null`。预演报告标记为 `choice_preview`，不能用作交付结论。
+
+新运行的 `project_baselines` 是提交时的快照；`baseline_results` 按基线 id 保存本次 `run_id`、基线修订 `baseline_revision`、工程 `revision`、`status`、`detail` 及实际生成的 `evidence_id/report_url`。两者随产出版本进入版本详情 `evidence`。适用范围见[按制作任务验收](task-acceptance.md#跨运行的项目回归基线)。
 
 ## Vibe Pay 商业化（本地创作后台）
 
@@ -562,7 +726,7 @@ type Event = { seq: number; ts: string; project_id: string; run_id: string|null;
 - `agent.deferred_mcp_tools`：实验开关，默认 `false`，按运行冻结，旧快照缺键时关闭。开启后原生模型通过 `mcp_list_tools(server_id, query, offset)` 查找扩展参数，下一轮才能调用已加载的服务与工具组合。独立于 `agent.on_demand_tools`，不改变 MCP Apps 确认流程。[工具发现与失效规则](expert-runtime.md#按需加载-mcp-工具参数)。
 - `agent.task_continuity`：实验开关，默认 `false`，按运行冻结，旧快照缺键按关闭处理。为原生专家提供当前会话的 `history_search`、`history_read` 和 `task_note`，并在成功压缩后建立本地索引。`agent.compacted` 事件可含 `history_sources`（写入条数）或 `history_error`（索引失败类型）。[使用示例与范围](expert-runtime.md#任务历史检索与工作便签)。
 - `agent.context_budget`：模型请求的字符预算（包括消息、工具参数和工具定义），默认 160000，范围 16000–2000000；不是 Token 数。
-- `agent.tool_output_synopsis`：实验开关，新运行默认 `true`，随 `runtime_settings` 冻结；旧快照缺键按关闭处理。长工具输出归档及历史裁剪时，用本地规则提取日志位置、试玩失败项和文件结构，保留首尾与原文回读引用。关闭后使用原首尾策略，不影响 `agent.quality_report_preview`、原文授权、分页格式或模型预算。详见[长工具输出结构摘要](expert-runtime.md)。
+- `agent.tool_output_synopsis` 在新运行中默认 `true`，随 `runtime_settings` 冻结；旧快照缺键按关闭处理。长工具输出归档及历史裁剪时，用本地规则提取日志位置、试玩失败项和文件结构，保留首尾与原文回读引用。关闭后使用原首尾策略，不影响 `agent.quality_report_preview`、原文授权、分页格式或模型预算。详见[长工具输出结构摘要](expert-runtime.md)。
 - `agent.window_scaled_limits`：对照实验开关，默认 `false`。开启后，模型窗口已知时字符预算取 `agent.context_budget` 与「半个窗口、最多 20 万 Token，按每 Token 3 字符换算」中的较大者（128K 窗口为 192000，200K 为 300000，1M 为 600000），窗口未知或更小时不变；单条工具结果的字符上限在窗口不小于 20 万 Token 时为 24000，不小于 100 万 Token 时为 36000，其余仍为 12000，模型能力表的 `tool_output_tokens` 和窗口四分之一的 Token 上限照常生效。按 Token 计的窗口上限不变。开关随运行冻结在 `runtime_settings`。Web 基准支持 `--compare-agent-setting window_scaled_limits=true`。
 - `agent.status_line`：对照实验开关，默认 `false`。开启后，原生运行时在每步最后一条工具结果末尾追加一行 `[运行状态] 第 N/M 步 | 上下文约 X / 窗口 Token | 本任务输入 A（缓存命中 P%）、输出 B / 单任务输出预算 | 整次运行预算 U / L | 已用 T / 上限 分钟`。窗口未知、服务商未上报缓存或未设运行预算时省略对应部分。只陈述事实，不带指令；只追加在尚未发送过的最新工具结果上，不改写更早的历史。Web 基准支持 `--compare-agent-setting status_line=true`。
 - `agent.max_parallel_tools`：每任务独立读取工具的并行上限，默认 4，范围 1–16；修改工具仍按顺序执行。模型流式输出时，排在第一个修改工具之前的只读调用会提前开始执行（预热），数量同受此上限约束。预热结果只有在模型最终给出的工具名与参数和预热时完全一致时才采用，否则丢弃后按最终参数重新执行；预热期间 `read_file` 记下的文件版本先暂存，结果被采用后才生效，因此推理被补充要求打断、重试或参数改变时，不会被当成“已读取”而绕过修改前必须读取的检查。
@@ -572,10 +736,13 @@ type Event = { seq: number; ts: string; project_id: string; run_id: string|null;
   - `openai_responses` 在 Agent 会话内发送 `prompt_cache_key` 和同值的 `session_id` 请求头。取值是由项目、运行和会话标识派生的 UUID，同一会话各步相同；会话之外的请求（画布、连接测试等）和 Chat Completions 协议不发送。
 - `agent.llm_compaction`：是否启用模型交接摘要，默认 `true`。廉价裁剪/归档仍不能满足预算时才调用当前模型，摘要用量计入任务 `usage`；关闭后仍可生成带原文引用的确定性记录。
 - `agent.max_context_retries`：每次推理遇到明确上下文超限后，额外压缩并重试的上限，默认 3，范围 0–5。0 关闭提供方超限重试，不关闭采样前预算检查；每次重试必须缩小请求，不消耗 Agent 步数，不重放工具。
-- `llm.reasoning_effort`：`auto`（默认）、`off`、`low`、`medium`、`high`、`max`。8888.name 的 `gpt-6.2-astra` 支持四档手动强度，关闭时发送 `none`。官方 `deepseek-flash` 的中档偏好映射为 `high`。自动策略与截断恢复见 `expert-runtime.md`。
+- `llm.reasoning_effort` 默认为 `auto`，也可选 `off`、`low`、`medium`、`high`、`max`、`ultra` 或 `persistent`。后两项要求 `protocol="openai_responses"`，服务主机为 `api.openai.com`、`8888.name` 或 `api.orange30.top`，且模型能力表允许工具和思考控制。
+  - `ultra` 适用于 `gpt-6.3-astra`、`gpt-6.2-astra`、`gpt-6.2-sol`、`gpt-6.1-sol`，使用 `reasoning.effort="max"` 和 `multi_agent.enabled=true`。
+  - `persistent` 仅适用于 `gpt-6.3-astra`，使用托管时钟和 `reasoning.experimental.persistent.deadline="24h"`，省略固定强度。两种模式均要求服务端支持对应的 Responses 测试版功能。
+  - 显式保存不兼容的模式会报错。仅切换主模型、连接或能力声明时，若新配置不支持之前的模式，偏好恢复为 `auto`。专家或视觉模型临时改用不支持的连接时，仅该请求回到自动策略。
 - `agent.max_continuations`：有近期成功产出或成功返回的校验、运行、试玩时额外续跑次数，默认 1，范围 0–3；0 关闭，不覆盖质量档位上限。
 - `agent.max_task_output_tokens`：单任务累计输出预算，默认 262144，范围 1024–2000000。
-- `agent.max_task_seconds`：单任务运行时长预算，默认 1800 秒，范围 60–14400；模型请求受超时约束，工具在安全边界停止。
+- `agent.max_task_seconds` 控制单任务时长，默认 1800 秒，范围 60–86400。持续推理沿用此预算。模型请求受超时约束，工具在安全边界停止。
 - `agent.max_run_tokens`：运行的输入加输出 Token 总预算，默认 0 表示关闭，最大 100000000。并发专家、摘要、视觉工具共享请求预留和持久账本。额度不足时以 `interrupted`、`pause_reason="run_token_budget"` 暂停，保留任务和检查点，重启不自动恢复。`Run.token_budget` 提供 `limit`、`used`、`reserved`、`remaining`、`exhausted`、`blocked`、`required`（待发请求最低预留）、`estimated_tokens`（含估算的请求总用量）及 `unknown_requests`。`used` 不包含尚在途的 `reserved`；结果未知或用量缺失按预留保守结算。服务端以 HTTP 4xx（408、429 除外）明确拒绝的请求释放预留、按 0 计入，不算 `unknown_requests`；对应的调用记录为 `status: "failed"`、`http_status`、输入输出均为 0，费用按 0 估算。输入估算及未报告的服务商内部重试可能导致实际账单超出额度，图片/3D 生成费用不属于此 Token 限额。
 - `agent.budget_cost_weighted` 默认 `true`。新账本以默认模型一个未命中输入 Token 的单价为一单位，按请求模型的未命中输入、缓存命中输入、显式写入和输出价格计算 `used`。请求无价格、默认模型无正输入单价或币种不同，按原始 Token 扣。缓存用量未知时按未确认输入预留费用，不假定缓存命中。原始 Token 另设 `4 × max_run_tokens` 的准入上限。`token_budget` 记录 `reference_price`、`raw_used`、`raw_limit`、已知命中及未命中输入、未分类输入与输出。`budget.json` 保存创建时的规则和每次请求使用的价格，恢复时沿用账本。
 - 有限预算的单智能体和团队运行默认分配 65% 制作、20% 验证、15% 修复。`agent.verification_reserve` 和 `agent.repair_reserve` 各在 0–0.5 之间。制作人规划与制作共享制作额度，体验官和 QA 请求使用验证额度，修复轮使用修复额度。制作超限只结束制作任务。单智能体可在原会话内切到只读验证，发现问题后进入修复并复验。各段用量见 `phase_used`。
@@ -589,10 +756,7 @@ type Event = { seq: number; ts: string; project_id: string; run_id: string|null;
 - `agent.directed_team_notes`：对照实验开关，默认 `false`。开启后，`post_note` 开放 `mention_task_ids` 与 `mention_roles` 参数；笔记记录单调 `seq` 与 `mentions`，目标任务在下一步边界自动收到定向笔记（事件 `agent.note_delivered`，回执保存在 `run.note_receipts`，检查点游标为 `note_seen`），等待后台任务的专家会被即时唤醒，不写入人工 `steering` 队列。
 - `agent.staged_run_workspace`：对照实验开关，默认 `false`。开启后，非 Godot 工程在 `runtime/run-staging/<run_id>/game` 私有暂存副本中执行制作、校验、试玩与 DSL 网页构建回执；仅当整次运行验收通过且正式目录无外部改写时原子发布到正式目录并记录 `run.staged_publication`（随后清理副本），失败、中断或冲突时保留现存正式目录与 `run.staged_candidate`。
 - `agent.auto_direct_web`：对照实验开关，默认 `false`。为 `true` 时，`mode=auto` 且制作方式为 `auto` 的 Web 运行跳过制作人规划，使用快速直出计划（网页工程师 → 试玩 → QA）；指定专家团、角色阶段及要求高保真/真实模型的需求不受影响。制作方式为 `html` 的 Web 自动安排原本就走快速直出。开关打开且工程已有文件时，直出任务要求局部修改。
-- `agent.dsl_check_source_context` 默认 `false`。启用后，DSL 工程的 `dsl_check`、`engine_validate`、`engine_run`、`engine_export` 因定位到源码的 RJD 错误失败时，在 JSON 回执后附上可读的 `.rj` 或 `.rj.ts` 出错行上下各 3 行。文件登记为已读取，可直接 `edit_file`。源码版本必须与检查时一致。
-- `agent.dsl_check_full_source` 默认 `false`，可单独启用。诊断先给出各文件的错误片段，余量足够时将短文件展开并标注“完整源码，共 N 行”。所有文件共用 3000 字符上限，标题、行号和文件名都计入，同时受工具回执剩余空间限制。文件过长时保留错误片段，检查后文件发生变化时编辑仍需重新读取。
-- `agent.dsl_deduplicate_source` 默认 `false`。诊断已附源码且同批只读调用中的 `read_file` 已返回同一文件版本的相同行时，发给模型的诊断用简短行号引用替换重复部分。原始工具回放保留全文。未覆盖行、版本不同、回执截断或脱敏时保留原有可见内容。`task.diagnostics.source_chars_saved` 在发生替换时累计发给模型的工具文本净减少的字符数。
-- `agent.dsl_headless_bots` 默认 `false`。启用后，DSL 的 `engine_run` 在浏览器冒烟通过后执行无头试玩，摘要写入 `details.bots`。直接调用 `play_game` 试玩默认 DSL 网页时也会在浏览器前预检，同一任务可复用同版本的结果。运行异常、非有限数值、结算后计分和重开失配（RJD5001、5002、5008、5009）返回 `DSL_BOTS_FAILED`。警告 RJD5003–5007 允许继续，`play_game` 报告在 `headless_bots` 中附带摘要和诊断。默认时间预算为 20 秒，工具故障会注明原因，冻结网页沿用只读验证。
+- 旧版 `agent` 设置中的 `dsl_check_source_context`、`dsl_check_full_source`、`dsl_deduplicate_source` 和 `dsl_headless_bots` 已移除。加载 `settings.json`、更新设置和导入备份时会忽略这四个键，下一次保存时清除。其他未知键仍按原规则校验。现行检查和试玩流程见 [DSL 项目工作流](dsl.md#项目工作流)。
 - `run.budget` 事件携带上述预算字段及 `action=usage|paused|increased`；`usage` 更新还带运行 `usage`，不逐条添加活动提示。CLI：`ruojing resume <run_id> --max-run-tokens 200000`；MCP：`resume_run(run_id, max_run_tokens=200000)`。参数是用户选择的**新总上限**，不改变全局设置，也不隐含工具执行授权。
 - `llm.max_retries`：尚未输出时暂时故障的额外请求次数，默认 3，范围 0–8；连接测试固定为 0。余额或额度耗尽（如 `insufficient_quota`、欠费）以 `quota_exceeded` 结束，不重试。
 - `llm.max_stream_retries`：已开始输出后流中断、缺少结束标记或服务流错误时整段重新生成的次数，默认 2，范围 0–5，与上一项分开计数；连接测试与基准测试固定为 0。工具只在完整响应后执行，重新生成不会重放工具。

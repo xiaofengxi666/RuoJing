@@ -24,7 +24,7 @@ ENV_SUITE_FILE = "playtests/rj-env.json"
 @pytest.mark.parametrize("name", [
     "examples/tile-stack", "examples/fog-tide", "examples/merge-drop",
     "game_starters/tpl_00000000ec01", "game_starters/tpl_00000000d311", "game_starters/tpl_00000000ca01",
-    "game_starters/tpl_00000000cb01",
+    "game_starters/tpl_00000000cb01", "game_starters/tpl_00000000ad01",
 ])
 def test_bundled_routes_run_offline(name, monkeypatch):
     def no_browser(*args, **kwargs):

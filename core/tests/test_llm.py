@@ -245,6 +245,7 @@ def test_stream_retry_budget_is_separate_and_keeps_the_failure_code(monkeypatch,
 
 @pytest.mark.parametrize("status,body", [
     (429, '{"error":{"code":"insufficient_quota","message":"You exceeded your current quota"}}'),
+    (403, '{"error":{"type":"billing_error","message":"The available quota is insufficient. Please contact the site administrator."}}'),
     (429, '{"error":{"code":"1113","message":"您的账户已欠费，请充值后重试。"}}'),
     (402, '{"error":{"message":"Insufficient Balance"}}'),
     (403, '{"error":{"type":"authentication_failed","message":"403 insufficient balance"}}'),

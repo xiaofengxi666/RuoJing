@@ -1,7 +1,14 @@
-"""Task records, and the checks the runtime adds to a plan itself: a polish pass, a real playtest and a
-final QA that follows every other task. Pure functions over the task list; nothing here saves or emits."""
-from ..capabilities import BROWSER_ENGINES
-from .scheduler import check_graph
+"""Task definitions, retry plans and automatic checks. No persistence or event delivery."""
+from copy import deepcopy
+
+from ..capabilities import BROWSER_ENGINES, engineer_for
+from .creation_policy import role_enabled
+from .scheduler import check_graph, optional_skip
+
+
+def active_tasks(run: dict) -> list[dict]:
+    """Exclude superseded work and recorded optional capability skips from delivery gates."""
+    return [t for t in run["tasks"] if not t.get("superseded") and not optional_skip(t)]
 
 
 def task_session_id(task):
@@ -26,6 +33,93 @@ def unique_id(tasks: list[dict], base: str) -> str:
         candidate = f"{base}_{suffix}"
         suffix += 1
     return candidate
+
+
+def fit_role(role: str, engine: str, roles: dict) -> str:
+    """Resolve an engine-specific engineer with the run's role snapshot."""
+    spec = roles.get(role)
+    return spec.id_for_engine(engine) if spec else role
+
+
+def selected_maker(run: dict, engine: str, roles: dict) -> str:
+    engineer = engineer_for(engine)
+    if role_enabled(run, engineer):
+        return engineer
+    return next((identity for identity in run["expert_roles"] if "write_file" in roles[identity].tools),
+                run["expert_roles"][0])
+
+
+def _task_options(task: dict) -> dict:
+    """Copy only plan inputs. In particular, an explicit empty tools list denies all MCP tools."""
+    options = dict(required_artifacts=list(task.get("required_artifacts", [])),
+                   optional=task.get("optional", False), requires_capabilities=task.get("requires_capabilities", []),
+                   fallback=task.get("fallback", ""))
+    for key in ("canvas_node_ids", "skill_ids", "model", "tools", "retries", "approval", "review_after",
+                "max_stage_tokens", "peer_review", "peer_review_budget_stage", "decision_ids", "owned_files"):
+        if key in task:
+            options[key] = task[key]
+    return deepcopy(options)
+
+
+def planned_task(task: dict, engine: str, roles: dict, run: dict | None = None) -> dict:
+    role = fit_role(task["role"], engine, roles)
+    if run and not role_enabled(run, role):
+        raise ValueError("任务包含用户未选择的专家：" + task["role"])
+    result = new_task(task["id"], role, task["title"], task["instructions"], task.get("depends_on", []))
+    result.update(_task_options(task))
+    return result
+
+
+def retry_plan(run: dict, unfinished: list[dict], round_no: int) -> dict:
+    """Retry unfinished work under fresh ids while keeping references to completed work intact."""
+    taken = list(run["tasks"])
+    renamed: dict[str, str] = {}
+    for task in unfinished:
+        renamed[task["id"]] = unique_id(taken, f"r{round_no}_{task['id']}")
+        taken.append({"id": renamed[task["id"]]})
+    tasks = []
+    for task in unfinished:
+        options = _task_options(task)
+        if review := options.get("peer_review"):
+            author = review["author_task_id"]
+            review["author_task_id"] = renamed.get(author, author)
+        tasks.append(dict(
+            id=renamed[task["id"]], role=task["role"], title=f"重试：{task['title']}",
+            instructions=task["instructions"] + f"\n\n上次执行未完成：{task['error'] or task['status']}。"
+                                               "请先检查工程现状，在已有成果上继续，不要从头重写。",
+            depends_on=[renamed.get(dep, dep) for dep in task["depends_on"]], **options,
+        ))
+    return {"summary": "按原任务重试未完成部分", "tasks": tasks}
+
+
+def ensure_selected_checks(run: dict, tasks: list[dict], taken=(), *, polish_engine=None) -> None:
+    """Stage final review ids until the complete graph, including automatic checks, is valid."""
+    qa = role_enabled(run, "qa")
+    staged = dict(run)
+    if qa:
+        staged["final_qa_id"] = ensure_final_qa(tasks, taken)
+    elif run.get("playtest_version"):
+        # A temporary sink lets the same playtest logic cover a team without a QA role.
+        dependencies = {identity for task in tasks for identity in task["depends_on"]}
+        placeholder = new_task(unique_id([*taken, *tasks], "review_end"), "qa", "", "",
+                               [task["id"] for task in tasks if task["id"] not in dependencies])
+        tasks.append(placeholder)
+        staged["final_qa_id"] = placeholder["id"]
+    else:
+        check_graph([*taken, *tasks])
+        return
+    if polish_engine and role_enabled(run, engineer := engineer_for(polish_engine)):
+        ensure_polish(staged, tasks, engineer, polish_engine)
+    ensure_playtest(staged, tasks, taken)
+    if not qa:
+        tasks.remove(placeholder)
+    check_graph([*taken, *tasks])
+    if qa:
+        run["final_qa_id"] = staged["final_qa_id"]
+    else:
+        run.pop("final_qa_id", None)
+    if run.get("playtest_version"):
+        run["final_playtest_id"] = staged["final_playtest_id"]
 
 
 def polish_verification(engine: str, full_game: bool) -> str:

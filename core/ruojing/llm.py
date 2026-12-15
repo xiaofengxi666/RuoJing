@@ -29,7 +29,9 @@ import httpx
 from .circuit_breaker import BreakerOpenError, CircuitBreakerRegistry
 from .paths import filesystem_path
 from .http_sse import sse_payloads
-from .model_protocols import MODEL_PROTOCOLS, AnthropicStream, GeminiStream, ResponsesStream, chat_url, model_headers, native_request
+from .model_policy import REASONING_EFFORTS, RESPONSES_MODES, openai_effort, reasoning_protocol
+from .model_protocols import (MODEL_PROTOCOLS, AnthropicStream, GeminiStream, ResponsesStream, chat_url,
+                              model_headers, native_request, persistent_deadline)
 
 
 DeltaCallback = Callable[[str], Awaitable[None] | None]
@@ -102,6 +104,8 @@ def _observe_request(body):
             record["prompt_fingerprints"] = hashes
             if "reasoning_effort" in body:
                 record["sent_reasoning_effort"] = body["reasoning_effort"]
+            if "reasoning_mode" in body:
+                record["sent_reasoning_mode"] = body["reasoning_mode"]
 
 
 def is_local_model_host(host: str) -> bool:
@@ -331,17 +335,8 @@ def apply_cache_policy(messages: list[dict], tools: list[dict] | None = None, *,
     return out, tools
 
 
-def reasoning_protocol(base_url: str, model: str) -> str | None:
-    host, name = urlparse(base_url).hostname, model.strip().lower()
-    if host == "api.deepseek.com" and name == "deepseek-flash":
-        return "deepseek"
-    if host in {"8888.name", "api.orange30.top"} and name == "gpt-6.2-astra":
-        return "openai"
-    return None
-
-
-def supports_reasoning_control(base_url: str, model: str) -> bool:
-    return reasoning_protocol(base_url, model) is not None
+def supports_reasoning_control(base_url: str, model: str, protocol: str = "openai") -> bool:
+    return reasoning_protocol(base_url, model, protocol) is not None
 
 
 class OpenAICompatible:
@@ -410,7 +405,7 @@ class OpenAICompatible:
                         enabled=wire_protocol == "openai" and cfg.get("explicit_cache") is True)
         body = {"model": name, "messages": cached_messages, "stream": True, "stream_options": {"include_usage": True}}
         openai_wire = wire_protocol in {"openai", "openai_responses"}
-        protocol = reasoning_protocol(base_url, name) if openai_wire else None
+        protocol = reasoning_protocol(base_url, name, wire_protocol)
         if openai_wire and (protocol == "openai" or _REASONING_MODEL.match(name.lower())):
             body["max_completion_tokens"] = limit
         else:
@@ -418,10 +413,13 @@ class OpenAICompatible:
             body["max_tokens"] = limit
         effort = effective_effort
         if protocol and effort != "auto":
-            if effort not in {"off", "low", "medium", "high", "max"}:
+            if effort not in REASONING_EFFORTS:
                 raise LLMError("不支持的思考强度", code="invalid_reasoning_effort")
             if protocol == "openai":
-                body["reasoning_effort"] = "none" if effort == "off" else effort
+                if effort in RESPONSES_MODES:
+                    body["reasoning_mode"] = effort
+                if effort != "persistent":
+                    body["reasoning_effort"] = openai_effort(base_url, name, effort)
             else:
                 body["thinking"] = {"type": "disabled" if effort == "off" else "enabled"}
                 if effort != "off":
@@ -431,6 +429,8 @@ class OpenAICompatible:
             body["tools"] = cached_tools
             body["tool_choice"] = "auto"
         headers = model_headers(wire_protocol, cfg.get("api_key"))
+        if body.get("reasoning_mode") == "ultra":
+            headers["OpenAI-Beta"] = "responses_multi_agent=v1"
         if managed:
             headers["Idempotency-Key"] = uuid.uuid4().hex
             if run := cloud_run_id.get():
@@ -454,6 +454,9 @@ class OpenAICompatible:
         # 工具回合后的首事件阈值：标定/配置的短阈值用于识别纯心跳挂死；每次挂死重发后翻倍，
         # 最多放宽到整体读超时，避免慢推理（大上下文预填充）被反复截断。
         first_wait, wait_source = ((self._timeout, "cloud") if managed else post_tool_wait(cfg, url, name, self._timeout))
+        if "reasoning_mode" in body and wait_source == "calibrated":
+            # Ordinary turns on this model can be much faster than hosted agent or clock activity.
+            first_wait, wait_source = self._timeout, body["reasoning_mode"]
         breaker = self._breakers.get(f"{url}|{name}")
         stalls = 0
         while True:
@@ -518,8 +521,10 @@ class OpenAICompatible:
         started = None
         wait = {}
         first_wait, wait_source = _first_event_wait.get() or (self._timeout, "default")
-        adapter_type = {"anthropic": AnthropicStream, "google": GeminiStream, "openai_responses": ResponsesStream}.get(protocol)
+        adapter_type = {"anthropic": AnthropicStream, "google": GeminiStream}.get(protocol)
         adapter = adapter_type() if adapter_type else None
+        if protocol == "openai_responses":
+            adapter = ResponsesStream(body.get("reasoning_mode"))
         wire_body = body
         if adapter:
             try:
@@ -615,10 +620,12 @@ class OpenAICompatible:
                             continue
                         delta = choice.get("delta") or {}
                         if after_tool and "first_event" not in wait:
-                            first = next((key for key in ("reasoning_content", "content", "tool_calls") if delta.get(key)), None)
+                            first = next((key for key in ("reasoning_content", "content", "tool_calls", "hosted_activity")
+                                          if delta.get(key)), None)
                             if first or choice.get("finish_reason"):
                                 wait.update(first_event=first or "finish", wait_ms=round((time.monotonic() - started) * 1000))
-                                record_post_tool_latency(url, body["model"], wait["wait_ms"])
+                                if "reasoning_mode" not in body:
+                                    record_post_tool_latency(url, body["model"], wait["wait_ms"])
                                 deadline.reschedule(None)
                         if isinstance(delta.get("reasoning_content"), str):
                             result.reasoning += delta["reasoning_content"]
@@ -676,6 +683,8 @@ class OpenAICompatible:
         if result.finish_reason == "network_error":  # GLM：服务端推理中断
             raise _Retryable("LLM 服务推理中断，未执行本批工具。", stream=True,
                              code="incomplete_stream", emitted=bool(result.content))
+        if result.finish_reason == "reasoning_deadline_exceeded":
+            raise LLMError("持续推理已达到服务端的 24 小时期限，本批工具未执行。", code=result.finish_reason)
         if result.finish_reason not in {"stop", "tool_calls", "length", "content_filter"}:
             raise LLMError(f"LLM 返回未知结束原因：{result.finish_reason}", code="invalid_stream")
         if calls and (any(not c["id"] or not c["name"] for c in calls.values())
@@ -690,6 +699,9 @@ class OpenAICompatible:
                              for i, c in sorted(calls.items())]
         if adapter and result.tool_calls:
             result.native_history = adapter.history()
+        if body.get("reasoning_mode") == "persistent" and result.finish_reason == "length":
+            if cutoff := persistent_deadline(adapter.history()):
+                result.native_history = {"reasoning_deadline": cutoff}
         return result
 
 
@@ -756,4 +768,5 @@ def _quota_error(text: str) -> bool:
     """余额或额度耗尽时重试只会白等。不能误伤 DashScope 的 Throttling.RateQuota 等限流。"""
     return any(marker in text.lower() for marker in (
         "insufficient_quota", "exceeded_current_quota", "usage_limit_reached", "insufficient balance",
-        "insufficient_balance", "arrearage", "billing_hard_limit", "credit balance", "余额不足", "欠费"))
+        "insufficient_balance", "available quota is insufficient", "arrearage", "billing_hard_limit",
+        "credit balance", "余额不足", "欠费"))

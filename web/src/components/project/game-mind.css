@@ -1,0 +1,171 @@
+.game-mind {
+  container-type: inline-size; min-width: 0; padding: 18px 24px 24px; color: var(--text);
+  font-size: 13px; line-height: 1.6; overflow-wrap: anywhere;
+}
+.game-mind :is(h2,h3,h4,p,ol) { margin: 0; }
+.game-mind :is(button,textarea,select) { min-width: 0; }
+.game-mind :is(h2,h3,h4,strong) { font-weight: 620; }
+.game-mind h3 { font-size: 15px; }
+.game-mind h4 { font-size: 13px; }
+.game-mind small, .mind-note { font-size: 12px; font-weight: 400; color: var(--text-dim); }
+.game-mind [role=alert] { color: var(--danger); }
+.game-mind button:focus-visible { outline: 2px solid var(--brand-strong); outline-offset: 2px; }
+.mind-heading, .mind-heading h2, .mind-note, .mind-extra-tools, .mind-tools button, .mind-draft-actions, .mind-plans button, .mind-source {
+  display: flex; gap: 8px; align-items: center;
+}
+.mind-heading, .mind-extra-tools, .mind-draft-actions { flex-wrap: wrap; }
+.mind-heading { margin-bottom: 14px; gap: 10px; }
+.mind-heading h2 { font-size: 19px; letter-spacing: -.3px; }
+.mind-heading h2 span { font-size: 15px; font-weight: 500; color: var(--text-2); }
+.mind-heading h2 svg, .mind-source svg:first-child { color: var(--brand-ink); }
+.mind-heading > small { margin-left: auto; font-variant-numeric: tabular-nums; }
+.mind-heading > .text-button { padding: 5px 6px; }
+.mind-heading, .mind-heading > .text-button { min-height: 34px; }
+.mind-stage, .mind-plans button small, .mind-plan h3 small {
+  font-size: 11px; font-weight: 500; color: var(--brand-ink); background: var(--brand-soft);
+  padding: 2px 7px; border-radius: 6px; white-space: nowrap;
+}
+.mind-main-tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.mind-main-tools button {
+  --tone: var(--brand-ink);
+  position: relative; gap: clamp(8px, 1cqi, 14px); padding: 14px 12px;
+  text-align: left; border: 1px solid color-mix(in srgb, var(--tone) 12%, var(--border)); border-radius: 12px;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--tone) 9%, var(--bg-panel)), color-mix(in srgb, var(--tone) 3%, var(--bg-panel)));
+}
+.mind-main-tools [data-tool=machine] { --tone: light-dark(#4369b1, #91b7f5); }
+.mind-main-tools [data-tool=parallel] { --tone: light-dark(#a24d76, #eda1c6); }
+.mind-main-tools [data-tool=regression] { --tone: light-dark(#27796e, #84cdbc); }
+.mind-main-tools .mind-illustration { flex: none; width: clamp(34px, 4.2cqi, 48px); color: var(--tone); }
+.mind-main-tools button > svg:last-child { position: absolute; top: 10px; right: 10px; color: var(--tone); }
+.mind-main-tools strong { font-size: 15px; display: block; }
+.mind-main-tools small { display: block; color: var(--text-2); margin-top: 2px; }
+.mind-main-tools button:hover:enabled {
+  border-color: var(--tone); box-shadow: 0 2px 9px color-mix(in srgb, var(--tone) 12%, transparent); color: var(--tone);
+}
+.mind-tools button:disabled { opacity: 1; color: var(--text-dim); }
+.mind-main-tools button:disabled { --tone: var(--text-faint); border-color: var(--border); background: var(--surface); }
+.mind-main-tools button:disabled > svg:last-child { display: none; }
+.mind-extra-tools { margin: 8px 0 0 -8px; gap: 3px 8px; }
+.mind-extra-tools button {
+  padding: 7px 9px; gap: 6px; border-radius: 7px; font-weight: 500; font-size: 13px; min-height: 36px; color: var(--text-2);
+}
+.mind-extra-tools button:enabled svg { color: var(--brand-ink); }
+.mind-extra-tools button:hover:enabled { color: var(--brand-ink); background: var(--brand-soft); }
+.mind-extra-tools button:disabled svg { opacity: .55; }
+.mind-extra-tools small { margin-left: auto; }
+.mind-note { padding: 7px 10px; border-radius: 8px; background: var(--surface); color: var(--text-2); margin-top: 6px; }
+.mind-note > svg, .mind-note button { flex: none; }
+.mind-note .text-button { padding: 2px 0; font-size: inherit; margin-left: auto; }
+.mind-body {
+  display: grid; grid-template-columns: minmax(182px, .85fr) minmax(0, 2.55fr) minmax(195px, 1fr);
+  gap: 22px; border-top: 1px solid var(--border); margin-top: 12px; padding-top: 20px; align-items: start;
+}
+.mind-body > *, .mind-knowledge section { min-width: 0; }
+.mind-plans select { display: none; }
+.mind-plans button[data-plan] {
+  width: 100%; min-height: 41px; text-align: left; margin: 0 0 5px; padding: 8px 9px;
+  border-radius: 8px; color: var(--text-2); font-size: 13px;
+}
+.mind-plans h3, .mind-knowledge h3 { margin-bottom: 12px; }
+.mind-plans svg { flex: none; }
+.mind-plans [data-plan] > :last-child, .mind-source span { margin-left: auto; }
+.mind-plans [data-plan] > svg:last-child { visibility: hidden; }
+.mind-plans button:hover { background: var(--bg-hover); }
+.mind-plans button[aria-pressed=true] { font-weight: 600; color: var(--brand-ink); background: var(--brand-soft); }
+.mind-plans [data-plan]:is(:hover,[aria-pressed=true]) > svg:last-child { visibility: visible; }
+.mind-plans button[aria-pressed=true] small { background: var(--bg-panel); }
+.mind-plans > small, .mind-plans .mind-reset { padding: 6px 9px; font-size: 12px; }
+.mind-plans > small { display: block; }
+.mind-plan { padding: 0 22px; border-inline: 1px solid var(--border); }
+.mind-plan h3 { font-size: 18px; line-height: 1.4; }
+.mind-plan h3 small, .mind-plan label small { margin-left: 8px; }
+.mind-plan p { color: var(--text-2); }
+.mind-plan > p { margin-top: 5px; }
+.mind-plan .mind-question { margin-top: 10px; padding-left: 10px; border-left: 2px solid var(--brand); }
+.mind-question strong { margin-right: 8px; color: var(--text); }
+.mind-plan label { margin: 15px 0 10px; display: block; font-weight: 600; }
+.mind-plan label small[aria-hidden] { float: right; font-variant-numeric: tabular-nums; }
+.mind-plan textarea { display: block; width: 100%; margin-top: 7px; min-height: 68px; font-weight: 400; resize: vertical; }
+.mind-plan ol { list-style: none; padding: 0; margin: 10px 0 15px; display: grid; gap: 11px; }
+.mind-plan li { display: grid; grid-template-columns: 22px 5em minmax(0, 1fr); gap: 9px; position: relative; align-items: start; }
+.mind-plan li span {
+  display: grid; place-items: center; aspect-ratio: 1; font-size: 12px; font-weight: 600;
+  border-radius: 50%; background: var(--brand-soft); color: var(--brand-ink);
+}
+.mind-plan li:not(:last-child)::before {
+  content: ''; position: absolute; left: 10.5px; top: 22px; bottom: -11px; border-left: 1px solid var(--brand-line);
+}
+.mind-check { display: flex; gap: 9px; border-radius: 9px; background: color-mix(in srgb, var(--ok-soft) 74%, var(--bg-panel)); padding: 10px 12px; }
+.mind-check svg { margin-top: 2px; flex: none; color: var(--ok); }
+.mind-check strong { color: var(--ok); }
+.mind-draft-actions { margin-bottom: 17px; }
+.mind-draft-actions .mind-draft { margin-left: auto; }
+.mind-source { width: 100%; text-align: left; min-height: 32px; color: var(--text-2); font-size: inherit; }
+.mind-source span { font-variant-numeric: tabular-nums; font-size: 12px; padding: 0 6px; border-radius: 5px; background: var(--surface); }
+.mind-source svg:last-child { color: var(--text-dim); }
+.mind-knowledge section { padding-bottom: 8px; }
+.mind-knowledge section + section { padding-top: 6px; border-top: 1px solid var(--border); }
+.mind-knowledge section small, .mind-item {
+  display: block; width: 100%; padding: 2px 0 2px 23px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+  text-align: left; font-size: 12px; color: var(--text-dim);
+}
+.mind-knowledge button:hover { color: var(--brand-ink); text-decoration: underline; }
+@container (max-width: 960px) {
+  .mind-main-tools button { padding: 12px 9px; }
+  .mind-main-tools button > svg:last-child { display: none; }
+  .mind-body { gap: 14px; grid-template-columns: 180px minmax(0, 1fr) 176px; }
+  .mind-plan { padding-inline: 14px; }
+}
+@container (max-width: 835px) {
+  .mind-body { grid-template-columns: 184px minmax(0, 1fr); gap: 18px; }
+  .mind-plan { padding: 0 0 0 18px; border-right: none; }
+  .mind-knowledge { grid-column: 1/-1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 18px; }
+  .mind-knowledge h3, .mind-knowledge > small { grid-column: 1/-1; margin: 0; }
+  .mind-knowledge section { border-top: 1px solid var(--border); padding-top: 6px; }
+}
+@container (max-width: 810px) {
+  .mind-main-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  .mind-main-tools button { padding: 9px 12px; gap: 12px; }
+  .mind-main-tools strong { font-size: 14px; }
+}
+@container (max-width: 680px) {
+  .mind-heading { gap: 6px; }
+  .mind-heading h2 { font-size: 17px; }
+  .mind-heading > small { display: none; }
+  .mind-heading button { margin-left: auto; }
+  .mind-extra-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 6px; margin-left: 0; }
+  .mind-extra-tools small { grid-column: 1/-1; margin: 3px auto 0; }
+  .mind-body { grid-template-columns: minmax(0, 1fr); padding-top: 14px; gap: 14px; }
+  .mind-plans { display: flex; gap: 8px; align-items: center; }
+  .mind-plans:not(:has(select)), .mind-plans button, .mind-plans > small { display: none; }
+  .mind-plans h3 { font-size: 13px; flex: none; margin: 0; }
+  .mind-plans select { display: block; flex: 1; width: 0; min-height: 38px; font-size: 13px; padding: 6px; }
+  .mind-plan { border: 0; padding: 0; }
+  .mind-knowledge { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 435px) {
+  .mind-heading { margin-bottom: 10px; }
+  .mind-heading h2 span, .mind-heading button span { display: none; }
+  .mind-heading button { width: 34px; justify-content: center; }
+  .mind-main-tools button { padding: 10px 4px; flex-direction: column; text-align: center; gap: 4px; }
+  .mind-main-tools small { font-size: 11px; }
+  .mind-main-tools strong { font-size: 13px; }
+  .mind-extra-tools button { justify-content: center; font-size: 12px; gap: 5px; padding: 4px; }
+  .mind-note { display: block; }
+  .mind-note > svg { vertical-align: text-bottom; margin-right: 4px; }
+  .mind-note .text-button { margin-left: 6px; }
+  .mind-plan li { grid-template-columns: 22px minmax(0, 1fr); row-gap: 3px; }
+  .mind-plan li p { grid-column: 2; }
+  .mind-draft-actions button { width: 100%; }
+  .mind-knowledge { grid-template-columns: minmax(0, 1fr); }
+  .mind-source { min-height: 38px; }
+  .mind-item { min-height: 34px; }
+}
+@container (max-width: 245px) {
+  .mind-heading h2 { gap: 4px; font-size: 16px; }
+  .mind-heading h2 svg { display: none; }
+  .mind-plans h3 { display: none; }
+}
+@media (max-width: 700px) {
+  .game-mind { padding: 12px; }
+}

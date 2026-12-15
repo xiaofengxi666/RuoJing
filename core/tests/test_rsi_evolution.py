@@ -379,6 +379,41 @@ def test_champion_snapshot_restores_cleanly_without_breaking_undo_lineage(servic
     assert preview is not None and preview["base_id"] == base["id"]
 
 
+@pytest.mark.parametrize("external", [False, True])
+def test_checkpoint_conflict_and_interrupted_batch_preserve_source(services, monkeypatch, external):
+    store = services(lambda *_: reply("ok")).storage
+    pid = store.create_project("可恢复回退", "web", "2d")["id"]
+    store.write_game_file(pid, "a.js", "good")
+    store.write_game_file(pid, "b.js", "good")
+    capture_checkpoint_snapshot(store, pid, "run_restore", "best")
+    store.write_game_file(pid, "a.js", "new")
+    revision = store.game_revision(pid)
+    store.write_game_file(pid, "b.js", "user edit")
+    with pytest.raises(FileConflictError):
+        restore_checkpoint_snapshot(store, pid, "run_restore", "best", expected_revision=revision)
+    assert (store.game_dir(pid) / "b.js").read_text("utf8") == "user edit"
+
+    def crash(project, writes, deletes):
+        store.write_game_bytes(project, writes[0][0], writes[0][1], expected_revision=writes[0][2])
+        raise OSError("interrupted")
+
+    before = store.game_revision(pid)
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "apply_game_changes", crash)
+        with pytest.raises(OSError, match="interrupted"):
+            restore_checkpoint_snapshot(store, pid, "run_restore", "best", expected_revision=before)
+    assert store.game_revision(pid) != before
+    if external:
+        store.write_game_file(pid, "b.js", "later hand edit")
+    store.history.recover_restore(pid)
+    if external:
+        assert store.read_game_file(pid, "a.js") == "new"
+        assert store.read_game_file(pid, "b.js") == "later hand edit"
+    else:
+        assert store.game_revision(pid) == before
+    assert not (store.history.root(pid) / "restore.json").exists()
+
+
 def test_champion_requires_current_engine_baseline_and_acceptance_evidence(services):
     svc = services(lambda m, t: reply("ok"))
     store = svc.storage
@@ -789,6 +824,8 @@ def test_freeze_recorded_trace_and_record_baseline_api(tmp_path, monkeypatch):
     replay_outcome = {"status": "failed", "detail": "断言 phase 未变化", "evidence_id": "pt_" + "a" * 32}
 
     async def fake_replay(ctx, baseline):
+        # The real replay stores the report digest in the tool context before returning its evidence id.
+        ctx.state.setdefault("playtests", {})[replay_outcome["evidence_id"]] = {"report_sha": "b" * 64}
         return {
             "run_id": ctx.run_id, "baseline_revision": 1,
             "revision": ctx.services.storage.game_revision(ctx.project_id),
@@ -817,6 +854,7 @@ def test_freeze_recorded_trace_and_record_baseline_api(tmp_path, monkeypatch):
         assert ok.status_code == 201, ok.text
         saved = ok.json()["item"]
         assert saved["source"] == "recorded" and saved["source_revision"] == rev
+        assert saved["evidence_id"] == replay_outcome["evidence_id"] and saved["report_sha"] == "b" * 64
         listed = http.get(f"/api/projects/{pid}/playtest-baselines").json()["items"]
         assert len(listed) == 1 and listed[0]["id"] == saved["id"]
         # Stale revision returns 409.
@@ -891,6 +929,9 @@ def test_single_agent_refreshes_evidence_without_replacing_the_same_snapshot(ser
     assert {row["device"] for row in champion["best_agent_evidence"]["playtests"]} == {"desktop", "mobile"}
     snapshots = rollout_dir(store, pid, run["id"]) / "checkpoints"
     assert [path.stem for path in snapshots.glob("cp_*.json")] == [first["id"]]
+    state["playtests"]["new"] = dict(id="pt_later", device="desktop", ok=False, revision=revision)
+    last = record_agent_champion_checkpoint(run, store, pid, label="同版失败", round_no=3, state=state)
+    assert last["invalidated"] and not champion["best_id"] and not champion["best_agent_evidence"]
 
 
 def test_single_agent_playtest_regression_classified_as_critical(services):
@@ -956,7 +997,8 @@ def test_agent_champion_only_rolls_back_a_previously_passing_route(services, dev
     assert run["champion"]["best_id"] == first["id"]
 
 
-def test_single_agent_finalize_restores_champion_when_ending_unverified(services):
+@pytest.mark.parametrize("manual", [None, "src/main.js", "notes.txt"])
+def test_single_agent_finalize_restores_champion_when_ending_unverified(services, manual):
     """If a single-agent run ends on an unverified weaker revision, finalize restores the best verified checkpoint."""
     from ruojing.runtime.team import Team
 
@@ -975,6 +1017,9 @@ def test_single_agent_finalize_restores_champion_when_ending_unverified(services
             return reply("", call("engine_validate"))
         if turn == 4:
             return reply("", call("write_file", path="src/main.js", content=unverified_code))
+        if turn == 5 and manual:
+            # A user edit made before final evaluation is already in failed_revision.
+            (svc.storage.game_dir(pid) / manual).write_text("user edit", encoding="utf-8")
         return reply("结束。")
 
     svc = services(model)
@@ -990,5 +1035,12 @@ def test_single_agent_finalize_restores_champion_when_ending_unverified(services
     done = svc.storage.find_run(run["id"])
 
     assert done["status"] == "incomplete"
+    if manual:
+        assert svc.storage.read_game_file(pid, manual) == "user edit"
+        if manual != "src/main.js":
+            assert svc.storage.read_game_file(pid, "src/main.js") == unverified_code
+        assert not done["champion"]["restores"]
+        assert not (svc.storage.history.root(pid) / "restore.json").exists()
+        return
     assert svc.storage.read_game_file(pid, "src/main.js") == good_code
     assert len((done.get("champion") or {}).get("restores") or []) == 1

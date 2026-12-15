@@ -73,6 +73,8 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
                   planning_focus: str = "", ctx=None) -> str:
     # 稳定前缀：通用规范、角色定义与引擎指南放最前，便于跨任务/跨步命中 Prompt Cache。
     harness = team._harness(run)
+    free = role.id == "agent" and ((run or {}).get("game_production") or {}).get("free_creation")
+    bundled_focus = False
     if harness is not None and role.id != "agent":
         role = harness.roles[role.id]
     stable = ([role.prompt] if role.id == "agent" else
@@ -82,10 +84,18 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
     elif role.id in ENGINE_ROLES or role.id == "agent":
         guide = (harness.guide(project["engine"], project["dimension"]) if harness is not None
                  else team.services.engine_for(project).guide(project["dimension"]))
-        stable.append(role_guide(guide, project["engine"], project["dimension"], role.id))
+        bundled_focus = (role.id == "agent" and ((run or {}).get("game_production") or {}).get("creation_focus")
+                         and (harness is None or harness.id == "default"
+                              and guide == team.services.engine_for(project).guide(project["dimension"])))
+        if bundled_focus and not free:
+            from .web_creation import creation_guide
+            guide = creation_guide(guide)
+        if not (bundled_focus and free):
+            stable.append(role_guide(guide, project["engine"], project["dimension"], role.id))
     dynamic = [f"# 当前项目\n名称：{project['name']}\n引擎：{project['engine']}\n维度：{project['dimension'].upper()}\n"
                f"描述：{project.get('description') or '无'}"]
-    if not (run or {}).get("computer_use") and (components := game_components_prompt(project)):
+    kit = ((run or {}).get("game_production") or {}).get("component_plan")
+    if not (run or {}).get("computer_use") and (components := game_components_prompt(project, kit)):
         dynamic.append(components)
     query = f"{task['title']}\n{task['instructions']}" if task else (run or {}).get("prompt", "")
     if role.id == "producer":
@@ -141,7 +151,8 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
         if run.get("goal_mode"):
             dynamic.append("# 目标模式（Goal Mode）\n本次运行以最终目标为导向持续推进。请严格对照目标与验收标准自检、修复，直到所有目标条件全部达成。")
         dynamic.append(attachments_prompt(run.get("attachments") or []))
-        dynamic.append(contract_prompt(run.get("acceptance")))
+        if not (free and run["game_production"].get("game_mind_draft")):
+            dynamic.append(contract_prompt(run.get("acceptance")))
         if baselines := run.get("project_baselines"):
             dynamic.append("# 项目回归基线\n本轮交付前由系统重放，创作者可在版本历史中更换。\n" + "\n".join(
                 _baseline_line(item) for item in baselines))
@@ -157,14 +168,33 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
                              or game_contract(project, {**run, "mode": "agent"}) is not None)
             full_game = (full_game and run.get("creation_stage") not in {"prototype", "refine"}
                          and not (run.get("validation_brief") or run.get("iteration_feedback")))
-            dynamic.append(quality_prompt(production, full_game=full_game))
-            if full_game and (policy := run.get("game_production")):
+            if free and run["game_production"].get("game_mind_draft"):
+                from .mind_draft import draft_brief
+                dynamic.append(draft_brief(run["game_production"]))
+            elif free and run["game_production"].get("game_mind"):
+                from .web_creation import mind_brief
+                policy = run["game_production"]
+                dynamic.append(mind_brief(silent=policy["silent"], prompt=run.get("prompt", ""),
+                                          art_guidance=policy.get("game_mind_art_guidance") is True))
+            elif free:
+                from .web_creation import free_brief
+                dynamic.append(free_brief(silent=run["game_production"]["silent"]))
+            else:
+                dynamic.append(quality_prompt(production, full_game=full_game and not bundled_focus))
+            if not free and full_game and (policy := run.get("game_production")):
                 from ..game_production import production_prompt
+                if policy.get("creation_focus") and role.id == "agent":
+                    from .web_creation import craft_brief
+                    dynamic.append(craft_brief(silent=policy["silent"], reuse=bool(kit and kit["status"] == "installed")))
                 dynamic.append(production_prompt(policy))
         if not run.get("character_stage") and not run.get("computer_use"):
             dynamic.append(iteration_prompt(run))
         deferred_mcp = (run.get("runtime_settings") or {}).get("deferred_mcp_tools") is True
-        dynamic.append(context_prompt(task_context(run, (task or {}).get("id")), role.id, query=query,
+        reference = task_context(run, (task or {}).get("id"))
+        if free and run["game_production"].get("game_mind"):
+            from .web_creation import mind_prompt_context
+            reference = mind_prompt_context(reference, run, task)
+        dynamic.append(context_prompt(reference, role.id, query=query,
                                       skill_ids=(task or {}).get("skill_ids") or None,
                                       generation_options=run.get("generation_options"), deferred_mcp_tools=deferred_mcp))
         if canvas_graph := run.get("context", {}).get("canvas_graph"):
@@ -232,10 +262,25 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
     return f"{head}{SYSTEM_CACHE_SPLIT}{tail}" if head and tail else (head or tail)
 
 
-def game_components_prompt(project: dict) -> str:
+def game_components_prompt(project: dict, plan=None) -> str:
     components = project.get("game_components", [])
     if not components:
         return ""
+    if plan and plan.get("status") == "installed":
+        lines = ["# 已为本作组合的组件",
+                 "index.html 已引入样式。从 src/ruojing-ui.js 具名导入挂载函数。给容器明确宽高，切场景时 destroy()。"
+                 "以真实游戏状态驱动 update，绑定回调让选择影响玩法。沿用组件笔触、光色和层级，按题材改造内容。"
+                 "安装只代表文件就绪。双端实机操作并截图核对，说明未使用项。按需查源码，跳过大图样式和清单正文。"]
+        if plan.get("journey"):
+            lines.append("组合入口 src/harbor-journey.js 导出 mountHarborJourney(root,{profile,draft,battleOptions})，"
+                         "已串好选人、祝福和技能栏。battleOptions(hero,relicId) 返回战斗参数及 onCast，"
+                         "用实例的 state() 读取阶段、heroId、relicId。接入本作实际玩法与结算。")
+        for item in components:
+            if item["id"] in plan["connected"]:
+                lines.append("队员档案已在暂停菜单连接战场选人和朝向。保留 #crew-profile 和 src/crew-dialog.js 接口，复测选人后部署。")
+            else:
+                lines.append(f"{item['name']} · {item['id']} · " + "，".join(item["interfaces"]) + "。" + item["agent_instructions"])
+        return "\n".join(lines)
     lines = ["# 已安装游戏组件\n以下组件源码已放入当前工程。开始制作前阅读对应清单与源码，复用其公开接口，并遵守引擎兼容要求。"]
     for component in components:
         files = ", ".join(item.get("path", "") for item in component.get("files", []) if item.get("path"))

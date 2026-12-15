@@ -1,21 +1,40 @@
 import { useEffect, useState } from 'react'
-import { ClipboardCheck, LoaderCircle } from 'lucide-react'
+import { ClipboardCheck, History, LoaderCircle, LockKeyhole, Monitor, Smartphone } from 'lucide-react'
 import { api, errMsg } from '../../api'
 import type { PlaytestRegression } from '../../types'
 import type { SourceLocation } from '../canvas/RuntimeEntityTrace'
 import Modal from '../shared/Modal'
 import { ResourceImage, ResourceLink } from '../shared/Resource'
-import { regressionIsStale, regressionRepair } from '../../playtest-regression'
+import { regressionConditions, regressionIsStale, regressionRepair } from '../../playtest-regression'
 import './experience.css'
+import './playtest-regression.css'
 
 const labels = { passed: '通过', failed: '失败', unverified: '未完成' }
 const device = (value: string) => value === 'mobile' ? '手机' : '桌面'
 
-export default function PlaytestRegressionDialog({ pid, active, versionSignal, onClose, onHistory, onReport, onAskFix,
+function Baseline({ scenario, source }: PlaytestRegression['items'][number]) {
+  const conditions = regressionConditions(scenario)
+  const origin = source === 'example' ? '示例自带' : source === 'template' ? '模板自带'
+    : source === 'recorded' ? '录制路线' : '试玩记录'
+  return <li>
+    <div className="regression-plan">
+      <strong>{scenario.name}</strong>
+      {conditions.length === 1 && <span>{conditions[0]}</span>}
+      {conditions.length > 1 && <details>
+        <summary>查看 {conditions.length} 项复验条件</summary>
+        {conditions.map(line => <span key={line}>{line}</span>)}
+      </details>}
+    </div>
+    <small>{origin}{scenario.seed != null && ` · 种子 ${scenario.seed}`}</small>
+    <small>{scenario.device === 'mobile' ? <Smartphone size={14}/> : <Monitor size={14}/>}{device(scenario.device)}</small>
+  </li>
+}
+
+export default function PlaytestRegressionDialog({ pid, active, versionSignal, onClose, onHistory, onRecord, onReport, onAskFix,
   onOpenSource }: {
   pid: string; active: boolean; versionSignal?: string; onClose: () => void; onHistory: () => void
   onReport: (report: PlaytestRegression) => void; onAskFix?: (text: string) => void
-  onOpenSource: (source: SourceLocation) => void
+  onOpenSource: (source: SourceLocation) => void; onRecord?: () => void
 }) {
   const [info, setInfo] = useState<PlaytestRegression | null>(null)
   const [busy, setBusy] = useState(false)
@@ -53,7 +72,7 @@ export default function PlaytestRegressionDialog({ pid, active, versionSignal, o
   const report = info?.report
   const stale = !!info && regressionIsStale(info)
   const repair = info ? regressionRepair(info) : ''
-  return <Modal title="玩法回归" wide onClose={() => { if (!busy) onClose() }} footer={<>
+  return <Modal title={<><LockKeyhole size={18}/> 体验锁与玩法回归</>} wide className="play-regression" onClose={() => { if (!busy) onClose() }} footer={<>
     <button type="button" className="secondary" disabled={busy} onClick={onClose}>关闭</button>
     <button type="button" className="primary" disabled={!info?.items.length || loading || busy || active} onClick={() => void run()}>
       {busy ? <LoaderCircle size={15} className="spin"/> : <ClipboardCheck size={15}/>}
@@ -61,18 +80,23 @@ export default function PlaytestRegressionDialog({ pid, active, versionSignal, o
     </button>
   </>}>
     <div className="experience-details" aria-busy={busy || loading}>
-      <p>用本地浏览器执行示例和项目的玩法场景。全程无需调用模型。</p>
+      <p>在本地浏览器重放每条路线，检查锁定的结果是否仍然成立。运行回归无需调用模型。</p>
       {loading && <p role="status">正在读取当前版本和基线…</p>}
       {active && <p role="status">项目正在制作，结束本轮后即可回归。</p>}
       {busy && <p role="status">正在执行 {info?.items.length} 个场景，每个场景使用独立浏览器页面。</p>}
       {error && <p role="alert" className="job-error">{error}</p>}
       {!loading && !info && <button type="button" className="text-button" onClick={() => { setError(''); setAttempt(value => value + 1) }}>重新读取</button>}
       {info && <>
-        <small className="muted">当前版本 {info.current_revision.slice(0, 12)}</small>
-        {info.items.length ? <ul>{info.items.map(item => <li key={item.id}>{item.scenario.name} · {device(item.scenario.device)}{item.source === 'example' && ' · 示例自带'}{item.source === 'template' && ' · 模板自带'}{item.source === 'recorded' && ' · 真人录制'}</li>)}</ul> : <>
-          <p>请先在版本历史中选取一条已通过的试玩记录，保留为回归基线。</p>
-          <button type="button" className="secondary small" onClick={() => { onClose(); onHistory() }}>查看版本历史</button>
-        </>}
+        <div className="regression-heading">
+          <strong>回归基线 · {info.items.length}</strong><small>当前版本 {info.current_revision.slice(0, 12)}</small>
+        </div>
+        {info.items.length ? <ul>{info.items.map(item => <Baseline key={item.id} {...item}/>)}</ul> : <div className="regression-empty">
+          <strong>还没有需要复验的路线</strong>
+          <p>用时光机录一段操作，选中要保留的结果并复验。也可以从版本历史中选取已通过的试玩记录。</p>
+          {onRecord && <button type="button" className="secondary small regression-record" disabled={loading || busy || active} onClick={onRecord}>
+            <History size={15}/> 去时光机</button>}
+          <button type="button" className="text-button" onClick={() => { onClose(); onHistory() }}>查看版本历史</button>
+        </div>}
       </>}
       {report && !busy && <section aria-label="最近一次回归">
         <h4>最近一次回归 · {report.revision.slice(0, 12)}</h4>
@@ -84,7 +108,7 @@ export default function PlaytestRegressionDialog({ pid, active, versionSignal, o
           const shot = evidence?.screenshots.find(frame => failure && frame.step_index === failure.step)
             ?? evidence?.screenshots.at(-1)
           return <details key={row.baseline_id} className="playtest-record" open={row.status !== 'passed'}>
-            <summary>{device(row.device)} · {row.name} · {labels[row.status]}</summary>
+            <summary>{device(row.device)} · {row.name} <strong data-status={row.status}>{labels[row.status]}</strong></summary>
             {failure?.step != null && <p>失败步骤 {failure.step + 1} · {failure.label}</p>}
             {failure?.input_bindings?.flatMap(binding => [
               binding.registration, ...binding.callers.slice(0, 2),

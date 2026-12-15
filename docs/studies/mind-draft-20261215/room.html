@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' file:; base-uri 'none'; form-action 'none'">
+<title>云邮局  ·  同题试玩室</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#153752;--blue:#19588a;--quiet:#4b6578;--rule:#cedbdd;--paper:#faf9f3;--red:#b5452b;--mint:#d3e9df}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.65 "Microsoft YaHei UI",system-ui,sans-serif}
+body:before{display:block;content:"";height:7px;background:repeating-linear-gradient(-52deg,#bd533a 0 19px,#faf9f3 19px 38px,#286592 38px 57px,#faf9f3 57px 76px)}
+main{width:95%;max-width:1610px;margin:auto;padding:30px 0 58px}
+header,.row,.choices,.bar,.options,.info,.tab,.stamp,.keyrow{display:flex;align-items:center;flex-wrap:wrap}
+header,.info,.bar{justify-content:space-between;gap:14px}
+.stamp{gap:16px}
+svg{width:64px;height:64px}
+h1,h2,h3,p,figure{margin:0}
+h1{font-size:clamp(30px,3vw,42px);letter-spacing:.08em;line-height:1.3;font-weight:850}
+.stamp small,.letter{font:700 12px/1.3 Consolas,monospace;letter-spacing:.14em;color:var(--red)}
+h1 span{font-size:.54em;font-weight:600;letter-spacing:.05em;margin-left:14px}
+p,small{color:var(--quiet)}
+.lead{margin:16px 0 21px}
+a{color:var(--blue);text-underline-offset:4px}
+button,a.play{font:inherit;font-size:15px;line-height:1.5;cursor:pointer;min-height:44px;padding:9px 13px;border-radius:8px;font-weight:650;border:1px solid transparent;background:transparent;color:var(--quiet);text-decoration:none}
+button:hover,a.play:hover{background:#d8e9ee;color:var(--ink)}
+button:focus-visible,a:focus-visible{outline:3px solid #d56329;outline-offset:2px}
+button[aria-pressed=true],a.play{background:var(--ink);color:white}
+a.play:hover{background:#256690;color:white}
+.options{gap:16px 26px;justify-content:space-between;border-block:1px solid var(--rule);padding:10px 0}
+.choices{gap:2px}
+.bar button[aria-pressed=true]{background:#d4e9ec;color:var(--ink)}
+.bar .choices{border:1px solid var(--rule);border-radius:10px;padding:3px;background:#fff}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(14px,1.5vw,26px);align-items:start}
+.cards.pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cards.phone{max-width:1270px;margin:auto}
+.cards.phone.pair{max-width:842px}
+.info{padding:20px 0 12px;gap:8px}
+h2{font-size:19px;line-height:1.4}
+.tag{font-size:12px;letter-spacing:.07em;font-weight:bold;display:block;color:var(--red)}
+[data-arm=codex] .tag{color:#11605c}
+[data-arm=old] .tag,[data-arm=draft] .tag{color:var(--quiet)}
+figure{min-width:0}
+.photo{display:block;background:#dfe8ed;border-radius:10px;overflow:hidden;cursor:zoom-in;box-shadow:0 2px 4px #163b5812}
+img{display:block;width:100%;height:auto}
+figcaption{margin:13px 0 8px;font-size:15px;color:var(--quiet)}
+.keyrow{gap:6px 10px;margin-top:26px;border-block:1px dashed #9eb6c4;padding:14px 0;color:var(--quiet);font-size:15px}
+kbd{font:700 15px Consolas,monospace;padding:3px 7px;border:1px solid var(--rule);border-bottom-width:3px;border-radius:5px;background:white;color:var(--ink)}
+.results{display:grid;grid-template-columns:1fr 1fr;gap:32px;margin:34px 0 26px}
+h3{font-size:20px;line-height:1.55;margin:6px 0 10px}
+.results p{margin-bottom:9px}
+summary{cursor:pointer;min-height:44px;padding:12px 0;font-weight:bold}
+details{border-top:1px solid var(--rule)}
+details p{padding:0 0 14px}
+footer{font-size:14px;color:var(--quiet);margin-top:18px}
+@media(max-width:1030px){main{width:94%}.cards:not(.pair){grid-template-columns:1fr}.cards.phone:not(.pair){max-width:480px}.cards.phone.pair{max-width:790px}h2{font-size:18px}.choices button{padding:7px 10px}.info{padding-top:14px}}
+@media(max-width:720px){main{padding-top:22px;width:91%}.results,.cards.pair{grid-template-columns:1fr;gap:14px}.cards.phone.pair{max-width:480px}.stamp{gap:10px}svg{width:50px;height:50px}.options{gap:6px}.lead{font-size:15px;margin:12px 0}.bar{width:100%}.choices button,a.play{font-size:14px;padding:8px}.info{padding-bottom:10px}.keyrow{margin-top:18px}.stamp small{font-size:11px}h1 span{font-size:17px;margin-left:8px}.results{margin:22px 0}body{font-size:15px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="stamp">
+    <svg viewBox="0 0 68 68" fill="none" aria-hidden="true">
+      <circle cx="34" cy="34" r="31" fill="#e5f2ef" stroke="#174969" stroke-width="2.2" stroke-dasharray="3 3"/>
+      <path d="M11 25h11M7 34h13m-9 9h11" stroke="#20648f" stroke-width="3" stroke-linecap="round"/>
+      <g transform="rotate(-12,37,34)" stroke="#173753" stroke-linejoin="round" stroke-width="2.6">
+        <rect x="20" y="21" width="35" height="26" rx="3" fill="#fffdf3"/><path d="m21 45 13-12h7l13 12" stroke="#b5452b"/><path d="M21 23l16 14 17-14" fill="#ffe1b3"/><circle cx="37" cy="36" r="3" fill="#d8542d"/>
+      </g>
+    </svg>
+    <div><small>CLOUD POST　/　2026.12.15</small><h1>云邮局<span>同题试玩室</span></h1></div>
+  </div>
+  <div class="bar"><div class="choices" id="group" aria-label="对照组"><button>三版成品</button><button>初稿与交付</button></div></div>
+</header>
+<p class="lead">同一道题，同一步操作。点画面查看实拍原图，点「试玩」在新窗口打开离线游戏。切换到「初稿与交付」可以看清验收前后的改动。</p>
+<nav class="options" aria-label="实拍画面">
+  <div class="choices" id="size" aria-label="设备"><button>桌面 1440</button><button>手机 390</button><button>短屏 320</button></div>
+  <div class="choices" id="phase" aria-label="时刻"><button>开场</button><button>第 2 站</button><button>第 5 站</button><button>结算 9 封</button><button>重玩 4 封</button></div>
+</nav>
+<div id="cards" class="cards" aria-live="polite"></div>
+<div class="keyrow"><strong>自己试一局</strong><kbd>Enter</kbd>开始或再玩 <kbd>1</kbd>用一格油投递 <kbd>2</kbd>跳过并补油 <span>手机直接点按钮。五座岛依次有 1、5、2、4、1 封信，油箱最多两格。</span></div>
+<section class="results">
+  <article>
+    <span class="letter">01　/　画面</span>
+    <h3>看得见邮差了，下一站在哪里？</h3>
+    <p>第 2 站最容易看出差别。新版把邮差放进吊篮，在岛上画出邮筒、邮局和信封招牌。上方提示还说明刚才跳过一站，增加了一格燃料。这些主体在模型交出初稿时就已经画好。</p>
+    <p>我仍更喜欢 Codex 的信息安排。近处的 5 封和远处的 2 封直接标在各自的岛旁，玩家扫一眼就能决定把燃料用在哪一站。新版两项数字都在底栏，小屏上的猫脸也较难辨认。结算时，旧版和 Codex 都能逐站回看，新版只列总数。</p>
+  </article>
+  <article>
+    <span class="letter">02　/　验证</span>
+    <h3>三种屏幕，换一条路线再玩</h3>
+    <p>每个版本都在桌面键盘和两种手机模拟触控中，以两种顺序跑完 21212 和 12121，重开后换路线。四个版本的 24 组复测全部通过，分别送达 9 封和 4 封。新版还通过了若境的 11 项正式检查，正式路线 21211 送达 10 封。</p>
+    <p>另用键盘跑完离线新版的 19 条合法路线，得分全部符合规则。只有 21211 能送达 10 封。结算的分母 13 是岛上全部信件，可能让人误以为还能送满。Codex 开场触发页面溢出检测，手机声音键及短屏再玩键小于 44 像素。新版这两项复测都没有警告。</p>
+  </article>
+</section>
+<details>
+  <summary>这次改了什么，推理强度相同吗？</summary>
+  <p>若境新流程先开放读文件、写文件、编辑和试玩四个工具，模型选择画法和试玩时机。交稿后再接入调参、音频、操作路线与正式验收。之前那份若境作品和 Codex 源码版都来自存档，本次只从头生成了一份。初稿与新版取自同一次制作。</p>
+  <p>模型名称均为 gpt-6.3-astra。旧 Codex 本地中转复查显示，起初的 low 未传到下游。若境本次实际发出的 20 个请求也未指定推理档位。服务端如何分配推理未知。取样次数有限，无法把风格差距归因于某一条提示或模型强度。</p>
+</details>
+<details>
+  <summary>本次用量和后续修正</summary>
+  <p>本轮用时约 7 分 47 秒，消耗 370,534 Token。起稿 8 次共 70,644，工程接入和修订 8 次共 229,800，独立评审 4 次共 70,090。若境完成两轮双端验证后共用了 11 页，剩余 1 页，无法再做需要 6 页的可选精修。</p>
+  <p>起稿时同时试了手机和桌面，下一次模型请求只带了手机截图。后续代码已改为给同一批两次试玩各留两个位置。原图离线复核通过，这次生成没有享受到这项修正。</p>
+  <p>第一轮音频检查在满油时再次补油，油量无法变化。模型在验收路线里加了投递耗油的操作，第二轮通过。后来我查到自动复测遇到 620 毫秒的等待就停止查找下一步。修复后，在原来失败的工程版本上分别用键盘与触控重放，自动复测均已通过。两项修正都只做了本地验证。</p>
+</details>
+<footer>本地离线版　·　画面均来自浏览器实拍，动画时点可能略有偏差。对照沿用相同的题面、操作和截图步骤。页面没有联网请求。</footer>
+</main>
+<script>
+const versions = __VERSIONS__;
+const names = {old:'上轮存档', codex:'对照存档', draft:'第 8 次请求后', new:'第 20 次请求后'};
+const captions = {
+  old:'邮筒和树标出目的地。本站和下一站的信量分开显示，结算可以回看每一站。',
+  codex:'两座邮局有远近之分，信量跟着各自的岛，吊篮里的猫还围着红围巾。',
+  draft:'模型自行决定画法和试玩顺序。蓝帽邮差、邮局、弧形航线和云海已经出现。',
+  new:'保留初稿构图，气球换成独立图片，补齐调参和音频。下站信量仍写在按钮上方。'
+};
+const state={group:0,size:1,phase:1};
+function render(){
+  for(const id in state) document.querySelectorAll('#'+id+' button').forEach((el,n)=>el.setAttribute('aria-pressed',String(n===state[id])));
+  const width=[1440,390,320][state.size], phase=document.querySelectorAll('#phase button')[state.phase].textContent;
+  const cards=document.getElementById('cards');
+  cards.className='cards'+(state.size?' phone':'')+(state.group?' pair':'');
+  cards.replaceChildren();
+  for(const key of (state.group?['draft','new']:['old','codex','new'])){
+    const v=versions[key], figure=document.createElement('figure');
+    figure.dataset.arm=key;
+    figure.innerHTML='<div class="info"><div><span class="tag"></span><h2></h2></div><a class="play" target="_blank" rel="noopener noreferrer">试玩 ↗</a></div><a class="photo" target="_blank" rel="noopener noreferrer"><img></a><figcaption></figcaption>';
+    const one=s=>figure.querySelector(s);
+    one('.tag').textContent=names[key];
+    one('h2').textContent=v.title;
+    one('.play').href=v.game;
+    one('.play').setAttribute('aria-label','试玩'+v.title);
+    const im=one('img');
+    im.width=width;im.height=({1440:900,390:844,320:568})[width];
+    im.alt=v.title+' '+width+' 像素 '+phase+' 原图';
+    one('.photo').href=im.src=v.photos[width][state.phase];
+    one('figcaption').textContent=captions[key];
+    cards.appendChild(figure);
+  }
+}
+for(const id in state)document.querySelectorAll('#'+id+' button').forEach((b,i)=>b.addEventListener('click',()=>{state[id]=i;render()}));
+render();
+</script>
+</body>
+</html>

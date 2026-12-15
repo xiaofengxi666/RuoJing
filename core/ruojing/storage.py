@@ -411,22 +411,55 @@ class Storage:
             _write_json(self.project_dir(pid) / "project.json", project)
             return project
 
+    @staticmethod
+    def _component_files(component, effect_asset_ids, previous=None):
+        root = f"ruojing-components/{component['id']}/{component['version']}"
+        manifest_path = f"{root}/component.json"
+        manifest = json.dumps(component, ensure_ascii=False, indent=2).encode("utf-8")
+        writes = [(f"{root}/{item['path']}", item["content"].encode("utf-8"), None)
+                  for item in component["files"]]
+        installed = {key: value for key, value in component.items() if key != "files"}
+        installed.update(
+            files=[{"path": path, "size": len(data)} for path, data, _ in writes],
+            manifest_path=manifest_path, package_sha256=content_revision(manifest),
+            effect_asset_ids=list(dict.fromkeys(effect_asset_ids)),
+            installed_at=previous.get("installed_at") if previous and previous.get("version") == component["version"] else now(),
+        )
+        return installed, [*writes, (manifest_path, manifest, None)]
+
+    def install_starter_components(self, pid, revision, packages, bindings):
+        """Publish a fresh project's built-ins, entry links and bindings as one checked batch."""
+        with self._lock:
+            project = self.get_project(pid)
+            if (project.get("game_components") or self.game_revision(pid) != revision
+                    or self.game_dir(pid) != self.published_game_dir(pid)):
+                raise FileConflictError("组件准备期间工程已发生变化")
+            components, writes = [], list(bindings)
+            for package in packages:
+                item, files = self._component_files(package, [])
+                components.append(item)
+                writes.extend(files)
+            restore = [(path, self.read_game_bytes_snapshot(pid, path)[0], content_revision(data))
+                       for path, data, previous in writes if previous is not None]
+            remove = [(path, content_revision(data)) for path, data, previous in writes if previous is None]
+            self.apply_game_changes(pid, writes, [])
+            try:
+                self.update_project(pid, game_components=components)
+            except OSError:
+                # Only restore bytes still matching this installation.
+                self.apply_game_changes(pid, restore, remove)
+                raise
+
     def install_game_component(self, pid: str, component: dict, effect_asset_ids: list[str]) -> tuple[dict, list[dict]]:
         """Install immutable component source files and atomically register the project reference."""
         with self._lock:
             project = self.get_project(pid)
             identity = component["id"]
             version = component["version"]
-            root = f"ruojing-components/{identity}/{version}"
-            manifest_path = f"{root}/component.json"
-            manifest = json.dumps(component, ensure_ascii=False, indent=2).encode("utf-8")
-            package_sha256 = content_revision(manifest)
             previous = next((item for item in project.get("game_components", []) if item.get("id") == identity), None)
-            writes = [(f"{root}/{item['path']}", item["content"].encode("utf-8"), None)
-                      for item in component["files"]]
-            writes.append((manifest_path, manifest, None))
+            installed, writes = self._component_files(component, effect_asset_ids, previous)
             same_version = previous and previous.get("version") == version
-            if same_version and previous.get("package_sha256") != package_sha256:
+            if same_version and previous.get("package_sha256") != installed["package_sha256"]:
                 raise FileConflictError("同一组件版本的清单内容已变化，请发布新版本后再安装")
             if same_version:
                 missing_writes = []
@@ -439,15 +472,6 @@ class Storage:
             else:
                 self.apply_game_changes(pid, writes, [], allow_identical=True)
 
-            installed = {key: value for key, value in component.items() if key != "files"}
-            installed.update(
-                files=[{"path": f"{root}/{item['path']}", "size": len(item["content"].encode("utf-8"))}
-                       for item in component["files"]],
-                manifest_path=manifest_path,
-                package_sha256=package_sha256,
-                effect_asset_ids=list(dict.fromkeys(effect_asset_ids)),
-                installed_at=previous.get("installed_at") if previous and previous.get("version") == version else now(),
-            )
             components = [item for item in project.get("game_components", []) if item.get("id") != identity]
             components.append(installed)
             project.update(game_components=components, updated_at=now())

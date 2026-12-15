@@ -33,7 +33,7 @@ export type View =
   | { kind: 'effects'; category?: EffectFamily | 'arena' }
   | { kind: 'development'; resource?: DevelopmentKind }
 
-const projectTabs: readonly Tab[] = ['team', 'assets', 'workspace', 'play', 'commerce', 'history', 'context']
+const projectTabs: readonly Tab[] = ['team', 'gamemind', 'assets', 'workspace', 'play', 'commerce', 'history', 'context']
 const settingsTabs: readonly SettingsTab[] = ['overview', 'general', 'appearance', 'llm', 'image', 'video', 'tts',
   'game_audio', 'model3d', 'engines', 'agent', 'memory', 'knowledge', 'storage', 'data']
 const effects: readonly (EffectFamily | 'arena')[] = ['pixel', '2d', '3d', 'own', 'arena']

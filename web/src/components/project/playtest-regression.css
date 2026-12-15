@@ -1,0 +1,29 @@
+.modal.wide.play-regression { width: 860px; }
+.play-regression .modal-title, .play-regression .regression-heading, .play-regression li small {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+}
+.play-regression .experience-details { padding: 0; border: none; margin: 0; font-size: 13px; }
+.play-regression .experience-details > p:first-child { color: var(--text-2); margin: 0; }
+.play-regression .regression-heading { justify-content: space-between; margin-top: 18px; font-size: 14px; }
+.play-regression small { font-size: 12px; color: var(--text-dim); }
+.play-regression .experience-details ul { list-style: none; padding: 0; font-size: 13px; margin: 8px 0; }
+.play-regression li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 16px; align-items: center;
+  background: var(--surface); border-radius: 8px; padding: 10px 12px;
+}
+.play-regression .regression-empty { padding: 22px 12px; margin-top: 10px; background: var(--surface); text-align: center; border-radius: 12px; }
+.regression-empty p { color: var(--text-2); margin: 6px auto 14px; max-width: 34em; }
+.regression-empty button { margin: 2px 6px; }
+.play-regression .experience-details summary { font-size: 13px; }
+.play-regression .regression-plan summary { color: var(--brand-ink); padding: 4px 0 0; }
+.regression-plan span { display: block; font-size: 13px; color: var(--text-2); margin-top: 3px; font-variant-numeric: tabular-nums; }
+.play-regression summary strong { margin-left: 6px; font-size: 12px; color: var(--warn); }
+.play-regression summary [data-status=failed] { color: var(--danger); }
+.play-regression summary [data-status=passed] { color: var(--ok); }
+.play-regression .playtest-record { border-color: var(--border); }
+.play-regression .modal-footer { flex-shrink: 0; flex-wrap: wrap; }
+@media (max-width: 620px) {
+  .play-regression li { grid-template-columns: 1fr auto; }
+  .play-regression .regression-plan { grid-column: 1/-1; }
+  .play-regression :is(.modal-header, .modal-body, .modal-footer) { padding: 12px; }
+}

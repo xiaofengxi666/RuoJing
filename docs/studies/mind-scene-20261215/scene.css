@@ -1,0 +1,57 @@
+/* Keep the original type, controls and palette. Both labels follow the canvas objects. */
+#info{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+#hud{top:18px;padding:12px 20px;gap:24px}
+#feedback{top:99px;line-height:1.4;font-size:17px;padding:6px 15px}
+#game section{padding:11px 14px 19px;bottom:max(3.5%,env(safe-area-inset-bottom))}
+.place{position:absolute;z-index:1;white-space:nowrap;font-size:clamp(16px,1.48vw,24px);
+ background:#fff8dc;border:3px solid #203651;border-radius:12px;box-shadow:0 3px 0 #203651;
+ line-height:1; padding:.45em .73em;transform:translate(-50%,calc(-100% - 10px));}
+.place strong{font-size:1.4em;margin-left:.32em;color:#ac331c}
+.place:after{content:"";position:absolute;left:50%;bottom:-.48em;width:.68em;height:.68em;
+ transform:translateX(-50%) rotate(45deg);background:#fff8dc;border:solid #203651;border-width:0 3px 3px 0}
+#onward{background:#215377;color:#fffef1;border-color:#1d3857;font-size:clamp(15px,1.3vw,21px);box-shadow:0 3px #193955}
+#onward:after{background:#215377}
+#onward.side{transform:translate(-100%,-50%)}
+#onward.side:after{left:auto;right:-.48em;bottom:50%;transform:translateY(50%) rotate(-45deg)}
+#onward strong{color:#ffdc77}
+#record{display:flex;justify-content:center;align-items:center;gap:5px;margin-top:21px;
+ background:#fff9dc;border:3px solid;border-radius:10px;box-shadow:0 4px #203651;padding:10px;letter-spacing:0}
+#record span{padding:0 7px;font-size:15px;line-height:1.5}
+#record span+span{border-left:1px dashed #92a6b4}
+#record strong{display:block;color:#ac331c;font-size:18px}
+#record strong.skip{color:#4d6b80;font-size:16px}
+#end footer button{margin:auto}
+#end footer{bottom:4%}
+@media(max-width:720px){
+ #hud{left:10px;top:max(8px,env(safe-area-inset-top));transform:none;justify-content:space-evenly;
+  width:calc(100% - 74px);max-width:420px;gap:4px;padding:9px 6px;font-size:clamp(14px,4vw,17px);border-width:3px}
+ #mute{right:9px;top:max(8px,env(safe-area-inset-top))}
+ em{width:15px;height:18px;margin-left:2px;border-width:2px}
+ #feedback{top:calc(max(8px,env(safe-area-inset-top)) + 68px);font-size:15px}
+ .actions kbd,footer kbd{display:none}
+ #game section{padding:9px 9px 16px}
+ #record{font-size:14px;padding:6px 3px;gap:0;min-width:min(340px,87vw)}
+ #record span{padding:0 5px;flex:1;font-size:13px}
+ #record strong,#record strong.skip{font-size:15px}
+}
+@media(max-height:660px){
+ #game section{padding:6px 6px 13px;bottom:2.5%}
+ #hud{top:6px;padding:6px 10px}
+ #feedback{font-size:14px;top:68px;padding:4px 10px}
+ .place{font-size:15px;padding:6px 10px;border-radius:10px}
+ #onward{font-size:14px}
+ #record{margin-top:15px}
+ #end footer{bottom:2.5%}
+ #end footer button{height:48px}
+}
+@media(max-height:460px){
+ #mute{right:12px;top:7px;width:44px;height:44px}
+ #hud{top:6px;left:10px;transform:none;font-size:14px;padding:5px 8px;width:max-content;gap:11px}
+ #feedback{left:auto;right:76px;top:13px;transform:none;font-size:13px}
+ #game section{width:max-content;padding:4px 8px 10px}
+ .actions button{padding:4px 10px}
+ .place,#onward{font-size:13px;padding:3px 6px;border-width:2px}
+ #record{padding:2px 5px;margin:0 10px}
+ #end footer{display:flex;align-items:center}
+ #end footer button{min-width:155px}
+}
