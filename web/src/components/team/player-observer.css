@@ -1,0 +1,12 @@
+.observer-review { overflow-wrap: anywhere; }
+.observer-review summary { text-wrap: balance; }
+.observer-review button { margin-top: 8px; max-width: 100%; white-space: normal; }
+.observer-review figure { margin: 12px 0; }
+.observer-review img { display: block; width: 100%; max-height: 320px; object-fit: contain; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; cursor: zoom-in; }
+.observer-review figcaption, .observer-choice > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 10px; }
+.observer-review figcaption { margin-top: 5px; color: var(--text-dim); font-size: 12px; }
+.observer-choice { margin: 10px 0; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; font-variant-numeric: tabular-nums; }
+.observer-choice > div { font-size: 13px; }
+.observer-choice span { padding: 2px 6px; color: var(--brand-ink); background: var(--brand-soft); border-radius: 5px; font-size: 12px; }
+.observer-choice b { font-weight: 500; color: var(--text-2); }
+.observer-review .observer-origin { color: var(--text-2); font-size: 12px; }

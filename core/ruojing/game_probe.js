@@ -1,5 +1,6 @@
 (() => {
   const audio = new Map(), mesh = new Map(), paints = new Map();
+  let tracked = [];
   let active = null, frame = 0;
   const sourcePath = value => {
     if (!value || typeof value !== "string") return null;
@@ -157,9 +158,27 @@
     if (list.size < 64 || list.has(path)) list.set(path, {minX, maxX, minY, maxY,
       image: new WeakRef(image), crop: args.length === 8 ? args.slice(0, 4) : [], a, b, c});
     paints.set(ctx.canvas, list);
+    for (const sample of tracked) {
+      if (ctx.canvas === sample?.canvas && path === sample.path) sample.observe(list.get(path));
+    }
   });
+  // A screenshot may land after the next draw. Keep the actual canvas
+  // transforms during capture for the same sprite and crop. Never scan the
+  // screenshot for likely positions or pause the animation.
+  const trackPaint = (canvas, path, box, view) => {
+    const poses = [];
+    const projection = ({a,b,c}) => new DOMMatrix([view.x(b.x) - view.x(a.x), view.y(b.y) - view.y(a.y),
+        view.x(c.x) - view.x(a.x), view.y(c.y) - view.y(a.y), view.x(a.x), view.y(a.y)]);
+    const initial = projection(box).inverse();
+    return {canvas, path, poses, observe(draw) {
+      if (!draw || poses.length >= 8 || draw.image.deref() !== box.image.deref() ||
+          draw.crop.length !== box.crop.length || draw.crop.some((v, i) => v !== box.crop[i])) return;
+      const {a,b,c,d,e,f} = projection(draw).multiply(initial);
+      if ([a,b,c,d,e,f].every(Number.isFinite)) poses.push([a,b,c,d,e,f]);
+    }};
+  };
   // Reproduce the compositor's color changes, innermost first. Blur and
-  // shadows use screen-space distances that don't apply to the 80px sample.
+  // shadows use screen-space distances that don't apply to the source sample.
   const colorFilters = element => {
     const chain = [];
     for (let node = element; node && chain.length < 8; node = node.parentElement) {
@@ -168,21 +187,47 @@
     }
     return chain.join(" ");
   };
+  // Downsampling a sprite mixes colors along thin outlines. Choose a
+  // stable point inside each original cell using only the source RGBA values.
+  // Keep the center on ties and never fill a transparent sampling cell.
+  const spriteSide = 240, stride = spriteSide * 4;
+  const offsets = [0, -1, 1, -spriteSide, spriteSide,
+                   -spriteSide - 1, -spriteSide + 1, spriteSide - 1, spriteSide + 1];
+  const interiorPixel = (bytes, center) => {
+    let best = center, lowest = Infinity;
+    for (const offset of offsets) {
+      const i = center + offset * 12;
+      if (bytes[i + 3] < 250) continue;
+      let variation = 0;
+      for (let c = i; c < i + 4; c++) {
+        variation = Math.max(variation, Math.abs(bytes[c] - bytes[c - 12]), Math.abs(bytes[c] - bytes[c + 12]),
+                             Math.abs(bytes[c] - bytes[c - 3 * stride]), Math.abs(bytes[c] - bytes[c + 3 * stride]));
+      }
+      if (variation < lowest) {
+        best = i;
+        lowest = variation;
+        if (!variation) break;
+      }
+    }
+    return best;
+  };
   // A separate canvas for rain or particles can own every hit test. Sample the
   // original sprite, never the game's rendered canvas. Only the saved browser
   // screenshot can confirm that these colors reached the projected positions.
   const sampleSprite = (pending, path, element, image, crop, project, destination = [0, 0, 80, 80]) => {
     if (!path || pending.length >= 6 || !image?.naturalWidth || sourcePath(image.currentSrc) !== path) return;
     try {
-      const ctx = new OffscreenCanvas(80, 80).getContext("2d");
+      const ctx = new OffscreenCanvas(spriteSide, spriteSide).getContext("2d");
+      ctx.scale(3, 3);
       const filter = colorFilters(element);
       if (filter) ctx.filter = filter;
       ctx.drawImage(image, ...crop, ...destination);
-      const bytes = ctx.getImageData(0, 0, 80, 80).data, points = [];
-      for (let y = 2; y < 80; y += 5) for (let x = 2; x < 80; x += 5) {
-        const i = (y * 80 + x) * 4;
-        if (bytes[i + 3] < 250) continue;
-        const p = project((x + .5) / 80, (y + .5) / 80);
+      const bytes = ctx.getImageData(0, 0, spriteSide, spriteSide).data, points = [];
+      for (let y = 7; y < spriteSide; y += 15) for (let x = 7; x < spriteSide; x += 15) {
+        const center = y * stride + x * 4;
+        if (bytes[center + 3] < 250) continue;
+        const i = interiorPixel(bytes, center);
+        const p = project((i / 4 % spriteSide + .5) / spriteSide, (Math.floor(i / stride) + .5) / spriteSide);
         if (p && p.x >= 0 && p.x < innerWidth && p.y >= 0 && p.y < innerHeight)
           points.push([Math.floor(p.x), Math.floor(p.y), bytes[i], bytes[i+1], bytes[i+2]]);
       }
@@ -247,7 +292,8 @@
       if (image.complete && image.naturalWidth) sampleCover(pending, element, sourcePath(url), image);
     }
   };
-  const snapshot = (measureCrop = false) => {
+  const snapshot = (measureCrop = false, followPaints = false) => {
+    tracked = [];
     const paths = new Set(), pending = [];
     // A landscape layer can be centred correctly yet leave very little of
     // its width on a phone. Only report geometry, never infer the subject.
@@ -296,12 +342,15 @@
         if (measureCrop) measure(path, canvas, left, top, right, bottom);
         const sample = () => withPointerEvents(canvas, () => {
           const {a,b,c} = box;
+          const index = pending.length;
           sampleSprite(pending, path, canvas, box.image.deref(), box.crop, (u, v) => {
             const x = view.x(a.x + u * (b.x - a.x) + v * (c.x - a.x));
             const y = view.y(a.y + u * (b.y - a.y) + v * (c.y - a.y));
             if (x >= left && x < right && y >= top && y < bottom && !covered(canvas, x, y))
               return {x, y};
           });
+          if (followPaints && !box.cached && pending.length > index)
+            tracked[index] = trackPaint(canvas, path, box, view);
         });
         if (visibleRect(canvas, left, top, right - left, bottom - top, sample)) {
           if (box.cached) sample();
@@ -322,6 +371,7 @@
           && panel.childElementCount && visibleRect(panel, r.x, r.y, r.width, r.height)) panels.add(panel.dataset.kit);
     }
     return {assets: [...paths].filter(Boolean).slice(0, 64), pending, audio: levels(), scene_region: sceneRegion(),
+            ...(tracked.length ? {tracking_paints: true} : {}),
       ...(wide.length ? {wide_layers:wide} : {}),
       ...(panels.size ? {visible_components: [...panels]} : {})};
   };
@@ -442,7 +492,45 @@
     }
     return null;
   };
+  // Advisory only. No rule names, authored strings or game side effects in
+  // the report. This counter never supplies an assertion or a quality gate.
+  // Games can dispose a bootstrap and start another one in the same page.
+  // Keep evidence attached to the actual hooks without keeping them alive.
+  const decisions = new WeakMap(), editorKits = new WeakSet();
+  const gameHook = key => {
+    const value = Object.getOwnPropertyDescriptor(window, key)?.value;
+    return typeof value === "function" ? value : undefined;
+  };
   Object.defineProperty(window, "__rjProductionProbe", {value: Object.freeze({
+    coPlayReady() {
+      const snapshot = gameHook("__ruojingInspect");
+      if (snapshot) editorKits.add(snapshot);
+    },
+    decision(id, passed) {
+      if (typeof id !== "string" || !/^[a-z][a-z0-9_]{0,39}$/.test(id)) return;
+      const registry = gameHook("__ruojingPredicates");
+      if (!registry) return;
+      let book = decisions.get(registry);
+      if (passed === undefined) {
+        if (!book) decisions.set(registry, book = new Map());
+        if (!book.has(id) && book.size < 16) book.set(id, {evaluated: false, unmet: false});
+        return;
+      }
+      const entry = book?.get(id);
+      if (!entry || typeof passed !== "boolean") return;
+      entry.evaluated = true;
+      if (!passed) entry.unmet = true;
+    },
+    coPlay() {
+      const inspect = gameHook("__ruojingInspect"), registry = gameHook("__ruojingPredicates");
+      const records = Array.from(decisions.get(registry)?.values() ?? []);
+      return {
+        inspect: !!inspect, tuning: !!gameHook("__ruojingSetTuning"),
+        pause: gameHook("__ruojingPauseForEdit") ? "custom" : editorKits.has(inspect) ? "editor" : "missing",
+        predicates: !!registry, declared: records.length,
+        evaluated: records.filter(item => item.evaluated).length, unmet: records.filter(item => item.unmet).length
+      };
+    },
     levels,
     audio(id, node) {
       if ((id === "music" || id === "sfx") && node instanceof AnalyserNode)
@@ -475,6 +563,11 @@
         }
       }
       active = null;
+      return result;
+    },
+    paintTransforms() {
+      const result = tracked.map(item => item?.poses);
+      tracked = [];
       return result;
     },
     snapshot

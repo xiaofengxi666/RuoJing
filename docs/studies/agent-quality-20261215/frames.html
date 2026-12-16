@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>同一局势，换个选择 · 若境制作研究</title>
+<style>
+:root{color-scheme:light;--ink:#16343b;--sub:#485f65;--paper:#f6f6f1;--rule:#cddbd6;--jade:#086852;--light:#daf0e7}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.7 system-ui,"Microsoft Yahei",sans-serif}
+main,header,footer{width:min(1180px,94vw);margin:auto}
+header,footer,.row,.buttons{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+header,footer{border-bottom:1px solid var(--rule);padding:14px 0}
+header b{letter-spacing:.035em}
+a{color:var(--jade);text-underline-offset:4px}
+a:hover{text-decoration-thickness:2px}
+article{display:grid;grid-template-columns:minmax(255px,.82fr) minmax(0,2fr);gap:clamp(16px,3.3vw,56px);padding:32px 0}
+aside{padding-top:8px}
+h1,h2,h3,p{margin:0 0 12px}
+h1{font-size:clamp(25px,2.36vw,33px);text-wrap:balance;line-height:1.3;letter-spacing:-.035em}
+h2{font-size:21px;line-height:1.4}
+h3{font-size:15px;line-height:1.5;margin-bottom:6px}
+small,footer{font-size:13px;color:var(--sub)}
+nav{border-bottom:1px solid var(--rule);padding:12px 0}
+nav span{margin-right:8px;font-size:14px}
+.buttons{justify-content:flex-start;gap:6px}
+button{min-height:44px;border:1px solid var(--rule);padding:6px 12px;border-radius:9px;background:#fff;font:inherit;font-size:15px;color:inherit;cursor:pointer}
+button:hover{border-color:var(--jade)}
+button[aria-pressed=true]{background:var(--jade);border-color:var(--jade);color:white}
+button:focus-visible,a:focus-visible{outline:3px solid #d28414;outline-offset:2px}
+#scenes{padding:10px 0 21px}
+#scenes button{border-radius:22px;flex:1 0 auto}
+#notes{border-top:1px solid var(--rule);padding:20px 0 4px}
+#how{border-left:3px solid #e8a643;padding-left:13px;margin:8px 0 18px;color:#344f55}
+#links{margin:12px 0}
+.board{background:#13353c;padding:14px 16px;border-radius:18px;align-self:start;color:white}
+#images{display:grid;gap:10px;justify-content:center;align-items:start}
+#images.pair{grid-template-columns:repeat(2,minmax(0,310px))}
+#images.trio{grid-template-columns:repeat(3,minmax(0,1fr))}
+figure{margin:0}
+figcaption{font-size:15px;text-align:center;color:#e3f4eb;margin:0 0 8px}
+figcaption b{display:block}
+figcaption span{font-size:14px;color:#cde6e2}
+.crop{display:block;width:100%;overflow:hidden;aspect-ratio:390 / 844;position:relative;min-height:0;padding:0;border:0;border-radius:7px;background:#24474d}
+.crop:hover{outline:2px solid #ffc669}
+.crop img{position:absolute;display:block;top:0;left:0;height:auto;max-width:none}
+.board .row{justify-content:center;margin-top:12px}
+.board small,.board a{color:#d6e8e6}
+.board small{display:block;text-align:center;padding-top:10px}
+.board button:not(.crop){background:#23494f;color:white;border-color:#477377}
+.board button[aria-pressed=true]{background:#ffda92;color:#183843;border-color:#ffda92}
+dialog{border:0;padding:12px;background:#15363c;color:white;border-radius:16px;max-height:98dvh;max-width:96vw}
+dialog::backdrop{background:#051b21ed}
+dialog .crop{width:min(390px,85vw,37dvh);margin:auto}
+dialog .row{margin-bottom:8px;font-size:14px}
+dialog button{color:var(--ink);min-height:38px}
+footer{border-top:1px solid var(--rule);border-bottom:0;gap:12px;padding:18px 0 24px}
+[hidden]{display:none!important}
+@media(min-width:761px){#compose{display:none}}
+@media(min-width:1001px){#scenes[data-game="0"]{display:grid;grid-template-columns:1fr 1fr}#scenes[data-game="1"] button{flex-basis:29%}}
+@media(max-width:1000px){article{grid-template-columns:minmax(0,1fr);gap:10px;padding:18px 0}aside,#notes{display:contents}#title,#headline{margin:0}#scenes{padding:0 0 8px;border-bottom:1px solid var(--rule)}#links,#how{margin:4px 0}#point{margin:0}#point,#how,#scope,#links{order:1}.board{width:100%}}
+@media(max-width:760px){#images.trio{grid-template-columns:repeat(2,minmax(0,1fr))}.buttons button{min-height:44px;padding:6px 10px;font-size:14px}#compose{margin:0 0 12px}.board{padding:12px}#images{gap:8px}nav span{width:100%}}
+@media(max-width:480px){body{font-size:15px}figcaption,figcaption span,.buttons button{font-size:13px}.buttons button{padding:6px 8px}nav button{flex:1 0 auto}header{font-size:14px}.buttons{gap:4px}#images{gap:6px}.board{padding:10px}#scenes{padding:0 0 9px}#notes h2{font-size:18px;margin-bottom:6px}#how{padding-left:10px;margin-bottom:10px}#compose button{font-size:12px;padding:6px;flex:auto}}
+</style>
+<header><b>若境 · 制作研究</b><a href="index.html">返回研究页</a></header>
+<main>
+<nav class="buttons" id="games" aria-label="切换研究主题"><span>查看实拍</span></nav>
+<article>
+ <aside>
+  <h1 id="title"></h1>
+  <div id="scenes" class="buttons" aria-label="切换操作"></div>
+  <div id="notes" aria-live="polite">
+   <h2 id="headline"></h2><p id="point"></p>
+   <div id="how"><h3>制作时检查什么</h3><p id="prompt"></p></div>
+  </div>
+  <p id="links"><a href="" id="source">打开整组实拍</a>　<a id="record" href="">核对记录</a></p>
+  <small id="scope"></small>
+ </aside>
+ <div class="board">
+  <div id="compose" class="row buttons" aria-label="移动端显示哪两版"><button>两方原作</button><button>若境修改前后</button><button>Codex 与副本</button></div>
+  <div id="images"></div>
+  <small>点击画面放大　·　390 × 844 模拟触控　·　实拍图经压缩</small>
+ </div>
+</article>
+</main>
+<footer>
+ <span>原始评图与本次复拍分开记录，研究副本不计分。浏览器实测无法回答玩家是否更想重玩。</span>
+ <a href="verified-v2/examples.zip" download>下载可玩副本</a>
+</footer>
+<dialog aria-labelledby="zoomLabel" id="zoom">
+ <div class="row"><b id="zoomLabel"></b><button id="close">关闭</button></div>
+ <div id="large"></div>
+</dialog>
+<script>
+const groups=[
+ {name:'若境两种首步',title:'同一局势，换个选择',pair:true,items:[
+  ['pond1','荷塘踏石','落水后知道错在哪块石头吗？','小跳停在 1 号石，大跳落在 2 号裂石。右图的水花、下沉的青蛙和“2 号裂石塌了”都指向同一处。','把两张图上的角色和落点对齐看。失败时在现场留出一个能指导下次操作的线索。','小跳到 1 号石','2 号石落水'],
+  ['cloud2','云邮局','第二站有 5 封，还能投递吗？','第一站补油后剩 2 格，投递后只送出 1 封，油量归零。两张图里“投递 5 封”按钮的可用状态不同。','同时看油量与下一步控件。右图还在过场，两张图只能说明操作与状态的差别，不能推算动画快慢。','补油 · 余油 2','投递 · 余油 0'],
+  ['snow1','气象站','眼前多一条记录，要多冒多少风险？','第一更生火后温度有 4 格。改成观测则只剩 2 格，多 1 条记录。两边都亮起了第二更的暴雪预报。','把下回合的风险放在当前选择附近。第一步产生的数字、第二更的预报和按钮应能各自读懂。','生火 · 温度 4','观测 · 温度 2'],
+  ['tram1','枫叶缆车','车厢在左轨，为什么没有拿到叶子？','第一片叶子在中轨。两张图里亮着的都是下一片，左图已经接到 1 片，右图仍为 0 片。','让上一片的轨迹或缺口留在塔柱记录里。动作连拍和稳定帧一起看，避免从提示消失后的画面推断它从未出现。','中轨 · 1 片','左轨 · 0 片']
+ ]},
+ {name:'云邮局三版',title:'一格油的代价',items:[
+  ['cloud2-start','第一站','按下之前，能看出要放弃什么吗？','两款原作都能看到本站 1 封、下站 5 封。若境的按钮写明投递数量。研究副本还把补油要放弃的数量写在了按钮上。','对照可操作对象和结果。玩家能否在出手前比较两项代价，不用先犯一次错？'],
+  ['cloud2-1','投递后','一封信送达，下一站变了什么？','若境上方显示“+1 封”，Codex 下方同时显示送达和扣油。现在油箱已空，第二站的投递按钮失效。','找出上一站的得失与下一站的目标。切换太快时，检查数字是否看起来落在了错误的岛上。'],
+  ['cloud2-2','补油后','跳过了几封，换来多少油？','若境画出“燃料 +1”和两格油。Codex 的深色提示把“跳过 1 封”和“燃料 +1”放在同一行。副本按钮此时显示的是下一站的代价。','对齐动作发生前后的帧。别把“本次得到什么”和“接下来可以做什么”混成同一件事。'],
+  ['cloud2-12121','送达 4 封','结算后，哪一站值得再试？','依次按 1、2、1、2、1。若境记录跳过的站点，Codex 还保留投递站数与剩余燃料。副本写出未送的 5 封和 4 封，想看时才展开一条建议。','保留当前玩法的选择。给出一个可检验的改法，让玩家还能自己决定后面的路线。'],
+  ['cloud2-21211','送达 10 封','已经走到最高分，还需要提示吗？','依次按 2、1、2、1、1。Codex 在回执上明确写出“满分航程”。副本不再给出改法，仍显示未送的数量。','到达最高分时可补一句达成说明。还能优化的提示只在确有依据时出现。']
+ ]},
+ {name:'气象站三版',title:'结冰发生在哪一更',items:[
+  ['snow1-22','第二更结冰','结果判对了，时间写错了','连续两次观测。若境原作写第三更，Codex 和修正副本都写第二更。三版都显示温度 −1 格。','结束时同时核对操作历史长度、上一帧预报和结算字幕。只验“温室结冰”会漏掉这个问题。'],
+  ['snow1-1122','第四更结冰','最后一更出现了未定义的值','先两次生火，再两次观测。若境原作的“第undefined更”来自结算数组下标越界。研究副本只改了一处索引。','至少看一次提前结束和一次末回合结束。读日期、原因和剩余数值，确认没有把下一回合当作当前回合。'],
+  ['snow1-1121','守夜成功','观测了 1 次，留下了什么线索？','按 1、1、2、1。若境把落雪变成日出，Codex 同时保留四更的选择和天气。这次研究副本与若境原作相同。','保留温室由夜转昼的画面，再考虑如何让玩家回忆哪一次生火保住了温度。']
+ ]}
+]
+const $=id=>document.getElementById(id)
+const small=matchMedia('(max-width:760px)')
+const modes=[[0,1],[0,2],[1,2]]
+let group=0,index=0,mode=0
+const pressed=(el,on)=>el.setAttribute('aria-pressed',String(on))
+function text(H,value){const el=document.createElement(H);el.textContent=value;return el}
+function pane(path,col,pair,alt,expand){
+ const el=document.createElement(expand?'button':'div')
+ el.className='crop'
+ const image=document.createElement('img')
+ const w=pair?838:1242,h=pair?978:952
+ const x=(pair?20:18)+408*col,y=pair?84:57
+ image.src=path
+ image.alt=alt
+ image.style.width=(100*w/390)+'%'
+ image.style.transform='translate('+(-100*x/w)+'%,'+(-100*y/h)+'%)'
+ el.append(image)
+ if(expand){
+   el.setAttribute('aria-label','放大'+alt)
+   el.onclick=()=>{
+     $('large').replaceChildren(pane(path,col,pair,alt,false))
+     $('zoomLabel').textContent=alt
+     $('zoom').showModal()
+   }
+ }
+ return el
+}
+function change(game,point){
+ const data=groups[game], item=data.items[point], pair=!!data.pair
+ group=game;index=point
+ const folder='verified-v2/'+(pair?'choices':'contrast')+'/'
+ const path=folder+item[0]+'.webp'
+ $('title').textContent=data.title
+ $('headline').textContent=item[2];$('point').textContent=item[3];$('prompt').textContent=item[4]
+ $('scope').textContent=pair?'首局与重开来自同一份若境复测。两次起始状态相同，取帧时机可能不同。':'三版都按公开控件操作。研究副本是单独修改的若境样例，未参与两方原作比较。'
+ $('source').href=path
+ $('record').href=folder+(pair?'first-choices.json':'contrast.json')
+ $('compose').hidden=pair
+ const cols=pair?[0,1]:small.matches?modes[mode]:[0,1,2]
+ $('images').className=pair?'pair':'trio'
+ $('images').replaceChildren()
+ for(const col of cols){
+   const figure=document.createElement('figure')
+   const caption=document.createElement('figcaption')
+   const title=pair?['首局','重开'][col]:['若境原作','Codex 原作','研究副本'][col]
+   caption.append(text('b',title))
+   if(pair)caption.append(text('span',item[5+col]))
+   figure.append(caption,pane(path,col,pair,item[1]+' · '+title,true))
+   $('images').append(figure)
+ }
+ for(const [i,b] of [...$('games').querySelectorAll('button')].entries())pressed(b,i===game)
+ for(const [i,b] of [...$('compose').children].entries())pressed(b,i===mode)
+ if($('scenes').dataset.game!==String(game)){
+   $('scenes').dataset.game=game
+   $('scenes').replaceChildren(...data.items.map(([id,label])=>{
+     const button=text('button',label)
+     button.onclick=()=>location.hash=id
+     return button
+   }))
+ }
+ for(const [i,b] of [...$('scenes').children].entries())pressed(b,i===point)
+}
+function navigate(){
+ const id=location.hash.slice(1)
+ for(const [g,data] of groups.entries()){
+   const n=data.items.findIndex(item=>item[0]===id)
+   if(n!==-1){change(g,n);return}
+ }
+ change(0,0)
+}
+groups.forEach(data=>{
+ const button=text('button',data.name)
+ button.onclick=()=>{mode=0;location.hash=data.items[0][0];navigate()}
+ $('games').append(button)
+})
+Array.from($('compose').children).forEach((b,i)=>b.onclick=()=>{mode=i;change(group,index)})
+$('close').onclick=()=>$('zoom').close()
+small.addEventListener('change',()=>change(group,index))
+window.addEventListener('hashchange',navigate)
+navigate()
+</script>
+</html>

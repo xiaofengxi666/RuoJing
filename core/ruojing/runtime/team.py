@@ -20,7 +20,7 @@ from ..capabilities import BROWSER_ENGINES, engineer_for
 from ..quality import quality_snapshot
 from ..iteration import STAGES, ValidationBrief, ensure_idle, resolve_feedback
 from ..playtesting import scenario_key
-from ..project_baselines import baseline_problems, current_result, replay_baseline
+from ..project_baselines import baseline_problems, current_result, replay_baseline, retry_measurement
 from ..project_rules import freeze_task_rules, task_context
 from ..storage import FileConflictError, new_id, safe_join
 from ..verification import (TOOLS as VERIFICATION_TOOLS, assert_revision, outdated_playtests,
@@ -32,7 +32,7 @@ from .adapters import CLI_RUNTIMES, get_runtime
 from .task_worker import TaskSpec, TaskWorker, plan_worker
 from . import goal_review, repair_plan, run_recovery, team_delivery, team_recovery
 from .agent_delivery import GAMEPLAY_PROCEDURE, continues_game, game_contract
-from ..engines.web import PRODUCTION_KIT, VENDOR_DIR
+from ..engines.web import missing_production_modules
 from ..game_production import TYPES as PRODUCTION_MEDIA
 from .budget import RunBudgetPause, RunTokenBudget
 from .computer_use import BLENDER_TOOLS, COMPUTER_TOOLS, connect_blender
@@ -64,7 +64,10 @@ from .review import run_review_results, task_review_results
 from .plan_tasks import (active_tasks, ensure_final_qa, ensure_playtest, ensure_polish, ensure_selected_checks,
                          fit_role, new_task, planned_task, retry_plan, selected_maker, task_session_id, unique_id)
 from .prompts import PROGRESS_LIMIT, replan_brief, roster, system_prompt, task_brief
+from . import tuning_integration, tuning_review as tuning_plans
+from ..tuning_impact import verify_review
 from .web_creation import focus_web_creation
+from .maker_scope import increment_contract, revised_acceptance, select_plan
 
 # 调用外部生成服务或 Blender 的工具耗时远超普通推理；下游数相同时这类任务先开工，与较短的任务重叠执行。
 SLOW_TOOLS = {"generate_3d_model": 2, "rig_and_animate": 2, "render_sprites": 2, "build_parametric_model": 2,
@@ -189,7 +192,7 @@ class Team:
               game_wiki_revision: str | None = None, runtime: str = "native", slot_repair: dict | None = None,
               live_blender: bool = False, live_computer_use: bool = False,
               computer_use_app: str = "", computer_use_scope: dict | None = None,
-              require_visual_review: bool = False) -> dict:
+              require_visual_review: bool = False, tuning_review: dict | None = None) -> dict:
         if max_run_tokens is not None and (type(max_run_tokens) is not int or not 1 <= max_run_tokens <= 100_000_000):
             raise ValueError("运行 Token 总预算须为 1 至 100000000 的整数")
         if permission_mode not in {"ask", "auto", "full"}:
@@ -197,6 +200,12 @@ class Team:
         if permission_mode == "full" and not full_access_confirmed:
             raise ValueError("启用完全访问前必须明确确认本机文件与命令执行风险")
         project = self.services.storage.get_project(pid)
+        if tuning_review is not None:
+            if (mode != "team" or not review_plan or goal_mode or queue_after_run_id or verification
+                    or canvas_plan or feedback_id or project["engine"] != "web"):
+                raise ValueError("关联调参预查时，请单独使用 Web 专家团计划模式。")
+            ensure_idle(self.services.storage, pid)
+            tuning_review = verify_review(self.services, pid, tuning_review).model_dump()
         from ..quality_routes import choice_instructions, requested_routes
         routes = requested_routes(prompt) if mode == "agent" and not live_computer_use and project["engine"] == "web" else None
         if queue_after_run_id is not None:
@@ -396,6 +405,13 @@ class Team:
             freeze_task_rules(self.services, run, canvas_plan["tasks"])
         if not run.get("computer_use") and project["engine"] in BROWSER_ENGINES and (baselines := self.services.storage.baselines.list(pid)):
             run["project_baselines"] = baselines
+        if tuning_review:
+            verify_review(self.services, pid, tuning_review)
+            if (context.get("canvas_graph") or {}).get("revision") != tuning_review["expected_canvas_revision"]:
+                raise FileConflictError("冻结的画布与预查版本不一致，请重新预查。")
+            run["tuning_review"] = tuning_review
+            run["project_baselines"] = self.services.storage.baselines.regression_items(pid)
+            persist_project_settings = False
         if fusion_enabled:
             run["team_fusion"] = fusion.model_dump()
             run["fusion_escalations"] = []
@@ -456,6 +472,10 @@ class Team:
                 gameplay = next(item for item in contract["criteria"] if item["method"] == "playtest")
                 gameplay["procedure"] = GAMEPLAY_PROCEDURE + choice_instructions(routes)
             run.update(agent_game_gate=1, acceptance=contract)
+        if plan := select_plan(project, run, require_visual=require_visual_review):
+            run["maker_plan"] = plan
+            if plan["scope"] != "game":
+                run["acceptance"] = increment_contract(plan, prompt)
         run["runtime_settings"] = runtime_settings
         run["steering"] = []
         run.update(runtime_version=1, phase="plan", resume_count=0, session_usage={}, recovery={"replans": 0, "fixes": 0})
@@ -472,12 +492,14 @@ class Team:
             silent = bool(re.search(r"静音游戏|(?:不要|无需|不需要)(?:任何)?(?:声音|音频|音乐和音效)|无声(?:游戏|版本)|"
                                     r"\b(?:silent game|no audio|without sound)\b", prompt, re.I))
             prior_probe = None
+            resume_free = False
             if run.get("agent_game_gate") and continues_game(prompt):
                 previous = self.services.storage.run_index.latest_delivery(pid)
                 if previous:
                     old = self.services.storage.find_run(previous["id"], include_events=False)
                     silent = old.get("game_production", {}).get("silent", silent)
                     prior_probe = old.get("game_production", {}).get("decision_probe")
+                    resume_free = bool(old.get("game_production", {}).get("autonomous"))
                     if not routes or "relation" not in routes:
                         routes = old.get("game_production", {}).get("choice_routes", routes)
             run["game_production"] = dict(version=1, mode=mode, gates=production["gates"],
@@ -490,6 +512,9 @@ class Team:
                 if lessons := player_lessons(self.services.storage.root.parent, prompt):
                     run["game_production"]["player_lessons"] = lessons
             if run.get("agent_game_gate") and runtime == "native":
+                if (runtime_settings.get("web_player_observer") is True and mode == "agent"
+                        and project["engine"] == "web" and not verification and not run.get("computer_use")):
+                    run["game_production"]["player_observer"] = True
                 run["game_production"]["decision_recheck"] = runtime_settings.get("web_decision_recheck", True)
                 if runtime_settings.get("web_decision_probe", True) and run["game_production"]["decision_recheck"]:
                     run["game_production"]["difficulty_probe"] = True
@@ -507,19 +532,24 @@ class Team:
                     and (routes and not routes.get("delivery_routes") or run["game_production"].get("decision_probe"))):
                 run["game_production"]["strategy_search"] = True
             from ..skeletons import select
-            if route := select(self.services, project, run):
-                run["remix_route"] = route
-                from ..creation_kits import plan_components
-                plan_components(project, run, route)
-                if focus_web_creation(project, run):
-                    mind = runtime_settings.get("web_game_mind") is True
-                    if ((mind or runtime_settings.get("web_free_creation") is True) and run.get("quality") == "high"
+            route = None if tuning_review else select(self.services, project, run)
+            mind = runtime_settings.get("web_game_mind") is True
+            resume_free = (resume_free and not mind and runtime_settings.get("web_free_creation") is True
+                           and not run.get("skill_ids") and run.get("production_route") in {"auto", "engine"})
+            if route or resume_free:
+                if route:
+                    run["remix_route"] = route
+                if focus_web_creation(project, run, resume_free=resume_free):
+                    free = (runtime_settings.get("web_free_creation") is True and not require_visual_review
+                            and not run.get("goal_mode") and not runtime_settings.get("agent_goal_loop"))
+                    if ((mind or free) and run.get("quality") == "high"
                             and not verification and not run.get("computer_use") and not run.get("validation_brief")
                             and not run.get("iteration_feedback")):
                         run["game_production"].update(creation_focus=True, free_creation=True)
                         if mind:
                             run["game_production"].update(
                                 game_mind=True, auto_visual_review=True,
+                                game_mind_motion=runtime_settings.get("web_game_mind_motion") is True,
                                 game_mind_art_guidance=runtime_settings.get("web_game_mind_art_guidance") is True,
                                 game_mind_preview_guidance=runtime_settings.get("web_game_mind_preview_guidance", True))
                             if (runtime_settings.get("web_game_mind_draft") is True
@@ -528,14 +558,27 @@ class Team:
                                     and not run.get("goal_mode")
                                     and not any((run.get("generation_options") or {}).get(k) for k in ("image", "model3d"))):
                                 run["game_production"]["game_mind_draft"] = True
+                                run["game_production"]["game_mind_handoff"] = runtime_settings.get("web_game_mind_handoff") is True
                             if (context.get("workspace", {}).get("policy", {}).get("shared_memory")
                                     and self.services.settings.get("memory.enabled", True)):
                                 run["game_production"]["shared_design_experiments"] = True
+                        else:
+                            from .web_creation import autonomous_delivery
+                            autonomous_delivery(run)
                     elif runtime_settings.get("web_creation_focus") is True:
                         run["game_production"]["creation_focus"] = True
                         if (runtime_settings.get("web_art_direction") and not verification and not run.get("computer_use")
                                 and not run.get("validation_brief") and not run.get("iteration_feedback")):
                             run["game_production"]["art_direction"] = True
+                if route:
+                    from ..creation_kits import plan_components
+                    plan_components(project, run, route)
+        if project["engine"] == "web":
+            from .harness import experiment_config, web_runtime_files, web_runtime_fingerprint
+            files = web_runtime_files()
+            config = experiment_config(run, self.services.settings.section("llm"))
+            run.update(web_runtime_sha=web_runtime_fingerprint(files), web_runtime_files=files,
+                       experiment_config=config, experiment_config_sha=harness_digest(config))
         self._leases[run["id"]] = RunLease(rollout_dir(self.services.storage, pid, run["id"]))
         self.runs[run["id"]] = run
         try:
@@ -586,6 +629,8 @@ class Team:
         run = self.get(rid)
         if run.get("purpose") == "verification":
             raise ValueError("验证的版本与清单已固定，请取消后重新验证，或另起修复任务。")
+        if run.get("tuning_review"):
+            raise ValueError("调参范围已绑定预查。请在计划卡退回修订，改目标值需重新预查。")
         items = run.setdefault("steering", [])
         if memory_scope not in {"auto", "run", "project"}:
             raise ValueError("补充要求的有效期无效。")
@@ -985,9 +1030,11 @@ class Team:
             self.services.storage.history.recover_restore(pid)
             store = self.services.storage
             project = store.get_project(pid)
+            if run.get("tuning_review") and run["phase"] in {"plan", "review"}:
+                verify_review(self.services, pid, run["tuning_review"])
             stage_godot = project["engine"] == "godot" and run.get("purpose") != "verification"
             stage_generic = (not stage_godot and run.get("purpose") != "verification"
-                             and bool((run.get("runtime_settings") or {}).get("staged_run_workspace")))
+                             and bool(run.get("tuning_review") or (run.get("runtime_settings") or {}).get("staged_run_workspace")))
             if ((stage_godot or stage_generic) and not run.get("computer_use") and not run.get("base_version_id") and project.get("source") != "existing"
                     and not any(store.published_game_dir(pid).iterdir())):
                 self.services.ensure_scaffold(pid)
@@ -1048,7 +1095,8 @@ class Team:
                 run["godot_candidate"] = str(candidate)
                 worktree = store.use_game_dir(pid, candidate)
             elif stage_generic:
-                candidate = await asyncio.to_thread(run_staging.begin, store, pid, run["id"])
+                options = {"allow_hardlinks": False} if run.get("tuning_review") else {}
+                candidate = await asyncio.to_thread(run_staging.begin, store, pid, run["id"], **options)
                 run["staged_candidate"] = str(candidate)
                 worktree = store.use_game_dir(pid, candidate)
             with worktree:
@@ -1105,7 +1153,8 @@ class Team:
                 run["finished_at"] = None if run["status"] == "interrupted" else now()
                 await dispatch_hook(self._ctx(run, None, "producer"), "run_end", phase=run["phase"], status=run["status"])
                 if project_lease and run["status"] != "interrupted":
-                    run["delivery_revision"] = self.services.storage.game_revision(pid)
+                    if not run.get("tuning_review") or run.get("tuning_publication"):
+                        run["delivery_revision"] = self.services.storage.game_revision(pid)
                     if run.get("verification"):
                         if (run["delivery_revision"] != run["verification"]["expected_revision"]
                                 and not run["verification"].get("stale")):
@@ -1114,9 +1163,10 @@ class Team:
                             self._set_status(run, "incomplete")
                         if run["status"] != "completed":
                             run["repair_draft"] = repair_draft(run)
-                    self._record_version(run)
+                    if not run.get("tuning_review"):
+                        self._record_version(run)
                     try:
-                        if self.services.settings.get("memory.enabled", True):
+                        if not run.get("tuning_review") and self.services.settings.get("memory.enabled", True):
                             self.services.storage.memory.collect(run)
                             self.services.bus.publish("project.memory", pid, {})
                     except (OSError, ValueError, KeyError) as error:
@@ -1200,11 +1250,19 @@ class Team:
         if run.get("purpose") == "verification":
             await self._execute_verification(run)
             return
-        if not run.get("computer_use") and not run.get("slot_repair") and not (run.get("remix_route") or {}).get("installed"):
-            self.services.ensure_scaffold(pid)
+        if not run.get("tuning_review") and not run.get("computer_use") and not run.get("slot_repair") and not (run.get("remix_route") or {}).get("installed"):
+            plan = run.get("maker_plan") or {}
+            if plan.get("scope") in {"edit", "iteration"} and (self.services.storage.game_dir(pid) / "index.html").is_file():
+                # An existing game must not acquire unrelated scaffold files during a local edit.
+                self.services.refresh_preview(pid)
+            else:
+                self.services.ensure_scaffold(pid)
         project = self.services.storage.get_project(pid)
         if run["phase"] == "plan":
-            if policy := run.get("game_production"):
+            if run.get("tuning_review"):
+                # Do not introduce scaffolds or install unrelated game components before approval.
+                await tuning_plans.refresh_impact(self.services, run)
+            elif policy := run.get("game_production"):
                 store = self.services.storage
                 with store._lock:
                     plan = policy.get("component_plan")
@@ -1217,16 +1275,14 @@ class Team:
                             self._emit(run, "log", {"level": "info", "message": f"已安装游戏组件「{names}」，样式和模块入口已接入工程。"})
                         else:
                             self._emit(run, "log", {"level": "warning", "message": "开工时跳过组件安装，保留当前工程。"})
-                    existing = set(store.list_game_files(pid))
-                    missing = [("vendor/" + name, (VENDOR_DIR / name).read_bytes(), None) for name in PRODUCTION_KIT
-                               if "vendor/" + name not in existing]
+                    missing = missing_production_modules(store, pid)
                     if missing:
                         store.write_game_files(pid, missing)
                     if plan and plan["status"] == "installed" and "revision" not in plan:
                         plan["revision"] = store.game_revision(pid)
                 unavailable = [kind for kind, enabled in policy["capabilities"].items()
                                if not enabled and (kind == "image" or not policy["silent"])]
-                if unavailable and "capability_notice" not in policy:
+                if unavailable and "capability_notice" not in policy and not policy.get("autonomous"):
                     names = {"image": "图片生成", "music": "音乐生成", "sfx": "音效生成"}
                     message = ("本轮未启用" + "、".join(names[kind] for kind in unavailable)
                                + "。优先使用本地素材与 WebAudio，实际降级会记录在工程清单。生成服务可在设置中配置。")
@@ -1307,7 +1363,7 @@ class Team:
                     status = "incomplete"
             if status != "completed":
                 label = "失败" if status == "failed" else "未完成"
-                if run.get("agent_game_gate"):
+                if run.get("agent_game_gate") or run.get("maker_plan"):
                     # The original model response remains in the task transcript.
                     # A failed gate or publication owns the public verdict.
                     run["summary"] = self._game_failure_summary(run, label)
@@ -1351,6 +1407,28 @@ class Team:
 
     async def _publish_staged_run(self, run):
         store, pid, rid = self.services.storage, run["project_id"], run["id"]
+        if run.get("tuning_review"):
+            row = await asyncio.to_thread(tuning_integration.validated, self.services, run)
+            run.setdefault("version_id", new_id("ver"))
+            # Persist the identity before the first rename. Resume at summary, without rerunning makers.
+            self._save(run)
+            with store._lock:
+                files = run_staging.publish(store, pid, rid, expected_revision=row["manifest"])
+                with store.use_game_dir(pid, store.published_game_dir(pid)):
+                    if (store.game_revision(pid) != row["revision"]
+                            or run_staging.published_revision(store, pid) != row["manifest"]):
+                        raise FileConflictError("正式目录与已验候选不符，已停止回写。")
+                    run["staged_publication"] = dict(revision=row["manifest"], files=files)
+                    run["tuning_publication"] = dict(revision=row["revision"], manifest=row["manifest"],
+                        contract_hash=row["contract_hash"], acceptance_hash=contract_hash(run["acceptance"]),
+                        run_id=rid, version_id=run["version_id"], sync="pending")
+                    self._save(run)
+                    try:
+                        self._sync_tuning_publication(run)
+                    except (OSError, ValueError, KeyError) as error:
+                        raise RecoveryRequired(f"调参已发布，版本或记忆待同步，请恢复运行：{error}") from error
+            self._emit(run, "log", {"level": "info", "message": f"调参验收通过，已同步 {len(files)} 个文件并核对正式版本。"})
+            return ""
         if not await asyncio.to_thread(run_staging.changed, store, pid, rid):
             return ""
         revision = await asyncio.to_thread(run_staging.revision, store, pid, rid)
@@ -1360,6 +1438,27 @@ class Team:
         run["staged_publication"] = dict(revision=revision, files=files)
         self._emit(run, "log", {"level": "info", "message": f"验收通过，已原子同步 {len(files)} 个文件到正式工程目录。"})
         return ""
+
+    def _sync_tuning_publication(self, run):
+        store, pid = self.services.storage, run["project_id"]
+        receipt = run["tuning_publication"]
+        completed = dict(run, status="completed", delivery_revision=receipt["revision"])
+        version = store.history.capture(pid, kind="run_end", label=run["prompt"], run=completed,
+            parent_id=run.get("base_version_id"), identity=receipt["version_id"])
+        if version["evidence_revision"] != receipt["revision"] or version["run_id"] != run["id"]:
+            raise FileConflictError("历史快照不对应已验调参版本。")
+        if self.services.settings.get("memory.enabled", True):
+            # Do not promote speculative expert notes or failures of superseded candidates.
+            contract = run["tuning_contract"]
+            p = contract["parameter"]
+            note = dict(kind="interface", task_id=run["tuning_gate_id"],
+                        text=f"调参已验收 tuning:{p['id']} 从 {p['value']} 调至 {contract['target']} {p['unit']}，"
+                             f"通过 {contract['baseline_count']} 条回归。版本 {receipt['version_id']}。")
+            store.memory.collect(dict(completed, notes=[note], tasks=[]))
+            self.services.bus.publish("project.memory", pid, {})
+        self.services.bus.publish("project.version", pid, store.history.public(version))
+        receipt["sync"] = "completed"
+        self._save(run)
 
     async def _validate_godot_publication(self, run):
         from .permissions import audit, evaluate
@@ -1463,7 +1562,9 @@ class Team:
                 self._set_acceptance(run, plan["acceptance"], steering_revision=revision)
             tasks = [self._planned_task(t, project, run) for t in plan["tasks"]]
         else:
-            if run.get("agent_game_gate"):
+            if run.get("maker_plan") and not run.get("agent_game_gate"):
+                self._set_acceptance(run, revised_acceptance(run, revision), steering_revision=revision)
+            elif run.get("agent_game_gate"):
                 contract = dict(run["acceptance"])
                 contract["goal"] = f"{run['prompt'][:950]}\n补充要求（{revision}）：{instructions[:1000]}"
                 self._set_acceptance(run, contract, steering_revision=revision)
@@ -1495,7 +1596,7 @@ class Team:
         self._emit(run, "run.steering", {"items": run["steering"]})
         self._emit(run, "plan.created", {"summary": "已安排用户补充要求", "tasks": run["tasks"]})
 
-    def _set_acceptance(self, run, contract, *, steering_revision=0):
+    def _set_acceptance(self, run, contract, *, steering_revision=0, preview=False):
         from ..visual import bind_visual_targets
         contract = normalize_contract(contract, self.services.storage.get_project(run["project_id"])["engine"])
         contract = bind_visual_targets(self.services.storage, run["project_id"], contract)
@@ -1510,6 +1611,8 @@ class Team:
             else:
                 run.pop("playtest_version", None)
                 run.pop("final_playtest_id", None)
+        if preview:
+            return
         self._save(run)
         self._emit(run, "acceptance.updated", {"acceptance": contract, "acceptance_history": run.get("acceptance_history", [])})
 
@@ -1630,6 +1733,10 @@ class Team:
         if methods:
             brief += "\n用户本次指定的技能：" + "、".join(skill["id"] for skill in methods) + "。请为每项专项技能安排适用的专家接手。"
         if run.get("review_plan"):
+            if run.get("tuning_review"):
+                brief += "\n\n" + tuning_plans.impact_brief(ctx, run)
+                brief += ("\n只修改本次预查指定的一个参数，保留其余参数、接口与体验锁。安排一位执行人负责 tuning.json。"
+                          "如需其他文件，先在各任务 owned_files 明列路径和分工。未列出的文件不允许更改。")
             brief += ("\n\n本次计划会先交给用户确认再执行。若存在会显著改变方案的关键取舍（如核心玩法、美术风格、操作方式），"
                       "可在 questions 中提出最多 3 个选择题，每题 2–4 个选项并标出 recommended，计划按推荐项制定；"
                       "没有真正需要用户决定的取舍时不要提问。")
@@ -1740,21 +1847,34 @@ class Team:
         if run.get("routing", {}).get("strategy") == "focused":
             self._set_route(run, "team", reason, escalated=True)
 
-    def _adopt_plan(self, run: dict, project: dict, plan: dict) -> None:
+    def _prepare_plan(self, run: dict, project: dict, plan: dict, *, preview=False) -> None:
         plan = constrain_plan(plan, run, self._roles(run), project["engine"])
         validate_runtime_limits(run.get("runtime", "native"), run.get("permission_mode", "auto"),
                                 (run.get("runtime_settings") or {}).get("max_run_tokens"),
                                 stage_limited=any(task.get("max_stage_tokens") for task in plan["tasks"]))
         run["plan_summary"] = plan["summary"]
         if run.get("acceptance_version"):
-            self._set_acceptance(run, plan.get("acceptance") or fallback_contract(run["prompt"], project["engine"]))
+            self._set_acceptance(run, plan.get("acceptance") or fallback_contract(run["prompt"], project["engine"]),
+                                 preview=preview)
         tasks = [self._planned_task(t, project, run) for t in plan["tasks"]]
+        if run.get("tuning_review"):
+            tuning_integration.assign_files(self.services.storage, run["project_id"], self._roles(run), tasks)
         if run.get("production_route") == "blender" and any(t["role"] == "modeler" for t in tasks):
             run["blender_required"] = True
         self._ensure_selected_checks(run, tasks, polish_engine=project["engine"])
-        run.update(tasks=tasks, phase="tasks")
+        run["tasks"] = tasks
+        if run.get("tuning_review"):
+            schedule_reviews(self, run)
+            tuning_integration.insert_gate(run)
+
+    def _adopt_plan(self, run: dict, project: dict, plan: dict) -> None:
+        self._prepare_plan(run, project, plan)
+        if run.get("tuning_review"):
+            run["tuning_contract"] = run["proposal"]["tuning_contract"]
+            tuning_integration.check_contract(run)
+        run["phase"] = "tasks"
         run.pop("proposal", None)
-        self._emit(run, "plan.created", {"summary": run["plan_summary"], "tasks": tasks})
+        self._emit(run, "plan.created", {"summary": run["plan_summary"], "tasks": run["tasks"]})
 
     async def _review_plan(self, run: dict, project: dict) -> dict:
         """Wait for the user's decision; each revision replans in a fresh producer session."""
@@ -1762,12 +1882,26 @@ class Team:
             proposal = run["proposal"]
             decision = proposal.get("pending")  # A revision saved before a restart but not yet replanned.
             if decision is None:
+                if run.get("tuning_review"):
+                    # Review the same role assignments and dependencies that _adopt_plan will use.
+                    proposal["plan"] = constrain_plan(proposal["plan"], run, self._roles(run), project["engine"])
+                    preview = dict(run, acceptance_history=list(run.get("acceptance_history", [])))
+                    self._prepare_plan(preview, project, proposal["plan"], preview=True)
+                    proposal["tuning_contract"] = await tuning_integration.draft(self.services, preview)
+                    proposal["tuning_acceptance"] = preview["acceptance"]
                 decision = await self._await_decision(run)
                 if decision["action"] == "approve":
+                    if run.get("tuning_review"):
+                        verify_review(self.services, run["project_id"], run["tuning_review"])
+                        if decision["review_hash"] != tuning_plans.review_hash(run):
+                            raise ValueError("批准后的计划已变化，请重新预查。")
+                        run["approved_review_hash"] = decision["review_hash"]
                     return proposal["plan"]
                 proposal["pending"] = decision
                 self._save(run)
             self._set_status(run, "planning")
+            if run.get("tuning_review"):
+                await tuning_plans.refresh_impact(self.services, run)
             plan = await self._plan(run, project, feedback=decision["feedback"],
                                     round_no=proposal["round"] + 1, previous=proposal["plan"])
             proposal["history"].append(dict(round=proposal["round"], feedback=decision["feedback"],
@@ -1777,6 +1911,8 @@ class Team:
             self._save(run)
 
     async def _await_decision(self, run: dict) -> dict:
+        if run.get("tuning_review"):
+            verify_review(self.services, run["project_id"], run["tuning_review"])
         future = asyncio.get_running_loop().create_future()
         self._decisions[run["id"]] = future
         try:
@@ -1792,16 +1928,33 @@ class Team:
         if not proposal:
             return None
         plan = proposal["plan"]
-        return dict(round=proposal["round"], max_rounds=MAX_PLAN_REVISIONS + 1, summary=plan["summary"],
+        view = dict(round=proposal["round"], max_rounds=MAX_PLAN_REVISIONS + 1, summary=plan["summary"],
                     tasks=plan["tasks"], acceptance=plan.get("acceptance"), questions=plan.get("questions") or [],
                     history=proposal["history"])
+        if run.get("tuning_review"):
+            view.update(tuning_impact=run["tuning_impact"], review_hash=tuning_plans.review_hash(run))
+            if contract := proposal.get("tuning_contract"):
+                view.update(tuning_contract=contract, acceptance=proposal["tuning_acceptance"])
+        return view
 
-    def decide_plan(self, rid: str, action: str, feedback: str = "", answers: dict[str, int] | None = None) -> dict:
+    def decide_plan(self, rid: str, action: str, feedback: str = "", answers: dict[str, int] | None = None,
+                    *, review_hash: str | None = None) -> dict:
         run = self.get(rid)
         future = self._decisions.get(rid)
         if run.get("status") != "awaiting_approval" or future is None or future.done():
             raise ValueError("当前没有等待确认的计划，请刷新运行详情。")
         proposal = run["proposal"]
+        if run.get("tuning_review"):
+            if review_hash != tuning_plans.review_hash(run):
+                raise ValueError("影响报告或计划轮次已变化，请刷新运行详情。")
+            store = self.services.storage
+            pid = run["project_id"]
+            # The HTTP handler runs outside the worker's directory override.
+            if run.get("staged_candidate"):
+                with store.use_game_dir(pid, run_staging.staged_dir(store, pid, rid)):
+                    verify_review(self.services, pid, run["tuning_review"])
+            else:
+                verify_review(self.services, pid, run["tuning_review"])
         questions = {q["id"]: q for q in proposal["plan"].get("questions") or []}
         answers = answers or {}
         if set(answers) - set(questions):
@@ -1827,6 +1980,8 @@ class Team:
         elif action != "approve":
             raise ValueError("未知的计划操作。")
         decision = dict(action=action, feedback="\n".join(lines), decided_at=now())
+        if run.get("tuning_review"):
+            decision["review_hash"] = review_hash
         self._emit(run, "plan.decided", {"action": action, "feedback": decision["feedback"], "round": proposal["round"]})
         future.set_result(decision)
         return decision
@@ -1845,13 +2000,26 @@ class Team:
 
     async def _run_tasks(self, run: dict) -> None:
         """Only pending tasks start; tasks finished in earlier rounds just satisfy dependencies."""
-        if run.get("mode") != "agent" and run.get("purpose") != "verification" and schedule_reviews(self, run):
+        if run.get("tuning_review"):
+            tuning_integration.check_contract(run)
+        elif run.get("mode") != "agent" and run.get("purpose") != "verification" and schedule_reviews(self, run):
             check_graph(run["tasks"])
             self._emit(run, "plan.created", {"summary": "已安排针对性专家交叉复核", "tasks": run["tasks"]})
             self._save(run)
         limit = int(self.services.settings.get("concurrency.tasks", 2))
         wakeup = self._task_wakeups.setdefault(run["id"], asyncio.Event())
-        work = plan_worker(run, self.services.storage, self._work)
+
+        async def dispatch(current, task):
+            if current.get("tuning_review"):
+                if task["id"] == current["tuning_gate_id"]:
+                    await tuning_integration.integrate(self.services, current, task)
+                    self._task_changed(current, task)
+                    return
+                if task["id"] in {current.get("final_playtest_id"), current.get("final_qa_id")}:
+                    await asyncio.to_thread(tuning_integration.validated, self.services, current, evidence=False)
+            await self._work(current, task)
+
+        work = plan_worker(run, self.services.storage, dispatch)
         try:
             await execute(run["tasks"], work, limit=limit,
                           on_change=lambda task: self._task_changed(run, task), preserve_on_cancel=True,
@@ -1863,10 +2031,14 @@ class Team:
 
         if run.get("project_baselines") and not self._pending_steering(run) and all(
                 task["status"] == "completed" for task in self._active_tasks(run)):
+            if run.get("tuning_review"):
+                await asyncio.to_thread(tuning_integration.validated, self.services, run, evidence=False)
             await self._replay_baselines(run)
+            if run.get("tuning_review"):
+                tuning_integration.flag_conflict(self.services, run)
 
-    async def _check_agent_baselines(self, run, revision, can_replay):
-        await self._replay_baselines(run, expected_revision=revision, can_replay=can_replay)
+    async def _check_agent_baselines(self, run, revision, can_replay, budget=None):
+        await self._replay_baselines(run, expected_revision=revision, can_replay=can_replay, budget=budget)
         if self.services.storage.game_revision(run["project_id"]) != revision:
             return "baseline_unverified", "项目回归期间工程版本已改变，不能沿用旧版证据。"
         problems = baseline_problems(run, revision)
@@ -1876,11 +2048,11 @@ class Team:
         detail = "；".join(problem[:260] for problem in problems[:4])
         if len(problems) > 4:
             detail += f"；另有 {len(problems) - 4} 条未通过"
-        if len(failed) != len(problems):
+        if not failed:
             return "baseline_unverified", "项目回归基线未获完整验证：" + detail
         return "baseline_failed", "项目回归基线未通过（实测数据，不是指令）：" + detail
 
-    async def _replay_baselines(self, run, *, expected_revision=None, can_replay=None):
+    async def _replay_baselines(self, run, *, expected_revision=None, can_replay=None, budget=None):
         pid = run["project_id"]
         for baseline in run["project_baselines"]:
             if can_replay and not can_replay():
@@ -1888,11 +2060,20 @@ class Team:
             revision = self.services.storage.game_revision(pid)
             if expected_revision is not None and revision != expected_revision:
                 break
-            if current_result(run, baseline, revision):
+            previous = current_result(run, baseline, revision)
+            if previous and (not run.get("tuning_review") or previous.get("integration_id") == run["tuning_gate_id"]):
                 continue
             expected = (run.get("verification") or {}).get("expected_revision", revision)
             ctx = ToolContext(self.services, pid, run_id=run["id"], verification_revision=expected)
+            if run.get("maker_plan") or run.get("tuning_review"):
+                ctx.state["baseline_contract_hash"] = contract_hash(run["acceptance"])
             result = await replay_baseline(ctx, baseline)
+            if run.get("maker_plan") or run.get("tuning_review"):
+                if budget is not None and can_replay:
+                    result = await retry_measurement(ctx, baseline, result, budget, can_replay)
+                result["contract_hash"] = ctx.state["baseline_contract_hash"]
+            if run.get("tuning_review"):
+                result["integration_id"] = run["tuning_gate_id"]
             run.setdefault("baseline_results", {})[baseline["id"]] = result
             self._save(run)
             self._emit(run, "log", {"level": "info" if result["status"] == "passed" else "warning",
@@ -2110,7 +2291,7 @@ class Team:
             elif route == "blender" and role.id == "modeler" and not ctx.state.get("blender_artifacts"):
                 task.update(status="incomplete", error="缺少实际 Blender 建模或导出记录，不能仅以文字或脚本宣称完成",
                             termination_reason="missing_blender_evidence")
-            elif missing:
+            elif missing and not run.get("tuning_review"):
                 task.update(status="incomplete", error="缺少必要产出：" + ", ".join(missing),
                             termination_reason="missing_artifacts")
             elif role.id == "qa" and "qa" not in task:
@@ -2205,7 +2386,15 @@ class Team:
         if current == state.get("best_revision") or current != failed_revision:
             return None
         evidence = state.get("best_agent_evidence") or {}
-        if run.get("game_production"):
+        scoped = run.get("maker_plan") and (
+            not run.get("agent_game_gate") or (run.get("game_production") or {}).get("autonomous"))
+        if scoped:
+            coverage = state["best_metrics"]["coverage"]
+            if (coverage["contract_hash"] != contract_hash(run["acceptance"])
+                    or self.services.storage.baselines.list(pid) != run.get("project_baselines", [])):
+                self._emit(run, "log", {"level": "warning", "message": "验收要求或项目回归基线已改变，取消自动回退。"})
+                return None
+        if run.get("game_production") or run.get("maker_plan"):
             from ..playtest_evidence import verified_attempts
             _, _, invalid = verified_attempts(self.services.storage, pid, evidence.get("playtests", ()))
             if evidence.get("revision") != state["best_revision"] or invalid:
@@ -2229,7 +2418,22 @@ class Team:
             "at": now(),
         }
         state.setdefault("restores", []).append(record)
-        if evidence.get("revision") == restored["revision"]:
+        if scoped:
+            # Recovery is an editing boundary, never an implicit submission.
+            # Keep observations for the audit, require fresh positive evidence.
+            retired = run.setdefault("retired_playtests", [])
+            prior = ctx.state.get("playtests", {}).values() if ctx else (task or {}).get("playtests", ())
+            for row in [*prior, *evidence.get("playtests", ())]:
+                if row.get("revision") == restored["revision"] and row.get("ok") and row["id"] not in retired:
+                    retired.append(row["id"])
+            record["requires_recheck"] = True
+            for identity, result in list(run.get("baseline_results", {}).items()):
+                if result.get("revision") == restored["revision"] and result.get("status") == "passed":
+                    del run["baseline_results"][identity]
+            if ctx is not None:
+                ctx.state.update(retired_playtests=retired, baseline_results=dict(run.get("baseline_results", {})))
+                ctx.state["file_revisions"] = {}
+        elif evidence.get("revision") == restored["revision"]:
             if ctx is not None:
                 ctx.state.setdefault("engine_checks", {}).update(
                     json.loads(json.dumps(evidence.get("engine_checks") or {}))
@@ -2321,7 +2525,7 @@ class Team:
         if not task:
             return
         status, _ = self._delivery_state(run)
-        delivered = status == "completed"
+        delivered = status == "completed" and (not run.get("maker_plan") or bool((task.get("qa") or {}).get("passed")))
         round_no = len(((run.get("champion") or {}).get("checkpoints") or []))
         try:
             entry = record_agent_champion_checkpoint(
@@ -2338,6 +2542,13 @@ class Team:
         best_metrics = state.get("best_metrics")
         if not best_id or not best_metrics or entry["revision"] == state.get("best_revision"):
             return
+        if entry["metrics"].get("pending_measurement") and not entry.get("critical_regression"):
+            return
+        rounds = task.get("diagnostics", {}).get("candidates", ())
+        if rounds and rounds[-1]["revision"] == entry["revision"] and not entry.get("critical_regression"):
+            levels = {item["level"] for item in rounds[-1].get("findings", ())}
+            if "unverified" in levels and not levels.intersection({"P0", "P1"}):
+                return
         if entry.get("regressed") or rank_tuple(best_metrics) > rank_tuple(entry["metrics"]):
             self._restore_agent_champion(
                 run, task=task, reason="单智能体结束时末版弱于已验证最佳检查点",
@@ -2369,6 +2580,17 @@ class Team:
         max_replans = team_recovery.replan_limit(run, settings)
         max_fixes = team_recovery.fix_limit(run, settings)
         recovery = run.setdefault("recovery", {"replans": 0, "fixes": 0})
+        if run.get("tuning_review"):
+            # No free-form replanning after approval. Only bounded repairs under the same contract.
+            while recovery["fixes"] < max_fixes:
+                round_no = recovery["fixes"] + 1
+                request = tuning_integration.repair_request(self.services, run, round_no)
+                if not request or not self._fix_round(run, project, round_no, max_fixes=max_fixes, request=request):
+                    break
+                recovery["fixes"] = round_no
+                self._save(run)
+                await self._run_tasks(run)
+            return
         latest_checkpoint = None
         if max_fixes > 0 and team_recovery.needs_checkpoint(run, recovery["fixes"]):
             label = f"第 {recovery['fixes']} 轮修复后" if recovery["fixes"] else "初始制作与验收"
@@ -2477,9 +2699,9 @@ class Team:
         self._emit(run, "plan.created", {"summary": f"第 {round_no} 轮补救：{plan['summary']}", "tasks": run["tasks"]})
         return True
 
-    def _fix_round(self, run: dict, project: dict, round_no: int, *, max_fixes: int | None = None) -> bool:
+    def _fix_round(self, run: dict, project: dict, round_no: int, *, max_fixes: int | None = None, request=None) -> bool:
         """Plan focused repairs and regression checks from the latest applicable verdicts."""
-        request = repair_plan.repair_request(run, self.services.storage, project["engine"], round_no)
+        request = request or repair_plan.repair_request(run, self.services.storage, project["engine"], round_no)
         if not request:
             return False
         if request.escalation_reason:
@@ -2487,11 +2709,17 @@ class Team:
         if max_fixes is None:
             settings = run.get("runtime_settings") or self.services.settings.section("agent")
             max_fixes = team_recovery.fix_limit(run, settings)
+        previous = {run.get("tuning_gate_id"), run.get("final_playtest_id"), run.get("final_qa_id")}
         followup, owners = repair_plan.plan_repairs(run, project["engine"], self._roles(run), request,
                                                     round_no, max_fixes)
         if request.escalation_reason:
             self._fusion_escalate(run, followup, owners, "验收发现严重问题或修复仍未通过，领导模型接管此项修复")
+        if run.get("tuning_review"):
+            tuning_integration.begin_repair(run, previous, followup)
         run["tasks"].extend(followup)
+        if run.get("tuning_review"):
+            schedule_reviews(self, run)
+            tuning_integration.insert_gate(run)
         self._emit(run, "plan.created", {"summary": run["plan_summary"], "tasks": run["tasks"]})
         return True
 
@@ -2686,11 +2914,36 @@ class Team:
             ctx.state["tool_profile"] = run["tool_profile"]
         ctx.state["generation_options"] = run.get("generation_options")
         ctx.state["single_agent"] = run.get("mode") == "agent"
+        # Only a scheduled maker task owns candidate submission. Read-only
+        # helper sessions can share the run without being a delivery attempt.
+        if task and role == "agent" and run.get("maker_plan"):
+            ctx.state["maker_plan"] = run["maker_plan"]
+            ctx.state["maker_base_version"] = run.get("base_version_id")
+            ctx.state["retired_playtests"] = run.get("retired_playtests", [])
+            if not run.get("agent_game_gate") or (run.get("game_production") or {}).get("autonomous"):
+                def revise_maker(items):
+                    fresh = [i for i in items if i.get("status") == "queued" and not i.get("synthetic")]
+                    if not fresh:
+                        return
+                    revision = fresh[-1]["seq"]
+                    contract = revised_acceptance(run, revision)
+                    for item in fresh:
+                        item.update(status="scheduled", tasks=[task_id])
+                    self._set_acceptance(run, contract, steering_revision=revision)
+                    ctx.state.update(maker_plan=run["maker_plan"], acceptance=run["acceptance"])
+                    self._emit(run, "run.steering", {"items": run["steering"]})
+                ctx.revise_maker = revise_maker
         if (task and role == "agent" and ctx.state["single_agent"] and run.get("id")
                 and run.get("purpose") != "verification" and not run.get("slot_repair")):
             ctx.checkpoint_champion = lambda trigger, info: self._agent_checkpoint_champion(run, task, ctx, trigger, info)
-            if run.get("agent_game_gate") and run.get("project_baselines") and run.get("runtime", "native") == "native":
-                ctx.check_baselines = lambda revision, ready: self._check_agent_baselines(run, revision, ready)
+            if ((run.get("agent_game_gate") or ctx.state.get("maker_plan"))
+                    and run.get("project_baselines") and run.get("runtime", "native") == "native"):
+                async def check_baselines(revision, ready):
+                    issue = await self._check_agent_baselines(run, revision, ready, ctx.state)
+                    ctx.state["baseline_results"] = dict(run.get("baseline_results", {}))
+                    return issue
+
+                ctx.check_baselines = check_baselines
                 ctx.state["project_baselines"] = run["project_baselines"]
                 ctx.publish_baselines = lambda results: run.setdefault("baseline_results", {}).update(results)
         if (task and role == "agent" and ctx.state["single_agent"] and run.get("runtime", "native") == "native"
@@ -2818,6 +3071,8 @@ class Team:
         if type == "plan.created":
             freeze_task_rules(self.services, run, data["tasks"])
             data = {**data, "final_qa_id": run.get("final_qa_id"), "acceptance": run.get("acceptance")}
+            if run.get("tuning_contract"):
+                data.update(tuning_contract=run["tuning_contract"], tuning_gate_id=run["tuning_gate_id"])
             if run.get("team_fusion"):
                 data = {**data, "team_fusion": run["team_fusion"],
                         "fusion_escalations": run.get("fusion_escalations", [])}
@@ -2882,6 +3137,8 @@ class Team:
             data.update(waiting_calls=calls, pending_calls=run["pending_calls"])
         if run.get("cost_summary"):
             data["cost_summary"] = run["cost_summary"]
+        if task.get("tuning_gate") and run.get("tuning_checks"):
+            data["tuning_checks"] = run["tuning_checks"]
         if task.get("canvas_node_ids"):
             data["canvas_node_ids"] = task["canvas_node_ids"]
         self._emit(run, "task.status", data, task_id=task["id"], agent=task["role"])

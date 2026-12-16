@@ -129,7 +129,7 @@ def test_automatic_review_waits_for_current_required_failures_only(monkeypatch, 
                  acceptance=dict(web_coverage=dict(devices=["desktop","mobile"])),
                  engine_checks={name:dict(revision=revision,ok=True) for name in ("validate","run")})
     ctx = SimpleNamespace(state=state, services=SimpleNamespace(storage=store, redact=lambda s:s), project_id="p",
-                          run_id="r", emit=lambda *_:None)
+                          run_id="r", emit=lambda *_:None, polish_candidate=False, review_runtime=None)
     monkeypatch.setattr(agent_delivery, "verified_attempts", lambda *_:(reports,reports,[]))
     monkeypatch.setattr(agent_delivery, "device_evidence", lambda *_: None)
     monkeypatch.setattr(agent_delivery, "gameplay_frames", lambda *_:[True])

@@ -77,7 +77,7 @@ def proposal_input(services, archive, pid, base, pattern_id=None):
 class BudgetedModel:
     def __init__(self, config, ledger, stage):
         self.config, self.ledger, self.stage = config, ledger, stage
-        self.provider = OpenAICompatible(lambda: config, retries=0, stream_retries=0, rate_retries=0, timeout=120)
+        self.provider = OpenAICompatible.single_attempt(lambda: config)
         self.requests = 0
         self.exhausted = False
         self.unknown_usage = False
@@ -174,7 +174,8 @@ def review_stage(rows, expected, snapshots, identity, options, spec, condition_s
     evidence = gate(rows, [trial_key(item) for item in expected],
                     spec=spec, identity=identity, harnesses=snapshots, limits=vars(options))
     compared = comparison(rows, expected, snapshots,
-                          condition_sha, {key: identity[key] for key in ("runtime_sha", "tool_schema_sha")},
+                          condition_sha, {key: identity[key] for key in ("runtime_sha", "tool_schema_sha", "web_runtime_sha")
+                                          if key in identity},
                           identity["suite"], aa_reference=reference, limits=vars(options))
     primary = compared["assertion_effect"]
     eligible = (evidence["eligible"] and compared["usage_complete"] and primary["regressed_checks"] == 0

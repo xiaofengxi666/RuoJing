@@ -61,7 +61,7 @@ def test_director_before_code_and_only_the_selected_brief_reaches_the_maker(serv
         return reply(json.dumps(VOTES))
 
     service = services(script)
-    service.settings.update(dict(agent=dict(native_image_input=mode == "native"), llm=dict(model="fixture", vision_model="fixture",
+    service.settings.update(dict(agent=dict(web_free_creation=False, native_image_input=mode == "native"), llm=dict(model="fixture", vision_model="fixture",
         model_limits=[dict(pattern="fixture", context_window=128000, max_output=16384, vision=mode != "text")])))
     pid = service.storage.create_project("月球车", "web", "2d")["id"]
 

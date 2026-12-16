@@ -2,6 +2,11 @@
 
 按实际版本和开发快照记录主要功能、修复与工程变化。仅有日期的快照不代表正式版本；本地构建不代表已经公开发布。已有 Git 提交保持不变，可通过对应提交核对完整差异。
 
+## 未发布 · 2026-12-16 游戏路线对照与生态导出
+
+- Web 项目可在 GameMind 检查原版、用本地规则或可选的 openJiuwen SwarmFlow 双路提案探索一个玩法数值。候选独立复验、回归通过后由创作者选择采用，支持撤销。
+- 可导出 Agentic Hub Web 应用和 SwarmSkill，上传前核对市场地址和包摘要。默认制作流程与现有单任务运行时保持不变。详见 [生态使用说明](docs/openjiuwen-integration.md)。
+
 ## 未发布 · 2026-12-09 Shell 拆段规则引擎与出站域控代理
 
 对照 `grok-build` 的 `xai-grok-permission-rules` 与 `xai-grok-egress-proxy` 设计，独立在 Python 运行时实现以下加固：

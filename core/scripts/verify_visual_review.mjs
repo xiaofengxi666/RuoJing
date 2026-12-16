@@ -23,6 +23,8 @@ const openTask = async title => {
     const card=Array.from(document.querySelectorAll('.task-card')).find(el=>el.querySelector('.task-title')?.textContent===${JSON.stringify(title)});
     const toggle=card?.querySelector('.task-toggle');
     if (!toggle) return false;
+    const records=card.closest('.chat-records');
+    if (records && !records.open) { records.querySelector('summary').click(); return false; }
     if (toggle.getAttribute('aria-expanded')!=='true') { toggle.click(); return false; }
     const record=card.querySelector('.playtest-record');
     if (!record) return false;

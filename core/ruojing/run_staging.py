@@ -78,10 +78,10 @@ def _can_hardlink(source: Path) -> bool:
         return False
 
 
-def _stage_file(source: Path, destination: Path) -> bool:
+def _stage_file(source: Path, destination: Path, *, allow_hardlinks: bool = True) -> bool:
     """Hardlink large immutable binary assets when on the same volume, else copy."""
     destination.parent.mkdir(exist_ok=True, parents=True)
-    if _can_hardlink(source):
+    if allow_hardlinks and _can_hardlink(source):
         try:
             os.link(source, destination)
             return True
@@ -91,7 +91,7 @@ def _stage_file(source: Path, destination: Path) -> bool:
     return False
 
 
-def _manifest(root: Path, *, copy_to: Path | None = None, reject_links: bool = False,
+def _manifest(root: Path, *, copy_to: Path | None = None, reject_links: bool = False, allow_hardlinks: bool = True,
               label: str = DEFAULT_LABEL) -> dict[str, dict[str, str]]:
     directory = _check_path(root, label)
     if not directory.is_dir():
@@ -115,13 +115,13 @@ def _manifest(root: Path, *, copy_to: Path | None = None, reject_links: bool = F
             relative = source.relative_to(directory)
             if copy_to is not None:
                 destination = filesystem_path(copy_to / relative)
-                _stage_file(source, destination)
+                _stage_file(source, destination, allow_hardlinks=allow_hardlinks)
                 source = destination
             files[relative.as_posix()] = _digest(source)
     return files
 
 
-def begin(store, pid: str, candidate_id: str, *, namespace: str = DEFAULT_NAMESPACE,
+def begin(store, pid: str, candidate_id: str, *, namespace: str = DEFAULT_NAMESPACE, allow_hardlinks: bool = True,
           export_presets: dict | None = None, label: str = DEFAULT_LABEL) -> Path:
     """Create the initial private candidate before the first tool call, or reuse its saved edits."""
     path = staged_dir(store, pid, candidate_id, namespace=namespace, label=label)
@@ -138,7 +138,7 @@ def begin(store, pid: str, candidate_id: str, *, namespace: str = DEFAULT_NAMESP
             stage = Path(temporary) / "stage"
             candidate = stage / "game"
             candidate.mkdir(parents=True)
-            baseline = _manifest(live, copy_to=candidate, label=label)
+            baseline = _manifest(live, copy_to=candidate, label=label, allow_hardlinks=allow_hardlinks)
             if baseline != _manifest(live, label=label):
                 raise FileConflictError(f"创建 {label} 暂存副本时正式工程发生变化，请重试")
             _write_json(stage / "baseline.json", baseline)
@@ -157,6 +157,10 @@ def revision(store, pid: str, candidate_id: str, *, namespace: str = DEFAULT_NAM
     return manifest_revision(
         _manifest(staged_dir(store, pid, candidate_id, namespace=namespace, label=label), reject_links=True, label=label)
     )
+
+
+def published_revision(store, pid: str) -> str:
+    return manifest_revision(_manifest(store.published_game_dir(pid), reject_links=True))
 
 
 def _read_manifest(path: Path, label: str = DEFAULT_LABEL) -> dict[str, dict[str, str]]:

@@ -1,0 +1,1040 @@
+{
+  "scope": "Deterministic state simulation. No browser, external model, or human judgments.",
+  "seed": 20261215,
+  "holdout": false,
+  "budget": 4,
+  "methods": [
+    "base",
+    "adjacent",
+    "current"
+  ],
+  "profiles": {
+    "cloud": {
+      "rules": {
+        "turns": 5,
+        "maximum": 2,
+        "start": 1,
+        "cost": 1,
+        "restore": 1,
+        "resource": "fuel",
+        "metric": "sent",
+        "value": "current"
+      },
+      "vectors": [
+        [
+          1,
+          5,
+          2,
+          4,
+          1
+        ]
+      ],
+      "starts": 18,
+      "methods": {
+        "base": {
+          "improved": 8,
+          "optimal": 1,
+          "attempts": 36,
+          "invalid": 1,
+          "pages": 62
+        },
+        "adjacent": {
+          "improved": 13,
+          "optimal": 6,
+          "attempts": 36,
+          "invalid": 2,
+          "pages": 67
+        },
+        "current": {
+          "improved": 17,
+          "optimal": 14,
+          "attempts": 36,
+          "invalid": 0,
+          "pages": 71
+        }
+      },
+      "routes": {
+        "12121": {
+          "base": {
+            "improved": false,
+            "best": 4,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 3
+          },
+          "adjacent": {
+            "improved": true,
+            "best": 10,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          },
+          "current": {
+            "improved": true,
+            "best": 10,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          }
+        },
+        "12122": {
+          "base": {
+            "improved": true,
+            "best": 4,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          },
+          "adjacent": {
+            "improved": true,
+            "best": 9,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          },
+          "current": {
+            "improved": true,
+            "best": 9,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          }
+        },
+        "12211": {
+          "base": {
+            "improved": false,
+            "best": 6,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 3
+          },
+          "adjacent": {
+            "improved": true,
+            "best": 10,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          },
+          "current": {
+            "improved": true,
+            "best": 10,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          }
+        },
+        "12212": {
+          "base": {
+            "improved": true,
+            "best": 6,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          },
+          "adjacent": {
+            "improved": true,
+            "best": 10,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          },
+          "current": {
+            "improved": true,
+            "best": 10,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          }
+        },
+        "12221": {
+          "base": {
+            "improved": false,
+            "best": 2,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 3
+          },
+          "adjacent": {
+            "improved": true,
+            "best": 6,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          },
+          "current": {
+            "improved": true,
+            "best": 10,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          }
+        },
+        "12222": {
+          "base": {
+            "improved": true,
+            "best": 2,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          },
+          "adjacent": {
+            "improved": true,
+            "best": 6,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          },
+          "current": {
+            "improved": true,
+            "best": 9,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          }
+        },
+        "21121": {
+          "base": {
+            "improved": false,
+            "best": 8,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 3
+          },
+          "adjacent": {
+            "improved": true,
+            "best": 10,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          },
+          "current": {
+            "improved": true,
+            "best": 10,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          }
+        },
+        "21122": {
+          "base": {
+            "improved": true,
+            "best": 8,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          },
+          "adjacent": {
+            "improved": true,
+            "best": 10,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          },
+          "current": {
+            "improved": true,
+            "best": 10,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          }
+        },
+        "21212": {
+          "base": {
+            "improved": true,
+            "best": 10,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          },
+          "adjacent": {
+            "improved": true,
+            "best": 10,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          },
+          "current": {
+            "improved": true,
+            "best": 10,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          }
+        },
+        "21221": {
+          "base": {
+            "improved": false,
+            "best": 6,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 3
+          },
+          "adjacent": {
+            "improved": false,
+            "best": 6,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 3
+          },
+          "current": {
+            "improved": true,
+            "best": 10,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          }
+        },
+        "21222": {
+          "base": {
+            "improved": true,
+            "best": 6,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          },
+          "adjacent": {
+            "improved": true,
+            "best": 6,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          },
+          "current": {
+            "improved": true,
+            "best": 10,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          }
+        },
+        "22112": {
+          "base": {
+            "improved": false,
+            "best": 6,
+            "attempts": 2,
+            "invalid": 1,
+            "pages": 3
+          },
+          "adjacent": {
+            "improved": false,
+            "best": 6,
+            "attempts": 2,
+            "invalid": 1,
+            "pages": 3
+          },
+          "current": {
+            "improved": true,
+            "best": 10,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          }
+        },
+        "22121": {
+          "base": {
+            "improved": false,
+            "best": 3,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 3
+          },
+          "adjacent": {
+            "improved": true,
+            "best": 6,
+            "attempts": 2,
+            "invalid": 1,
+            "pages": 4
+          },
+          "current": {
+            "improved": true,
+            "best": 10,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          }
+        },
+        "22122": {
+          "base": {
+            "improved": true,
+            "best": 3,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          },
+          "adjacent": {
+            "improved": true,
+            "best": 5,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          },
+          "current": {
+            "improved": true,
+            "best": 9,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          }
+        },
+        "22211": {
+          "base": {
+            "improved": false,
+            "best": 5,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 3
+          },
+          "adjacent": {
+            "improved": false,
+            "best": 5,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 3
+          },
+          "current": {
+            "improved": true,
+            "best": 10,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          }
+        },
+        "22212": {
+          "base": {
+            "improved": true,
+            "best": 5,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          },
+          "adjacent": {
+            "improved": true,
+            "best": 5,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          },
+          "current": {
+            "improved": true,
+            "best": 10,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          }
+        },
+        "22221": {
+          "base": {
+            "improved": false,
+            "best": 1,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 3
+          },
+          "adjacent": {
+            "improved": false,
+            "best": 1,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 3
+          },
+          "current": {
+            "improved": true,
+            "best": 10,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 4
+          }
+        },
+        "22222": {
+          "base": {
+            "improved": false,
+            "best": 0,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 3
+          },
+          "adjacent": {
+            "improved": false,
+            "best": 0,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 3
+          },
+          "current": {
+            "improved": false,
+            "best": 0,
+            "attempts": 2,
+            "invalid": 0,
+            "pages": 3
+          }
+        }
+      },
+      "vs_base": {
+        "better": 16,
+        "tied": 2,
+        "worse": 0
+      }
+    },
+    "short": {
+      "rules": {
+        "turns": 4,
+        "maximum": 3,
+        "start": 1,
+        "cost": 1,
+        "restore": 1,
+        "resource": "energy",
+        "metric": "points",
+        "value": "payout"
+      },
+      "vectors": [
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          3,
+          1,
+          4,
+          3
+        ],
+        [
+          5,
+          5,
+          6,
+          3
+        ],
+        [
+          5,
+          6,
+          2,
+          7
+        ],
+        [
+          2,
+          7,
+          1,
+          5
+        ],
+        [
+          3,
+          1,
+          5,
+          3
+        ],
+        [
+          1,
+          2,
+          6,
+          5
+        ],
+        [
+          7,
+          1,
+          6,
+          5
+        ],
+        [
+          5,
+          7,
+          7,
+          4
+        ]
+      ],
+      "starts": 74,
+      "methods": {
+        "base": {
+          "improved": 27,
+          "optimal": 8,
+          "attempts": 148,
+          "invalid": 10,
+          "pages": 249
+        },
+        "adjacent": {
+          "improved": 52,
+          "optimal": 43,
+          "attempts": 148,
+          "invalid": 12,
+          "pages": 274
+        },
+        "current": {
+          "improved": 65,
+          "optimal": 65,
+          "attempts": 148,
+          "invalid": 0,
+          "pages": 287
+        }
+      },
+      "vs_base": {
+        "better": 57,
+        "tied": 17,
+        "worse": 0
+      }
+    },
+    "empty": {
+      "rules": {
+        "turns": 5,
+        "maximum": 3,
+        "start": 0,
+        "cost": 1,
+        "restore": 2,
+        "resource": "stamina",
+        "metric": "score",
+        "value": "offer"
+      },
+      "vectors": [
+        [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          7,
+          4,
+          5,
+          2,
+          4
+        ],
+        [
+          3,
+          7,
+          3,
+          1,
+          5
+        ],
+        [
+          1,
+          6,
+          5,
+          2,
+          3
+        ],
+        [
+          6,
+          4,
+          4,
+          6,
+          2
+        ],
+        [
+          5,
+          4,
+          3,
+          1,
+          7
+        ],
+        [
+          4,
+          5,
+          2,
+          5,
+          2
+        ],
+        [
+          6,
+          2,
+          2,
+          3,
+          1
+        ],
+        [
+          4,
+          4,
+          4,
+          1,
+          6
+        ]
+      ],
+      "starts": 113,
+      "methods": {
+        "base": {
+          "improved": 54,
+          "optimal": 13,
+          "attempts": 226,
+          "invalid": 0,
+          "pages": 393
+        },
+        "adjacent": {
+          "improved": 73,
+          "optimal": 33,
+          "attempts": 226,
+          "invalid": 0,
+          "pages": 412
+        },
+        "current": {
+          "improved": 104,
+          "optimal": 98,
+          "attempts": 226,
+          "invalid": 0,
+          "pages": 443
+        }
+      },
+      "vs_base": {
+        "better": 91,
+        "tied": 22,
+        "worse": 0
+      }
+    },
+    "craft": {
+      "rules": {
+        "turns": 6,
+        "maximum": 4,
+        "start": 2,
+        "cost": 2,
+        "restore": 2,
+        "resource": "mana",
+        "metric": "stars",
+        "value": "reward"
+      },
+      "vectors": [
+        [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          4,
+          6,
+          6,
+          1,
+          2,
+          6
+        ],
+        [
+          3,
+          3,
+          6,
+          1,
+          3,
+          1
+        ],
+        [
+          4,
+          7,
+          3,
+          4,
+          1,
+          7
+        ],
+        [
+          4,
+          2,
+          7,
+          1,
+          7,
+          4
+        ],
+        [
+          5,
+          6,
+          5,
+          3,
+          3,
+          2
+        ],
+        [
+          4,
+          3,
+          3,
+          2,
+          3,
+          1
+        ],
+        [
+          5,
+          7,
+          4,
+          1,
+          6,
+          6
+        ],
+        [
+          3,
+          2,
+          6,
+          7,
+          5,
+          4
+        ]
+      ],
+      "starts": 275,
+      "methods": {
+        "base": {
+          "improved": 117,
+          "optimal": 13,
+          "attempts": 550,
+          "invalid": 36,
+          "pages": 942
+        },
+        "adjacent": {
+          "improved": 205,
+          "optimal": 72,
+          "attempts": 550,
+          "invalid": 30,
+          "pages": 1030
+        },
+        "current": {
+          "improved": 265,
+          "optimal": 214,
+          "attempts": 550,
+          "invalid": 7,
+          "pages": 1090
+        }
+      },
+      "vs_base": {
+        "better": 252,
+        "tied": 23,
+        "worse": 0
+      }
+    },
+    "unequal": {
+      "rules": {
+        "turns": 6,
+        "maximum": 5,
+        "start": 3,
+        "cost": 2,
+        "restore": 1,
+        "resource": "supplies",
+        "metric": "delivered",
+        "value": "current"
+      },
+      "vectors": [
+        [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          4,
+          3,
+          6,
+          5,
+          1,
+          2
+        ],
+        [
+          4,
+          5,
+          1,
+          4,
+          6,
+          1
+        ],
+        [
+          6,
+          2,
+          2,
+          6,
+          6,
+          7
+        ],
+        [
+          2,
+          4,
+          5,
+          2,
+          4,
+          3
+        ],
+        [
+          7,
+          6,
+          7,
+          4,
+          6,
+          1
+        ],
+        [
+          1,
+          4,
+          2,
+          7,
+          5,
+          3
+        ],
+        [
+          1,
+          3,
+          3,
+          2,
+          5,
+          4
+        ],
+        [
+          5,
+          7,
+          7,
+          4,
+          6,
+          6
+        ]
+      ],
+      "starts": 242,
+      "methods": {
+        "base": {
+          "improved": 117,
+          "optimal": 19,
+          "attempts": 484,
+          "invalid": 9,
+          "pages": 843
+        },
+        "adjacent": {
+          "improved": 189,
+          "optimal": 79,
+          "attempts": 484,
+          "invalid": 13,
+          "pages": 915
+        },
+        "current": {
+          "improved": 230,
+          "optimal": 178,
+          "attempts": 484,
+          "invalid": 0,
+          "pages": 956
+        }
+      },
+      "vs_base": {
+        "better": 208,
+        "tied": 34,
+        "worse": 0
+      }
+    },
+    "larger": {
+      "rules": {
+        "turns": 7,
+        "maximum": 5,
+        "start": 2,
+        "cost": 1,
+        "restore": 2,
+        "resource": "fuel",
+        "metric": "deliveries",
+        "value": "payout"
+      },
+      "vectors": [
+        [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          4,
+          5,
+          3,
+          2,
+          3,
+          4,
+          1
+        ],
+        [
+          1,
+          5,
+          5,
+          6,
+          2,
+          6,
+          1
+        ],
+        [
+          1,
+          7,
+          1,
+          3,
+          7,
+          7,
+          4
+        ],
+        [
+          7,
+          4,
+          2,
+          4,
+          1,
+          4,
+          5
+        ],
+        [
+          6,
+          3,
+          4,
+          7,
+          7,
+          1,
+          7
+        ],
+        [
+          7,
+          3,
+          2,
+          5,
+          3,
+          1,
+          5
+        ],
+        [
+          6,
+          1,
+          5,
+          6,
+          2,
+          3,
+          1
+        ],
+        [
+          3,
+          5,
+          1,
+          7,
+          6,
+          7,
+          3
+        ]
+      ],
+      "starts": 934,
+      "methods": {
+        "base": {
+          "improved": 468,
+          "optimal": 20,
+          "attempts": 1868,
+          "invalid": 0,
+          "pages": 3270
+        },
+        "adjacent": {
+          "improved": 763,
+          "optimal": 85,
+          "attempts": 1868,
+          "invalid": 0,
+          "pages": 3565
+        },
+        "current": {
+          "improved": 925,
+          "optimal": 409,
+          "attempts": 1868,
+          "invalid": 0,
+          "pages": 3727
+        }
+      },
+      "vs_base": {
+        "better": 905,
+        "tied": 29,
+        "worse": 0
+      }
+    }
+  },
+  "source_sha256": {
+    "play_lab_search.py": "72b71b43164b6192afba42221b9c1bac3cf630ecfefb6ea917d984e5c66ec789",
+    "turn_order.py": "eaf004d5b6679de2a63a46bce278676481df0b8c183f5226862e91bf7446c7b6"
+  }
+}

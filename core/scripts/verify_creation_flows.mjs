@@ -101,6 +101,7 @@ try {
     await clickReady('.creation-recovery .primary')
   }
   await waitFor(`!!document.querySelector('#project-tab-team')`, 'project view')
+  if (await evaluate('!!document.querySelector(".chat-workspace")')) await click('[aria-label="工作台导航"]')
   await click('.rail button[aria-label="创作画布"]')
   await waitFor(`document.querySelector('.cv-project select')?.value === ${JSON.stringify(projectB.id)} && document.querySelectorAll('.cv-generation-node').length === 4`, 'global project wins over old canvas preference')
   await selectProject(projectA.id)
@@ -301,6 +302,7 @@ try {
   assert.equal(await evaluate(`localStorage.getItem('ruojing.homeDraft')`), '另一份正在编辑的新想法')
   mark('A lost accepted response and cleared session IDs still recover the original run without duplicating projects, assets or tasks; another draft is preserved')
 
+  if (await evaluate('!!document.querySelector(".chat-workspace")')) await click('[aria-label="工作台导航"]')
   await click('.rail button[aria-label="创作画布"]')
   await waitFor(`document.querySelector('.cv-project select')?.value === ${JSON.stringify(partial.id)} && document.querySelector('[aria-label="游戏玩法"]')?.value === ${JSON.stringify(uploadIdea)}`, 'creation brief appears in the initial game node')
   await settledCanvas()

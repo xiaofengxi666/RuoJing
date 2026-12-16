@@ -87,6 +87,8 @@ try {
 
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
   await waitFor('document.querySelectorAll(".version-item").length === 31')
+  await click('.chat-details-toggle')
+  await waitFor('!!document.querySelector(".inspector:not([hidden])")')
   await click('.version-list > button.btn')
   await waitFor('document.querySelectorAll(".version-item").length === 61')
   assert.ok(await evaluate('document.querySelector(".current-version")?.innerText.includes("请确认角色移动方式")'))
@@ -95,6 +97,8 @@ try {
   assert.equal(await evaluate('new Set([...document.querySelectorAll(".version-prompt")].map(el => el.textContent)).size'), 67)
   await browser.screenshot(path.join(output, 'history-pagination.png'))
   mark('pagination loads 67 unique records and preserves selection of an actionable run beyond page one')
+  await click('.chat-details-head button')
+  await click('.chat-records > summary')
   const graph = '.run-graph'
   await waitFor('document.querySelector(".run-graph-counts")?.innerText.includes("1 待回答")')
   assert.ok(await evaluate('document.querySelector(".run-graph-counts").innerText.includes("1 运行中") && document.querySelector(".run-graph-counts").innerText.includes("1 等上游")'))
@@ -130,9 +134,12 @@ try {
   const checkChatLayout = async () => {
     const layout = await chatLayout()
     assert.ok(Math.abs(layout.replyInset) < 1 && Math.abs(layout.bubbleInset) < 1, JSON.stringify(layout))
-    assert.deepEqual(layout.sizes, ['14px', '14px', '14px', '14px'])
+    const expected = await evaluate('innerWidth <= 700 ? "15px" : "16px"')
+    assert.deepEqual(layout.sizes, Array(4).fill(expected))
   }
-  await waitFor(`!!(document.querySelector('.activity-conversation .feed-text') && document.querySelector('.run-delivery .run-markdown') && document.querySelector(${JSON.stringify(composer + ':enabled')}))`)
+  await waitFor(`!!(document.querySelector('.run-delivery .run-markdown') && document.querySelector(${JSON.stringify(composer + ':enabled')}))`)
+  if (await evaluate('!!document.querySelector(".activity-toggle[aria-expanded=false]")')) await click('.activity-toggle')
+  await waitFor('!!document.querySelector(".activity-conversation .feed-text")')
   await checkChatLayout()
   await click('#workspace-sidebar [aria-label="收起侧栏"]')
   await waitFor('!!document.querySelector(".app-shell.sidebar-collapsed")')
@@ -196,6 +203,8 @@ try {
     await send('Input.insertText', { text: value })
   }
   const results = '[aria-label="聊天搜索结果"]'
+  await click('.chat-list-actions [aria-label="搜索本聊天记录"]')
+  await waitFor(`document.activeElement === document.querySelector(${JSON.stringify(search)})`)
   await fillSearch('合成分页历史')
   await waitFor(`document.querySelectorAll('${results} .version-item').length === 20`)
   await click(results + ' .btn')
@@ -204,6 +213,7 @@ try {
   await waitFor(`document.querySelectorAll('${results} .version-item').length === 1`)
   await click(results + ' .version-item .version-dot')
   await waitFor('document.querySelector(".run-prompt")?.textContent === "合成分页历史：000"')
+  if (await evaluate('!!document.querySelector(".activity-toggle[aria-expanded=false]")')) await click('.activity-toggle')
   await waitFor('document.querySelectorAll(".activity-content .log-line").length === 500')
   const anchor = await evaluate(`(() => {
     const pane = document.querySelector('[data-activity-viewport]');
@@ -223,6 +233,26 @@ try {
   await waitFor('document.querySelectorAll(".activity-content .log-line").length === 705 && !document.querySelector(".activity-earlier")')
   assert.equal(await evaluate('new Set([...document.querySelectorAll(".activity-content [data-feed-id]")].map(row => row.dataset.feedId)).size'), 705)
   mark('chat search paginates and opens a matching run; prepending two event pages preserves the visible row')
+  await click('.chat-details-head button')
+  await click('.chat-latest')
+  await waitFor('!!document.querySelector(".run-prompt") && !document.querySelector(".chat-latest")')
+  await browser.reload()
+  await waitFor('document.querySelectorAll(".earlier-turn").length === 4 && document.querySelectorAll(".version-item").length === 30')
+  for (const count of [10, 16, 22, 28, 34]) {
+    const position = await evaluate(`(() => {
+      const view = document.querySelector('.team-stream')
+      view.scrollTop = 0
+      const row = view.querySelector('.earlier-turn')
+      return row.getBoundingClientRect().top
+    })()`)
+    await click('.earlier-turns > button:enabled')
+    await waitFor(`document.querySelectorAll('.earlier-turn').length === ${count}`)
+    const current = await evaluate('document.querySelectorAll(".earlier-turn")[6].getBoundingClientRect().top')
+    assert.ok(Math.abs(current - position) < 2, `previous turn moved from ${position} to ${current}`)
+  }
+  assert.equal(await evaluate('new Set([...document.querySelectorAll(".earlier-prompt")].map(el => el.textContent)).size'), 34)
+  assert.equal(await evaluate('document.querySelector("#chat-details").hidden'), true)
+  mark('the transcript loads turns across the 30-record boundary without opening details or moving the reading position')
   await send('Page.navigate', { url: `${base}/#/projects/${manifest.retry_project}/team` })
   await waitFor('!!document.querySelector("textarea[aria-label=给专家团的需求]:enabled") && document.querySelector(".run-prompt")?.textContent.includes("已完成的起始任务")')
   await evaluate(`(() => {
@@ -258,6 +288,9 @@ try {
   await click('.conversation-controls button')
   await waitFor(`document.querySelector('${chat}:enabled') && document.querySelector('${chat}').value !== ${JSON.stringify(firstChat)} && !document.querySelector('.run-card')`)
   const newChat = await evaluate(`document.querySelector('${chat}').value`)
+  assert.equal(await evaluate('!!document.querySelector(".float-pet-body")'), false)
+  await click('.chat-spirit')
+  await waitFor('!!document.querySelector(".float-pet-body")')
   await evaluate(`(() => {
     const original = window.fetch.bind(window);
     window.petPosts = [];

@@ -17,7 +17,7 @@ from ..capabilities import BROWSER_ENGINES, ENGINEER_ROLES, CapabilityId, MAX_CA
 from ..decision_trace import DECISION_KINDS, decision_revisions, note_decision_id, note_evidence
 from ..engines.capabilities import DSL_TARGETS, ExportTarget
 from ..modeling.spec import ModelSpec
-from ..paths import filesystem_path
+from ..paths import filesystem_path, portable_path_parts
 from ..providers.model3d import MOTIONS, RIG_TYPES
 from ..modeling.gait import WalkSettings
 from ..runtime.tools import ToolContext, ToolFailure, ToolOutput, registry
@@ -372,44 +372,79 @@ async def search_files(ctx: ToolContext, args: SearchFilesArgs):
     return f"{matched_files} 个文件中找到 {total} 处匹配（{'，'.join(notes)}）：\n" + "\n".join(hits)
 
 
-class GotoDefinitionArgs(BaseModel):
-    symbol: str = Field(min_length=1, max_length=200, description="要定位定义的符号名（函数、类、方法、规则等）")
+class SymbolLocation(BaseModel):
+    symbol: str | None = Field(None, min_length=1, max_length=200, description="按名称检索时必填。按位置查询时可填，用来核对标识符")
+    path: str | None = Field(None, min_length=1, max_length=500, description="Web JS/TS 工程相对路径，须和 line、column 一起提供")
+    line: int | None = Field(None, ge=1, le=2_147_483_647, strict=True, description="标识符所在行，从 1 开始")
+    column: int | None = Field(None, ge=1, le=2_147_483_647, strict=True, description="指向标识符的 UTF-16 列号，从 1 开始")
+
+    @model_validator(mode="after")
+    def check_location(self):
+        if any(value is not None for value in (self.path, self.line, self.column)):
+            if self.path is None or self.line is None or self.column is None:
+                raise ValueError("按位置查询须同时给出 path、line 和 column")
+            self.path = self.path.replace("\\", "/")
+            portable_path_parts(self.path)
+        elif not (self.symbol or "").strip():
+            raise ValueError("请给出 symbol 或完整的源码位置")
+        return self
+
+
+class GotoDefinitionArgs(SymbolLocation):
     limit: int = Field(20, ge=1, le=50, description="最多返回的定义条数")
 
 
-class GotoReferencesArgs(BaseModel):
-    symbol: str = Field(min_length=1, max_length=200, description="要查找引用的精确标识符名称")
+class GotoReferencesArgs(SymbolLocation):
     include_definitions: bool = Field(False, description="是否在引用结果中包含定义行本身")
     limit: int = Field(50, ge=1, le=100, description="最多返回的引用条数")
 
 
-@registry.register("goto_definition", "在工程增量符号图中定位符号定义位置（路径、起止行号与前置注释），只读且不登记文件版本。",
+async def _goto(ctx, args, *, references):
+    from ..code_view import get_symbol_index
+    from ..web_navigation import navigate
+
+    symbol = args.symbol
+    kind = "引用" if references else "定义"
+    note = ""
+    if args.path:
+        result = await navigate(ctx, args, references=references)
+        if "error" in result:
+            raise ToolFailure(result["error"])
+        symbol = result.get("symbol", symbol)
+        if "hits" in result:
+            lines = [f"{row['path']}:{row['line']}:{row['column']}  {row['text']}" for row in result["hits"]]
+            count = result["total"]
+            cap = f"，只列前 {len(lines)} 处" if count > len(lines) else ""
+            return "\n".join([f"按位置解析 `{symbol}`，共 {count} 处{kind}{cap}。", *lines])
+        reason = result["unavailable"]
+        if not symbol:
+            raise ToolFailure(reason + "，可传 symbol 按名称检索。")
+        note = reason + "。以下为按名称检索的候选，可能包含其他同名符号。\n"
+
+    root = ctx.services.storage.game_dir(ctx.project_id)
+    if references:
+        rows = await asyncio.to_thread(lambda: get_symbol_index(root).goto_references(
+            symbol, include_definitions=args.include_definitions, limit=args.limit))
+        lines = [f"{r['path']}:{r['line']}: {r['text']}" for r in rows]
+    else:
+        rows = await asyncio.to_thread(lambda: get_symbol_index(root).goto_definition(symbol, limit=args.limit))
+        lines = [f"{d['path']}:{d['line']}-{d['end']} {d['name']}" + (f"  // {d['doc']}" if d.get("doc") else "")
+                 for d in rows]
+    if not rows:
+        return note + f"未找到符号 `{symbol}` 的{kind}。" + ("" if references else "可用 search_files 扩大搜索。")
+    return note + f"找到 {len(rows)} 处 `{symbol}` {kind}：\n" + "\n".join(lines)
+
+
+@registry.register("goto_definition", "按名称定位定义。Web JS/TS 同名符号可用文件、行、列精确定位。只读且不登记文件版本。",
                    GotoDefinitionArgs, parallel_safe=True, replay_safe=True)
 async def goto_definition(ctx: ToolContext, args: GotoDefinitionArgs):
-    from ..code_view import get_symbol_index
-    root = ctx.services.storage.game_dir(ctx.project_id)
-    defs = await asyncio.to_thread(lambda: get_symbol_index(root).goto_definition(args.symbol, limit=args.limit))
-    if not defs:
-        return f"未找到符号 `{args.symbol}` 的定义；可用 search_files 扩大搜索。"
-    lines = [f"{d['path']}:{d['line']}-{d['end']} {d['name']}" + (f"  // {d['doc']}" if d.get("doc") else "")
-             for d in defs]
-    return f"找到 {len(defs)} 处 `{args.symbol}` 定义：\n" + "\n".join(lines)
+    return await _goto(ctx, args, references=False)
 
 
-@registry.register("goto_references", "在工程增量符号图中查找符号的跨文件引用位置（路径:行号: 内容），只读且不登记文件版本。",
+@registry.register("goto_references", "按名称查找跨文件引用。Web JS/TS 同名符号可用文件、行、列区分作用域。只读且不登记文件版本。",
                    GotoReferencesArgs, parallel_safe=True, replay_safe=True)
 async def goto_references(ctx: ToolContext, args: GotoReferencesArgs):
-    from ..code_view import get_symbol_index
-    root = ctx.services.storage.game_dir(ctx.project_id)
-    refs = await asyncio.to_thread(
-        lambda: get_symbol_index(root).goto_references(
-            args.symbol, include_definitions=args.include_definitions, limit=args.limit
-        )
-    )
-    if not refs:
-        return f"未找到符号 `{args.symbol}` 的引用。"
-    lines = [f"{r['path']}:{r['line']}: {r['text']}" for r in refs]
-    return f"找到 {len(refs)} 处 `{args.symbol}` 引用：\n" + "\n".join(lines)
+    return await _goto(ctx, args, references=True)
 
 
 class WriteFileArgs(BaseModel):

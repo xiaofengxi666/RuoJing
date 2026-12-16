@@ -1,5 +1,5 @@
 import type { DraftAttachment } from './components/team/ComposerAttachments'
-import type { IterationFeedbackInput, SkillInputValues, SteeringMemoryScope } from './types'
+import type { IterationFeedbackInput, SkillInputValues, SteeringMemoryScope, TuningReview } from './types'
 
 export type DraftRecord<T = unknown> = { version: 1; id: string; value: T }
 export type DraftState = { record: DraftRecord | null; ready: boolean; status: 'loading' | 'saving' | 'saved' | 'memory' }
@@ -14,7 +14,7 @@ export function draftKey(server: string, projectId: string, kind: 'chat' | 'play
   return JSON.stringify([server.replace(/\/+$/, ''), projectId, kind, identity])
 }
 
-export type ChatDraft = { prompt: string; attachments: DraftAttachment[]; feedbackId?: string; skill?: SkillInputValues }
+export type ChatDraft = { prompt: string; attachments: DraftAttachment[]; feedbackId?: string; tuningReview?: TuningReview; skill?: SkillInputValues }
 export const blankChatDraft = (): ChatDraft => ({ prompt: '', attachments: [] })
 export type SteeringDraft = { text: string; target: string; attachments?: DraftAttachment[]; memoryScope?: SteeringMemoryScope }
 export const blankSteeringDraft = (): SteeringDraft => ({ text: '', target: '' })
@@ -24,9 +24,16 @@ export const blankPlaytestDraft = (): PlaytestDraft => ({ reviewer: '', player: 
 
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object'
 const text = (value: unknown, limit: number): value is string => typeof value === 'string' && value.length <= limit
+const revision = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
+function validReview(value: unknown) {
+  return object(value) && revision(value.expected_revision) && revision(value.snapshot)
+    && (value.expected_canvas_revision === null || revision(value.expected_canvas_revision))
+    && text(value.parameter, 40) && /^[a-z][a-z0-9_]*$/.test(value.parameter) && Number.isFinite(value.value)
+}
 export function isChatDraft(value: unknown): value is ChatDraft {
   return object(value) && text(value.prompt, 8000) && validAttachments(value.attachments)
     && (value.feedbackId === undefined || text(value.feedbackId, 200))
+    && (value.tuningReview === undefined || (value.feedbackId === undefined && validReview(value.tuningReview)))
     && (value.skill === undefined || (object(value.skill) && text(value.skill.skill_id, 200)
       && typeof value.skill.version === 'number' && Number.isSafeInteger(value.skill.version) && value.skill.version > 0
       && object(value.skill.values) && !Array.isArray(value.skill.values)

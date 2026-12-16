@@ -172,16 +172,19 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
    desktop/scripts/third-party-notices.mjs 收集到安装包许可文件。
 
 ===============================================================================
-设计参考（未包含其代码）/ Design references (no code included)
+外部生态对接和设计参考（未包含其代码）/ External integrations and design references
 ===============================================================================
 
-以下项目只参考了设计思路，若境中没有复制或包含它们的代码，按各自的说明致谢：
+下列外部组件供可选运行时、格式对接或设计参考使用，若境未随附其上游实现源码。
 
-- openJiuwen skillhub / Agentic Hub（Apache-2.0）：Skill ZIP 格式兼容与远端市场 HTTP 客户端对接。
+- openJiuwen agent-core（Apache-2.0）可由用户在独立环境提供 SwarmFlow 引擎。
+  https://atomgit.com/openJiuwen/agent-core
+  若境提供固定工作流和模型适配器。接入说明见 docs/openjiuwen-integration.md。
+- openJiuwen skillhub / Agentic Hub（Apache-2.0）支持 Skill、SwarmSkill、app ZIP 和市场 HTTP 对接。
   https://atomgit.com/openJiuwen/skillhub
   参考 cli/cli_core/plugin.py 和 cli/openjiuwen_agentichub/README.md 的普通 Skill 目录、
   SKILL.md 元数据及 CLI 校验约定，以及 marketplace/plugins_market 中的资产与 OAuth 接口。
-  core/ruojing/skillhub.py、skill_market*.py 为若境独立实现，未复制或分发上游源码。
+  core/ruojing/skillhub.py、project_hub.py、skill_market*.py 为若境独立实现，未复制或分发上游源码。
   接入范围与上游兼容性验证见 docs/openjiuwen-integration.md。
 - Codex（Apache-2.0）：工具并行声明、修改前校验、宽松行匹配与多段修改、代码搜索、上下文压缩、请求重试与会话记录。
   参考的源码位置见 docs/expert-runtime.md。
@@ -192,7 +195,7 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
   每步运行状态行的做法，以及新一代模型的上下文窗口数值；只参考设计和数值，未复制代码。
   https://github.com/microsoft/FreeHand
   参考的源码位置见 docs/expert-runtime.md。
-- jiuwenswarm（Apache-2.0）：迭代上限作为独立终止原因、团队完成条件、仅成功的依赖放行下游。
+- jiuwenswarm（Apache-2.0）支持外部 ACP 单任务运行时，另参考迭代上限、团队完成条件和依赖放行设计。
   https://github.com/openJiuwen-ai/jiuwenswarm
   参考的源码位置见 docs/expert-runtime.md。
 - JiuwenSymbiosis（Apache-2.0）：共享动作契约、能力过滤和观测优先的状态设计。

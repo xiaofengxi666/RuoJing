@@ -1,0 +1,106 @@
+{
+  "viewport": [
+    390,
+    844
+  ],
+  "inputs": "touch",
+  "raw_files": {
+    "cloud2-mind": {
+      "source": "77336c7112e3e667b46c8745439758b196e956524f0aee3f7341174c0c3f6282",
+      "log": "ff47b6f52ae5bc630f2dd878d7616b6f8967d1d6af45278870a0049e81c3217f",
+      "images": {
+        "start": "713afe2db519511b42a12d8daf0e766adaee9d9346ab58f2e904640f736270da",
+        "1": "7f9cd8d5625ea21d52d836d11cf0dacd9812332188cdec34d5c81f081213fa58",
+        "12121": "1ee95d8c2ab162850d828fbcc6be0fe4815b09406768b9c6d5da45e6683c6926",
+        "2": "1eb9ee38c2bf30782a4bdb5ec04c3d19279591add32f6ee6fe2bc0b39ce60c8e",
+        "21211": "2701b9b0bc604c01c86c62a5f218c0ef568dbaaad1191bd9a33276d8a843c301"
+      },
+      "outcomes": {
+        "12121": "送达4封",
+        "21211": "送达10封"
+      }
+    },
+    "cloud2-codex": {
+      "source": "ba2c42ec5cae8520a9f004925a9ad1cbedd73bf51567cb909d382e4d355a022d",
+      "log": "6eb7f4737f5e731293c94fc4cb5cadcc8062409bc5f7b7bec6f4b392be3c0b11",
+      "images": {
+        "start": "6fcdd259f3e373e0eac8473f6580f3d4334685010e8dc8cc140b119e72a0ca9f",
+        "1": "7b32fd833a52cfd2385e668b3e3a677d008e3486e0f746923d9c2cb0dc5a8d44",
+        "12121": "f21280ebba14c2ab92ac9026adbfa8c46c0b0d525026a0d9ed1f3ba4ab4c735e",
+        "2": "61a555d49498dd33657c6ffbb0397be1f9fb33f3abb14dbaa62722ce8e1874e7",
+        "21211": "47505b9d3b2f6e6a764399cbb6b54663387fcdaa2cdf6819e3d333a16cd1fb71"
+      },
+      "outcomes": {
+        "12121": "送达4封",
+        "21211": "送达10封"
+      }
+    },
+    "cloud2-example": {
+      "source": "ed0a5d98f0a2a6c3bd5e4ba196c5cc1f765c64661b5de69c1c394357cb681481",
+      "log": "e204bd5375a4e8a625913e17c373472235a2196144d599f0648c911957dd18e2",
+      "images": {
+        "start": "2060727417215077fab6bd431f0cd068e17ee6d874ef812f1133f368b3cdaa3e",
+        "1": "ca4d089184490a8c6d343f786725af2f8dc6a1a52f0ac2206cef4c6abd058fdc",
+        "12121": "383a9fe0cfc37e9222721ebd60db06cea7bbbe46f872a78d668b2ccdf950d1d9",
+        "2": "315c821bd715d0b828debf1664c4e3e32f8221ac4db7e466f9089745ad714535",
+        "21211": "bdec02e5f6674c6d80904cf495cf4c5bb7cd78fefff382f94f0ca0648a204a53"
+      },
+      "outcomes": {
+        "12121": "送达4封",
+        "21211": "送达10封"
+      }
+    },
+    "snow1-mind": {
+      "source": "1c033db2f7bcd77aa369548b06d1a5a294d3f259558f1c3a7a692af38d4a24c5",
+      "log": "c3d4da0b2be44820031ed37728b1f7cd65e9fd12ab2be62081868b732258fa19",
+      "images": {
+        "22": "1a0d09c1d2a8dcdf42f55196c40a3f50e903bc7a6770f582ed69706a67fc6003",
+        "1122": "56f78f968fe5a82ac63b54724dc201aec1e6c7b4e997b2a7ebbae4b255a67598",
+        "1121": "31255613dfdf092e15f943abbcfb60da0afc0b2001e9b90adb5a5b29097781fd"
+      },
+      "outcomes": {
+        "22": "温室结冰",
+        "1122": "温室结冰",
+        "1121": "观测1次"
+      }
+    },
+    "snow1-codex": {
+      "source": "345499461fc86ce21c55751de1a1065ab55decbbd61df66ff8038c51b15414a0",
+      "log": "5a7c3a69410ed2b06ec9066b4aabba3257a8f2c253e09d436394a5b989c06dc2",
+      "images": {
+        "22": "3f1294d0d3b585d5aa30a987bbf239b0fca590642e4c48640ec18d5977d0a6bb",
+        "1122": "c09405bcb517966b64a1482823d88af5f65c3fa3ea95604e77d5065d0c2d22a4",
+        "1121": "30e83b4556846bbd0ef0a8af7ed390aa09cc11501338172f079793d1c65a9508"
+      },
+      "outcomes": {
+        "22": "温室结冰",
+        "1122": "温室结冰",
+        "1121": "观测1次"
+      }
+    },
+    "snow1-example": {
+      "source": "824c6843913730d9112c836d4c415ddcadc10188740e06abc60aef5fc0a4a33a",
+      "log": "0445952448e16dd192e6dfcb87cf9279102abb4085aeab65c359c26a21cf95eb",
+      "images": {
+        "22": "2f0435e16a5801cd2bb7214b4bacf1a0ac83d8bf38babed2cdb9a95b22210ebc",
+        "1122": "bd2918b745db147c382d73e0bf8d5b8a6a99dcc5b53f842801814cad487db30e",
+        "1121": "b7fa71985e174c59044c9972c45fe204cd87bcc2bc46329eb433001882e772d7"
+      },
+      "outcomes": {
+        "22": "温室结冰",
+        "1122": "温室结冰",
+        "1121": "观测1次"
+      }
+    }
+  },
+  "images": {
+    "cloud2-start.webp": "63d80c816a7ca7b9c6f2a6c52a349bc07e0b18f28a175cc4eb1eb370e0738713",
+    "cloud2-1.webp": "01008b8396944b8c9c1578ac9d18c31465e45bf009c1f20bbc62d5548b0a6cfb",
+    "cloud2-2.webp": "ff9522c9eb196740a74d244daea65df09ad933dfc2fb5b6fdf85cf64785512f5",
+    "cloud2-12121.webp": "69e95b943295f1b4f63c501fa63576b7b164676e1f732ddb4901664f045ac588",
+    "cloud2-21211.webp": "2cfa3a9b668ecf458f7f971c5248c363dea06da7976d27915f3891494572eec3",
+    "snow1-22.webp": "013cd9a14716b6499c5564ada380559dd0fd56f9fa2190536f27fd087ec5c325",
+    "snow1-1122.webp": "79888d20bf0f65241773186aeee3b89871d994810886e00aca4fce8e394ee264",
+    "snow1-1121.webp": "052496c24832b844cab22138925b588bff2709ed66bbb1f55ec1e89c2f1f089b"
+  }
+}

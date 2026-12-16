@@ -1,0 +1,331 @@
+"""Match verified browser reports to the requested behavior, without driving the game."""
+import re
+
+from ..playtest_evidence import LATE_MS
+from ..playtesting import DEVICE_INPUTS, is_controlled_visual
+from ..production_audio import confirmed_change
+
+_END = {"won", "win", "victory", "clear", "cleared", "lost", "lose", "dead", "over", "gameover",
+        "game_over", "ending", "ended", "end", "done", "result", "results", "结算", "胜利", "失败"}
+_WON = {"won", "win", "victory", "clear", "cleared", "胜利"}
+_MENU = {"menu", "title", "home", "intro", "start", "ready", "首页"}
+_NON_PLAYING = _END | _MENU | {"paused", "pause", "settings", "options", "loading", "help", "credits"}
+_NEED = {
+    "button": "改字后按钮的点击或触控、结果变化与实拍",
+    "button_width": "按钮最小宽度符合要求的实拍与计算样式",
+    "restart": "取得进度后真实重开，核对新局状态和重置值的 expect.area=restart 断言与截图",
+    "landing_jump": "同种子定时起跳、落地时收到第二次输入的状态及再次离地的断言与实拍",
+    "coop": "两位玩家分别操作、共同进展、通关、重开后的断言与实拍",
+    "gameplay": "原有操作与游戏进展的实测断言",
+    "victory_animation": "胜利时的 ending 断言与对应的 burst 动画连拍",
+}
+
+
+def _state(frame):
+    value = (frame or {}).get("state")
+    return value if isinstance(value, dict) else {}
+
+
+def _phase(state):
+    return str(state.get("phase") or state.get("status") or state.get("screen") or "").casefold()
+
+
+def _observations(report):
+    return {-1: report.get("initial") or {},
+            **{s["index"]: s.get("observation") or {} for s in report.get("steps", ())}}
+
+
+def _inputs(report):
+    """Use the recorded action and its result, never a label or an earlier unrelated input."""
+    inputs = DEVICE_INPUTS[report["device"]].intersection(report.get("input_actions", ()))
+    for step in report.get("steps", ()):
+        if (step["action"]["action"] in inputs and not step.get("blocked_input")
+                and not step.get("error") and step.get("observation")):
+            yield step
+
+
+def _changed(step):
+    check = step.get("check") or {}
+    return (check.get("source") in {"state", "text", "event"}
+            and check.get("operator") not in {None, "unchanged"} and confirmed_change(check))
+
+
+def _captured(report, step):
+    """A passive follow-up can photograph the result before another input."""
+    shots = {shot.get("step_index") for shot in report["screenshots"]}
+    index = step["index"]
+    if index in shots:
+        return True
+    for later in report["steps"][index + 1:]:
+        if later["action"]["action"] not in {"inspect", "wait"}:
+            break
+        if later["index"] in shots and _state(later.get("observation")) == _state(step["observation"]):
+            return True
+    return False
+
+
+def _visible(report, plan):
+    if not (label := plan.get("label")):
+        return True
+    frames = _observations(report)
+    for shot in report["screenshots"]:
+        frame = frames.get(shot.get("step_index"), {})
+        if plan.get("button"):
+            if any(c.get("interactable") and c.get("text", "").strip() == label for c in frame.get("controls", ())):
+                return True
+        elif label in frame.get("text", ""):
+            return True
+    return False
+
+
+def _button_width(report, plan):
+    frames = _observations(report)
+    for shot in report["screenshots"]:
+        buttons = [c for c in frames.get(shot.get("step_index"), {}).get("controls", ())
+                   if c.get("visible") and c.get("tag") == "button"]
+        if buttons and all(c.get("min_width") == f"{plan['min_width_px']}px" for c in buttons):
+            return True
+    return False
+
+
+def _button(report, plan):
+    frames = _observations(report)
+    for step in _inputs(report):
+        if not _changed(step) or not (point := step.get("input_point")) or not _captured(report, step):
+            continue
+        before = frames.get(step["index"] - 1, {})
+        for c in before.get("controls", ()):
+            if (c.get("interactable") and c.get("text", "").strip() == plan["label"]
+                    and c["x"] <= point[0] < c["x"] + c["width"] and c["y"] <= point[1] < c["y"] + c["height"]):
+                if plan.get("old_label", "").casefold() in {"开始", "开始游戏", "start", "play"}:
+                    phase = _phase(_state(step["observation"]))
+                    if not phase or phase in _NON_PLAYING:
+                        continue
+                return True
+    return False
+
+
+def _restart(report, plan, *, after=-1):
+    frames = _observations(report)
+    initial = _state(frames[-1])
+    victory = "victory_animation" in plan.get("goals", ()) or "victory_animation" in plan.get("preserve", ())
+    result = ("unverified", "缺少" + ("胜利后" if victory else "") + _NEED["restart"])
+    for step in _inputs(report):
+        index, check = step["index"], step.get("check") or {}
+        if index <= after or check.get("area") != "restart" or not _changed(step):
+            continue
+        before, new = _state(frames.get(index - 1)), _state(step["observation"])
+        phase = _phase(before)
+        if phase in _MENU or _phase(new) in _NON_PLAYING or not index:
+            continue
+        if victory and phase not in _WON:
+            continue
+        if plan.get("from_ending") and (phase not in _END or not _phase(new)):
+            continue
+        # The first observed play step may already include a move. Only fill
+        # gaps in initial values, never replace an explicit starting counter.
+        start = next((_state(frames.get(i)) for i in range(index) if _phase(_state(frames.get(i))) == _phase(new)), {})
+        initial_values = {**start, **initial}
+        if plan.get("reset_moves"):
+            if not before.get("moves"):
+                continue
+            initial_values["moves"] = 0
+        # Score can persist across rounds. Only require it to reset when the
+        # route explicitly asserts that field as its restart condition.
+        fields = ["moves", "steps", "turns"]
+        if check.get("path") == "score":
+            fields.append("score")
+        counters = {k: initial_values[k] for k in fields
+                    if type(initial_values.get(k)) in (int, float) and type(before.get(k)) in (int, float)
+                    and before[k] != initial_values[k]}
+        # In mid-game, changing a coordinate back to its starting value is
+        # ordinary movement. A restart must also reset observed progress.
+        if phase not in _END and not (check["source"] == "state" and check["path"] in counters):
+            continue
+        for key, expected in counters.items():
+            if type(new.get(key)) in (int, float) and new[key] != expected:
+                return "P0", f"第 {index} 步重开后 {key} 未重置，实际 {new[key]}，预期 {expected}"
+        if not _captured(report, step) or any(type(new.get(k)) not in (int, float) for k in counters):
+            continue
+        result = ("passed", "")
+    return result
+
+
+def _grounded(state):
+    for key in ("grounded", "onGround", "isGrounded", "on_ground"):
+        if isinstance(state.get(key), bool):
+            return state[key]
+    phase = _phase(state)
+    if phase in {"ground", "standing", "landed", "grounded"}:
+        return True
+    if phase in {"air", "airborne", "jump", "jumping"}:
+        return False
+
+
+def _landing_jump(report, plan):
+    capture = report.get("capture_trial") or {}
+    if report["scenario"].get("seed") is None or not capture.get("aligned"):
+        return False
+    times = {t["step"]: t for t in report.get("input_timing", ())}
+    images = {t["step"]: t for t in capture.get("input_timing", ())}
+    first = None
+    for step in _inputs(report):
+        index = step["index"]
+        timed = times.get(index, {})
+        before = step.get("input_state")
+        if (not isinstance(before, dict) or not _changed(step) or _grounded(before) is not True
+                or _grounded(_state(step["observation"])) is not False
+                or step["action"].get("at_ms") is None
+                or any("actual_ms" not in t or t.get("target_ms") != step["action"]["at_ms"]
+                       or not 0 <= t.get("late_ms", LATE_MS) < LATE_MS for t in (timed, images.get(index, {})))):
+            continue
+        if first is None:
+            first = timed["actual_ms"]
+            continue
+        frame = before.get("frame")
+        landed = before.get("lastLandingFrame", before.get("landedFrame"))
+        if (timed["actual_ms"] > first and _captured(report, step) and (before.get("justLanded") is True
+                or _phase(before) == "landed" or type(frame) is int and type(landed) is int and frame == landed >= 0)):
+            return True
+    return False
+
+
+def _coop(report, plan):
+    players = {}
+    progress = ending = None
+    for step in _inputs(report):
+        if not _changed(step):
+            continue
+        check = step["check"]
+        path = check.get("path", "")
+        participant = re.match(r"^(?i:p(?:layer)?_?([12])|players\.([01]))(?:[._]|$|[A-Z])", path)
+        if participant and check["source"] == "state":
+            player = int(participant[1]) if participant[1] else int(participant[2]) + 1
+            action = step["action"]
+            players[player] = (action["action"], action.get("key") if action["action"] == "key"
+                               else tuple(step.get("input_point") or ()))
+        elif len(set(players.values())) == 2 and check["area"] == "progress":
+            progress = step["index"]
+        elif (progress is not None and check["area"] == "ending"
+              and _phase(_state(step["observation"])) in _WON):
+            ending = step["index"]
+    if ending is None:
+        return "unverified", "缺少" + _NEED["coop"]
+    return _restart(report, dict(from_ending=True), after=ending)
+
+
+def _victory(report, plan):
+    burst = report.get("burst") or {}
+    sequence = next((s["sequence"] for s in report["screenshots"]
+                     if s.get("step_index") == burst.get("step_index") and s.get("sequence")), ())
+    if len(sequence) != 4 or len({f.get("sha256") for f in sequence}) < 2:
+        return False
+    return any(step["index"] == burst.get("step_index") and _changed(step)
+               and step["check"]["area"] == "ending" and _phase(_state(step["observation"])) in _WON
+               for step in _inputs(report))
+
+
+def _gameplay(report, plan):
+    return {"controls", "progress"} <= {s["check"]["area"] for s in _inputs(report) if _changed(s)}
+
+
+def _performance(report, plan):
+    """A browser viewport never attests to a particular class of hardware."""
+    peak = next((s["index"] for s in report.get("steps", ()) if s["action"].get("purpose") == "peak"), None)
+    phase = _phase(_state(_observations(report).get(peak)))
+    if (peak is None or phase in _MENU | _END | {"paused", "pause"}
+            or not any(s["index"] <= peak and _changed(s) and s["check"]["area"] in {"controls", "progress"}
+                       for s in _inputs(report))):
+        return "unverified", "缺少局内实际操作及 purpose=peak 压力采样"
+    trial = report.get("performance_trial") or {}
+    sample = report.get("performance") or {}
+    if trial:
+        if not trial.get("ok") or trial.get("source_step") != peak:
+            return "unverified", "局内压力步骤的复测未完成"
+        sample = trial.get("performance") or {}
+    elif sample.get("source_step") != peak:
+        return "unverified", "缺少与局内压力步骤对应的独立采样"
+    frames = sample.get("frames") or {}
+    count = frames.get("sample_count", 0)
+    p95 = frames.get("p95_frame_ms")
+    if (not sample.get("available") or not frames.get("sufficient_sample") or count < 60
+            or p95 is None or sample.get("max_long_task_ms") is None):
+        return "unverified", f"性能采样不足（{count} 帧），需至少 60 帧及长任务数据"
+    detail = f"{count} 帧，P95 帧时间 {p95}ms，最长任务 {sample['max_long_task_ms']}ms"
+    if plan.get("physical_device"):
+        return "unverified", detail + "，模拟视口无法证明目标真机性能"
+    if not (fps := plan.get("fps")):
+        return "unverified", detail + "，尚未约定帧率目标"
+    # Chromium RAF timestamps are quantized. 16.7 ms is a nominal 60 Hz frame.
+    if round(p95, 1) > round(1000 / fps, 1) or sample["max_long_task_ms"] >= 200:
+        return "P0", detail + f"，未达到 {fps:g} FPS 的帧时间要求"
+    return "passed", detail
+
+
+_MATCH = dict(button=_button, button_width=_button_width, landing_jump=_landing_jump,
+              victory_animation=_victory, gameplay=_gameplay)
+_MEASURE = dict(restart=_restart, performance=_performance, coop=_coop)
+
+
+def target_report(plan, device, reports, *, findings=None):
+    """Each requirement needs a coherent route. Separate requirements may use separate routes."""
+    rows = [r for r in reversed(reports) if r["device"] == device and r["ok"] and r["screenshots"]
+            and r.get("entry") == "index.html" and not r.get("standalone") and not r.get("evidence_scope")
+            and not is_controlled_visual(r)]
+    if device == "mobile" and plan.get("max_width"):
+        rows = [r for r in rows if 0 < (r.get("initial") or {}).get("viewport", {}).get("width", 0) <= plan["max_width"]]
+    needs = list(dict.fromkeys([*plan.get("goals", ()), *plan.get("preserve", ())]))
+    if plan.get("area") == "restart" and "restart" not in needs:
+        needs.append("restart")
+    errors = []
+    target = None
+    if plan["scope"] == "edit" or plan.get("label"):
+        target = next((r for r in rows if _visible(r, plan)), None)
+        if not target:
+            errors.append(("unverified", "缺少显示目标文字的实拍" if plan.get("label") else "缺少本轮界面截图", ""))
+    if plan["scope"] == "prototype" or (plan["scope"] != "edit" and not plan.get("goals") and not plan.get("area")):
+        target = next((r for r in rows if any(_changed(s) for s in _inputs(r))), None)
+        if not target:
+            errors.append(("unverified", "缺少真实输入后可观察到状态变化的 expect 断言与截图", ""))
+    for need in needs:
+        if need in _MEASURE:
+            samples = [(*_MEASURE[need](r, plan), r) for r in rows]
+            failed = [(level, detail, r["id"]) for level, detail, r in samples if level == "P0"]
+            passed = next((r for level, _, r in samples if level == "passed"), None)
+            if failed:
+                errors.extend(failed)
+            elif not passed:
+                missing = "缺少性能采样" if need == "performance" else "缺少" + _NEED[need]
+                level, detail, row = samples[0] if samples else ("unverified", missing, {})
+                errors.append((level, detail, row.get("id", "")))
+            target = target or passed
+            continue
+        match = next((r for r in rows if _MATCH[need](r, plan) and (need != "button" or _visible(r, plan))), None)
+        if not match:
+            errors.append(("unverified", "缺少" + _NEED[need], ""))
+        elif not target or need in {"button", "victory_animation"}:
+            target = match
+    if findings is not None:
+        failed_route = any(not r["ok"] and r["device"] == device for r in reports)
+        for level, detail, evidence in errors:
+            if not failed_route or level != "unverified":
+                findings.add("target", level, f"{device} {detail}", evidence)
+    return None if errors else target
+
+
+def assess_targets(plan, reports, findings):
+    """Checkpoints and submission require independent review of the same target on each device."""
+    from .review_findings import independent_review
+
+    targets, missing_reviews = [], []
+    for device in plan["devices"]:
+        target = target_report(plan, device, reports, findings=findings)
+        targets.append(target)
+        if target and independent_review(target):
+            continue
+        if target and plan.get("review"):
+            missing_reviews.append(device)
+        if plan.get("require_visual"):
+            detail = "缺少独立视觉评审" if target else "缺少可供独立视觉评审的目标实拍"
+            findings.add("visual", "unverified", f"{device} {detail}", target["id"] if target else "")
+    return targets, missing_reviews

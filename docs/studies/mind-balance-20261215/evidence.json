@@ -1,0 +1,2485 @@
+{
+  "revision": "6c967cabfadd3cc0e39935395000dc9b0264e87ca4884d0cd6b598fe8bb615c3",
+  "design": {
+    "status": "suggested",
+    "reference_id": "page-01",
+    "seed": 123,
+    "attempts": [
+      {
+        "strategy": "首次调整提前到开局",
+        "id": "page-02",
+        "outcome": {
+          "phase": "won",
+          "reward": null
+        },
+        "keys": [
+          "Digit1",
+          "Digit2",
+          "Digit2",
+          "Digit3",
+          "Space",
+          "Space",
+          "Space"
+        ]
+      }
+    ],
+    "solution": {
+      "phase": "won",
+      "reward": null
+    },
+    "metric": null,
+    "strategy": "首次调整提前到开局",
+    "control": {
+      "id": "page-03",
+      "outcome": {
+        "phase": "won",
+        "reward": null,
+        "solution": {
+          "phase": "won",
+          "reward": null
+        }
+      },
+      "keys": [
+        "Digit1",
+        "Digit2",
+        "Space",
+        "Space",
+        "Digit2",
+        "Digit3",
+        "Digit1",
+        "Digit2",
+        "Space"
+      ]
+    },
+    "candidate": {
+      "id": "page-04",
+      "outcome": {
+        "phase": "lost",
+        "reward": null
+      },
+      "parameter": "shield_limit",
+      "before": 3.0,
+      "value": 2.0,
+      "tuning_sha": "0ebf77295b3815a5d0730c6c89837c9acda112de4427d2428ae4b232a28d1c2b"
+    },
+    "candidate_control": {
+      "id": "page-05",
+      "outcome": {
+        "phase": "won",
+        "reward": null,
+        "solution": {
+          "phase": "won",
+          "reward": null
+        }
+      }
+    }
+  },
+  "pinned": {
+    "status": "shortcut",
+    "reference_id": "page-06",
+    "seed": 123,
+    "attempts": [
+      {
+        "strategy": "首次调整提前到开局",
+        "id": "page-07",
+        "outcome": {
+          "phase": "won",
+          "reward": null
+        },
+        "keys": [
+          "Digit1",
+          "Digit2",
+          "Digit2",
+          "Digit3",
+          "Space",
+          "Space",
+          "Space"
+        ]
+      }
+    ],
+    "solution": {
+      "phase": "won",
+      "reward": null
+    },
+    "metric": null,
+    "strategy": "首次调整提前到开局",
+    "control": {
+      "id": "page-08",
+      "outcome": {
+        "phase": "won",
+        "reward": null,
+        "solution": {
+          "phase": "won",
+          "reward": null
+        }
+      },
+      "keys": [
+        "Digit1",
+        "Digit2",
+        "Space",
+        "Space",
+        "Digit2",
+        "Digit3",
+        "Digit1",
+        "Digit2",
+        "Space"
+      ]
+    },
+    "candidate": {
+      "id": "page-09",
+      "outcome": {
+        "phase": "lost",
+        "reward": null
+      },
+      "parameter": "shield_limit",
+      "before": 3.0,
+      "value": 2.0,
+      "tuning_sha": "0ebf77295b3815a5d0730c6c89837c9acda112de4427d2428ae4b232a28d1c2b"
+    },
+    "candidate_control": {
+      "id": "page-10",
+      "outcome": null,
+      "failed_check": {
+        "step": 21,
+        "area": "restart",
+        "path": "shield",
+        "operator": "equals",
+        "value": 3.0,
+        "actual": 2
+      }
+    },
+    "reason": "recovery_or_solution_changed"
+  },
+  "pages": [
+    {
+      "id": "page-01",
+      "device": "desktop",
+      "name": "三波和重开",
+      "ok": true,
+      "seed": 123,
+      "value": 3.0,
+      "tuning_sha": "88b9f5dec41e4afe1f8075279e0d8b6758f4897d30a4f28f8dde5607ccf5266c",
+      "early": null,
+      "actions": [
+        "#start",
+        "Digit1",
+        "Digit2",
+        "Space",
+        "Digit2",
+        "Digit3",
+        "Space",
+        "Digit1",
+        "Digit2",
+        "Space",
+        "inspect",
+        "#restart",
+        "inspect"
+      ],
+      "states": [
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 1,
+          "shield": 3,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 10,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 1,
+          "shield": 3,
+          "diverted": 10,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 10,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 15,
+          "phase": "won",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 15,
+          "phase": "won",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        }
+      ],
+      "failed": [],
+      "errors": []
+    },
+    {
+      "id": "page-02",
+      "device": "desktop",
+      "name": "简化走法 · 首次调整提前到开局",
+      "ok": true,
+      "seed": 123,
+      "value": 3.0,
+      "tuning_sha": "88b9f5dec41e4afe1f8075279e0d8b6758f4897d30a4f28f8dde5607ccf5266c",
+      "early": null,
+      "actions": [
+        "#start",
+        "Digit1",
+        "Digit2",
+        "Digit2",
+        "Digit3",
+        "Space",
+        "Space",
+        "Space"
+      ],
+      "states": [
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 3,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 1,
+          "diverted": 13,
+          "phase": "won",
+          "overflow": false
+        }
+      ],
+      "failed": [],
+      "errors": []
+    },
+    {
+      "id": "page-03",
+      "device": "desktop",
+      "name": "补救与原解 · 首次调整提前到开局",
+      "ok": true,
+      "seed": 123,
+      "value": 3.0,
+      "tuning_sha": "88b9f5dec41e4afe1f8075279e0d8b6758f4897d30a4f28f8dde5607ccf5266c",
+      "early": null,
+      "actions": [
+        "#start",
+        "Digit1",
+        "Digit2",
+        "Space",
+        "Space",
+        "Digit2",
+        "Digit3",
+        "Digit1",
+        "Digit2",
+        "Space",
+        "#restart",
+        "Digit1",
+        "Digit2",
+        "Space",
+        "Digit2",
+        "Digit3",
+        "Space",
+        "Digit1",
+        "Digit2",
+        "Space",
+        "inspect",
+        "#restart",
+        "inspect"
+      ],
+      "states": [
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 1,
+          "shield": 2,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 1,
+          "shield": 2,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 14,
+          "phase": "won",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 1,
+          "shield": 3,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 10,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 1,
+          "shield": 3,
+          "diverted": 10,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 10,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 15,
+          "phase": "won",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 15,
+          "phase": "won",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        }
+      ],
+      "failed": [],
+      "errors": []
+    },
+    {
+      "id": "page-04",
+      "device": "desktop",
+      "name": "简化走法 · 首次调整提前到开局",
+      "ok": true,
+      "seed": 123,
+      "value": 2.0,
+      "tuning_sha": "0ebf77295b3815a5d0730c6c89837c9acda112de4427d2428ae4b232a28d1c2b",
+      "early": null,
+      "actions": [
+        "#start",
+        "Digit1",
+        "Digit2",
+        "Digit2",
+        "Digit3",
+        "Space",
+        "Space",
+        "Space"
+      ],
+      "states": [
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 1,
+          "diverted": 3,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 1,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 0,
+          "diverted": 13,
+          "phase": "lost",
+          "overflow": false
+        }
+      ],
+      "failed": [],
+      "errors": []
+    },
+    {
+      "id": "page-05",
+      "device": "desktop",
+      "name": "补救与原解 · 首次调整提前到开局",
+      "ok": true,
+      "seed": 123,
+      "value": 2.0,
+      "tuning_sha": "0ebf77295b3815a5d0730c6c89837c9acda112de4427d2428ae4b232a28d1c2b",
+      "early": null,
+      "actions": [
+        "#start",
+        "Digit1",
+        "Digit2",
+        "Space",
+        "Space",
+        "Digit2",
+        "Digit3",
+        "Digit1",
+        "Digit2",
+        "Space",
+        "#restart",
+        "Digit1",
+        "Digit2",
+        "Space",
+        "Digit2",
+        "Digit3",
+        "Space",
+        "Digit1",
+        "Digit2",
+        "Space",
+        "inspect",
+        "#restart",
+        "inspect"
+      ],
+      "states": [
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 1,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 1,
+          "shield": 1,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 1,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 1,
+          "shield": 1,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 1,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 1,
+          "diverted": 14,
+          "phase": "won",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 1,
+          "shield": 2,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 10,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 1,
+          "shield": 2,
+          "diverted": 10,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 10,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 15,
+          "phase": "won",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 15,
+          "phase": "won",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        }
+      ],
+      "failed": [],
+      "errors": []
+    },
+    {
+      "id": "page-06",
+      "device": "desktop",
+      "name": "固定初值",
+      "ok": true,
+      "seed": 123,
+      "value": 3.0,
+      "tuning_sha": "88b9f5dec41e4afe1f8075279e0d8b6758f4897d30a4f28f8dde5607ccf5266c",
+      "early": null,
+      "actions": [
+        "#start",
+        "Digit1",
+        "Digit2",
+        "Space",
+        "Digit2",
+        "Digit3",
+        "Space",
+        "Digit1",
+        "Digit2",
+        "Space",
+        "inspect",
+        "#restart",
+        "inspect"
+      ],
+      "states": [
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 1,
+          "shield": 3,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 10,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 1,
+          "shield": 3,
+          "diverted": 10,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 10,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 15,
+          "phase": "won",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 15,
+          "phase": "won",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        }
+      ],
+      "failed": [],
+      "errors": []
+    },
+    {
+      "id": "page-07",
+      "device": "desktop",
+      "name": "简化走法 · 首次调整提前到开局",
+      "ok": true,
+      "seed": 123,
+      "value": 3.0,
+      "tuning_sha": "88b9f5dec41e4afe1f8075279e0d8b6758f4897d30a4f28f8dde5607ccf5266c",
+      "early": null,
+      "actions": [
+        "#start",
+        "Digit1",
+        "Digit2",
+        "Digit2",
+        "Digit3",
+        "Space",
+        "Space",
+        "Space"
+      ],
+      "states": [
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 3,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 1,
+          "diverted": 13,
+          "phase": "won",
+          "overflow": false
+        }
+      ],
+      "failed": [],
+      "errors": []
+    },
+    {
+      "id": "page-08",
+      "device": "desktop",
+      "name": "补救与原解 · 首次调整提前到开局",
+      "ok": true,
+      "seed": 123,
+      "value": 3.0,
+      "tuning_sha": "88b9f5dec41e4afe1f8075279e0d8b6758f4897d30a4f28f8dde5607ccf5266c",
+      "early": null,
+      "actions": [
+        "#start",
+        "Digit1",
+        "Digit2",
+        "Space",
+        "Space",
+        "Digit2",
+        "Digit3",
+        "Digit1",
+        "Digit2",
+        "Space",
+        "#restart",
+        "Digit1",
+        "Digit2",
+        "Space",
+        "Digit2",
+        "Digit3",
+        "Space",
+        "Digit1",
+        "Digit2",
+        "Space",
+        "inspect",
+        "#restart",
+        "inspect"
+      ],
+      "states": [
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 1,
+          "shield": 2,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 1,
+          "shield": 2,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 14,
+          "phase": "won",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 1,
+          "shield": 3,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 10,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 1,
+          "shield": 3,
+          "diverted": 10,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 10,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 15,
+          "phase": "won",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 15,
+          "phase": "won",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        }
+      ],
+      "failed": [],
+      "errors": []
+    },
+    {
+      "id": "page-09",
+      "device": "desktop",
+      "name": "简化走法 · 首次调整提前到开局",
+      "ok": true,
+      "seed": 123,
+      "value": 2.0,
+      "tuning_sha": "0ebf77295b3815a5d0730c6c89837c9acda112de4427d2428ae4b232a28d1c2b",
+      "early": null,
+      "actions": [
+        "#start",
+        "Digit1",
+        "Digit2",
+        "Digit2",
+        "Digit3",
+        "Space",
+        "Space",
+        "Space"
+      ],
+      "states": [
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 1,
+          "diverted": 3,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 1,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 0,
+          "diverted": 13,
+          "phase": "lost",
+          "overflow": false
+        }
+      ],
+      "failed": [],
+      "errors": []
+    },
+    {
+      "id": "page-10",
+      "device": "desktop",
+      "name": "补救与原解 · 首次调整提前到开局",
+      "ok": false,
+      "seed": 123,
+      "value": 2.0,
+      "tuning_sha": "0ebf77295b3815a5d0730c6c89837c9acda112de4427d2428ae4b232a28d1c2b",
+      "early": null,
+      "actions": [
+        "#start",
+        "Digit1",
+        "Digit2",
+        "Space",
+        "Space",
+        "Digit2",
+        "Digit3",
+        "Digit1",
+        "Digit2",
+        "Space",
+        "#restart",
+        "Digit1",
+        "Digit2",
+        "Space",
+        "Digit2",
+        "Digit3",
+        "Space",
+        "Digit1",
+        "Digit2",
+        "Space",
+        "inspect",
+        "#restart",
+        "inspect"
+      ],
+      "states": [
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 1,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 1,
+          "shield": 1,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 1,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 1,
+          "shield": 1,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 1,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 1,
+          "diverted": 14,
+          "phase": "won",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 1,
+          "shield": 2,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 10,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 1,
+          "shield": 2,
+          "diverted": 10,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 10,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 15,
+          "phase": "won",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 15,
+          "phase": "won",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        }
+      ],
+      "failed": [
+        {
+          "step": 21,
+          "label": "重开并核对初始状态",
+          "area": "restart",
+          "source": "state",
+          "path": "shield",
+          "operator": "equals",
+          "value": 3.0,
+          "criterion_id": null,
+          "check_id": "restart",
+          "actual": 2,
+          "previous": 2,
+          "passed": false
+        }
+      ],
+      "errors": []
+    },
+    {
+      "id": "page-11",
+      "device": "mobile",
+      "name": "简化走法 · 首次调整提前到开局",
+      "ok": true,
+      "seed": 123,
+      "value": 3.0,
+      "tuning_sha": "88b9f5dec41e4afe1f8075279e0d8b6758f4897d30a4f28f8dde5607ccf5266c",
+      "early": null,
+      "actions": [
+        "#start",
+        "#west",
+        "#middle",
+        "#middle",
+        "#east",
+        "#open-sluice",
+        "#open-sluice",
+        "#open-sluice"
+      ],
+      "states": [
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 3,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 1,
+          "diverted": 13,
+          "phase": "won",
+          "overflow": false
+        }
+      ],
+      "failed": [],
+      "errors": []
+    },
+    {
+      "id": "page-12",
+      "device": "mobile",
+      "name": "简化走法 · 首次调整提前到开局",
+      "ok": true,
+      "seed": 123,
+      "value": 2.0,
+      "tuning_sha": "0ebf77295b3815a5d0730c6c89837c9acda112de4427d2428ae4b232a28d1c2b",
+      "early": null,
+      "actions": [
+        "#start",
+        "#west",
+        "#middle",
+        "#middle",
+        "#east",
+        "#open-sluice",
+        "#open-sluice",
+        "#open-sluice"
+      ],
+      "states": [
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 1,
+          "diverted": 3,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 1,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 0,
+          "diverted": 13,
+          "phase": "lost",
+          "overflow": false
+        }
+      ],
+      "failed": [],
+      "errors": []
+    },
+    {
+      "id": "page-13",
+      "device": "mobile",
+      "name": "补救与原解 · 首次调整提前到开局",
+      "ok": true,
+      "seed": 123,
+      "value": 3.0,
+      "tuning_sha": "88b9f5dec41e4afe1f8075279e0d8b6758f4897d30a4f28f8dde5607ccf5266c",
+      "early": null,
+      "actions": [
+        "#start",
+        "#west",
+        "#middle",
+        "#open-sluice",
+        "#open-sluice",
+        "#middle",
+        "#east",
+        "#west",
+        "#middle",
+        "#open-sluice",
+        "#restart",
+        "#west",
+        "#middle",
+        "#open-sluice",
+        "#middle",
+        "#east",
+        "#open-sluice",
+        "#west",
+        "#middle",
+        "#open-sluice",
+        "inspect",
+        "#restart",
+        "inspect"
+      ],
+      "states": [
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 1,
+          "shield": 2,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 1,
+          "shield": 2,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 14,
+          "phase": "won",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 1,
+          "shield": 3,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 10,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 1,
+          "shield": 3,
+          "diverted": 10,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 10,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 15,
+          "phase": "won",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 3,
+          "diverted": 15,
+          "phase": "won",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 3,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        }
+      ],
+      "failed": [],
+      "errors": []
+    },
+    {
+      "id": "page-14",
+      "device": "mobile",
+      "name": "补救与原解 · 首次调整提前到开局",
+      "ok": true,
+      "seed": 123,
+      "value": 2.0,
+      "tuning_sha": "0ebf77295b3815a5d0730c6c89837c9acda112de4427d2428ae4b232a28d1c2b",
+      "early": null,
+      "actions": [
+        "#start",
+        "#west",
+        "#middle",
+        "#open-sluice",
+        "#open-sluice",
+        "#middle",
+        "#east",
+        "#west",
+        "#middle",
+        "#open-sluice",
+        "#restart",
+        "#west",
+        "#middle",
+        "#open-sluice",
+        "#middle",
+        "#east",
+        "#open-sluice",
+        "#west",
+        "#middle",
+        "#open-sluice",
+        "inspect",
+        "#restart",
+        "inspect"
+      ],
+      "states": [
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 1,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 1,
+          "shield": 1,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 1,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 1,
+          "shield": 1,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 1,
+          "diverted": 9,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 1,
+          "diverted": 14,
+          "phase": "won",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 1,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 1,
+          "shield": 2,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 1,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 4,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 10,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 1,
+          "shield": 2,
+          "diverted": 10,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 2,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 10,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 15,
+          "phase": "won",
+          "overflow": false
+        },
+        {
+          "wave": 3,
+          "fans": 2,
+          "shield": 2,
+          "diverted": 15,
+          "phase": "won",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "wave": 0,
+          "fans": 0,
+          "shield": 2,
+          "diverted": 0,
+          "phase": "playing",
+          "overflow": false
+        }
+      ],
+      "failed": [],
+      "errors": []
+    },
+    {
+      "id": "page-15",
+      "device": "desktop",
+      "name": "冰湖绕行",
+      "ok": true,
+      "seed": 123,
+      "value": null,
+      "tuning_sha": "aa868962a7acb80144e89cd268377374528da1f0de65ca836c34dd0cd8347976",
+      "early": null,
+      "actions": [
+        "#start",
+        "ArrowRight",
+        "ArrowDown",
+        "ArrowRight",
+        "ArrowUp",
+        "#restart"
+      ],
+      "states": [
+        {
+          "position": 10,
+          "tileId": "r1c1",
+          "slides": 0,
+          "spent": 0,
+          "turn": 0,
+          "waited": 0,
+          "floeFrozen": false,
+          "reached": false,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "position": 12,
+          "tileId": "r1c3",
+          "slides": 1,
+          "spent": 1,
+          "turn": 1,
+          "waited": 0,
+          "floeFrozen": true,
+          "reached": false,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "position": 48,
+          "tileId": "r5c3",
+          "slides": 2,
+          "spent": 2,
+          "turn": 2,
+          "waited": 0,
+          "floeFrozen": false,
+          "reached": false,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "position": 52,
+          "tileId": "r5c7",
+          "slides": 3,
+          "spent": 3,
+          "turn": 3,
+          "waited": 0,
+          "floeFrozen": true,
+          "reached": false,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "position": 16,
+          "tileId": "r1c7",
+          "slides": 4,
+          "spent": 4,
+          "turn": 4,
+          "waited": 0,
+          "floeFrozen": false,
+          "reached": true,
+          "phase": "won",
+          "overflow": false
+        },
+        {
+          "position": 10,
+          "tileId": "r1c1",
+          "slides": 0,
+          "spent": 0,
+          "turn": 0,
+          "waited": 0,
+          "floeFrozen": false,
+          "reached": false,
+          "phase": "playing",
+          "overflow": false
+        }
+      ],
+      "failed": [],
+      "errors": []
+    },
+    {
+      "id": "page-16",
+      "device": "desktop",
+      "name": "简化走法 · 重复 ArrowRight",
+      "ok": true,
+      "seed": 123,
+      "value": null,
+      "tuning_sha": "aa868962a7acb80144e89cd268377374528da1f0de65ca836c34dd0cd8347976",
+      "early": {
+        "index": 2,
+        "phase": "won",
+        "planned_steps": 5
+      },
+      "actions": [
+        "#start",
+        "ArrowRight",
+        "ArrowRight"
+      ],
+      "states": [
+        {
+          "position": 10,
+          "tileId": "r1c1",
+          "slides": 0,
+          "spent": 0,
+          "turn": 0,
+          "waited": 0,
+          "floeFrozen": false,
+          "reached": false,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "position": 12,
+          "tileId": "r1c3",
+          "slides": 1,
+          "spent": 1,
+          "turn": 1,
+          "waited": 0,
+          "floeFrozen": true,
+          "reached": false,
+          "phase": "playing",
+          "overflow": false
+        },
+        {
+          "position": 16,
+          "tileId": "r1c7",
+          "slides": 2,
+          "spent": 2,
+          "turn": 2,
+          "waited": 0,
+          "floeFrozen": false,
+          "reached": true,
+          "phase": "won",
+          "overflow": false
+        }
+      ],
+      "failed": [],
+      "errors": []
+    }
+  ],
+  "lake": {
+    "revision": "f6aa3c7e912323a86730ade6ef5bfb8d69470327adb0594e8a43f02e5079e68a",
+    "study": {
+      "status": "shortcut",
+      "reference_id": "page-15",
+      "seed": 123,
+      "attempts": [
+        {
+          "strategy": "重复 ArrowRight",
+          "id": "page-16",
+          "outcome": {
+            "phase": "won",
+            "reward": null
+          },
+          "keys": [
+            "ArrowRight",
+            "ArrowRight"
+          ]
+        }
+      ],
+      "solution": {
+        "phase": "won",
+        "reward": null
+      },
+      "metric": null,
+      "strategy": "重复 ArrowRight",
+      "reason": "no_parameter"
+    },
+    "run": "run_2d5b90a81c6e"
+  }
+}

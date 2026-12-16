@@ -207,7 +207,24 @@ export const api = {
   runCanvasPlaytest: (pid: string, nodeId: string, body: CanvasPlaytestInput) =>
     request<CanvasPlaytestState>('POST', `/api/projects/${enc(pid)}/canvas/playtests/${enc(nodeId)}`, body),
   exampleTuning: (pid: string) => request<ExampleTuning>('GET', '/api/projects/' + enc(pid) + '/example-tuning'),
-  gameTuning: (pid: string) => request<GameTuning | null>('GET', '/api/projects/' + enc(pid) + '/game-tuning'),
+  gameTuning: (pid: string, signal?: AbortSignal) => request<GameTuning | null>('GET', '/api/projects/' + enc(pid) + '/game-tuning', undefined, signal),
+  exploration: (pid: string, signal: AbortSignal) =>
+    request<components['schemas']['ExplorationState']>('GET', `/api/projects/${enc(pid)}/play-exploration`, undefined, signal),
+  exploreTuning: (pid: string, body: components['schemas']['ExploreRequest'], signal: AbortSignal) =>
+    request<components['schemas']['ExploreResult']>('POST', `/api/projects/${enc(pid)}/play-exploration`, body, signal),
+  verifyExploration: (pid: string, body: components['schemas']['ExploreChoice'], signal: AbortSignal) =>
+    request<components['schemas']['ExploreResult']>('POST', `/api/projects/${enc(pid)}/play-exploration/verify`, body, signal),
+  adoptExploration: (pid: string, body: components['schemas']['ExploreChoice']) =>
+    request<GameTuning>('POST', `/api/projects/${enc(pid)}/play-exploration/apply`, body),
+  exportHubAsset: async (pid: string, body: components['schemas']['ProjectHubExport']) => {
+    const response = await requestResponse('POST', `/api/projects/${enc(pid)}/agentic-hub/export`, body)
+    const blob = await response.blob()
+    const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())),
+      byte => byte.toString(16).padStart(2, '0')).join('')
+    return { blob, sha256 }
+  },
+  publishHubAsset: (pid: string, body: components['schemas']['ProjectHubPublish']) =>
+    request<{ status?: string; publish_result?: string; asset_id?: string }>('POST', `/api/projects/${enc(pid)}/agentic-hub/publish`, body),
   saveGameTuning: (pid: string, values: Record<string, number>, expected_revision: string) =>
     request<GameTuning>('PUT', '/api/projects/' + enc(pid) + '/game-tuning', { values, expected_revision }),
   undoGameTuning: (pid: string, expected_revision: string) =>
@@ -267,7 +284,13 @@ export const api = {
   delivery: (pid: string) => request<import('./types').DeliveryStatus>('GET', `/api/projects/${enc(pid)}/delivery`),
   gameHealth: (pid: string) => request<import('./types').GameHealthReport>('GET', `/api/projects/${enc(pid)}/game-health`),
   gameMind: (pid: string, signal?: AbortSignal) => request<import('./types').GameMind>('GET', `/api/projects/${enc(pid)}/game-mind`, undefined, signal),
+  mindAssets: (pid: string, revision: string, fps?: number, signal?: AbortSignal) =>
+    request<import('./types').MindAssetGraph>('GET', `/api/projects/${enc(pid)}/game-mind/assets?expected_revision=${enc(revision)}${fps ? '&fps=' + fps : ''}`, undefined, signal),
+  tuningImpact: (pid: string, body: components['schemas']['TuningImpactRequest'], signal?: AbortSignal) =>
+    creator.POST('/api/projects/{pid}/game-mind/impact', { params: { path: { pid } }, body, signal }).then(responseData),
   worldModel: (pid: string, signal?: AbortSignal) => request<import('./types').WorldModel>('GET', `/api/projects/${enc(pid)}/world-model`, undefined, signal),
+  worldSource: (pid: string, body: components['schemas']['WorldSourceRequest']) =>
+    creator.POST('/api/projects/{pid}/world-model/source', { params: { path: { pid } }, body }).then(responseData),
   genes: (pid: string, signal?: AbortSignal) => request<components['schemas']['Gene'][]>('GET', `/api/projects/${enc(pid)}/mechanics`, undefined, signal),
   solveMechanics: (pid: string, body: components['schemas']['MechanicRequest']) => request<components['schemas']['MechanicResult']>('POST', `/api/projects/${enc(pid)}/mechanics/solve`, body),
   keepMechanic: (pid: string, body: components['schemas']['KeepMechanic']) => request<Project>('POST', `/api/projects/${enc(pid)}/mechanics/create`, body),
@@ -329,7 +352,8 @@ export const api = {
   defaultSettings: () => request<Settings>('GET', '/api/settings/defaults'),
   models: () => request<{ models: string[] }>('GET', '/api/settings/models'),
   putSettings: (patch: SettingsPatch) => request<Settings>('PUT', '/api/settings', patch),
-  testModel: (body: Pick<Settings['llm'], 'base_url' | 'api_key' | 'model'> & { role?: string; protocol?: Settings['llm']['protocol'] }) => request<{ ok: boolean; latency_ms: number; model: string }>('POST', '/api/settings/model/test', body),
+  testModel: (body: components['schemas']['ModelTest']) =>
+    request<{ ok: boolean; latency_ms: number; model: string; notice?: string }>('POST', '/api/settings/model/test', body),
   previewSpeech: async (text: string, provider: SpeechProvider, signal?: AbortSignal) =>
     (await requestResponse('POST', '/api/settings/tts/preview', { text, provider }, signal)).blob(),
   generateSpeech: (pid: string, text: string, provider?: SpeechProvider) =>
@@ -416,7 +440,13 @@ export const api = {
   providers: () => request<Providers>('GET', '/api/providers'),
 
   projects: (): Promise<Project[]> => creator.GET('/api/projects').then(responseData),
-  iterations: (pid: string) => request<{ current_revision: string; items: IterationFeedback[] }>('GET', '/api/projects/' + enc(pid) + '/iterations'),
+  goalProgress: (pid: string, signal?: AbortSignal) => request<components['schemas']['ExperienceProgress']>(
+    'GET', '/api/projects/' + enc(pid) + '/experience-goal', undefined, signal),
+  updateGoal: (pid: string, body: components['schemas']['UpdateExperienceGoal'], signal?: AbortSignal) =>
+    request<components['schemas']['ExperienceProgress']>('PUT', '/api/projects/' + enc(pid) + '/experience-goal', body, signal),
+  goalAction: (pid: string, action: 'archive' | 'replay', body: components['schemas']['GoalSnapshot'], signal?: AbortSignal) =>
+    request<components['schemas']['ExperienceProgress']>('POST', '/api/projects/' + enc(pid) + '/experience-goal/' + action, body, signal),
+  iterations: (pid: string) => request<{ current_revision: string; items: IterationFeedback[]; experience_goal?: import('./types').FeedbackTarget | null }>('GET', '/api/projects/' + enc(pid) + '/iterations'),
   addIteration: (pid: string, body: IterationFeedbackInput) => request<IterationFeedback>('POST', '/api/projects/' + enc(pid) + '/iterations', body),
   iterationDraft: (pid: string, id: string, signal?: AbortSignal) => request<IterationDraft>('GET', '/api/projects/' + enc(pid) + '/iterations/' + enc(id) + '/draft', undefined, signal),
   createProject: (body: components['schemas']['ProjectIn']): Promise<Project> =>
@@ -426,7 +456,7 @@ export const api = {
   project: (pid: string): Promise<Project> => creator.GET('/api/projects/{pid}', { params: { path: { pid } } }).then(responseData),
   nativePlayStatus: (pid: string) => request<NativePlayStatus>('GET', `/api/projects/${enc(pid)}/native-play`),
   launchNativePlay: (pid: string) => request<{ ok: boolean; already_running: boolean; pid: number }>('POST', `/api/projects/${enc(pid)}/native-play`),
-  preview: (pid: string, snapshot = false) => request<{ url: string; revision?: string; source_revision?: string; accepted?: boolean; snapshot?: boolean }>('GET', `/api/projects/${enc(pid)}/preview${snapshot ? '?snapshot=true' : ''}`),
+  preview: (pid: string, snapshot = false, signal?: AbortSignal) => request<{ url: string; revision?: string; source_revision?: string; accepted?: boolean; snapshot?: boolean }>('GET', `/api/projects/${enc(pid)}/preview${snapshot ? '?snapshot=true' : ''}`, undefined, signal),
   previewConsole: (pid: string, body: { level: string; message: string; source: string; line: number }) =>
     request('POST', `/api/projects/${enc(pid)}/console`, body),
   commerce: (pid: string) => request<CommerceState>('GET', `/api/projects/${enc(pid)}/commerce`),
@@ -555,7 +585,7 @@ export const api = {
       .then(page => ({ ...page, items: decodeRuoEvents(page.items) })),
   pauseRun: (rid: string) => request<{ ok: boolean }>('POST', `/api/runs/${enc(rid)}/pause`),
   cancelRun: (rid: string) => request<unknown>('POST', `/api/runs/${enc(rid)}/cancel`),
-  decidePlan: (rid: string, body: { action: 'approve' | 'revise'; feedback?: string; answers?: Record<string, number> }) =>
+  decidePlan: (rid: string, body: { action: 'approve' | 'revise'; feedback?: string; answers?: Record<string, number>; review_hash?: string }) =>
     request<{ action: 'approve' | 'revise'; feedback: string }>('POST', `/api/runs/${enc(rid)}/plan`, body),
   steerRun: (rid: string, text: string, request_id: string, visual_decision?: Pick<NonNullable<SteeringInput['visual_decision']>, 'evidence_id' | 'issue_id' | 'action' | 'reason'>, target_task_id?: string, attachment_refs?: AttachmentRef[], memory_scope?: SteeringInput['memory_scope']) => request<SteeringInput>('POST', `/api/runs/${enc(rid)}/steering`, { text, request_id, visual_decision, target_task_id, attachment_refs, memory_scope }),
   updateSteering: (rid: string, sid: string, text: string, memory_scope?: SteeringInput['memory_scope']) => request<SteeringInput>('PATCH', `/api/runs/${enc(rid)}/steering/${enc(sid)}`, { text, memory_scope }),

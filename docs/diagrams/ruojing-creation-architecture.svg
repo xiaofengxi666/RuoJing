@@ -1,0 +1,326 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1130" width="1600" height="1130"
+     xml:lang="zh-CN" role="document" aria-labelledby="title description">
+  <title id="title">若境 RuoJing 游戏创作架构图</title>
+  <desc id="description">以 2D Web 游戏为例。用户提交需求，选择默认的单智能体模式或专家团模式。
+    单智能体先判断任务范围，由主创独立制作、试玩、自主修改，交稿后固定候选快照并按需并行验收。
+    专家团由制作人规划任务依赖图，所选专家执行并交接，体验官试玩，QA 验收。
+    两条路径按需使用 GameMind 的项目概览、游戏世界模型、设计画布、数值影响分析、项目记忆和回归基线。
+    交付前核对当前版本的证据。缺项先补测，有阻塞问题则退回原路径修复并复验，通过后进入版本管理与交付。
+    在仓库中用浏览器直接打开 SVG，可点击节点查看对应文档或源码。</desc>
+  <defs>
+    <linearGradient id="solo-band" x2="1" y2="0">
+      <stop stop-color="#4939b5"/><stop offset="1" stop-color="#6654d6"/>
+    </linearGradient>
+    <linearGradient id="team-band" x2="1" y2="0">
+      <stop stop-color="#056b68"/><stop offset="1" stop-color="#05867b"/>
+    </linearGradient>
+    <linearGradient id="mind-bg" x1="0" y1="1" x2=".65" y2="0">
+      <stop stop-color="#182449"/><stop offset=".76" stop-color="#232959"/><stop offset="1" stop-color="#343476"/>
+    </linearGradient>
+    <marker id="flow-tip" markerWidth="13" markerHeight="14" refX="12" refY="7" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 13 7 0 14Z" fill="#465879"/>
+    </marker>
+    <marker id="support-tip" markerWidth="12" markerHeight="14" refX="11" refY="7" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 12 7 0 14Z" fill="#7660ca"/>
+    </marker>
+    <marker id="return-tip" markerWidth="12" markerHeight="14" refX="11" refY="7" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 12 7 0 14Z" fill="#bc602d"/>
+    </marker>
+    <style>
+      text {font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC","Noto Sans SC",sans-serif;fill:#192849}
+      .title {font-size:40px;font-weight:700}
+      .context {font-size:22px;fill:#53637e}
+      .legend {font-size:21px;fill:#41516e}
+      .major {font-size:30px;font-weight:700}
+      .mode {font-size:32px;font-weight:700;fill:white}
+      .badge {font-size:21px;fill:currentColor;font-weight:700;text-anchor:middle}
+      .step {font-size:28px;font-weight:700}
+      .detail {font-size:22px;fill:#495c78}
+      .brand {font-family:"Segoe UI",Arial,sans-serif;font-size:40px;font-weight:700;fill:white}
+      .support-title {font-size:27px;fill:#d7dcff;font-weight:600;letter-spacing:2px}
+      .capability {font-size:26px;fill:#fafbff;font-weight:500}
+      .feedback {font-size:21px;fill:#9f451b;text-anchor:middle;font-weight:600}
+      .icon {fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+      .rule {fill:none;stroke:#dde3f0;stroke-width:1.5}
+      .flow,.support,.return {fill:none;stroke-width:3;stroke-linejoin:round}
+      .flow {stroke:#465879;marker-end:url(#flow-tip)}
+      .support {stroke:#7660ca;stroke-dasharray:7 5;marker-end:url(#support-tip)}
+      .return {stroke:#bc602d;marker-end:url(#return-tip)}
+      .solo {color:#5743c4}
+      .team {color:#05786f}
+      .mind {color:#a9b9ff}
+      .inverse {color:#fff}
+      a:hover text,a:focus-visible text {text-decoration:underline}
+    </style>
+    <g id="message" class="icon">
+      <path d="M5 3.5h14a2.5 2.5 0 0 1 2.5 2.5v9A2.5 2.5 0 0 1 19 17.5h-9L4 21v-3.7A2.5 2.5 0 0 1 2.5 15V6A2.5 2.5 0 0 1 5 3.5Z"/>
+      <path d="M7 8.5h10M7 12.5h6"/>
+    </g>
+    <g id="fork" class="icon">
+      <rect x="9" y="2.5" width="6" height="5" rx="1.3"/><rect x="2" y="16" width="6" height="5.5" rx="1.3"/>
+      <rect x="16" y="16" width="6" height="5.5" rx="1.3"/><path d="M12 7.5V12M5 16v-4h14v4"/>
+    </g>
+    <g id="person" class="icon">
+      <circle cx="10" cy="7" r="4"/><path d="M2.5 21v-1.5A5.5 5.5 0 0 1 8 14h4a5.5 5.5 0 0 1 5.5 5.5V21"/>
+      <path d="m19.5 3 .9 2.6 2.5.9-2.5.9-.9 2.6-.9-2.6-2.5-.9 2.5-.9Z" fill="currentColor" stroke-width=".8"/>
+    </g>
+    <g id="people" class="icon">
+      <circle cx="9" cy="7.5" r="4"/><path d="M1.5 21v-1.5A5.5 5.5 0 0 1 7 14h4a5.5 5.5 0 0 1 5.5 5.5V21M16 4a3.8 3.8 0 0 1 0 7.3M18.5 14.5a5.3 5.3 0 0 1 4 5V21"/>
+    </g>
+    <g id="scope" class="icon">
+      <path d="M2.5 8V4.5a2 2 0 0 1 2-2H8m8 0h3.5a2 2 0 0 1 2 2V8M2.5 16v3.5a2 2 0 0 0 2 2H8m8 0h3.5a2 2 0 0 0 2-2V16"/>
+      <circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.25" stroke="none" fill="currentColor"/>
+    </g>
+    <g id="pencil" class="icon">
+      <path d="m3 21 1.4-5.7L16.9 2.8a2 2 0 0 1 2.8 0l1.5 1.5a2 2 0 0 1 0 2.8L8.7 19.6ZM14.5 5.3l4.2 4.2M13 21h8"/>
+    </g>
+    <g id="pad" class="icon">
+      <path d="M8 5h8c3.1 0 4.7 2.2 5.2 5.3l1.1 6.3a2.7 2.7 0 0 1-4.7 2.3L15 16H9l-2.6 2.9a2.7 2.7 0 0 1-4.7-2.3l1.1-6.3C3.3 7.2 4.9 5 8 5Z"/>
+      <path d="M6 10.6h4m-2-2v4M15 11.8h.1m2.2-2.5h.1" stroke-width="2"/>
+    </g>
+    <g id="snapshot" class="icon">
+      <path d="m12 2 10 5-10 5L2 7Zm-10 10 10 5 10-5M2 17l10 5 10-5"/>
+    </g>
+    <g id="roles" class="icon">
+      <rect x="2" y="4" width="20" height="16" rx="2.4"/><circle cx="8.5" cy="10" r="2.2"/>
+      <path d="M5.2 16q.5-2.2 3.3-2.2t3.3 2.2M15 9h3.5M15 13h3.5"/>
+    </g>
+    <g id="handoff" class="icon">
+      <path d="M3 7h17l-4.5-4.5M21 17H4l4.5 4.5M20 7l-4.5 4.5M4 17l4.5-4.5"/>
+    </g>
+    <g id="qa" class="icon">
+      <rect x="8" y="2" width="8" height="5" rx="1.8"/>
+      <path d="M8 4.5H5.5A1.5 1.5 0 0 0 4 6v14a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 20V6a1.5 1.5 0 0 0-1.5-1.5H16M8.3 14l2.5 2.5 5-5.3"/>
+    </g>
+    <g id="overview" class="icon">
+      <rect x="2.5" y="3" width="19" height="18" rx="2"/><path d="M2.5 9h19M10 9v12"/>
+    </g>
+    <g id="world" class="icon">
+      <path d="m12 1.8 9 5.1v10.2l-9 5.1-9-5.1V6.9ZM3.4 7l8.6 5 8.6-5M12 12v9.7"/>
+    </g>
+    <g id="canvas" class="icon">
+      <rect x="2" y="3" width="7" height="6" rx="1.4"/><rect x="15" y="15" width="7" height="6" rx="1.4"/>
+      <path d="M9 6h6a3 3 0 0 1 0 6H9a3 3 0 0 0 0 6h6"/>
+    </g>
+    <g id="impact" class="icon">
+      <path d="M2.5 20.5h19M5.5 16V13M12 16v-6m6.5 6V8M3 9l5.6-4.2L13 6.5l7-4.3"/>
+    </g>
+    <g id="memory" class="icon">
+      <path d="M3 3.5h6a3 3 0 0 1 3 3v14a3 3 0 0 0-3-3H2.5v-14Zm18 0h-6a3 3 0 0 0-3 3v14a3 3 0 0 1 3-3h6.5v-14ZM16 4v6l1.6-1.4 1.6 1.4V4"/>
+    </g>
+    <g id="baseline" class="icon">
+      <path d="M3.4 8.5A9.2 9.2 0 1 1 3 15M3 3v6h6m-.7 3.4 2.5 2.5 5.2-5.4"/>
+    </g>
+    <g id="inspect" class="icon">
+      <circle cx="10.5" cy="10.5" r="8"/><path d="m16.2 16.2 5.3 5.3M7 10.4l2.4 2.4 4.6-4.7"/>
+    </g>
+    <g id="package" class="icon">
+      <path d="m12 2 9 4.7v10.6L12 22l-9-4.7V6.7ZM3.4 7l8.6 4.5L20.6 7M12 11.5V22M7.5 4.4l9 4.6v4"/>
+    </g>
+    <g id="process-rail">
+      <g fill="currentColor" fill-opacity=".09">
+        <circle r="32"/><circle cy="120" r="32"/><circle cy="240" r="32"/><circle cy="360" r="32"/>
+      </g>
+      <path d="M0 38v42m0 78v42m0 78v42" fill="none" stroke="currentColor" stroke-width="2.6"/>
+      <path d="M-6 76H6L0 86ZM-6 196H6L0 206ZM-6 316H6L0 326Z" fill="currentColor"/>
+      <path d="M49 60h321M49 180h321M49 300h321" class="rule"/>
+    </g>
+  </defs>
+
+  <rect width="1600" height="1130" fill="#f8f9fd"/>
+  <g id="heading">
+    <g transform="translate(68 50)">
+      <ellipse rx="33" ry="13" transform="rotate(-35)" stroke="#9186ef" stroke-width="3.5" fill="none"/>
+      <path d="M0-30C4-10 8-6 25 0C8 5 4 10 0 30C-4 10-8 5-25 0C-8-6-4-10 0-30Z" fill="#5643ca"/>
+      <path d="M0-12Q1-1 10 0Q1 1 0 12Q-1 1-10 0Q-1-1 0-12Z" fill="white"/>
+      <circle cx="25" cy="-21" r="4.5" fill="#00a394"/>
+    </g>
+    <text class="title" x="118" y="64">若境 RuoJing 游戏创作架构图</text>
+    <path class="rule" d="M695 34v32"/>
+    <text class="context" x="720" y="58">以 2D Web 游戏为例</text>
+    <path class="flow" d="M1040 50h51"/><text class="legend" x="1105" y="58">创作流程</text>
+    <path class="support" d="M1222 50h51"/><text class="legend" x="1287" y="58">按需支持</text>
+    <path class="return" d="M1404 50h51"/><text class="legend" x="1469" y="58">退回修复</text>
+    <path class="rule" d="M36 94h1528"/>
+  </g>
+  <g id="entry">
+    <a href="../../web/src/components/home/HomePage.tsx">
+      <title>创作首页接收需求、附件与制作设置。</title>
+      <use href="#message" transform="translate(716 108) scale(1.42)" color="#435677"/>
+      <text class="major" x="764" y="136">用户需求</text>
+    </a>
+    <path class="flow" d="M800 145v21"/>
+    <a href="../creation-modes.md">
+      <title>这里展示两种常用制作模式。新安装默认使用单智能体，已有项目沿用原配置。</title>
+      <rect x="643" y="170" width="314" height="64" rx="14" fill="#fff" stroke="#8797b7" stroke-width="2"/>
+      <use href="#fork" transform="translate(687 185) scale(1.42)" color="#445878"/>
+      <text class="major" x="735" y="213">创作模式选择</text>
+    </a>
+    <path class="flow" d="M643 202H322Q306 202 306 218v18"/>
+    <path class="flow" d="M957 202h321q16 0 16 16v18"/>
+  </g>
+
+  <g id="single-agent" class="solo" transform="translate(76 240)">
+    <rect width="460" height="562" rx="20" fill="#fff" stroke="#c5c4ed" stroke-width="2"/>
+    <a href="../agent-mind-delivery.md">
+      <title>内置单智能体在同一创作会话内制作与自测。</title>
+      <path d="M0 82V20Q0 0 20 0h420q20 0 20 20v62Z" fill="url(#solo-band)"/>
+      <use class="inverse" href="#person" transform="translate(38 20) scale(1.75)"/>
+      <text class="mode" x="110" y="53">单智能体模式</text>
+      <rect x="362" y="23" width="74" height="36" rx="9" fill="#f2efff"/>
+      <text class="badge" x="399" y="49">默认</text>
+    </a>
+    <use href="#process-rail" transform="translate(59 142)"/>
+    <a href="../../core/ruojing/runtime/maker_scope.py">
+      <title>根据任务范围选择上下文与验收要求。此处概括为轻量修改与完整创作，运行时也区分玩法迭代和原型。</title>
+      <use href="#scope" transform="translate(42 125) scale(1.42)"/>
+      <text class="step" x="108" y="135">任务范围判断</text>
+      <text class="detail" x="108" y="173">轻量修改 / 完整创作</text>
+    </a>
+    <a href="../../core/ruojing/runtime/agent.py">
+      <title>主创独立使用已授权的工具，无需制作人规划或专家任务图。</title>
+      <use href="#pencil" transform="translate(42 245) scale(1.42)"/>
+      <text class="step" x="108" y="255">主创 Agent</text>
+      <text class="detail" x="108" y="293">独立完成设计、美术与编程</text>
+    </a>
+    <a href="../../core/ruojing/tools/playtest.py">
+      <title>主创在浏览器中操作游戏，观察反馈，调整实现并重新试玩。</title>
+      <use href="#pad" transform="translate(41 364) scale(1.5)"/>
+      <text class="step" x="108" y="375">制作、试玩、自主修改</text>
+      <text class="detail" x="108" y="413">根据试玩结果调整玩法与画面</text>
+    </a>
+    <a href="../../core/ruojing/runtime/candidate_review.py">
+      <title>交稿时固定候选版本。增量任务或自由创作取得可复核的实拍后，可以并行回放项目基线和独立复核画面。</title>
+      <use href="#snapshot" transform="translate(42 485) scale(1.42)"/>
+      <text class="step" x="108" y="495">候选快照与并行验收</text>
+      <text class="detail" x="108" y="533">基线回放与画面复核可并行</text>
+    </a>
+  </g>
+
+  <g id="expert-team" class="team" transform="translate(1064 240)">
+    <rect width="460" height="562" rx="20" fill="#fff" stroke="#add9d5" stroke-width="2"/>
+    <a href="../creation-modes.md">
+      <title>制作人协调所选成员。实际分工和验收角色以项目设置和本次任务为准。</title>
+      <path d="M0 82V20Q0 0 20 0h420q20 0 20 20v62Z" fill="url(#team-band)"/>
+      <use class="inverse" href="#people" transform="translate(38 20) scale(1.75)"/>
+      <text class="mode" x="110" y="53">专家团模式</text>
+      <rect x="324" y="23" width="112" height="36" rx="9" fill="#e9fbf8"/>
+      <text class="badge" x="380" y="49">成员可选</text>
+    </a>
+    <use href="#process-rail" transform="translate(59 142)"/>
+    <a href="../../core/ruojing/runtime/team.py">
+      <title>制作人拆解需求，为任务指定角色、依赖与验收条件。</title>
+      <use href="#fork" transform="translate(42 125) scale(1.42)"/>
+      <text class="step" x="108" y="135">制作人规划</text>
+      <text class="detail" x="108" y="173">生成任务依赖图（DAG）</text>
+    </a>
+    <a href="../../core/ruojing/runtime/roles.py">
+      <title>列出常见岗位。专家团成员可按需选择。</title>
+      <use href="#roles" transform="translate(42 245) scale(1.42)"/>
+      <text class="step" x="108" y="255">专家分工</text>
+      <text class="detail" x="108" y="293">策划 / 工程 / 美术 / 体验官 / QA</text>
+    </a>
+    <a href="../../core/ruojing/runtime/scheduler.py">
+      <title>调度器检查有向无环图（DAG），任务满足依赖且有空闲执行名额时即可启动。</title>
+      <use href="#handoff" transform="translate(42 365) scale(1.42)"/>
+      <text class="step" x="108" y="375">任务执行与交接</text>
+      <text class="detail" x="108" y="413">满足依赖的任务可并行执行</text>
+    </a>
+    <a href="../../core/ruojing/runtime/plan_tasks.py">
+      <title>体验官记录实际操作、结果与截图，QA 按验收清单核查本版产物和证据。</title>
+      <use href="#qa" transform="translate(42 485) scale(1.42)"/>
+      <text class="step" x="108" y="495">体验官试玩与 QA 验收</text>
+      <text class="detail" x="108" y="533">按验收清单核查操作记录与截图</text>
+    </a>
+  </g>
+
+  <g id="gamemind" class="mind" transform="translate(602 270)">
+    <rect width="396" height="510" rx="21" fill="url(#mind-bg)"/>
+    <g transform="translate(318 65)" aria-hidden="true">
+      <g stroke="#b3baff" fill="none" stroke-width="1.7" opacity=".85">
+        <ellipse rx="48" ry="18" transform="rotate(-30)"/>
+        <ellipse rx="48" ry="18" transform="rotate(30)"/>
+        <ellipse rx="48" ry="18" transform="rotate(90)"/>
+      </g>
+      <circle r="10" fill="#b5c7ff" opacity=".25"/><circle r="5.5" fill="#fff"/>
+      <circle cx="7" cy="-44" r="4" fill="#86f0db"/>
+      <circle cx="-40" cy="11" r="4.5" fill="#d1d3ff"/>
+      <circle cx="37" cy="27" r="5" fill="#86f0db"/>
+    </g>
+    <a href="../iteration-workflow.md">
+      <title>GameMind 为两种模式按需提供项目资料、分析和已有的验证依据。</title>
+      <text class="brand" x="38" y="61">GameMind</text>
+      <text class="support-title" x="40" y="104">认知支持层</text>
+    </a>
+    <path d="M38 132h320" stroke="#666da2" stroke-width="1.5"/>
+    <path d="M106 198h252m-252 61h252m-252 61h252m-252 61h252m-252 61h252" stroke="#46517b"/>
+    <a href="../../core/ruojing/game_mind.py">
+      <title>项目概览汇总当前工程、资产、开发进度与待处理事项。</title>
+      <use href="#overview" transform="translate(44 151) scale(1.34)"/>
+      <text class="capability" x="106" y="176">项目概览</text>
+    </a>
+    <a href="../../core/ruojing/world_model.py">
+      <title>游戏世界模型关联规则、参数、操作和当前版本的试玩观测。</title>
+      <use href="#world" transform="translate(44 212) scale(1.34)"/>
+      <text class="capability" x="106" y="237">游戏世界模型</text>
+    </a>
+    <a href="../canvas-creation.md">
+      <title>设计画布组织玩法、角色与规则，向创作任务提供已启用的设计约束。</title>
+      <use href="#canvas" transform="translate(44 273) scale(1.34)"/>
+      <text class="capability" x="106" y="298">设计画布</text>
+    </a>
+    <a href="../../core/ruojing/tuning_impact.py">
+      <title>数值影响分析在调参前查找相关代码、画布字段与可能需要复验的基线。</title>
+      <use href="#impact" transform="translate(44 334) scale(1.34)"/>
+      <text class="capability" x="106" y="359">数值影响分析</text>
+    </a>
+    <a href="../../core/ruojing/project_memory.py">
+      <title>项目记忆保留设计决定、问题与经验，供后续创作参考。</title>
+      <use href="#memory" transform="translate(44 395) scale(1.34)"/>
+      <text class="capability" x="106" y="420">项目记忆</text>
+    </a>
+    <a href="../../core/ruojing/project_baselines.py">
+      <title>回归基线保存需要保留的操作与期望结果，供当前版本重新回放验证。</title>
+      <use href="#baseline" transform="translate(44 456) scale(1.34)"/>
+      <text class="capability" x="106" y="481">回归基线</text>
+    </a>
+  </g>
+  <g id="on-demand">
+    <path class="support" d="M602 502H540"/><path class="support" d="M998 502h62"/>
+    <g fill="#b8acff" stroke="#443e87" stroke-width="2">
+      <circle cx="602" cy="502" r="6"/><circle cx="998" cy="502" r="6"/>
+    </g>
+  </g>
+
+  <g id="review">
+    <path class="flow" d="M306 803v62q0 18 18 18h180"/>
+    <path class="flow" d="M1294 803v62q0 18-18 18h-180"/>
+    <a href="../../core/ruojing/runtime/team_delivery.py">
+      <title>运行时按本版验收清单检查工程、试玩证据和回归结果。必要证据缺失时先补测，仍未验证的项目不视为通过。</title>
+      <rect x="508" y="850" width="584" height="118" rx="18" fill="#fff" stroke="#8797b7" stroke-width="2"/>
+      <use href="#inspect" transform="translate(669 865) scale(1.78)" color="#3b507c"/>
+      <text class="major" x="723" y="897">证据核对与修复</text>
+      <text class="detail" x="800" y="937" text-anchor="middle">按版本核对验收证据，缺项先补测</text>
+    </a>
+    <a href="../../core/ruojing/runtime/agent.py">
+      <title>有阻塞问题时，把本版检查结果交回同一主创修改，重新提交候选版本。</title>
+      <path class="return" d="M507 945H52q-20 0-20-20V642q0-20 20-20h20"/>
+      <text class="feedback" x="262" y="929">主创修复后复验</text>
+    </a>
+    <a href="../../core/ruojing/runtime/repair_plan.py">
+      <title>专家团按问题归属分配修复任务，再安排对应检查。</title>
+      <path class="return" d="M1093 945h455q20 0 20-20V642q0-20-20-20h-20"/>
+      <text class="feedback" x="1338" y="929">责任专家修复后复验</text>
+    </a>
+  </g>
+  <g id="delivery">
+    <path class="flow" d="M800 969v55"/>
+    <text class="legend" x="822" y="1005">验收通过</text>
+    <a href="../creation-delivery.md">
+      <title>保留项目版本与运行记录。交付后可预览作品或按需导出。</title>
+      <rect x="576" y="1028" width="448" height="76" rx="16" fill="#1e2d53"/>
+      <use class="inverse" href="#package" transform="translate(658 1045) scale(1.75)"/>
+      <text class="mode" x="716" y="1078">版本管理与交付</text>
+    </a>
+  </g>
+</svg>

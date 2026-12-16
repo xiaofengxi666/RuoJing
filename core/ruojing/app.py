@@ -30,6 +30,7 @@ from .pixel_effects import PixelEffectSheet
 from .library_api import router as library_router
 from .cloud_model.local_api import router as cloud_model_router
 from .skill_market_api import router as skill_market_router
+from .project_hub import router as project_hub_router
 from .development_api import router as development_router
 from .capability_api import router as capability_router
 from .game_components_api import router as game_components_router
@@ -45,6 +46,7 @@ from .example_tuning import router as example_tuning_router
 from .game_tuning import router as game_tuning_router
 from .co_play import router as co_play_router
 from .evolution import router as evolution_router
+from .play_exploration_api import router as play_exploration_router
 from .director_api import router as director_router
 from .mechanics_api import router as mechanics_router
 from .design_experiments import router as design_experiments_router
@@ -74,6 +76,7 @@ from .replay_api import router as replay_router
 from .task_changes_api import router as task_changes_router
 from .mcp_apps import list_apps, router as mcp_apps_router
 from .iteration_api import router as iteration_router
+from .experience_goal_api import router as experience_goal_router
 from .runtime_api import router as runtime_router
 from .conversation_api import router as conversation_router
 from .verification_api import router as verification_router
@@ -144,10 +147,12 @@ app.include_router(mcp_apps_router)
 app.include_router(replay_router)
 app.include_router(task_changes_router)
 app.include_router(iteration_router)
+app.include_router(experience_goal_router)
 app.include_router(runtime_router)
 app.include_router(conversation_router)
 app.include_router(library_router)
 app.include_router(skill_market_router)
+app.include_router(project_hub_router)
 app.include_router(development_router)
 app.include_router(capability_router)
 app.include_router(game_components_router)
@@ -164,6 +169,7 @@ app.include_router(example_tuning_router)
 app.include_router(game_tuning_router)
 app.include_router(co_play_router)
 app.include_router(evolution_router)
+app.include_router(play_exploration_router)
 app.include_router(director_router)
 app.include_router(mechanics_router)
 app.include_router(documentary_router)
@@ -928,7 +934,7 @@ async def start_run(request: Request, pid: str, body: RunIn):
     try:
         return request.app.state.team.gateway.submit(pid, body, channel=body.channel,
                                                     request_id=body.request_id, before_start=before_start)
-    except LibraryConflict as error:
+    except (LibraryConflict, FileConflictError) as error:
         raise HTTPException(409, str(error)) from None
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
@@ -1089,7 +1095,7 @@ async def withdraw_steering(request: Request, rid: str, sid: str):
 @app.post("/api/runs/{rid}/plan")
 async def decide_plan(request: Request, rid: str, body: PlanDecisionIn):
     try:
-        return request.app.state.team.decide_plan(rid, body.action, body.feedback, body.answers)
+        return request.app.state.team.decide_plan(rid, body.action, body.feedback, body.answers, review_hash=body.review_hash)
     except KeyError:
         raise HTTPException(404, "运行不存在") from None
     except ValueError as error:

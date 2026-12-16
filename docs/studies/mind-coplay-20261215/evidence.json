@@ -1,0 +1,232 @@
+{
+  "revisions": {
+    "snow1": {
+      "original": "abc047a68a608b2a65edb8e29d43c46721536c800d5a0d3e7a8ab6e28a3f42ac",
+      "copy": "b4180174cee79838a3993b31b7fdd2c2bc122e9c70a3f486bf95ed42669327a7"
+    },
+    "cloud2": {
+      "original": "defb888d5b5843d899496d6aa45e8789bfde6b5183b67dbb7113e8e5cb333199",
+      "copy": "898220cb849cf11454a560a809231003cef49cd0abfba95b143c9f66661e4169"
+    },
+    "pond1": {
+      "original": "a0f6a302138e4cf1b201a9bf1092723ca7518fd367830f82611be7cbf9787fac",
+      "copy": "5e61427b0dbdd8e4739e6f33f56e6eb2b90439b0e456823d79d08e1b426bb9d0"
+    },
+    "tram1": {
+      "original": "bd6b76fb01299cf6b3e343da3c4531e9f6be190e6ca0e6a727ccda761de5fd9d",
+      "copy": "fdc03eb73fb6e9a674908c266d46f5abfd12c2a151917b1fb1d2f50cbbd4af6e"
+    }
+  },
+  "games": {
+    "snow1": {
+      "routes": 11,
+      "expected": {
+        "观测0次": 1,
+        "观测1次": 4,
+        "温室结冰": 6
+      },
+      "results": {
+        "kit-1440": {
+          "sha": "7151e4374bed7978ef7fb24dffc6ea0672858a4d0c9e74cc7923a127b94a2ca2",
+          "passed": 11,
+          "failed": []
+        },
+        "kit-390": {
+          "sha": "1e96e7d0d0323b31f963ec7ab27baca6d2651bd718503672ad5e250580458887",
+          "passed": 11,
+          "failed": []
+        }
+      }
+    },
+    "cloud2": {
+      "routes": 19,
+      "expected": {
+        "送达4封": 2,
+        "送达3封": 2,
+        "送达6封": 3,
+        "送达5封": 3,
+        "送达2封": 2,
+        "送达1封": 2,
+        "送达8封": 1,
+        "送达7封": 1,
+        "送达10封": 1,
+        "送达9封": 1,
+        "送达0封": 1
+      },
+      "results": {
+        "kit-1440": {
+          "sha": "8616f3bd36ea406bf5e202bc3a7c1cb3b9c8ac409e035b08ed2475695ee50883",
+          "passed": 19,
+          "failed": []
+        },
+        "kit-390": {
+          "sha": "b1352b3fc9b3831eb91a078c9d05f5154a74cb8cb3c9ee498394cfd7e20e71e0",
+          "passed": 19,
+          "failed": []
+        }
+      }
+    },
+    "pond1": {
+      "routes": 20,
+      "expected": {
+        "跌进荷塘": 14,
+        "莲池彼岸": 6
+      },
+      "results": {
+        "kit-1440": {
+          "sha": "40f8e89081f3521df1200aacf070aa90f39b072386be71d3333e9253d4306d81",
+          "passed": 20,
+          "failed": []
+        },
+        "kit-390": {
+          "sha": "afd2ddbd852d1d8ba8b49e623303ef0c80eb657fa19bd5d1b50d3bb2d512c88f",
+          "passed": 20,
+          "failed": []
+        }
+      }
+    },
+    "tram1": {
+      "routes": 243,
+      "expected": {
+        "收集1片": 80,
+        "收集2片": 80,
+        "收集3片": 40,
+        "收集4片": 10,
+        "收集0片": 32,
+        "收集5片": 1
+      },
+      "results": {
+        "kit-1440": {
+          "sha": "af1c807f42e54be9756bb1eae21d25aa7196fcf7dd93abbeab76af17b2a03427",
+          "passed": 243,
+          "failed": []
+        },
+        "kit-390": {
+          "sha": "27bdc373083a9978d41a7194ecb1fc90fb1ecbd205d34f904c6a2a9f3dffb3ef",
+          "passed": 243,
+          "failed": []
+        }
+      }
+    }
+  },
+  "comparisons": {
+    "pond1": {
+      "revision": "5e61427b0dbdd8e4739e6f33f56e6eb2b90439b0e456823d79d08e1b426bb9d0",
+      "status": {
+        "state": "observed",
+        "tuning": "declared",
+        "pause": "observed",
+        "rules": "declared",
+        "replay": "observed"
+      },
+      "moves": [
+        "k2"
+      ],
+      "condition": "石面完整",
+      "field": "phase",
+      "values": [
+        "lost",
+        "playing"
+      ],
+      "drift": []
+    },
+    "snow1": {
+      "revision": "b4180174cee79838a3993b31b7fdd2c2bc122e9c70a3f486bf95ed42669327a7",
+      "status": {
+        "state": "observed",
+        "tuning": "declared",
+        "pause": "observed",
+        "rules": "declared",
+        "replay": "observed"
+      },
+      "moves": [
+        "k2",
+        "k2"
+      ],
+      "condition": "温度高于零",
+      "field": "phase",
+      "values": [
+        "frozen",
+        "playing"
+      ],
+      "drift": []
+    },
+    "tram1": {
+      "revision": "fdc03eb73fb6e9a674908c266d46f5abfd12c2a151917b1fb1d2f50cbbd4af6e",
+      "status": {
+        "state": "observed",
+        "tuning": "declared",
+        "pause": "observed",
+        "rules": "declared",
+        "replay": "observed"
+      },
+      "moves": [
+        "k1"
+      ],
+      "condition": "轨道与目标相同",
+      "field": "score",
+      "values": [
+        0,
+        1
+      ],
+      "drift": []
+    },
+    "cloud2": {
+      "revision": "898220cb849cf11454a560a809231003cef49cd0abfba95b143c9f66661e4169",
+      "status": {
+        "state": "observed",
+        "tuning": "declared",
+        "pause": "observed",
+        "rules": "declared",
+        "replay": "observed"
+      },
+      "moves": [
+        "k2"
+      ],
+      "condition": "选择投递",
+      "field": "total",
+      "values": [
+        0,
+        1
+      ],
+      "drift": [
+        "overflow"
+      ]
+    }
+  },
+  "opening_preview": {
+    "snow1": {
+      "journal_sha256": "ea67529105a9aa0c097053e07d277e0ca1bfcd0ed2b73210170d97a9c1b6a0d7",
+      "step": 6,
+      "before_chars": 4308,
+      "after_chars": 1317,
+      "omitted_image_refs": 3
+    },
+    "cloud2": {
+      "journal_sha256": "429d528019900e352876be0812bfd936d0910ab605ec7217230569c11340a3a1",
+      "step": 4,
+      "before_chars": 5016,
+      "after_chars": 1839,
+      "omitted_image_refs": 3
+    },
+    "pond1": {
+      "journal_sha256": "b76bb84f34431663d5a756c0cad76c275f98bf821931c4e3c6656654cb053821",
+      "step": 5,
+      "before_chars": 4365,
+      "after_chars": 1382,
+      "omitted_image_refs": 3
+    },
+    "tram1": {
+      "journal_sha256": "bb15f17c0411d52cdb938ba0ca0f6cbeee7066e46b26b2c8e56707ed12156437",
+      "step": 5,
+      "before_chars": 4346,
+      "after_chars": 1409,
+      "omitted_image_refs": 3
+    }
+  },
+  "preview_totals": {
+    "before_chars": 18035,
+    "after_chars": 5947,
+    "omitted_image_refs": 12
+  }
+}

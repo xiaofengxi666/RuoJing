@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import {
   ArrowUpRight, BookOpen, Boxes, BrainCircuit, ChevronRight, Clapperboard, Code2, Compass, FileCode2, FlaskConical,
   History, Info, Lightbulb, ListChecks, MessageSquareText, NotebookText, Palette, PenLine, RefreshCw, RotateCcw,
-  ScanLine, SlidersHorizontal, StickyNote, UsersRound, Workflow,
+  ScanLine, SlidersHorizontal, StickyNote, UsersRound, Workflow, GitCompareArrows, PackageOpen,
 } from 'lucide-react'
 import { api, errMsg } from '../../api'
 import { mindDraft, mindSections, selectMindPlan } from '../../game-mind'
@@ -13,7 +13,13 @@ import type { SourceLocation } from '../canvas/RuntimeEntityTrace'
 import type { PlayAction } from './PlayPanel'
 import WorldModelDialog, { type MindTool } from './WorldModelDialog'
 import StudioDialog, { studios, type StudioTool } from './StudioDialog'
+import CoPlayCheckDialog from './CoPlayCheckDialog'
 import MindIllustration from './MindIllustration'
+import ExperienceGoalPanel from './ExperienceGoalPanel'
+import PlayExploration from './PlayExploration'
+import ProjectHubDialog from './ProjectHubDialog'
+import TuningImpactDialog from './TuningImpactDialog'
+import MindAssetsDialog from './MindAssetsDialog'
 import './game-mind.css'
 
 type Props = {
@@ -57,6 +63,10 @@ export default function GameMindPanel({ project, active, versionSignal, onRefres
   const key = `${project.id}:${project.updated_at}:${versionSignal}:${refresh}`
   const [snapshot, setSnapshot] = useState<{ key: string; mind: GameMind }>()
   const [studio, setStudio] = useState<{ tool: StudioTool; revision: string }>()
+  const [check, setCheck] = useState<GameMind>()
+  const [impact, setImpact] = useState<GameMind>()
+  const [assets, setAssets] = useState<{ pid: string; mind: GameMind }>()
+  const [extra, setExtra] = useState<{ view: 'explore' | 'hub'; revision: string }>()
   const [dialog, setDialog] = useState<{ tool: MindTool; mind: GameMind }>()
   const [error, setError] = useState('')
   const [draftError, setDraftError] = useState('')
@@ -123,6 +133,8 @@ export default function GameMindPanel({ project, active, versionSignal, onRefres
       <h2><BrainCircuit size={21}/> GameMind <span>智能中枢</span></h2>
       {mind && <span className="mind-stage">{mind.stage}</span>}
       {mind && <small title={mind.revision}>工程 {mind.revision.slice(0, 10)}</small>}
+      {web && mind?.browser_ready && <button type="button" className="text-button" aria-label="检查共创接入" title="检查共创接入"
+        disabled={busy} onClick={() => setCheck(mind)}><ListChecks size={15}/><span>检查共创接入</span></button>}
       <button type="button" className="text-button" aria-label="刷新概览" title="刷新概览"
         disabled={active || drafting || (stale && !error)} onClick={() => setRefresh(value => value + 1)}>
         <RefreshCw size={14}/> <span>刷新概览</span></button>
@@ -143,6 +155,10 @@ export default function GameMindPanel({ project, active, versionSignal, onRefres
           })}
         </div>
         <div className="mind-extra-tools">
+          <button type="button" data-tool="assets" disabled={busy} onClick={() => setAssets({ pid: project.id, mind })}
+            title="核对素材依赖、动作标记、性能预算与实拍步骤"><Boxes size={16}/>资产与实测</button>
+          {web && <button type="button" data-tool="impact" disabled={busy} onClick={() => setImpact(mind)}
+            title="预查改动玩法参数会影响的源码、规则和体验锁"><SlidersHorizontal size={16}/>预查影响</button>}
           {moreTools.map(([id, Icon, name, detail]) => {
             const reason = requirement(id)
             return <button type="button" key={id} data-tool={id} disabled={busy || !!reason}
@@ -154,6 +170,12 @@ export default function GameMindPanel({ project, active, versionSignal, onRefres
         </div>
       </nav>
       <nav className="studio-launch" aria-label="创作实验">
+        {web && <>
+          <button type="button" data-explore="play" disabled={busy || !canPlay}
+            onClick={() => setExtra({ view: 'explore', revision: mind.revision })}><GitCompareArrows size={15}/>探索玩法</button>
+          <button type="button" data-explore="hub" disabled={busy}
+            onClick={() => setExtra({ view: 'hub', revision: mind.revision })}><PackageOpen size={15}/>导出到 Agentic Hub</button>
+        </>}
         {studios.map(([tool, Icon, title]) => <button type="button" key={tool} data-studio={tool} disabled={busy}
           onClick={() => setStudio({ tool, revision: mind.revision })}><Icon size={15}/>{title}</button>)}
       </nav>
@@ -161,6 +183,9 @@ export default function GameMindPanel({ project, active, versionSignal, onRefres
         <Info size={15}/><span>{mind.browser_note}</span>
         {(web || project.engine === 'dsl') && <button type="button" className="text-button" onClick={() => onOpenTab('workspace')}>打开工程 <ArrowUpRight size={13}/></button>}
       </div>}
+      {(web || project.engine === 'dsl') && <ExperienceGoalPanel key={project.id} pid={project.id}
+        revision={mind.revision} signalKey={key} disabled={busy} canPlay={canPlay} question={mind.question}
+        draft={goal} onUse={setGoal} onRecord={() => onPlay('machine')} onFeedback={() => onOpenTab('play')}/>}
       <div className="mind-body">
         <nav className="mind-plans" aria-label="开发方向">
           <h3>开发方向</h3>
@@ -218,6 +243,27 @@ export default function GameMindPanel({ project, active, versionSignal, onRefres
         </aside>
       </div>
     </>}
+    {assets?.pid === project.id && <MindAssetsDialog pid={project.id} revision={assets.mind.revision}
+      canvasRevision={assets.mind.canvas_revision}
+      disabled={busy || assets.mind.revision !== mind?.revision || assets.mind.canvas_revision !== mind?.canvas_revision}
+      onClose={() => setAssets(undefined)} onCanvas={onCanvas} onOpenSource={onOpenSource}
+      onRefresh={() => { setAssets(undefined); setRefresh(n => n + 1) }}
+      onPlay={canPlay ? action => { setAssets(undefined); onPlay(action) } : undefined}/>}
+    {impact && <TuningImpactDialog pid={project.id} revision={impact.revision} canvasRevision={impact.canvas_revision}
+      disabled={busy || impact.revision !== mind?.revision || impact.canvas_revision !== mind?.canvas_revision}
+      goal={goal} onClose={() => setImpact(undefined)} onOpenSource={onOpenSource} onDraft={onIterationDraft}/>}
+    {extra?.view === 'explore' && <PlayExploration pid={project.id} revision={extra.revision}
+      disabled={busy || extra.revision !== mind?.revision} onClose={() => setExtra(undefined)}
+      onRecord={() => { setExtra(undefined); onPlay('machine') }}
+      onAdopted={() => {
+        setExtra(undefined); onRefresh(); setRefresh(n => n + 1); notify('参数已采用，可在玩法参数中撤销。'); onPlay('tuning')
+      }}/>}
+    {extra?.view === 'hub' && <ProjectHubDialog pid={project.id} name={project.name} revision={extra.revision}
+      disabled={busy || extra.revision !== mind?.revision} onClose={() => setExtra(undefined)}/>}
+    {check && <CoPlayCheckDialog pid={project.id} revision={check.revision} disabled={busy || check.revision !== mind?.revision}
+      onClose={() => setCheck(undefined)} onAskFix={text => { setCheck(undefined); onAskFix(text) }}
+      onRecord={canPlay ? () => { setCheck(undefined); onPlay('machine') } : undefined}
+      onParallel={() => { setCheck(undefined); setDialog({ tool: 'parallel', mind: check }) }}/>}
     {studio && <StudioDialog initial={studio.tool} project={project} revision={studio.revision} goal={goal}
       disabled={busy || studio.revision !== mind?.revision} onClose={() => setStudio(undefined)}
       onChanged={message => { setStudio(undefined); onRefresh(); setRefresh(n => n + 1); notify(message) }}
@@ -227,7 +273,8 @@ export default function GameMindPanel({ project, active, versionSignal, onRefres
     {dialog && createPortal(<WorldModelDialog pid={project.id} initialTool={dialog.tool} revision={dialog.mind.revision}
       disabled={stale || dialog.mind.revision !== mind?.revision || dialog.mind.canvas_revision !== mind?.canvas_revision}
       browserReady={dialog.mind.browser_ready} allowTuning={web} onClose={() => setDialog(undefined)}
-      onCanvas={onCanvas} onPrototype={onPrototype} onAskFix={onAskFix}
+      onIterationDraft={onIterationDraft}
+      onCanvas={onCanvas} onPrototype={onPrototype} onAskFix={onAskFix} onOpenSource={web ? onOpenSource : undefined}
       onSaved={name => { notify(`已复验并锁定：${name}`); setRefresh(value => value + 1) }}
       onAdopted={(_, lock) => {
         setDialog(undefined); onRefresh(); setRefresh(value => value + 1)

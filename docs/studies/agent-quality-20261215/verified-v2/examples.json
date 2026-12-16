@@ -1,0 +1,310 @@
+{
+  "quick": false,
+  "package": {
+    "games": {
+      "cloud-original": {
+        "source": "77336c7112e3e667b46c8745439758b196e956524f0aee3f7341174c0c3f6282",
+        "html": "22ccbb75bcf94a4d5a7cce9768809667c0d390e449f334685d60c3aa64e9338f"
+      },
+      "cloud": {
+        "source": "1d9ee99c3dcfc37afff1e9f21326629e4352ae868757c0910246a58f6d7131d0",
+        "html": "ed0a5d98f0a2a6c3bd5e4ba196c5cc1f765c64661b5de69c1c394357cb681481"
+      },
+      "snow-original": {
+        "source": "1c033db2f7bcd77aa369548b06d1a5a294d3f259558f1c3a7a692af38d4a24c5",
+        "html": "ecaf2486c072981dbd8bfc5cc38eda44dad54da2fc41609bbbc66d9edb70bcf5"
+      },
+      "snow": {
+        "source": "ced1a6b69cdae8b742566eaf55fe627c5bdd117ff142c0c6316107f2ab6207c2",
+        "html": "824c6843913730d9112c836d4c415ddcadc10188740e06abc60aef5fc0a4a33a"
+      }
+    },
+    "zip_sha256": "5922630f88b8faba7183f8f292ffaba70461e8bf9388ab44633d5688ebfa76bb"
+  },
+  "checks": {
+    "cloud-320": {
+      "routes": 19,
+      "compared_states": 114,
+      "hints": 18,
+      "candidate": "e8518d5924e08d2eeb4897337a95b26a5be208fe0db7d82939778df91960aba0",
+      "original": "43cf57aa29d772c4f2e5dd3230cf37aaeaee1de71c03a7e7ef5b0d1689fe73b9"
+    },
+    "snow-320": {
+      "routes": 11,
+      "compared_states": 51,
+      "hints": 0,
+      "candidate": "3da27191eecda4dd142d6b03f9cf214ff59faf5575184cb479288091c59d4d72",
+      "original": "9d6b32c9ced0baa5bbc8ed0956bcd2da7746474677db59fcc73c26083dc08c05"
+    },
+    "cloud-390": {
+      "routes": 19,
+      "compared_states": 114,
+      "hints": 18,
+      "candidate": "f39b0d137f1726dbf4c7b618a7d4e986ef2470140e362e7e85afcb45c388c9c1",
+      "original": "0da9dd3fd9acb25ab3718792a4edb2a1f3d3180f1ee3dea72d769c1c23ff10e3"
+    },
+    "snow-390": {
+      "routes": 11,
+      "compared_states": 51,
+      "hints": 0,
+      "candidate": "7c59ea30d2729b21059610e7e30fe5bb545218cc0a67afe6b827e8e18106b478",
+      "original": "b3c39543e150c3ef0985b88ed2eebaf50d72c6b01703d990da95b3e096ad01b6"
+    },
+    "cloud-1440": {
+      "routes": 19,
+      "compared_states": 114,
+      "hints": 18,
+      "candidate": "3d62809cece7cccccc2d4cf5001bf67dcaced41503785c002013722f6bc24ca6",
+      "original": "c0afbaccf1e084a1cb56bc0261ef21f6d69ed901fff6602379cd7e2f7cc05190"
+    },
+    "snow-1440": {
+      "routes": 11,
+      "compared_states": 51,
+      "hints": 0,
+      "candidate": "7a0014cde00febd95dbe653c7e9f86f72e94f004de2ce6d91e9ab13c89d6165b",
+      "original": "efa25323d31228a11b9d64054307fd3208977879341cbbf2e4184669e4dd5678"
+    }
+  },
+  "rounds": 180,
+  "paired_states": 495,
+  "hints": {
+    "12121": {
+      "stations": [
+        1,
+        2
+      ],
+      "route": "21121",
+      "gain": 4,
+      "question": "对调第 1、2 站的选择",
+      "detail": "第 2 站有 5 封，比第 1 站多 4 封。"
+    },
+    "12122": {
+      "stations": [
+        1,
+        2
+      ],
+      "route": "21122",
+      "gain": 4,
+      "question": "对调第 1、2 站的选择",
+      "detail": "第 2 站有 5 封，比第 1 站多 4 封。"
+    },
+    "12211": {
+      "stations": [
+        1,
+        2
+      ],
+      "route": "21211",
+      "gain": 4,
+      "question": "对调第 1、2 站的选择",
+      "detail": "第 2 站有 5 封，比第 1 站多 4 封。"
+    },
+    "12212": {
+      "stations": [
+        1,
+        2
+      ],
+      "route": "21212",
+      "gain": 4,
+      "question": "对调第 1、2 站的选择",
+      "detail": "第 2 站有 5 封，比第 1 站多 4 封。"
+    },
+    "12221": {
+      "stations": [
+        1,
+        2
+      ],
+      "route": "21221",
+      "gain": 4,
+      "question": "对调第 1、2 站的选择",
+      "detail": "第 2 站有 5 封，比第 1 站多 4 封。"
+    },
+    "12222": {
+      "stations": [
+        1,
+        2
+      ],
+      "route": "21222",
+      "gain": 4,
+      "question": "对调第 1、2 站的选择",
+      "detail": "第 2 站有 5 封，比第 1 站多 4 封。"
+    },
+    "21121": {
+      "stations": [
+        3,
+        4
+      ],
+      "route": "21211",
+      "gain": 2,
+      "question": "对调第 3、4 站的选择",
+      "detail": "第 4 站有 4 封，比第 3 站多 2 封。"
+    },
+    "21122": {
+      "stations": [
+        3,
+        4
+      ],
+      "route": "21212",
+      "gain": 2,
+      "question": "对调第 3、4 站的选择",
+      "detail": "第 4 站有 4 封，比第 3 站多 2 封。"
+    },
+    "21212": {
+      "stations": [
+        5
+      ],
+      "route": "21211",
+      "gain": 1,
+      "question": "第 5 站也有油可用",
+      "detail": "其他站照旧，试着送出这 1 封。"
+    },
+    "21221": {
+      "stations": [
+        4
+      ],
+      "route": "21211",
+      "gain": 4,
+      "question": "第 4 站也有油可用",
+      "detail": "其他站照旧，试着送出这 4 封。"
+    },
+    "21222": {
+      "stations": [
+        4
+      ],
+      "route": "21212",
+      "gain": 4,
+      "question": "第 4 站也有油可用",
+      "detail": "其他站照旧，试着送出这 4 封。"
+    },
+    "22112": {
+      "stations": [
+        2,
+        3
+      ],
+      "route": "21212",
+      "gain": 3,
+      "question": "对调第 2、3 站的选择",
+      "detail": "第 2 站有 5 封，比第 3 站多 3 封。"
+    },
+    "22121": {
+      "stations": [
+        2
+      ],
+      "route": "21121",
+      "gain": 5,
+      "question": "第 2 站也有油可用",
+      "detail": "其他站照旧，试着送出这 5 封。"
+    },
+    "22122": {
+      "stations": [
+        2
+      ],
+      "route": "21122",
+      "gain": 5,
+      "question": "第 2 站也有油可用",
+      "detail": "其他站照旧，试着送出这 5 封。"
+    },
+    "22211": {
+      "stations": [
+        2
+      ],
+      "route": "21211",
+      "gain": 5,
+      "question": "第 2 站也有油可用",
+      "detail": "其他站照旧，试着送出这 5 封。"
+    },
+    "22212": {
+      "stations": [
+        2
+      ],
+      "route": "21212",
+      "gain": 5,
+      "question": "第 2 站也有油可用",
+      "detail": "其他站照旧，试着送出这 5 封。"
+    },
+    "22221": {
+      "stations": [
+        2
+      ],
+      "route": "21221",
+      "gain": 5,
+      "question": "第 2 站也有油可用",
+      "detail": "其他站照旧，试着送出这 5 封。"
+    },
+    "22222": {
+      "stations": [
+        2
+      ],
+      "route": "21222",
+      "gain": 5,
+      "question": "第 2 站也有油可用",
+      "detail": "其他站照旧，试着送出这 5 封。"
+    }
+  },
+  "correct_snow_subtitles": {
+    "original": 15,
+    "candidate": 33
+  },
+  "tiles": [
+    "cloud-original-390-choice",
+    "cloud-390-choice",
+    "cloud-original-390-12121",
+    "cloud-390-12121",
+    "cloud-original-390-12121",
+    "cloud-390-12121-expanded",
+    "snow-original-390-22",
+    "snow-390-22",
+    "snow-original-390-1122",
+    "snow-390-1122"
+  ],
+  "frames": {
+    "cloud-original-320-choice": "d73b3f02f5ea45c983371d2b925f5c828101c36dc573e77ed916188b4cbe4369",
+    "cloud-original-320-12121": "542f3d4fec55f351d1d708c704626db4a75dba9054098d1a8525359d7905e041",
+    "cloud-original-320-21211": "fc532df7c1c445aca984277d6c142935053edb16ea5310961c05ded54db03fd0",
+    "cloud-original-320-22222": "0d5e1a04913fed4d34799e129d29c5ad35e2275d04b056faf7be8629d23c8bf5",
+    "cloud-320-choice": "e32e932247807aa55944f2b3b2ee5414c3b3c70f404f74ac844cb060ed1bafb0",
+    "cloud-320-12121": "944df5ed27bdfaa5a794787933a3cc851c072d3fc4893f47e80ce51ff64d8398",
+    "cloud-320-12121-expanded": "802f39c53ebf6a18b6af4fbf2fe03f53111fa3a11d172bcac0cc7e568a69bc3a",
+    "cloud-320-21211": "31a036a5e9fc6817ec331586d77d1031375d424223fa4e31981d7a11ccb76b0d",
+    "cloud-320-22222": "369bc541dda5309739aada3f743e5076d02b85a090ef3251ce84ae8c82990968",
+    "cloud-320-22222-expanded": "dcc088edb45528bded4c7d2947ca37b5aa18de6fb27abeb8fd06f46f190033df",
+    "snow-original-320-1121": "7b1c2fa30034a8971fb0f11639bff990173778c21aff294045ef2e047483fed3",
+    "snow-original-320-1122": "c013f2dd5debc8239e2069c4b05bab6a5948944a180ae82378ceb42e0d092d8f",
+    "snow-original-320-22": "5b2f79d919fdf2facd75a5087b88dc5a88cf0a79acac4d6339356d28acd48e18",
+    "snow-320-1121": "961e0f742d39e7f02cdf810aa70495e7cd0e214a50c62b0e710f222d02221da6",
+    "snow-320-1122": "1152cedf2d9f8aa54d2899062900d921efbcc42cab69d69b662aaa8e14f25be8",
+    "snow-320-22": "3dbdf0f2d9469e15bf40c1444e4880139840eb3b72259e72aa8c1c1e0d01be84",
+    "cloud-original-390-choice": "0d25abaf0b865c27dca82efc9f4f152b4c7bc1196ae337a8010697f3430f0177",
+    "cloud-original-390-12121": "a93f79331146da308927d9adcb50aaffd1914600680ecf0f0d7e10b4f3201120",
+    "cloud-original-390-21211": "d158e37460e84226202d2e06b87087331c7bb60cbacb90882df5185c3e78cf6a",
+    "cloud-original-390-22222": "841737d152ccc885a15e888ef9bab7f9cabe01cabf2ef88fd04bfe6d8e42a75c",
+    "cloud-390-choice": "592c57799a704c08a1b991b9435269ac09c4f6cae4aafe91b3c4b23d8c482240",
+    "cloud-390-12121": "da46c4071403b2a4f622ca6f76ac2fe5acd23bd59cfa5743130bf595d148ed26",
+    "cloud-390-12121-expanded": "a9fbf171490f4ba335d8583d8e0a50ebf97a63383c04026c9163672c000b6de2",
+    "cloud-390-21211": "bf9279a30f3cba8dbfdccc6a90d621dbe7428175aad97ad88cc9a3eb89be4def",
+    "cloud-390-22222": "eee67cbe3352e9b35dab2751438fa0e8b04400e834b6b4202069700db8c48e7c",
+    "cloud-390-22222-expanded": "fdad652853315e2e3d5be7318a26b4852cfe611f0445ce809e6a3ea912c9bdfc",
+    "snow-original-390-1121": "8edb9463f4b832a2ce25e5063c5cbbde7ba2667c9f2657befd2438f41e5fa8f0",
+    "snow-original-390-1122": "a4544a4f5b6e73f1f3f83d48dc346e45688e279a433c98374b53e74c754e54de",
+    "snow-original-390-22": "db9c66d889ff8204c470e96aa05c55601c8b669e6599d70784f41372a4a4479e",
+    "snow-390-1121": "e71e82fecd31c5b867ba0286b66089bebbc23543f31c88e057a36f503158a375",
+    "snow-390-1122": "50864ac4e04a01e6b2c2764e73bf9b4cb2121c55fdeddf951d09fc3f69acb906",
+    "snow-390-22": "80d299628cf2dc9bc1533ab054fee1beaef0fbd2416354a34f6d55ab98e73d57",
+    "cloud-original-1440-choice": "22e4c5ad1041783637e5666767dda074dd68e9eb1c1f8f7e235fd10fb4441574",
+    "cloud-original-1440-12121": "446834e394482cc2d0b7f7d6931a63e84076e88364782a129c5956eddace3fa6",
+    "cloud-original-1440-21211": "e3a11cf4c9029f28aa00b5b478e432e05efaca665f45c1120456515944a76410",
+    "cloud-original-1440-22222": "5626a8acb9a344b4055bc56730be6db1989fe2bb989f573d724e144403260819",
+    "cloud-1440-choice": "a6fce97ab4517d33fe9a001b6027f8a6a872a71c6e2d31f107c1c3afe75c3686",
+    "cloud-1440-12121": "7c0fecc58b1f303861b7d49960eafa83d81b800ef7e2d6c399208c3500f01a8b",
+    "cloud-1440-12121-expanded": "ffef2899f36b42e3efc4dd94353e15e51c1d3f155b5360da9bcc5f71544cf440",
+    "cloud-1440-21211": "ac49643729b766bf85b35b975a86f4ef44a967b999dd9a8d7348992fc4d69d5c",
+    "cloud-1440-22222": "a02f52500283d31988ef2878ce531d08629ff2f3d772f26e81a836a51af6a653",
+    "cloud-1440-22222-expanded": "e6cc0c3490d10bd9e7926a4e627403799fc67e65af68c1c448d88f82eb26cb33",
+    "snow-original-1440-1121": "f328b5df36755f54d697c8a704ddc7c1389e8ff2efdc5acb649e39f0d90044a8",
+    "snow-original-1440-1122": "ff72337cb9d1ecbc374c5ee87307ee23507a800090eb1ff38f471858458542ae",
+    "snow-original-1440-22": "f679b2ac0d52f71223190cbf6fd1c55ce68f70e5c90c914e49ef03b6b29ab369",
+    "snow-1440-1121": "f059cf0e1bb7e0753c51172ada3bda691de12019ba63ee0e55160202a259eb9d",
+    "snow-1440-1122": "230d78d5b10869609bc7fc4033c790b483ddff958338be5632242c23d251c956",
+    "snow-1440-22": "dda60f0c1c66b9eb725b76bd806d7ddf462310552ff8da55bd2b6e81ad76f544"
+  },
+  "image_sha256": "8fa5c2d66870cb50d5dc5a67ff6c16513f7c8d2209fb29baeddde97a527985a6"
+}

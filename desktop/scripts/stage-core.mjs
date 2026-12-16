@@ -148,6 +148,13 @@ for (const name of ['esbuild', `@esbuild/${process.platform}-${process.arch}`, '
   copyNodePackage(source, path.join(path.dirname(nodeStage), 'node_modules', name))
 }
 
+// 只读源码定位使用内存工程，不加载标准库、tsserver、编译命令或项目插件。
+for (const file of ['lib/typescript.js', 'LICENSE.txt', 'ThirdPartyNoticeText.txt']) {
+  const target = path.join(path.dirname(nodeStage), 'node_modules', 'typescript', file)
+  mkdirSync(path.dirname(target), { recursive: true })
+  copyFileSync(path.join(webModules, 'typescript', file), target)
+}
+
 const desktopPackages = JSON.parse(readFileSync(path.join(desktop, 'package-lock.json'), 'utf8')).packages
 for (const [relative, info] of Object.entries(desktopPackages)) {
   if (!relative || info.dev) continue

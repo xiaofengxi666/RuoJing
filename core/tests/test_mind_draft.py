@@ -66,7 +66,11 @@ def test_maker_can_keep_working_after_play_and_only_later_deliver(services, manu
     assert bool(diag.get("free_preview")) == manual
     if manual:
         assert diag["mind_context_saved"]["preview_chars"] > 0
-        assert "已交稿的探索记录" in str(after["messages"])
+        for preview_entry in previews:
+            receipt, = [json.loads(m["content"]) for m in after["messages"]
+                        if m["role"] == "tool" and preview_entry["id"] in m["content"]]
+            assert receipt["id"] == preview_entry["id"] and receipt["evidence_scope"] == "choice_preview"
+            assert "原图已归档" in receipt["note"] and "不计入交付" in receipt["note"]
     else:
         assert "mind_context_saved" not in diag
     assert not {p["id"] for p in previews}.intersection(p["id"] for p in task["playtests"])

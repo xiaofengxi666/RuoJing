@@ -11,23 +11,6 @@ window.__ruojingTimeline = ({ observe, clickTarget, recording }) => {
   let now = 0, frame = 1, serial = 0, calls = 0, running = false, live = false;
   let fault = '', ready = false, cursor = 0, limited = false;
   const recordError = e => { fault = String(e.message || e.reason || '资源加载失败').slice(0, 160); };
-  // A branch must not update the creator's browser saves or the other lanes.
-  for (const key of ['localStorage', 'sessionStorage']) {
-    const data = new Map();
-    const store = {
-      get length() { return data.size; },
-      key: i => Array.from(data.keys())[i] ?? null,
-      getItem: name => data.get(String(name)) ?? null,
-      setItem(name, value) { data.set(String(name), String(value)); },
-      removeItem(name) { data.delete(String(name)); },
-      clear() { data.clear(); },
-    };
-    Object.defineProperty(window, key, { value: new Proxy(store, {
-      get: (target, name) => name in target ? target[name] : data.get(name),
-      set(_, name, value) { store.setItem(name, value); return true; },
-      deleteProperty(_, name) { store.removeItem(name); return true; },
-    }) });
-  }
   addEventListener('error', recordError, true);
   addEventListener('unhandledrejection', recordError);
   Object.defineProperty(performance, 'now', { value: () => now });

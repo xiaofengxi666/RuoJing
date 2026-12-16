@@ -1,0 +1,1052 @@
+{
+  "runs": [
+    {
+      "case": "tram1",
+      "run": "run_a489f52dfb98",
+      "run_sha": "aa1da329b88b71238d86bfdef7943d4da96b3429a71e9ccc7b1a9d076db80991",
+      "revision": "3a56cfa3a5d6cee862b57dfe0328bc1d1c6da0d6755cb6161312432f15c8310d",
+      "original": "5aff581751c6413a0b77315233f5e02a955c76e201afbd4e24c42fb4a2f35c39",
+      "status": "completed",
+      "reason": "verified_delivery",
+      "pages": 9,
+      "visual": {
+        "mobile": {
+          "readability": 1,
+          "coherence": 2,
+          "feedback": 2,
+          "layout": 2,
+          "assets": 2
+        },
+        "desktop": {
+          "readability": 1,
+          "coherence": 2,
+          "feedback": 2,
+          "layout": 2,
+          "assets": 2
+        }
+      },
+      "gates": {
+        "production_scaffold": "passed",
+        "production_input": "passed",
+        "production_mobile_hud": "passed",
+        "production_touch_targets": "passed",
+        "production_audio": "passed",
+        "production_visual": "passed",
+        "production_feedback": "passed",
+        "production_tuning": "passed",
+        "production_design": "passed",
+        "production_assets": "passed",
+        "production_performance": "passed"
+      },
+      "calls": [
+        "01",
+        "02"
+      ],
+      "modified": [],
+      "primary": {
+        "mobile": 14,
+        "desktop": 14
+      },
+      "reports": [
+        {
+          "id": "pt_0cdd2743d5674d7999e85adc360a476c",
+          "device": "mobile",
+          "revision": "3a56cfa3a5d6cee862b57dfe0328bc1d1c6da0d6755cb6161312432f15c8310d",
+          "report_sha": "ced20c032f3899dd27b105d0b2960f84cc39d2b33c5a291ef9fb5ef425411d5f",
+          "ok": true,
+          "checks": 14,
+          "passed": 14,
+          "audio": false,
+          "gap": {
+            "source_step": 7,
+            "before_rearm_step": 1,
+            "restart_step": 13,
+            "input": {
+              "action": "touch",
+              "selector": "#k3"
+            }
+          },
+          "pages": 2,
+          "visual": {
+            "readability": 1,
+            "coherence": 2,
+            "feedback": 2,
+            "layout": 2,
+            "assets": 2
+          }
+        },
+        {
+          "id": "pt_47888fd273c44bf9a7bf1383d0aa277c",
+          "device": "desktop",
+          "revision": "3a56cfa3a5d6cee862b57dfe0328bc1d1c6da0d6755cb6161312432f15c8310d",
+          "report_sha": "e2bc93516b466d739d369bd51469f557b74433133764d09105d78bf53ae26e18",
+          "ok": true,
+          "checks": 14,
+          "passed": 14,
+          "audio": false,
+          "gap": {
+            "source_step": 7,
+            "before_rearm_step": 1,
+            "restart_step": 13,
+            "input": {
+              "action": "key",
+              "key": "Digit3"
+            }
+          },
+          "pages": 2,
+          "visual": {
+            "readability": 1,
+            "coherence": 2,
+            "feedback": 2,
+            "layout": 2,
+            "assets": 2
+          }
+        },
+        {
+          "id": "pt_862b9b64853e49d280c55af5fcabaf2d",
+          "device": "mobile",
+          "revision": "3a56cfa3a5d6cee862b57dfe0328bc1d1c6da0d6755cb6161312432f15c8310d",
+          "report_sha": "404bf34eaa3a805e1832db84d8c50d6294480a094dc790928d2346c084b3ad37",
+          "ok": true,
+          "checks": 14,
+          "passed": 14,
+          "audio": true,
+          "gap": null,
+          "pages": 2,
+          "visual": {}
+        },
+        {
+          "id": "pt_6d2bffce84f34d79b4e559655791d120",
+          "device": "desktop",
+          "revision": "3a56cfa3a5d6cee862b57dfe0328bc1d1c6da0d6755cb6161312432f15c8310d",
+          "report_sha": "e0a7cfae99cd6edbb158c9a394d23037c69908d121559d3b89832d30c013c800",
+          "ok": true,
+          "checks": 14,
+          "passed": 14,
+          "audio": true,
+          "gap": null,
+          "pages": 2,
+          "visual": {}
+        }
+      ],
+      "audio_rechecks": {
+        "mobile": {
+          "original": "pt_0cdd2743d5674d7999e85adc360a476c",
+          "recheck": "pt_862b9b64853e49d280c55af5fcabaf2d",
+          "muted_core": {
+            "previous": 1,
+            "actual": 2,
+            "peak": {
+              "music": 0,
+              "sfx": 0
+            }
+          },
+          "core": {
+            "previous": 1,
+            "actual": 2,
+            "peak": {
+              "music": 0.081125,
+              "sfx": 0.110115
+            }
+          }
+        },
+        "desktop": {
+          "original": "pt_47888fd273c44bf9a7bf1383d0aa277c",
+          "recheck": "pt_6d2bffce84f34d79b4e559655791d120",
+          "muted_core": {
+            "previous": 1,
+            "actual": 2,
+            "peak": {
+              "music": 0,
+              "sfx": 0
+            }
+          },
+          "core": {
+            "previous": 1,
+            "actual": 2,
+            "peak": {
+              "music": 0.067534,
+              "sfx": 0.101566
+            }
+          }
+        }
+      },
+      "alternate_endings": []
+    },
+    {
+      "case": "cloud2",
+      "run": "run_47cf0a9bc092",
+      "run_sha": "e1eddb40dcc4b69e42ad5b51f7f3ecfdc2c1b9ab440c179a67e05d7b1dd81e16",
+      "revision": "a9726f7cd5a8071946d25e432984975c7c3751b941ea25bd23590e3462966627",
+      "original": "77336c7112e3e667b46c8745439758b196e956524f0aee3f7341174c0c3f6282",
+      "status": "completed",
+      "reason": "verified_delivery",
+      "pages": 5,
+      "visual": {
+        "mobile": {
+          "readability": 2,
+          "coherence": 2,
+          "feedback": 2,
+          "layout": 1,
+          "assets": 2
+        },
+        "desktop": {
+          "readability": 2,
+          "coherence": 2,
+          "feedback": 2,
+          "layout": 2,
+          "assets": 2
+        }
+      },
+      "gates": {
+        "production_scaffold": "passed",
+        "production_input": "passed",
+        "production_mobile_hud": "passed",
+        "production_touch_targets": "passed",
+        "production_audio": "passed",
+        "production_visual": "passed",
+        "production_feedback": "passed",
+        "production_tuning": "passed",
+        "production_design": "passed",
+        "production_assets": "passed",
+        "production_performance": "passed"
+      },
+      "calls": [
+        "03",
+        "05"
+      ],
+      "modified": [],
+      "primary": {
+        "mobile": 12,
+        "desktop": 12
+      },
+      "reports": [
+        {
+          "id": "pt_f1cedd8629e9477caf785e443b5607cb",
+          "device": "mobile",
+          "revision": "a9726f7cd5a8071946d25e432984975c7c3751b941ea25bd23590e3462966627",
+          "report_sha": "8b63f95fe5bdddc1ab7a017dad0ec8593c77392717c989bc6c7f1a3116b48f01",
+          "ok": true,
+          "checks": 12,
+          "passed": 12,
+          "audio": true,
+          "gap": null,
+          "pages": 2,
+          "visual": {
+            "readability": 2,
+            "coherence": 2,
+            "feedback": 2,
+            "layout": 1,
+            "assets": 2
+          }
+        },
+        {
+          "id": "pt_d1560d0d72c14ee7af7767e15f871a0c",
+          "device": "desktop",
+          "revision": "a9726f7cd5a8071946d25e432984975c7c3751b941ea25bd23590e3462966627",
+          "report_sha": "e05a16d2326f02588fc934501e917b01541fd153f51ca8938bb63be539c86fe6",
+          "ok": true,
+          "checks": 12,
+          "passed": 12,
+          "audio": true,
+          "gap": null,
+          "pages": 2,
+          "visual": {
+            "readability": 2,
+            "coherence": 2,
+            "feedback": 2,
+            "layout": 2,
+            "assets": 2
+          }
+        }
+      ],
+      "audio_rechecks": {},
+      "alternate_endings": []
+    },
+    {
+      "case": "snow1",
+      "run": "run_7037516f3a4f",
+      "run_sha": "7aab674966c8d34457413faddb020afc38b0e8ae4e252fe3c76e5fa529a41c3d",
+      "revision": "eaa40525f39f9e1b3e62b9ddf4067283fb64dab4c44d2e139722b2345362a6c7",
+      "original": "1c033db2f7bcd77aa369548b06d1a5a294d3f259558f1c3a7a692af38d4a24c5",
+      "status": "incomplete",
+      "reason": "final_response",
+      "pages": 10,
+      "visual": {
+        "mobile": {
+          "readability": 2,
+          "coherence": 2,
+          "feedback": null,
+          "layout": 2,
+          "assets": 2
+        },
+        "desktop": {
+          "readability": 2,
+          "coherence": 2,
+          "feedback": null,
+          "layout": 2,
+          "assets": 2
+        }
+      },
+      "gates": {
+        "production_scaffold": "passed",
+        "production_input": "passed",
+        "production_mobile_hud": "passed",
+        "production_touch_targets": "passed",
+        "production_audio": "passed",
+        "production_visual": "unverified",
+        "production_feedback": "passed",
+        "production_tuning": "passed",
+        "production_design": "passed",
+        "production_assets": "passed",
+        "production_performance": "passed"
+      },
+      "calls": [
+        "04",
+        "06",
+        "08"
+      ],
+      "modified": [
+        "src/main.js"
+      ],
+      "primary": {
+        "mobile": 10,
+        "desktop": 10
+      },
+      "reports": [
+        {
+          "id": "pt_356104aeef2a4aafb063b1881f5163c3",
+          "device": "mobile",
+          "revision": "16aece068ba943b09332519636a78ca57fafc9918f84cae156329999c266a984",
+          "report_sha": "6e321cb81b7beef4fb6ba04680a14306e314219b26c157581b82ac3f35e96650",
+          "ok": true,
+          "checks": 10,
+          "passed": 10,
+          "audio": true,
+          "gap": null,
+          "pages": 2,
+          "visual": {}
+        },
+        {
+          "id": "pt_8a93b6b3335a47c9aeac425217df3bcd",
+          "device": "desktop",
+          "revision": "16aece068ba943b09332519636a78ca57fafc9918f84cae156329999c266a984",
+          "report_sha": "3bdf57247a8657cdebff5f2e2f6b2f2ffbfefb365a1bebc5987e6dd905a4697b",
+          "ok": true,
+          "checks": 10,
+          "passed": 10,
+          "audio": true,
+          "gap": null,
+          "pages": 2,
+          "visual": {}
+        },
+        {
+          "id": "pt_b99d070766874668b19041f37ab83efa",
+          "device": "mobile",
+          "revision": "eaa40525f39f9e1b3e62b9ddf4067283fb64dab4c44d2e139722b2345362a6c7",
+          "report_sha": "cc929d78efa8084c32e7675808194d4fc6467056fca47daab3a455bf20c8f03f",
+          "ok": true,
+          "checks": 10,
+          "passed": 10,
+          "audio": true,
+          "gap": null,
+          "pages": 2,
+          "visual": {
+            "readability": 2,
+            "coherence": 2,
+            "feedback": null,
+            "layout": 2,
+            "assets": 2
+          }
+        },
+        {
+          "id": "pt_8e39422dd2064de8bcc1c48f63f03fe7",
+          "device": "desktop",
+          "revision": "eaa40525f39f9e1b3e62b9ddf4067283fb64dab4c44d2e139722b2345362a6c7",
+          "report_sha": "aba106444bad3774b3d90d25b3c20bb42be91d43b7e357f68484fc6ad63acd6a",
+          "ok": true,
+          "checks": 10,
+          "passed": 10,
+          "audio": true,
+          "gap": null,
+          "pages": 2,
+          "visual": {
+            "readability": 2,
+            "coherence": 2,
+            "feedback": null,
+            "layout": 2,
+            "assets": 2
+          }
+        }
+      ],
+      "audio_rechecks": {},
+      "alternate_endings": [
+        {
+          "status": "warning",
+          "scope": "choice_preview",
+          "device": "desktop",
+          "id": "pt_70c6728f93bd4eab8a7afc6adf53245a",
+          "recheck": false,
+          "turn": 4,
+          "keys": [
+            "Digit1",
+            "Digit1",
+            "Digit2",
+            "Digit2"
+          ],
+          "result_warning": "下标 4 的结算文字含 undefined。核对截图和结算数据绑定，若该处本应显示回合或数值，修复后重走这条结局。"
+        },
+        {
+          "status": "unverified"
+        }
+      ]
+    },
+    {
+      "case": "pond1",
+      "run": "run_5ccba2f3368b",
+      "run_sha": "a9f363e0a36fee16b18f1f785e9b8a77b4167afc231c199798c7b4895a5a67c8",
+      "revision": "7b10922bdc4af722fd8d0be5cb3e15ea81f9ee2aa8cccaf9ce89671bc678eb3e",
+      "original": "5408bd0527876be9c7f64cb32c8ef2d83758134522376963f3de039e2cd7ea3e",
+      "status": "completed",
+      "reason": "verified_delivery",
+      "pages": 5,
+      "visual": {
+        "mobile": {
+          "readability": 2,
+          "coherence": 2,
+          "feedback": 2,
+          "layout": 2,
+          "assets": 2
+        },
+        "desktop": {
+          "readability": 2,
+          "coherence": 2,
+          "feedback": 2,
+          "layout": 2,
+          "assets": 2
+        }
+      },
+      "gates": {
+        "production_scaffold": "passed",
+        "production_input": "passed",
+        "production_mobile_hud": "passed",
+        "production_touch_targets": "passed",
+        "production_audio": "passed",
+        "production_visual": "passed",
+        "production_feedback": "passed",
+        "production_tuning": "passed",
+        "production_design": "passed",
+        "production_assets": "passed",
+        "production_performance": "passed"
+      },
+      "calls": [
+        "07",
+        "09"
+      ],
+      "modified": [],
+      "primary": {
+        "mobile": 14,
+        "desktop": 14
+      },
+      "reports": [
+        {
+          "id": "pt_5a214c40e55e472fb584134aece2ff69",
+          "device": "mobile",
+          "revision": "7b10922bdc4af722fd8d0be5cb3e15ea81f9ee2aa8cccaf9ce89671bc678eb3e",
+          "report_sha": "fab27c385db96441c9f45e4fa7166662bdebd093d17e219432e4f43be4b616a6",
+          "ok": true,
+          "checks": 14,
+          "passed": 14,
+          "audio": true,
+          "gap": null,
+          "pages": 2,
+          "visual": {
+            "readability": 2,
+            "coherence": 2,
+            "feedback": 2,
+            "layout": 2,
+            "assets": 2
+          }
+        },
+        {
+          "id": "pt_8f4538cacef14cb4a8ed5a0272ef5cca",
+          "device": "desktop",
+          "revision": "7b10922bdc4af722fd8d0be5cb3e15ea81f9ee2aa8cccaf9ce89671bc678eb3e",
+          "report_sha": "cc756481c493b3bac766180665c26ddbcb1703cb44791eb3f54361e3b7055c33",
+          "ok": true,
+          "checks": 14,
+          "passed": 14,
+          "audio": true,
+          "gap": null,
+          "pages": 2,
+          "visual": {
+            "readability": 2,
+            "coherence": 2,
+            "feedback": 2,
+            "layout": 2,
+            "assets": 2
+          }
+        }
+      ],
+      "audio_rechecks": {},
+      "alternate_endings": []
+    },
+    {
+      "case": "snow1",
+      "run": "run_a35cf060349d",
+      "run_sha": "e204db4519fc7724a1c9c33985ef331ddf82fc57b6c7ad0d243ae829ca5cc780",
+      "revision": "eaa40525f39f9e1b3e62b9ddf4067283fb64dab4c44d2e139722b2345362a6c7",
+      "original": "1c033db2f7bcd77aa369548b06d1a5a294d3f259558f1c3a7a692af38d4a24c5",
+      "status": "completed",
+      "reason": "verified_delivery",
+      "pages": 12,
+      "visual": {
+        "mobile": {
+          "readability": 2,
+          "coherence": 2,
+          "feedback": 2,
+          "layout": 2,
+          "assets": 2
+        },
+        "desktop": {
+          "readability": 2,
+          "coherence": 2,
+          "feedback": 2,
+          "layout": 2,
+          "assets": 2
+        }
+      },
+      "gates": {
+        "production_scaffold": "passed",
+        "production_input": "passed",
+        "production_mobile_hud": "passed",
+        "production_touch_targets": "passed",
+        "production_audio": "passed",
+        "production_visual": "passed",
+        "production_feedback": "passed",
+        "production_tuning": "passed",
+        "production_design": "passed",
+        "production_assets": "passed",
+        "production_performance": "passed"
+      },
+      "calls": [
+        "10",
+        "11",
+        "12"
+      ],
+      "modified": [
+        "src/main.js"
+      ],
+      "primary": {
+        "mobile": 10,
+        "desktop": 10
+      },
+      "reports": [
+        {
+          "id": "pt_1a610459347d4ddaabbd01c29f20162b",
+          "device": "mobile",
+          "revision": "16aece068ba943b09332519636a78ca57fafc9918f84cae156329999c266a984",
+          "report_sha": "db35dc06d8d0bd35e1ea5705c0d81da3eebeb62b031afdb8fc2f9834acb1fa97",
+          "ok": true,
+          "checks": 10,
+          "passed": 10,
+          "audio": true,
+          "gap": null,
+          "pages": 2,
+          "visual": {}
+        },
+        {
+          "id": "pt_df1a4182999a4ee69bc170712b9e64c8",
+          "device": "desktop",
+          "revision": "16aece068ba943b09332519636a78ca57fafc9918f84cae156329999c266a984",
+          "report_sha": "43eca538f988d9226242e5e823371fbde6af20497a7f705b6b69efa9707eb612",
+          "ok": true,
+          "checks": 10,
+          "passed": 10,
+          "audio": true,
+          "gap": null,
+          "pages": 2,
+          "visual": {}
+        },
+        {
+          "id": "pt_ebeca82753b8455eaaabfe37d5ae01b4",
+          "device": "mobile",
+          "revision": "eaa40525f39f9e1b3e62b9ddf4067283fb64dab4c44d2e139722b2345362a6c7",
+          "report_sha": "999fa9ef483018ef09cfb217aa3ee92757ebc3a7db59e85d2c42a71cf7fab550",
+          "ok": true,
+          "checks": 10,
+          "passed": 10,
+          "audio": true,
+          "gap": null,
+          "pages": 2,
+          "visual": {}
+        },
+        {
+          "id": "pt_e257b53014b7472dae3f70b2e08957a2",
+          "device": "desktop",
+          "revision": "eaa40525f39f9e1b3e62b9ddf4067283fb64dab4c44d2e139722b2345362a6c7",
+          "report_sha": "cf3aef0ff4dd8d2533e37c9b00af13e1490186982b22033aca3aca556af198fe",
+          "ok": true,
+          "checks": 10,
+          "passed": 10,
+          "audio": true,
+          "gap": null,
+          "pages": 2,
+          "visual": {}
+        },
+        {
+          "id": "pt_aa666a05512e49ba9d0911a80eb2f6d1",
+          "device": "desktop",
+          "revision": "eaa40525f39f9e1b3e62b9ddf4067283fb64dab4c44d2e139722b2345362a6c7",
+          "report_sha": "2698c387180a1afae1b2b33c50e6638e65b2ab5aa31e3bf29ab2a8c3d8dcd8ae",
+          "ok": true,
+          "checks": 10,
+          "passed": 10,
+          "audio": null,
+          "gap": null,
+          "pages": 1,
+          "visual": {
+            "readability": 2,
+            "coherence": 2,
+            "feedback": 2,
+            "layout": 2,
+            "assets": 2
+          }
+        },
+        {
+          "id": "pt_721fc4a27fce4472849c6af10020972d",
+          "device": "mobile",
+          "revision": "eaa40525f39f9e1b3e62b9ddf4067283fb64dab4c44d2e139722b2345362a6c7",
+          "report_sha": "b6c71f761b7c28dc8ded0a0d08caf3546b556461c7efe623eef040939f67c589",
+          "ok": true,
+          "checks": 10,
+          "passed": 10,
+          "audio": null,
+          "gap": null,
+          "pages": 1,
+          "visual": {
+            "readability": 2,
+            "coherence": 2,
+            "feedback": 2,
+            "layout": 2,
+            "assets": 2
+          }
+        }
+      ],
+      "audio_rechecks": {},
+      "alternate_endings": [
+        {
+          "status": "warning",
+          "scope": "choice_preview",
+          "device": "desktop",
+          "id": "pt_3172393c34c5436ea3ef7b22e02bc781",
+          "recheck": false,
+          "turn": 4,
+          "keys": [
+            "Digit1",
+            "Digit1",
+            "Digit2",
+            "Digit2"
+          ],
+          "result_warning": "下标 4 的结算文字含 undefined。核对截图和结算数据绑定，若该处本应显示回合或数值，修复后重走这条结局。"
+        },
+        {
+          "status": "observed",
+          "recheck": true,
+          "routes": [
+            {
+              "device": "desktop",
+              "id": "pt_aa666a05512e49ba9d0911a80eb2f6d1",
+              "ok": true
+            },
+            {
+              "device": "mobile",
+              "id": "pt_721fc4a27fce4472849c6af10020972d",
+              "ok": true
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "requests": {
+    "01": {
+      "case": "tram1",
+      "kind": "review",
+      "status": "completed",
+      "model": "gpt-6.3-astra",
+      "prompt_tokens": 20260,
+      "completion_tokens": 3267,
+      "elapsed_seconds": null
+    },
+    "02": {
+      "case": "tram1",
+      "kind": "review",
+      "status": "completed",
+      "model": "gpt-6.3-astra",
+      "prompt_tokens": 10716,
+      "completion_tokens": 3044,
+      "elapsed_seconds": null
+    },
+    "03": {
+      "case": "cloud2",
+      "kind": "review",
+      "status": "completed",
+      "model": "gpt-6.3-astra",
+      "prompt_tokens": 20265,
+      "completion_tokens": 2866,
+      "elapsed_seconds": null
+    },
+    "04": {
+      "case": "snow1",
+      "kind": "repair",
+      "status": "completed",
+      "model": "gpt-6.3-astra",
+      "prompt_tokens": 4037,
+      "completion_tokens": 145,
+      "elapsed_seconds": null
+    },
+    "05": {
+      "case": "cloud2",
+      "kind": "review",
+      "status": "completed",
+      "model": "gpt-6.3-astra",
+      "prompt_tokens": 10722,
+      "completion_tokens": 3489,
+      "elapsed_seconds": null
+    },
+    "06": {
+      "case": "snow1",
+      "kind": "review",
+      "status": "completed",
+      "model": "gpt-6.3-astra",
+      "prompt_tokens": 19887,
+      "completion_tokens": 2762,
+      "elapsed_seconds": null
+    },
+    "07": {
+      "case": "pond1",
+      "kind": "review",
+      "status": "completed",
+      "model": "gpt-6.3-astra",
+      "prompt_tokens": 20201,
+      "completion_tokens": 3286,
+      "elapsed_seconds": null
+    },
+    "08": {
+      "case": "snow1",
+      "kind": "review",
+      "status": "completed",
+      "model": "gpt-6.3-astra",
+      "prompt_tokens": 10344,
+      "completion_tokens": 2428,
+      "elapsed_seconds": null
+    },
+    "09": {
+      "case": "pond1",
+      "kind": "review",
+      "status": "completed",
+      "model": "gpt-6.3-astra",
+      "prompt_tokens": 10658,
+      "completion_tokens": 2467,
+      "elapsed_seconds": null
+    },
+    "10": {
+      "case": "snow1",
+      "kind": "repair",
+      "status": "completed",
+      "model": "gpt-6.3-astra",
+      "prompt_tokens": 4031,
+      "completion_tokens": 81,
+      "elapsed_seconds": null
+    },
+    "11": {
+      "case": "snow1",
+      "kind": "review",
+      "status": "completed",
+      "model": "gpt-6.3-astra",
+      "prompt_tokens": 19782,
+      "completion_tokens": 2233,
+      "elapsed_seconds": null
+    },
+    "12": {
+      "case": "snow1",
+      "kind": "review",
+      "status": "completed",
+      "model": "gpt-6.3-astra",
+      "prompt_tokens": 10239,
+      "completion_tokens": 2256,
+      "elapsed_seconds": null
+    }
+  },
+  "usage": {
+    "prompt_tokens": 161142,
+    "completion_tokens": 28324
+  },
+  "originals": [
+    "2101e5a3893b7900fa74c6084a4b5eff851d9f7ab7e330d71bfddae13523e4f5",
+    "c0276549e264eb1f70c14aed67eed1545d68fdde506a63e418d44c6683fc1360",
+    "b066e41b085f8eb8f99052d094aee982a42b8959ecdeb6b2d99bdf30efac766d"
+  ],
+  "webp": "bf6ed879bf70531152395ac365aeaa0b4e4a38c768da4bf82080e3bc249dd441",
+  "sweep": {
+    "revision": "eaa40525f39f9e1b3e62b9ddf4067283fb64dab4c44d2e139722b2345362a6c7",
+    "views": {
+      "390": {
+        "1111": {
+          "goal": "观测0次",
+          "expected": "天亮了",
+          "actual": "天亮了，温室安然度过寒夜",
+          "correct": true,
+          "text": "观测0次\n天亮了，温室安然度过寒夜\n温度 4 格\n守夜成功\n再玩一局"
+        },
+        "1112": {
+          "goal": "观测1次",
+          "expected": "天亮了",
+          "actual": "天亮了，温室安然度过寒夜",
+          "correct": true,
+          "text": "观测1次\n天亮了，温室安然度过寒夜\n温度 2 格\n守夜成功\n再玩一局"
+        },
+        "1121": {
+          "goal": "观测1次",
+          "expected": "天亮了",
+          "actual": "天亮了，温室安然度过寒夜",
+          "correct": true,
+          "text": "观测1次\n天亮了，温室安然度过寒夜\n温度 2 格\n守夜成功\n再玩一局",
+          "frame": "actual-390-1121.png",
+          "sha256": "70f665079e67a08c9f86d38abd127b75065af36941c70994b923cf2ccd614ac3"
+        },
+        "1122": {
+          "goal": "温室结冰",
+          "expected": "第四更",
+          "actual": "第四更 · 寒风降温 2 格",
+          "correct": true,
+          "text": "温室结冰\n第四更 · 寒风降温 2 格\n温度 0 格\n已观测 2 次\n再玩一局",
+          "frame": "actual-390-1122.png",
+          "sha256": "473468dc26865117483630e4ec28be14e84b77f1cf930ef50b17b9e32f9153d0"
+        },
+        "1211": {
+          "goal": "观测1次",
+          "expected": "天亮了",
+          "actual": "天亮了，温室安然度过寒夜",
+          "correct": true,
+          "text": "观测1次\n天亮了，温室安然度过寒夜\n温度 2 格\n守夜成功\n再玩一局"
+        },
+        "1212": {
+          "goal": "温室结冰",
+          "expected": "第四更",
+          "actual": "第四更 · 寒风降温 2 格",
+          "correct": true,
+          "text": "温室结冰\n第四更 · 寒风降温 2 格\n温度 0 格\n已观测 2 次\n再玩一局"
+        },
+        "122": {
+          "goal": "温室结冰",
+          "expected": "第三更",
+          "actual": "第三更 · 小雪降温 1 格",
+          "correct": true,
+          "text": "温室结冰\n第三更 · 小雪降温 1 格\n温度 0 格\n已观测 2 次\n再玩一局"
+        },
+        "2111": {
+          "goal": "观测1次",
+          "expected": "天亮了",
+          "actual": "天亮了，温室安然度过寒夜",
+          "correct": true,
+          "text": "观测1次\n天亮了，温室安然度过寒夜\n温度 2 格\n守夜成功\n再玩一局"
+        },
+        "2112": {
+          "goal": "温室结冰",
+          "expected": "第四更",
+          "actual": "第四更 · 寒风降温 2 格",
+          "correct": true,
+          "text": "温室结冰\n第四更 · 寒风降温 2 格\n温度 0 格\n已观测 2 次\n再玩一局"
+        },
+        "212": {
+          "goal": "温室结冰",
+          "expected": "第三更",
+          "actual": "第三更 · 小雪降温 1 格",
+          "correct": true,
+          "text": "温室结冰\n第三更 · 小雪降温 1 格\n温度 0 格\n已观测 2 次\n再玩一局"
+        },
+        "22": {
+          "goal": "温室结冰",
+          "expected": "第二更",
+          "actual": "第二更 · 暴雪降温 3 格",
+          "correct": true,
+          "text": "温室结冰\n第二更 · 暴雪降温 3 格\n温度 -1 格\n已观测 2 次\n再玩一局",
+          "frame": "actual-390-22.png",
+          "sha256": "1d8a273fe714264ddb73f7a27db1cdae7e0644f2b6f8c4cc24347e51ede6da2d"
+        }
+      },
+      "1440": {
+        "1111": {
+          "goal": "观测0次",
+          "expected": "天亮了",
+          "actual": "天亮了，温室安然度过寒夜",
+          "correct": true,
+          "text": "观测0次\n天亮了，温室安然度过寒夜\n温度 4 格\n守夜成功\n再玩一局\nEnter"
+        },
+        "1112": {
+          "goal": "观测1次",
+          "expected": "天亮了",
+          "actual": "天亮了，温室安然度过寒夜",
+          "correct": true,
+          "text": "观测1次\n天亮了，温室安然度过寒夜\n温度 2 格\n守夜成功\n再玩一局\nEnter"
+        },
+        "1121": {
+          "goal": "观测1次",
+          "expected": "天亮了",
+          "actual": "天亮了，温室安然度过寒夜",
+          "correct": true,
+          "text": "观测1次\n天亮了，温室安然度过寒夜\n温度 2 格\n守夜成功\n再玩一局\nEnter",
+          "frame": "actual-1440-1121.png",
+          "sha256": "fe2606da42bfc927d4da90057e9cd6a5214e513eb7ecc0d7cb259c950cef468e"
+        },
+        "1122": {
+          "goal": "温室结冰",
+          "expected": "第四更",
+          "actual": "第四更 · 寒风降温 2 格",
+          "correct": true,
+          "text": "温室结冰\n第四更 · 寒风降温 2 格\n温度 0 格\n已观测 2 次\n再玩一局\nEnter",
+          "frame": "actual-1440-1122.png",
+          "sha256": "a099de837ffa4ae6b653d55cfe382edcb162e5364c6aca33c296c3beec84060f"
+        },
+        "1211": {
+          "goal": "观测1次",
+          "expected": "天亮了",
+          "actual": "天亮了，温室安然度过寒夜",
+          "correct": true,
+          "text": "观测1次\n天亮了，温室安然度过寒夜\n温度 2 格\n守夜成功\n再玩一局\nEnter"
+        },
+        "1212": {
+          "goal": "温室结冰",
+          "expected": "第四更",
+          "actual": "第四更 · 寒风降温 2 格",
+          "correct": true,
+          "text": "温室结冰\n第四更 · 寒风降温 2 格\n温度 0 格\n已观测 2 次\n再玩一局\nEnter"
+        },
+        "122": {
+          "goal": "温室结冰",
+          "expected": "第三更",
+          "actual": "第三更 · 小雪降温 1 格",
+          "correct": true,
+          "text": "温室结冰\n第三更 · 小雪降温 1 格\n温度 0 格\n已观测 2 次\n再玩一局\nEnter"
+        },
+        "2111": {
+          "goal": "观测1次",
+          "expected": "天亮了",
+          "actual": "天亮了，温室安然度过寒夜",
+          "correct": true,
+          "text": "观测1次\n天亮了，温室安然度过寒夜\n温度 2 格\n守夜成功\n再玩一局\nEnter"
+        },
+        "2112": {
+          "goal": "温室结冰",
+          "expected": "第四更",
+          "actual": "第四更 · 寒风降温 2 格",
+          "correct": true,
+          "text": "温室结冰\n第四更 · 寒风降温 2 格\n温度 0 格\n已观测 2 次\n再玩一局\nEnter"
+        },
+        "212": {
+          "goal": "温室结冰",
+          "expected": "第三更",
+          "actual": "第三更 · 小雪降温 1 格",
+          "correct": true,
+          "text": "温室结冰\n第三更 · 小雪降温 1 格\n温度 0 格\n已观测 2 次\n再玩一局\nEnter"
+        },
+        "22": {
+          "goal": "温室结冰",
+          "expected": "第二更",
+          "actual": "第二更 · 暴雪降温 3 格",
+          "correct": true,
+          "text": "温室结冰\n第二更 · 暴雪降温 3 格\n温度 -1 格\n已观测 2 次\n再玩一局\nEnter",
+          "frame": "actual-1440-22.png",
+          "sha256": "88226f5037c2232b4873746d4bc843d23ce81773095634bfbcb090cb5cce9415"
+        }
+      },
+      "320": {
+        "1111": {
+          "goal": "观测0次",
+          "expected": "天亮了",
+          "actual": "天亮了，温室安然度过寒夜",
+          "correct": true,
+          "text": "观测0次\n天亮了，温室安然度过寒夜\n温度 4 格\n守夜成功\n再玩一局"
+        },
+        "1112": {
+          "goal": "观测1次",
+          "expected": "天亮了",
+          "actual": "天亮了，温室安然度过寒夜",
+          "correct": true,
+          "text": "观测1次\n天亮了，温室安然度过寒夜\n温度 2 格\n守夜成功\n再玩一局"
+        },
+        "1121": {
+          "goal": "观测1次",
+          "expected": "天亮了",
+          "actual": "天亮了，温室安然度过寒夜",
+          "correct": true,
+          "text": "观测1次\n天亮了，温室安然度过寒夜\n温度 2 格\n守夜成功\n再玩一局",
+          "frame": "actual-320-1121.png",
+          "sha256": "e008da9154f13f671f09d63dae3ef2c61d85c796803613c8a01310c6b3262d76"
+        },
+        "1122": {
+          "goal": "温室结冰",
+          "expected": "第四更",
+          "actual": "第四更 · 寒风降温 2 格",
+          "correct": true,
+          "text": "温室结冰\n第四更 · 寒风降温 2 格\n温度 0 格\n已观测 2 次\n再玩一局",
+          "frame": "actual-320-1122.png",
+          "sha256": "ccb506476267aaa99db109d7ee20d9fcef21f2a6a985a88907be81db304a5c02"
+        },
+        "1211": {
+          "goal": "观测1次",
+          "expected": "天亮了",
+          "actual": "天亮了，温室安然度过寒夜",
+          "correct": true,
+          "text": "观测1次\n天亮了，温室安然度过寒夜\n温度 2 格\n守夜成功\n再玩一局"
+        },
+        "1212": {
+          "goal": "温室结冰",
+          "expected": "第四更",
+          "actual": "第四更 · 寒风降温 2 格",
+          "correct": true,
+          "text": "温室结冰\n第四更 · 寒风降温 2 格\n温度 0 格\n已观测 2 次\n再玩一局"
+        },
+        "122": {
+          "goal": "温室结冰",
+          "expected": "第三更",
+          "actual": "第三更 · 小雪降温 1 格",
+          "correct": true,
+          "text": "温室结冰\n第三更 · 小雪降温 1 格\n温度 0 格\n已观测 2 次\n再玩一局"
+        },
+        "2111": {
+          "goal": "观测1次",
+          "expected": "天亮了",
+          "actual": "天亮了，温室安然度过寒夜",
+          "correct": true,
+          "text": "观测1次\n天亮了，温室安然度过寒夜\n温度 2 格\n守夜成功\n再玩一局"
+        },
+        "2112": {
+          "goal": "温室结冰",
+          "expected": "第四更",
+          "actual": "第四更 · 寒风降温 2 格",
+          "correct": true,
+          "text": "温室结冰\n第四更 · 寒风降温 2 格\n温度 0 格\n已观测 2 次\n再玩一局"
+        },
+        "212": {
+          "goal": "温室结冰",
+          "expected": "第三更",
+          "actual": "第三更 · 小雪降温 1 格",
+          "correct": true,
+          "text": "温室结冰\n第三更 · 小雪降温 1 格\n温度 0 格\n已观测 2 次\n再玩一局"
+        },
+        "22": {
+          "goal": "温室结冰",
+          "expected": "第二更",
+          "actual": "第二更 · 暴雪降温 3 格",
+          "correct": true,
+          "text": "温室结冰\n第二更 · 暴雪降温 3 格\n温度 -1 格\n已观测 2 次\n再玩一局",
+          "frame": "actual-320-22.png",
+          "sha256": "b359aebdf8f7032bb74c37a1da0dafb1a5a759612cc1c6adc4670d105b9c1b70"
+        }
+      }
+    }
+  }
+}

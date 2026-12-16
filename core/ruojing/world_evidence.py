@@ -44,7 +44,7 @@ def world_input(action):
     return kind + ":" + sha256(title.encode()).hexdigest()[:20], title
 
 
-def _read(store, pid, revision, receipt, *, preview=False, summary=False):
+def read_world_report(store, pid, revision, receipt, *, preview=False, summary=False):
     from .tools.playtest import verified_playtest_report, verify_playtest_files
 
     identity = receipt["id"]
@@ -72,6 +72,11 @@ def _delivery_entries(store, pid, revision):
     delivery, run = delivery_snapshot(store, pid, revision=revision)
     if not run or delivery["state"] == "stale" or delivery["checked_revision"] != revision:
         return []
+    if run.get("tuning_review"):
+        if not delivery["accepted"] or (run.get("tuning_publication") or {}).get("sync") != "completed":
+            return []
+        from .runtime.tuning_integration import verified_reports
+        return verified_reports(store, run, revision)[:MAX_ROUTES]
     tasks = {task["id"]: task for task in run.get("tasks", []) if not task.get("superseded")}
     experience = tasks.get(run.get("final_playtest_id"), {}).get("experience") or {}
     entries = experience.get("evidence") or tasks.get(run.get("final_qa_id"), {}).get("playtests", [])
@@ -80,8 +85,43 @@ def _delivery_entries(store, pid, revision):
             and item.get("contract_hash") == checksum and item.get("ok") and not is_controlled_visual(item)][:4]
 
 
-def world_reports(store, pid, revision, baselines, warnings, task_entries=()):
+def recorded_report(store, pid, baseline):
+    """Verify the original pinned recording, even when used as a historical comparator."""
+    receipt = dict(id=baseline["evidence_id"], report_sha=baseline["report_sha"])
+    original = read_world_report(store, pid, baseline["source_revision"], receipt)
+    if scenario_key(original["scenario"]) != scenario_key(baseline["scenario"]):
+        raise ValueError("录制的场景已变化")
+    return original
+
+
+def world_reports(store, pid, revision, baselines, warnings, task_entries=(), *, include_preview=True):
     reports = {}
+    if include_preview:
+        _add_preview(store, pid, revision, reports, warnings)
+
+    def add(source, entry, baseline=None):
+        try:
+            if entry["id"] in reports:
+                return
+            if len(reports) >= MAX_ROUTES:
+                if "已达到路线采样上限。" not in warnings:
+                    warnings.append("已达到路线采样上限。")
+                return
+            report = read_world_report(store, pid, revision, entry, summary=source != "recorded")
+            if baseline and scenario_key(report["scenario"]) != scenario_key(baseline["scenario"]):
+                raise ValueError("路线已改变")
+            reports[entry["id"]] = (source, report)
+        except INVALID_RECORD:
+            warnings.append("部分试玩原件无法核对或输入不完整，已排除。")
+
+    for entry in list(task_entries)[-3:]:
+        if entry.get("revision") == revision and entry.get("ok") and not is_controlled_visual(entry):
+            add("task", entry)
+    _add_saved_reports(store, pid, revision, baselines, warnings, add)
+    return list(reports.values())
+
+
+def _add_preview(store, pid, revision, reports, warnings):
     try:
         pair = json.loads(branch_receipt_path(store, pid).read_bytes())
         if pair["revision"] != revision:
@@ -90,7 +130,7 @@ def world_reports(store, pid, revision, baselines, warnings, task_entries=()):
             warnings.append("最近的时光机预演未能可靠对照，未纳入。")
         else:
             original, alternate = pair["routes"]
-            verified = [_read(store, pid, revision, item, preview=True) for item in (original, alternate)]
+            verified = [read_world_report(store, pid, revision, item, preview=True) for item in (original, alternate)]
             fork_index, first_difference = recheck_branch_pair(*verified)
             for report in verified:
                 report["fork_index"] = fork_index
@@ -102,24 +142,8 @@ def world_reports(store, pid, revision, baselines, warnings, task_entries=()):
     except INVALID_RECORD:
         warnings.append("时光机预演原件无法核对，两条路线均未纳入。")
 
-    def add(source, entry, baseline=None):
-        try:
-            if entry["id"] in reports:
-                return
-            if len(reports) >= MAX_ROUTES:
-                if "已达到路线采样上限。" not in warnings:
-                    warnings.append("已达到路线采样上限。")
-                return
-            report = _read(store, pid, revision, entry, summary=source != "recorded")
-            if baseline and scenario_key(report["scenario"]) != scenario_key(baseline["scenario"]):
-                raise ValueError("路线已改变")
-            reports[entry["id"]] = (source, report)
-        except INVALID_RECORD:
-            warnings.append("部分试玩原件无法核对或输入不完整，已排除。")
 
-    for entry in list(task_entries)[-3:]:
-        if entry.get("revision") == revision and entry.get("ok") and not is_controlled_visual(entry):
-            add("task", entry)
+def _add_saved_reports(store, pid, revision, baselines, warnings, add):
     try:
         regression = json.loads(store.baselines.replay_path(pid).read_bytes())
         if regression["revision"] == revision:
@@ -143,4 +167,3 @@ def world_reports(store, pid, revision, baselines, warnings, task_entries=()):
         if (baseline.get("source") == "recorded" and baseline.get("source_revision") == revision
                 and baseline.get("report_sha")):
             add("recorded", dict(id=baseline["evidence_id"], report_sha=baseline["report_sha"]), baseline)
-    return list(reports.values())

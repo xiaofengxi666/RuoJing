@@ -450,6 +450,23 @@ def test_regular_mind_reviews_only_the_repaired_version_on_both_devices(services
     assert reviews == [repaired["revision"]] * 2
     assert {p["device"] for p in task["playtests"] if p.get("visual_review")} == {"desktop", "mobile"}
     assert run["status"] == "completed", run.get("error")
+    # The deferred, broken revision must not create a prediction or a sample.
+    projection, = diag["review_forecasts"]
+    assert projection["revision"] == repaired["revision"] and projection["method"] == "fallback"
+    calls = [c for session in run["session_model_calls"].values() for c in session if c["purpose"] == "review_playtest"]
+    assert len(calls) == 2 and all(c["budget_phase"] == "verify" for c in calls)
+    assert {c["review_evidence_id"] for c in calls} == set(projection["evidence"].values())
+    assert {c["request_id"] for c in calls} == {d["request_id"] for d in projection["devices"].values()}
+    assert projection["actual"] == dict(tokens=30, output=10, ms=sum(c["elapsed_ms"] for c in calls))
+    assert run["experiment_config"]["active"]["game_mind"] and run["web_runtime_sha"]
+    events = service.storage.iter_run_events(project["id"], run["id"])
+    played = [e["data"] for e in events if e["type"] == "tool.completed" and e["data"]["tool"] == "play_game"]
+    preview, = [e for e in played if e["receipt"]["playtest"].get("evidence_scope") == "choice_preview"]
+    final = [e for e in played if e is not preview]
+    assert {e["receipt"]["playtest"]["id"] for e in final} == {p["id"] for p in task["playtests"]}
+    assert all(e["output_truncated"] == (e["output_chars"] > 4000) for e in played)
+    assert all(len(e["output"]) == min(e["output_chars"], 4000) for e in played)
+    assert all(e["receipt"]["playtest"]["report_sha"] for e in played)
 
 
 def test_rollback_reuses_the_verified_plan_without_refunding_pages(services):

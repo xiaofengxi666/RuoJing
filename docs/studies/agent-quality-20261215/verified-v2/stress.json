@@ -1,0 +1,1145 @@
+{
+  "scope": "Simulated states. No control labels, browser, model, or human preferences.",
+  "seed": 715311,
+  "confirm": false,
+  "rules": [
+    "cap",
+    "initial",
+    "cost",
+    "restore",
+    "offers"
+  ],
+  "boards": [
+    [
+      4,
+      3,
+      2,
+      1,
+      [
+        9,
+        5,
+        4,
+        1,
+        6,
+        9
+      ]
+    ],
+    [
+      4,
+      3,
+      1,
+      1,
+      [
+        8,
+        7,
+        3,
+        7,
+        4,
+        2,
+        7,
+        2
+      ]
+    ],
+    [
+      6,
+      0,
+      4,
+      2,
+      [
+        5,
+        2,
+        1,
+        9,
+        9
+      ]
+    ],
+    [
+      3,
+      2,
+      1,
+      2,
+      [
+        7,
+        7,
+        8,
+        6,
+        5,
+        1,
+        2
+      ]
+    ],
+    [
+      4,
+      4,
+      2,
+      2,
+      [
+        6,
+        1,
+        6,
+        6,
+        7,
+        5
+      ]
+    ],
+    [
+      3,
+      2,
+      2,
+      3,
+      [
+        6,
+        5,
+        9,
+        1,
+        9,
+        3,
+        6
+      ]
+    ],
+    [
+      5,
+      4,
+      3,
+      4,
+      [
+        3,
+        3,
+        3,
+        7,
+        4,
+        9,
+        2,
+        6
+      ]
+    ],
+    [
+      4,
+      4,
+      3,
+      2,
+      [
+        5,
+        2,
+        1,
+        4,
+        9
+      ]
+    ],
+    [
+      4,
+      0,
+      2,
+      2,
+      [
+        5,
+        7,
+        6,
+        3,
+        7,
+        7,
+        6
+      ]
+    ],
+    [
+      2,
+      1,
+      1,
+      1,
+      [
+        1,
+        3,
+        1,
+        3,
+        8,
+        8,
+        8
+      ]
+    ],
+    [
+      5,
+      3,
+      4,
+      4,
+      [
+        5,
+        5,
+        3,
+        4,
+        4,
+        2,
+        8
+      ]
+    ],
+    [
+      6,
+      5,
+      1,
+      1,
+      [
+        4,
+        7,
+        4,
+        9,
+        7,
+        5,
+        2
+      ]
+    ]
+  ],
+  "files": {
+    "turn_order.py": "90523099db1ca5b37f77e3c98cb4ddd99122c737b4763dede8a168a1cff51e3e",
+    "play_lab_search.py": "cd6df7b8a07f91bd597f930742cabfdef1e6605b756af08e446fd9f11eb0c688"
+  },
+  "profiles": {
+    "fixed": {
+      "starts": 705,
+      "methods": {
+        "base": {
+          "improved": 316,
+          "invalid": 63,
+          "attempts": 1410,
+          "pages": 2431,
+          "best": 11617,
+          "optimal": 13
+        },
+        "budget": {
+          "improved": 687,
+          "invalid": 18,
+          "attempts": 1410,
+          "pages": 2802,
+          "best": 17985,
+          "optimal": 310
+        },
+        "unguarded": {
+          "improved": 687,
+          "invalid": 17,
+          "attempts": 1410,
+          "pages": 2802,
+          "best": 19524,
+          "optimal": 610
+        },
+        "two_rounds": {
+          "improved": 687,
+          "invalid": 17,
+          "attempts": 1410,
+          "pages": 2802,
+          "best": 19006,
+          "optimal": 537
+        }
+      },
+      "vs": {
+        "base": {
+          "better": 672,
+          "tied": 33,
+          "worse": 0,
+          "examples": []
+        },
+        "budget": {
+          "better": 229,
+          "tied": 476,
+          "worse": 0,
+          "examples": []
+        },
+        "unguarded": {
+          "better": 0,
+          "tied": 628,
+          "worse": 77,
+          "examples": [
+            {
+              "board": 0,
+              "start": "211222",
+              "best": {
+                "base": [
+                  "211221",
+                  18
+                ],
+                "budget": [
+                  "121221",
+                  22
+                ],
+                "unguarded": [
+                  "122211",
+                  24
+                ],
+                "two_rounds": [
+                  "121221",
+                  22
+                ]
+              }
+            },
+            {
+              "board": 0,
+              "start": "212122",
+              "best": {
+                "base": [
+                  "212121",
+                  15
+                ],
+                "budget": [
+                  "212211",
+                  20
+                ],
+                "unguarded": [
+                  "122211",
+                  24
+                ],
+                "two_rounds": [
+                  "212211",
+                  20
+                ]
+              }
+            },
+            {
+              "board": 0,
+              "start": "212222",
+              "best": {
+                "base": [
+                  "212221",
+                  14
+                ],
+                "budget": [
+                  "212211",
+                  20
+                ],
+                "unguarded": [
+                  "122211",
+                  24
+                ],
+                "two_rounds": [
+                  "212211",
+                  20
+                ]
+              }
+            }
+          ]
+        },
+        "unguarded_vs_budget": {
+          "worse": 0
+        }
+      }
+    },
+    "after_spend": {
+      "starts": 705,
+      "methods": {
+        "base": {
+          "improved": 316,
+          "invalid": 64,
+          "attempts": 1410,
+          "pages": 2431,
+          "best": 12119,
+          "optimal": 14
+        },
+        "budget": {
+          "improved": 651,
+          "invalid": 12,
+          "attempts": 1410,
+          "pages": 2766,
+          "best": 17573,
+          "optimal": 181
+        },
+        "unguarded": {
+          "improved": 651,
+          "invalid": 12,
+          "attempts": 1410,
+          "pages": 2766,
+          "best": 17662,
+          "optimal": 194
+        },
+        "two_rounds": {
+          "improved": 651,
+          "invalid": 12,
+          "attempts": 1410,
+          "pages": 2766,
+          "best": 17593,
+          "optimal": 182
+        }
+      },
+      "vs": {
+        "base": {
+          "better": 603,
+          "tied": 96,
+          "worse": 6,
+          "examples": [
+            {
+              "board": 1,
+              "start": "11221212",
+              "best": {
+                "base": [
+                  "11221211",
+                  30
+                ],
+                "budget": [
+                  "11221112",
+                  26
+                ],
+                "unguarded": [
+                  "11221112",
+                  26
+                ],
+                "two_rounds": [
+                  "11221112",
+                  26
+                ]
+              }
+            },
+            {
+              "board": 1,
+              "start": "12121212",
+              "best": {
+                "base": [
+                  "12121211",
+                  30
+                ],
+                "budget": [
+                  "12121112",
+                  26
+                ],
+                "unguarded": [
+                  "12121112",
+                  26
+                ],
+                "two_rounds": [
+                  "12121112",
+                  26
+                ]
+              }
+            },
+            {
+              "board": 1,
+              "start": "12211212",
+              "best": {
+                "base": [
+                  "12211211",
+                  36
+                ],
+                "budget": [
+                  "12211112",
+                  32
+                ],
+                "unguarded": [
+                  "12211112",
+                  32
+                ],
+                "two_rounds": [
+                  "12211112",
+                  32
+                ]
+              }
+            }
+          ]
+        },
+        "budget": {
+          "better": 4,
+          "tied": 700,
+          "worse": 1,
+          "examples": [
+            {
+              "board": 4,
+              "start": "212221",
+              "best": {
+                "base": [
+                  "212221",
+                  6
+                ],
+                "budget": [
+                  "112211",
+                  27
+                ],
+                "unguarded": [
+                  "121211",
+                  24
+                ],
+                "two_rounds": [
+                  "121211",
+                  24
+                ]
+              }
+            }
+          ]
+        },
+        "unguarded": {
+          "better": 17,
+          "tied": 665,
+          "worse": 23,
+          "examples": [
+            {
+              "board": 0,
+              "start": "212122",
+              "best": {
+                "base": [
+                  "212121",
+                  15
+                ],
+                "budget": [
+                  "211221",
+                  20
+                ],
+                "unguarded": [
+                  "121221",
+                  22
+                ],
+                "two_rounds": [
+                  "211221",
+                  20
+                ]
+              }
+            },
+            {
+              "board": 0,
+              "start": "212222",
+              "best": {
+                "base": [
+                  "212221",
+                  14
+                ],
+                "budget": [
+                  "211221",
+                  20
+                ],
+                "unguarded": [
+                  "121221",
+                  22
+                ],
+                "two_rounds": [
+                  "211221",
+                  20
+                ]
+              }
+            },
+            {
+              "board": 1,
+              "start": "12222112",
+              "best": {
+                "base": [
+                  "12222111",
+                  21
+                ],
+                "budget": [
+                  "12212111",
+                  28
+                ],
+                "unguarded": [
+                  "12211211",
+                  36
+                ],
+                "two_rounds": [
+                  "12212111",
+                  28
+                ]
+              }
+            }
+          ]
+        },
+        "unguarded_vs_budget": {
+          "worse": 18
+        }
+      }
+    },
+    "streak": {
+      "starts": 707,
+      "methods": {
+        "base": {
+          "improved": 316,
+          "invalid": 63,
+          "attempts": 1414,
+          "pages": 2437,
+          "best": 13784,
+          "optimal": 11
+        },
+        "budget": {
+          "improved": 604,
+          "invalid": 31,
+          "attempts": 1414,
+          "pages": 2725,
+          "best": 18014,
+          "optimal": 129
+        },
+        "unguarded": {
+          "improved": 604,
+          "invalid": 31,
+          "attempts": 1414,
+          "pages": 2725,
+          "best": 18914,
+          "optimal": 209
+        },
+        "two_rounds": {
+          "improved": 604,
+          "invalid": 31,
+          "attempts": 1414,
+          "pages": 2725,
+          "best": 18254,
+          "optimal": 166
+        }
+      },
+      "vs": {
+        "base": {
+          "better": 508,
+          "tied": 165,
+          "worse": 34,
+          "examples": [
+            {
+              "board": 1,
+              "start": "11122212",
+              "best": {
+                "base": [
+                  "11122211",
+                  36
+                ],
+                "budget": [
+                  "11212212",
+                  32
+                ],
+                "unguarded": [
+                  "11212212",
+                  32
+                ],
+                "two_rounds": [
+                  "11212212",
+                  32
+                ]
+              }
+            },
+            {
+              "board": 1,
+              "start": "11122222",
+              "best": {
+                "base": [
+                  "11122221",
+                  26
+                ],
+                "budget": [
+                  "11212222",
+                  25
+                ],
+                "unguarded": [
+                  "11212222",
+                  25
+                ],
+                "two_rounds": [
+                  "11212222",
+                  25
+                ]
+              }
+            },
+            {
+              "board": 1,
+              "start": "11211222",
+              "best": {
+                "base": [
+                  "11211221",
+                  34
+                ],
+                "budget": [
+                  "11211222",
+                  32
+                ],
+                "unguarded": [
+                  "11211222",
+                  32
+                ],
+                "two_rounds": [
+                  "11211222",
+                  32
+                ]
+              }
+            }
+          ]
+        },
+        "budget": {
+          "better": 37,
+          "tied": 670,
+          "worse": 0,
+          "examples": []
+        },
+        "unguarded": {
+          "better": 0,
+          "tied": 641,
+          "worse": 66,
+          "examples": [
+            {
+              "board": 0,
+              "start": "212122",
+              "best": {
+                "base": [
+                  "212121",
+                  15
+                ],
+                "budget": [
+                  "212211",
+                  23
+                ],
+                "unguarded": [
+                  "122211",
+                  27
+                ],
+                "two_rounds": [
+                  "212211",
+                  23
+                ]
+              }
+            },
+            {
+              "board": 0,
+              "start": "212222",
+              "best": {
+                "base": [
+                  "212221",
+                  14
+                ],
+                "budget": [
+                  "212211",
+                  23
+                ],
+                "unguarded": [
+                  "122211",
+                  27
+                ],
+                "two_rounds": [
+                  "212211",
+                  23
+                ]
+              }
+            },
+            {
+              "board": 1,
+              "start": "22121221",
+              "best": {
+                "base": [
+                  "22121221",
+                  9
+                ],
+                "budget": [
+                  "11121221",
+                  30
+                ],
+                "unguarded": [
+                  "11211212",
+                  39
+                ],
+                "two_rounds": [
+                  "11121221",
+                  30
+                ]
+              }
+            }
+          ]
+        },
+        "unguarded_vs_budget": {
+          "worse": 0
+        }
+      }
+    },
+    "variable_cost": {
+      "starts": 504,
+      "methods": {
+        "base": {
+          "improved": 205,
+          "invalid": 82,
+          "attempts": 1008,
+          "pages": 1717,
+          "best": 7187,
+          "optimal": 11
+        },
+        "budget": {
+          "improved": 429,
+          "invalid": 177,
+          "attempts": 1008,
+          "pages": 1941,
+          "best": 10140,
+          "optimal": 126
+        },
+        "unguarded": {
+          "improved": 429,
+          "invalid": 212,
+          "attempts": 1008,
+          "pages": 1941,
+          "best": 10216,
+          "optimal": 166
+        },
+        "two_rounds": {
+          "improved": 429,
+          "invalid": 177,
+          "attempts": 1008,
+          "pages": 1941,
+          "best": 10380,
+          "optimal": 163
+        }
+      },
+      "vs": {
+        "base": {
+          "better": 392,
+          "tied": 106,
+          "worse": 6,
+          "examples": [
+            {
+              "board": 1,
+              "start": "12121212",
+              "best": {
+                "base": [
+                  "12121211",
+                  24
+                ],
+                "budget": [
+                  "12121212",
+                  22
+                ],
+                "unguarded": [
+                  "12121212",
+                  22
+                ],
+                "two_rounds": [
+                  "12121212",
+                  22
+                ]
+              }
+            },
+            {
+              "board": 1,
+              "start": "12121222",
+              "best": {
+                "base": [
+                  "12121221",
+                  17
+                ],
+                "budget": [
+                  "12121222",
+                  15
+                ],
+                "unguarded": [
+                  "12121222",
+                  15
+                ],
+                "two_rounds": [
+                  "12121222",
+                  15
+                ]
+              }
+            },
+            {
+              "board": 3,
+              "start": "2121212",
+              "best": {
+                "base": [
+                  "2121211",
+                  16
+                ],
+                "budget": [
+                  "2121212",
+                  14
+                ],
+                "unguarded": [
+                  "2121212",
+                  14
+                ],
+                "two_rounds": [
+                  "2121212",
+                  14
+                ]
+              }
+            }
+          ]
+        },
+        "budget": {
+          "better": 37,
+          "tied": 467,
+          "worse": 0,
+          "examples": []
+        },
+        "unguarded": {
+          "better": 35,
+          "tied": 457,
+          "worse": 12,
+          "examples": [
+            {
+              "board": 3,
+              "start": "2222121",
+              "best": {
+                "base": [
+                  "2222121",
+                  7
+                ],
+                "budget": [
+                  "1212121",
+                  22
+                ],
+                "unguarded": [
+                  "1211221",
+                  23
+                ],
+                "two_rounds": [
+                  "1212121",
+                  22
+                ]
+              }
+            },
+            {
+              "board": 3,
+              "start": "2222122",
+              "best": {
+                "base": [
+                  "2222121",
+                  7
+                ],
+                "budget": [
+                  "1212122",
+                  20
+                ],
+                "unguarded": [
+                  "1211221",
+                  23
+                ],
+                "two_rounds": [
+                  "1212122",
+                  20
+                ]
+              }
+            },
+            {
+              "board": 3,
+              "start": "2222212",
+              "best": {
+                "base": [
+                  "2222211",
+                  3
+                ],
+                "budget": [
+                  "1212212",
+                  16
+                ],
+                "unguarded": [
+                  "1211221",
+                  23
+                ],
+                "two_rounds": [
+                  "1212212",
+                  16
+                ]
+              }
+            }
+          ]
+        },
+        "unguarded_vs_budget": {
+          "worse": 35
+        }
+      }
+    },
+    "variable_restore": {
+      "starts": 720,
+      "methods": {
+        "base": {
+          "improved": 327,
+          "invalid": 59,
+          "attempts": 1440,
+          "pages": 2487,
+          "best": 12026,
+          "optimal": 16
+        },
+        "budget": {
+          "improved": 698,
+          "invalid": 26,
+          "attempts": 1440,
+          "pages": 2858,
+          "best": 18245,
+          "optimal": 251
+        },
+        "unguarded": {
+          "improved": 698,
+          "invalid": 27,
+          "attempts": 1440,
+          "pages": 2858,
+          "best": 19382,
+          "optimal": 423
+        },
+        "two_rounds": {
+          "improved": 698,
+          "invalid": 26,
+          "attempts": 1440,
+          "pages": 2858,
+          "best": 18872,
+          "optimal": 373
+        }
+      },
+      "vs": {
+        "base": {
+          "better": 672,
+          "tied": 45,
+          "worse": 3,
+          "examples": [
+            {
+              "board": 0,
+              "start": "122122",
+              "best": {
+                "base": [
+                  "122121",
+                  19
+                ],
+                "budget": [
+                  "122221",
+                  18
+                ],
+                "unguarded": [
+                  "122221",
+                  18
+                ],
+                "two_rounds": [
+                  "122221",
+                  18
+                ]
+              }
+            },
+            {
+              "board": 0,
+              "start": "122212",
+              "best": {
+                "base": [
+                  "122211",
+                  24
+                ],
+                "budget": [
+                  "122221",
+                  18
+                ],
+                "unguarded": [
+                  "122221",
+                  18
+                ],
+                "two_rounds": [
+                  "122221",
+                  18
+                ]
+              }
+            },
+            {
+              "board": 0,
+              "start": "212212",
+              "best": {
+                "base": [
+                  "212211",
+                  20
+                ],
+                "budget": [
+                  "122221",
+                  18
+                ],
+                "unguarded": [
+                  "122221",
+                  18
+                ],
+                "two_rounds": [
+                  "122221",
+                  18
+                ]
+              }
+            }
+          ]
+        },
+        "budget": {
+          "better": 139,
+          "tied": 580,
+          "worse": 1,
+          "examples": [
+            {
+              "board": 7,
+              "start": "21212",
+              "best": {
+                "base": [
+                  "21212",
+                  6
+                ],
+                "budget": [
+                  "12221",
+                  14
+                ],
+                "unguarded": [
+                  "21221",
+                  11
+                ],
+                "two_rounds": [
+                  "21221",
+                  11
+                ]
+              }
+            }
+          ]
+        },
+        "unguarded": {
+          "better": 1,
+          "tied": 645,
+          "worse": 74,
+          "examples": [
+            {
+              "board": 0,
+              "start": "212122",
+              "best": {
+                "base": [
+                  "212121",
+                  15
+                ],
+                "budget": [
+                  "212211",
+                  20
+                ],
+                "unguarded": [
+                  "122211",
+                  24
+                ],
+                "two_rounds": [
+                  "212211",
+                  20
+                ]
+              }
+            },
+            {
+              "board": 0,
+              "start": "212222",
+              "best": {
+                "base": [
+                  "212221",
+                  14
+                ],
+                "budget": [
+                  "212211",
+                  20
+                ],
+                "unguarded": [
+                  "122211",
+                  24
+                ],
+                "two_rounds": [
+                  "212211",
+                  20
+                ]
+              }
+            },
+            {
+              "board": 1,
+              "start": "22121221",
+              "best": {
+                "base": [
+                  "22121221",
+                  9
+                ],
+                "budget": [
+                  "11121221",
+                  24
+                ],
+                "unguarded": [
+                  "11211212",
+                  33
+                ],
+                "two_rounds": [
+                  "11121221",
+                  24
+                ]
+              }
+            }
+          ]
+        },
+        "unguarded_vs_budget": {
+          "worse": 2
+        }
+      }
+    }
+  }
+}

@@ -37,6 +37,36 @@ def context():
     return ctx
 
 
+def test_frozen_lanes_do_not_read_or_change_browser_saves():
+    for mode in ("live", "record", "replay"):
+        ctx = context()
+        ctx.eval("""
+          const original = {slot:'original'};
+          window.localStorage = window.sessionStorage = original;
+          document.currentScript = {dataset:{parent:'studio',seed:'0'}};
+        """)
+        if mode != "record":
+            ctx.eval("URLSearchParams.prototype.get = () => null")
+        if mode != "live":
+            ctx.eval((EDIT_ASSETS / "timeline.js").read_text("utf-8"))
+        ctx.eval((EDIT_ASSETS / "co-play.js").read_text("utf-8"))
+        ctx.eval("""
+          const before = [localStorage.slot, sessionStorage.slot];
+          localStorage.slot = 9;
+          sessionStorage.setItem('slot', 4);
+          sessionStorage.setItem('second', 2);
+          delete sessionStorage.second;
+          const during = [localStorage.getItem('slot'), sessionStorage.slot, sessionStorage.length,
+                          Object.keys(localStorage), 'slot' in localStorage, sessionStorage.key(0),
+                          (()=>{const keys=[];for(const key in localStorage)keys.push(key);return keys})()];
+          localStorage.clear();
+          sessionStorage.removeItem('slot');
+        """)
+        assert json.loads(ctx.eval("JSON.stringify(before)")) == [None, None]
+        assert json.loads(ctx.eval("JSON.stringify(during)")) == ["9", "4", 1, ["slot"], True, "slot", ["slot"]]
+        assert ctx.eval("!localStorage.length && !sessionStorage.length && original.slot === 'original'")
+
+
 def recorded(events, *, from_start=True):
     ctx = context()
     script = CONSOLE_HOOK.removeprefix("<script>").removesuffix("</script>")

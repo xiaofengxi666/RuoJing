@@ -23,7 +23,11 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--output', required=True, type=Path)
 parser.add_argument('--port', required=True, type=int)
 parser.add_argument('--evolution', action='store_true')
+parser.add_argument('--coplay', action='store_true')
+parser.add_argument('--coplay-copies', type=Path)
 parser.add_argument('--studio', action='store_true')
+parser.add_argument('--mind-assets', action='store_true')
+parser.add_argument('--tuning-review', action='store_true')
 parser.add_argument('--discussion', action='store_true')
 args = parser.parse_args()
 
@@ -88,13 +92,40 @@ class DiscussionModel:
 async def lifespan(application):
     application.state.access = Access()
     svc = Services.create(args.output, model=DiscussionModel() if args.discussion else NeverModel())
-    if args.discussion:
+    if args.discussion or args.tuning_review:
         svc.settings.update({'llm': {'base_url': 'http://127.0.0.1:1/v1', 'model': 'discussion-fixture'}})
     application.state.onboarding = OnboardingState(svc.settings)
     team = Team(svc)
     async def hold(_):
         await asyncio.Event().wait()
-    team._execute = hold
+    if args.tuning_review:
+        from ruojing.game_tuning import read_tuning
+
+        async def fixed_plan(run, project, **kwargs):
+            run["production"].update(polish=False, max_fix_rounds=1)
+            return dict(summary="调整跳跃初速度，核对首跳胜负判定并重放原始体验锁。",
+                        tasks=[dict(id="tune", role="web_engineer", title="调整初速度",
+                                    instructions="按计划调参", owned_files=["tuning.json"])],
+                        acceptance=dict(scope="increment", goal="保留首跳体验", criteria=[
+                            dict(id="syntax", description="检查工程语法", method="engine_validate",
+                                 procedure="执行 Web 静态检查")]))
+
+        async def fixed_worker(run, task):
+            # Leave the original value in the first round to exercise a real integration failure.
+            # Only the repair writes. No QA or experience verdicts are fabricated by this fixture.
+            if task.get("budget_phase") == "repair":
+                pid = run["project_id"]
+                document, _, _ = read_tuning(svc.storage, pid)
+                change = run["tuning_review"]
+                updated = document.with_values({change["parameter"]: change["value"]})
+                svc.storage.write_game_file(pid, "tuning.json", updated.model_dump_json())
+            task.update(status="completed", result="测试夹具，等待真实回归报告。")
+            team._task_changed(run, task)
+
+        team._plan = fixed_plan
+        team._work = fixed_worker
+    else:
+        team._execute = hold
     application.state.services, application.state.team = svc, team
     application.state.gateway = team.gateway
     application.state.always_on = AlwaysOn(svc, team.gateway)
@@ -109,6 +140,18 @@ async def lifespan(application):
     svc.storage.history.capture(pid, kind='example', label='浏览器界面验证夹具')
     svc.refresh_preview(pid)
     manifest = dict(project_id=pid)
+    if args.mind_assets:
+        from ruojing import asset_delivery
+        from scripts.mind_assets_fixture import install_flight
+        flight = svc.storage.create_project('风筝升空', 'web', '3d', creation_stage='prototype')['id']
+        install_flight(svc, flight)
+        if svc.blender.executable():
+            spec = dict(target="kite.glb", max_triangles=1, max_materials=1, animations=["Rise"])
+            svc.storage.write_game_file(flight, asset_delivery.MANIFEST, json.dumps(dict(schema=1, models=[spec])))
+            await asset_delivery.inspect_models(svc, flight)
+            manifest['measured'] = True
+        svc.refresh_preview(flight)
+        manifest['flight_id'] = flight
     if args.studio:
         studio = svc.storage.create_project('弧光', 'web', '2d', '按住再松开，跳到下一座岛。', creation_stage='prototype')['id']
         for path in (Path(__file__).resolve().parents[1] / 'tests/fixtures/studio').iterdir():
@@ -145,6 +188,31 @@ async def lifespan(application):
             svc.storage.write_game_bytes(tuning_id, path.name, path.read_bytes())
         svc.refresh_preview(tuning_id)
         manifest['tuning_id'] = tuning_id
+    if args.coplay:
+        fixtures = Path(__file__).resolve().parents[1] / 'tests/fixtures'
+        kid = svc.storage.create_project('星灯试验场', 'web', '2d', creation_stage='prototype')['id']
+        svc.ensure_scaffold(kid)
+        svc.storage.write_game_bytes(kid, 'index.html', (fixtures / 'coplay/index.html').read_bytes())
+        svc.storage.write_game_bytes(kid, 'tuning.json', (fixtures / 'evolution/tuning.json').read_bytes())
+        svc.storage.history.capture(kid, kind='example', label='共创接入检查')
+        svc.refresh_preview(kid)
+        manifest['coplay_id'] = kid
+    if args.coplay_copies:
+        from ruojing.playtest_assets import source_revision
+        folder = args.coplay_copies
+        revisions = json.loads((folder / 'revisions.json').read_bytes())
+        copies = {}
+        for name in ('snow1', 'cloud2', 'pond1', 'tram1'):
+            game = folder / name
+            assert source_revision(game) == revisions[name]['copy']
+            copy_id = svc.storage.create_project(name, 'web', '2d', creation_stage='prototype')['id']
+            for path in game.rglob('*'):
+                if path.is_file():
+                    svc.storage.write_game_bytes(copy_id, path.relative_to(game).as_posix(), path.read_bytes())
+            assert source_revision(svc.storage.game_dir(copy_id)) == revisions[name]['copy']
+            svc.refresh_preview(copy_id)
+            copies[name] = copy_id
+        manifest['copies'] = copies
     (args.output / 'manifest.json').write_text(json.dumps(manifest), 'utf-8')
     try:
         yield

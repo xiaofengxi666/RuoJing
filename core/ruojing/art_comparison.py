@@ -97,6 +97,23 @@ def _pixels(storage, pid, identity, frame, box):
         return image.crop(box).convert("RGB")
 
 
+def region_changed(storage, pid, before, after, item):
+    """Compare the same original problem area, independent of any candidate score."""
+    area = ImageRegion.model_validate(item["region"])
+    pair = []
+    for report in (before, after):
+        shot = next((frame for frame in report["screenshots"] if frame["file"] == item["frame"]), None)
+        if not shot:
+            raise ValueError("缺少原问题区域对应的实机截图")
+        pair.append(shot)
+    width, height = pair[0]["width"], pair[0]["height"]
+    left, top = int(area.x * width), int(area.y * height)
+    box = (left, top, max(left + 1, int((area.x + area.width) * width)),
+           max(top + 1, int((area.y + area.height) * height)))
+    crops = [_pixels(storage, pid, report["id"], frame, box) for report, frame in zip((before, after), pair)]
+    return ImageChops.difference(*crops).getbbox() is not None
+
+
 def region_objection(storage, pid, previous, current):
     """Veto only: a new score for unchanged pixels in the original problem area is inconclusive."""
     try:
@@ -109,15 +126,7 @@ def region_objection(storage, pid, previous, current):
             for aspect, item in old.items():
                 if new[aspect]["score"] <= item["score"]:
                     continue
-                area = ImageRegion.model_validate(item["region"])
-                pair = [next(frame for frame in report["screenshots"] if frame["file"] == item["frame"])
-                        for report in (before, after)]
-                width, height = pair[0]["width"], pair[0]["height"]
-                left, top = int(area.x * width), int(area.y * height)
-                box = (left, top, max(left + 1, int((area.x + area.width) * width)),
-                       max(top + 1, int((area.y + area.height) * height)))
-                crops = [_pixels(storage, pid, report["id"], frame, box) for report, frame in zip((before, after), pair)]
-                if ImageChops.difference(*crops).getbbox() is None:
+                if not region_changed(storage, pid, before, after, item):
                     return f"{aspect} 提分但原问题区域画面相同，核对评分与实际改动。"
     except (StopIteration, AttributeError, KeyError, TypeError, ValueError, OSError):
         return "原问题区域或复评截图无法核实，不凭视觉分换版。"

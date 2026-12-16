@@ -17,7 +17,7 @@ import type { Tab } from '../../ui'
 import { wechatPreviewHint } from '../../toolchains'
 import { fixRequest, MAX_ISSUES } from '../../preview-issues'
 import { usePreviewIssues } from '../../preview-frame'
-import { previewCommand } from '../../preview-command'
+import { experimentFrame, previewCommand } from '../../preview-command'
 import { regressionSummary } from '../../playtest-regression'
 import { buildTextExpectation, formatRecordedEvent, MAX_TIMELINE_EVENTS, MAX_TIMELINE_MS, summarizeStateDiff, usePreviewRecorder } from '../../playtest-recorder'
 import { baselineCapacity } from '../../playtest-recorder-utils'
@@ -390,6 +390,7 @@ export default function PlayPanel({ project, initialAction, active = false, vers
           <div className="play-stage">
             {visibleSrc ? <iframe
               ref={frame}
+              {...(recordingSeed === undefined ? { referrerPolicy: 'no-referrer' as const } : experimentFrame)}
               key={tuningPreview?.url || `${loadedNonce}:${take.id}`}
               className="play-frame"
               src={frameSrc}
@@ -400,7 +401,6 @@ export default function PlayPanel({ project, initialAction, active = false, vers
               }}
               title="试玩"
               sandbox="allow-scripts allow-same-origin allow-pointer-lock"
-              referrerPolicy="no-referrer"
               allow="autoplay; fullscreen; gamepad; cross-origin-isolated"
               allowFullScreen
             /> : <p role="status">{error || (active ? '制作完成后加载稳定版本…' : '正在准备试玩…')}</p>}
@@ -431,7 +431,9 @@ export default function PlayPanel({ project, initialAction, active = false, vers
         onSaved={name => baselineSaved(`时光机已复验并锁定：${name}`)} onAskFix={onAskFix}
         onRegression={() => { setMachineOpen(false); setRegressionOpen(true) }} />}
       {supportsRegression && worldOpen && <WorldModelDialog key={project.id} pid={project.id} revision={previewRevision} initialTool={worldOpen}
+        onIterationDraft={onIterationDraft}
         disabled={!canRecordBaseline} onClose={() => setWorldOpen(false)} onAskFix={onAskFix} onCanvas={onOpenCanvasNode}
+        onOpenSource={project.engine === 'web' ? onOpenSource : undefined}
         tuning={project.engine === 'web' ? gameTuning : null} allowTuning={project.engine === 'web'} onPrototype={onPrototype}
         onAdopted={(result, lock) => { setWorldOpen(false); setTuningOpen(true); tuningSaved(result, lock) }}
         onSaved={name => baselineSaved(`已独立复验并锁定：${name}`)}

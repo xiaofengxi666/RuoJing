@@ -388,6 +388,19 @@ def test_incompatible_trials_cannot_produce_improvement_delta(field, value):
     assert all(value is None for value in result["candidate_minus_baseline"].values())
 
 
+def test_web_resource_identity_must_match_when_planned():
+    rows, expected, variants, runtime = synthetic_comparison_inputs()
+    assert compare(rows, expected, variants, runtime)["complete"]  # pre-fingerprint reports
+    runtime["web_runtime_sha"] = rows[0]["web_runtime_sha"] = "same"
+    for value in (None, "modified"):
+        rows[1]["web_runtime_sha"] = value
+        report = compare(rows, expected, variants, runtime)
+        assert not report["complete"] and "Web 试玩探针" in str(report["problems"])
+        assert all(n is None for n in report["candidate_minus_baseline"].values())
+    rows[1]["web_runtime_sha"] = "same"
+    assert compare(rows, expected, variants, runtime)["complete"]
+
+
 def test_partial_duplicate_and_identical_configuration_comparisons():
     rows, expected, variants, runtime = synthetic_comparison_inputs()
     for incomplete in ([], rows[:1], rows + rows[:1]):
@@ -558,12 +571,13 @@ def test_strategy_catalog_preserves_web_comparison_defaults_and_help(capsys):
         "on_demand_tools": False, "auto_direct_web": False, "producer_handoff_review": False, "max_session_resumes": 0,
         "session_resume_escalate_model": False, "directed_team_notes": False, "staged_run_workspace": False,
         "max_replans": 1, "max_continuations": 1, "web_wrap_up_limits": True, "reuse_regression_playtests": True,
-        "status_line": False, "window_scaled_limits": False, "execution_plan": False, "native_image_input": False,
+        "status_line": False, "window_scaled_limits": False, "execution_plan": False, "native_image_input": True,
         "task_continuity": False, "deferred_mcp_tools": False, "agent_goal_loop": False,
         "inspect_run_status": False, "memory_hybrid": False, "memory_shadow": False,
         "web_key_source_locations": True, "quality_report_preview": True, "web_decision_probe": True, "web_decision_recheck": True,
         "tool_output_synopsis": True, "web_playtest_polish": True, "web_delivery_polish": True, "web_level_transfer": True,
-        "web_creation_focus": True, "web_free_creation": False, "web_game_mind": False, "web_game_mind_draft": False,
+        "web_creation_focus": True, "web_free_creation": True, "web_game_mind": False, "web_game_mind_draft": False,
+        "web_game_mind_handoff": True, "web_game_mind_motion": True, "web_player_observer": False,
         "web_game_mind_art_guidance": False, "web_game_mind_preview_guidance": True, "web_art_direction": True,
     }
     with pytest.raises(SystemExit) as exited:
@@ -584,24 +598,62 @@ def test_web_wrap_up_crossover_measures_runtime_only(tmp_path, monkeypatch, scri
 
     reminders = []
 
-    async def browser_with_gameplay_criterion(*args, **kwargs):
-        result = await scripted_playtesting(*args, **kwargs)
+    async def browser_with_gameplay_criterion(browser, game, output, scenario, **kwargs):
+        from PIL import Image
+        from ruojing.playtesting import check_expectation
+
+        result = await scripted_playtesting(browser, game, output, scenario, **kwargs)
+        image = Image.new("RGB", (8, 8))
+        image.putpixel((3, 3), (255, 255, 255))
+        image.save(output / "frame.png")
+        result.update(entry="index.html", standalone=False)
+        if scenario.name == "重开流程":
+            # Exercise the same restart contract in both comparison arms.
+            # Labels alone must not cause the runtime to accept a route.
+            before = result["initial"] = dict(state=dict(phase="playing", moves=0))
+            result.update(checks=[], input_actions=[])
+            for index, step in enumerate(scenario.steps):
+                after = dict(state=dict(phase="won", moves=1)) if index == 0 else result["initial"]
+                check = check_expectation(step.expect, before, after)
+                assert check["passed"]
+                result["steps"].append(dict(index=index, action=step.model_dump(), observation=after, check=check))
+                result["checks"].append(dict(check, label=step.label, step=index, criterion_id="target"))
+                result["input_actions"].append(step.action)
+                before = after
+            result["screenshots"][0]["step_index"] = 1
+            return result
         for check in result["checks"]:
-            check["criterion_id"] = "gameplay"
+            check.update(criterion_id="gameplay", step=0, source="state", operator="equals")
         return result
+
+    async def engine_check(self, pid, action, *args, **kwargs):
+        return dict(ok=True, action=action, log="受控工程检查")
+
+    monkeypatch.setattr("ruojing.services.Services.build", engine_check)
 
     async def scripted_model(self, messages, tools=None, **kwargs):
         if isinstance(messages[0]["content"], list):
             return reply(json.dumps(dict(observations="截图夹具", issues=[], limitations="未测真人体验")))
         if not tools:
             return reply("总结")
-        assert "首个写入回合" in messages[0]["content"] and "最小补丁" in messages[0]["content"]
+        system = messages[0]["content"]
+        increment = "expect.area=restart" in system
+        if increment:
+            assert "复测相关行为" in system and "首个写入回合" not in system
+        else:
+            assert "首个写入回合" in system and "最小补丁" in system
         done = tool_results(messages)
         if len(done) < 2:
-            return reply("", call("play_game", name="受控流程", device="mobile" if done else "desktop",
-                                  steps=[dict(action="inspect", label="观察")]))
-        if len(done) == 2:
-            return reply("", call("review_playtest", evidence_id=json.loads(done[-1])["id"], focus="布局"))
+            step = dict(action="touch" if done else "key", label="操作")
+            step.update(dict(selector="button") if done else dict(key="Enter"))
+            steps = [dict(step, expect=dict(area="ending", value="won")),
+                     dict(step, label="重开", expect=dict(area="restart", path="moves", value=0))] if increment else [step]
+            return reply("", call("play_game", name="重开流程" if increment else "受控流程",
+                                  device="mobile" if done else "desktop", steps=steps))
+        if increment and len(done) == 2:
+            return reply("", call("engine_validate"), call("engine_run"))
+        if len(done) == (4 if increment else 2):
+            return reply("", call("review_playtest", evidence_id=json.loads(done[0 if increment else 1])["id"], focus="布局"))
         reminders.append(any(message["role"] == "user" and "最多合并做一轮" in message["content"] for message in messages))
         return reply("自报完成")
 
@@ -624,9 +676,12 @@ def test_web_wrap_up_crossover_measures_runtime_only(tmp_path, monkeypatch, scri
         assert [row["arm"] for row in rows if row["case"] == case] == order
     assert reminders == [row["arm"] == "baseline" for row in rows]
     assert len({row["project_id"] for row in rows}) == 8
-    assert all(not row["success"] and row["play_game_calls"] == 2 and row["review_playtest_calls"] == 1 for row in rows)
+    # The maker requests one focused review in both cases. The completed
+    # incremental route also gets its own independent review on submission.
+    assert all(not row["success"] and row["play_game_calls"] == 2 for row in rows)
+    assert all(row["review_playtest_calls"] == (2 if row["case"] == "fix-restart" else 1) for row in rows)
     for arm in compared["by_arm"].values():
-        assert arm["play_game_calls"] == 8 and arm["review_playtest_calls"] == 4
+        assert arm["play_game_calls"] == 8 and arm["review_playtest_calls"] == 6
         assert arm["cached_prompt_tokens"] is None and arm["uncached_prompt_tokens"] is None
 
 

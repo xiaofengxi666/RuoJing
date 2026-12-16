@@ -59,7 +59,7 @@ Core 是一个本地 FastAPI 服务（默认 `http://127.0.0.1:8765`），前端
 | GET | `/api/settings/defaults` | 默认设置副本，API Key 为空，不修改当前配置 |
 | GET | `/api/settings/export` | 当前设置副本，递归省略 API Key，可用作局部配置备份 |
 | GET | `/api/settings/models` | 从已保存模型服务的 `/models` 获取 `{models: string[]}`；密钥仅用于后端请求，不返回前端 |
-| POST | `/api/settings/model/test` | 用当前表单 `{base_url, api_key, model, protocol?, role?}` 测试流式连接，返回 `{ok, latency_ms, model}`。协议可选 `openai`（Chat Completions，默认）、`openai_responses`、`anthropic`、`google`。`anthropic` 的服务地址末段不是版本号（如 `/v1`）时，对话与模型列表请求会自动补上 `/v1`，保存的地址不变 |
+| POST | `/api/settings/model/test` | 用当前表单 `{base_url, api_key, model, protocol?, reasoning_effort?, role?}` 测试流式连接，返回 `{ok, latency_ms, model, notice?}`。`reasoning_effort` 默认 `auto`。改用最高强度或无法确认托管功能时，`notice` 会说明原因。协议可选 `openai`（Chat Completions，默认）、`openai_responses`、`anthropic`、`google`。`anthropic` 的服务地址末段不是版本号（如 `/v1`）时，对话与模型列表请求会自动补上 `/v1`，保存的地址不变 |
 | POST | `/api/settings/tts/preview` | 用已保存的语音配置合成 `{text, provider?}`，返回 MP3 或 WAV 音频，可直接试听 |
 | GET | `/api/roles` | 专家列表 `Role[]` |
 | GET | `/api/engines` | 引擎列表 `Engine[]` |
@@ -463,6 +463,58 @@ type ExperienceReport = {
 
 专家可显式调用 `read_project(game_mind=true)` 读取阶段、启用的设计节点摘要和首选建议，不返回概览中的记忆样本。运行期间使用本轮冻结的画布和创作范围，仅关联本轮指定的反馈。普通 `read_project()` 不加载这些额外信息。
 
+### GameMind 资产与实测
+
+创作端调用 `GET /api/projects/{pid}/game-mind/assets?expected_revision={revision}&fps=60`。必填的 `expected_revision` 来自项目概览，格式为 64 位小写十六进制。可选整数 `fps` 范围是 1 至 240。缺省时不给出帧率达标结论。参数非法返回 422。项目忙碌、版本冲突或读取中画布和体验锁发生变化时返回 409。客户端同时核对响应的 `canvas_revision` 与概览快照。
+
+返回 `MindAssetGraph`，包含 `revision`、`canvas_revision`、`assets`、`animations`、`routes`、`goal`、`human` 和 `warnings`。
+
+- `assets` 包含工程相对路径、类型、字节数、SHA-256、导入关系、素材槽、源码候选位置、外部依赖、片段和静态预算。最多 128 项，优先交付清单和已导入模型。只展开单个至多 64 MiB、累计至多 128 MiB 的 GLB。路径引用最多扫描 200 个文件，单文件 512,000 字节，总计 2,000,000 字节。动态路径可能遗漏，不发起外部访问。
+- `animations` 记录画布状态和输入或字段触发条件。`source_id` 指向画布连接的模型或精灵图，`asset_id` 指向可选的独立动作。GLB 声明可在单个 `animations[]` 片段的 `extras` 中加入 `{"events":[{"event":"lift","time_ms":250}]}`。时间从片段起点计，每片段最多 64 个标记。
+- `routes` 最多返回 12 条本版路线。来源有 `recorded`、`regression`、`delivery` 和 `goal`。步骤 `step=0` 为初始画面，操作从 1 开始，包含等待。原报告的 `step_index` 从 -1 开始。帧的 `elapsed_ms` 从路线开始计。截图和时序帧包含原件 URL 与摘要，按创作端资源授权方式读取。分次采集的画面用 `split_capture` 标明。音频仅列采集到的总线峰值。
+- `performance` 按 `route`、`peak`、`peak_replay` 区分采样。有效样本至少有 60 个帧间隔。P95 与 `1000 / fps` 均按一位小数比较，最长任务必须小于 200 ms。预算状态为 `within`、`over` 或 `unmeasured`。仅当原始录制可复核且场景、环境和采样条件一致时，`comparison.p95_delta_ms` 才给出本次减原始录制的差值。此接口不改变 QA 门禁。
+
+下例是游戏在第一步派发事件后由 `window.__ruojingInspect()` 返回的状态片段。初始状态给出 `event_seq: 0` 和空数组。保留最近至多 32 条连续编号的事件，编号与游戏实际派发顺序一致。
+
+```json
+{
+  "event_seq": 1,
+  "events": [
+    {"seq": 1, "event": "lift", "target": "kite.glb", "clip": "Rise", "time_ms": 250}
+  ]
+}
+```
+
+事件序号不连续时不推断新增事件。使用[协作式模型加载器](asset-delivery-contracts.md)后，同一步已观测到挂载且绘制过、摘要与工程文件一致的模型，且片段名唯一时，才核对事件名和片段毫秒时刻。标记状态分别为 `matched`、`mismatch`、`unlinked`。标记一致仅说明声明和游戏上报值吻合，实际表现仍需检查画面。
+
+### Web 调参影响预查与计划确认
+
+创作端向 `POST /api/projects/{pid}/game-mind/impact` 提交以下四个字段。两个版本取自同一次 GameMind 概览或世界模型。没有设计画布时显式传 `null`。参数 ID 和范围来自 `GET /api/projects/{pid}/game-tuning`。
+
+```json
+{
+  "expected_revision": "<工程的 64 位摘要>",
+  "expected_canvas_revision": null,
+  "parameter": "jump_speed",
+  "value": 500
+}
+```
+
+- 服务端读取原值，校验范围和步长，返回 `parameter`、`proposed`、`revision`、`canvas_revision` 和输入摘要 `snapshot`。摘要覆盖项目、分析器版本、拟改参数、工程与画布版本、完整回归要求和显式关联的有效作者决定。
+- `reads` 提供文件、从 1 开始的行和 UTF-16 列、可追踪规则与导出字段。仅直接数值比较提供 `comparison`。`design` 列出画布绑定和下游。`checks` 按状态路径匹配体验锁，含基线 ID、修订、设备、种子、步骤、操作摘要、时长、期望及 `threshold_changed`。`baseline_count` 是全部路线数。`decisions` 最多返回最近六条。`warnings` 说明动态访问、截断或分析不可用等情况。
+- 预查不运行用户代码、调用模型、创建任务或写回工程。输入结构不合法返回 422。工程忙、版本不一致、配表不合规或基线无法读取时返回 409。没有静态匹配时仍须按原验收要求复测。
+
+| 环节 | 请求与响应 |
+| --- | --- |
+| 提交评审 | `POST /api/projects/{pid}/runs` 使用 `mode="team"`、`review_plan=true`、`goal_mode=false`，`tuning_review` 取上面四个字段加原样返回的 `snapshot`。单独提交，不与排队、试玩反馈绑定合用。服务端重新分析，不接受前端提供的依赖结论。 |
+| 读取计划 | 在运行详情的 `plan_proposal` 或 `plan.proposed` 事件读取 `tuning_impact` 和 `review_hash`。摘要按阈值变化优先，最多列出 12 处读取和 12 个复测步骤。 |
+| 批准或退回 | `POST /api/runs/{rid}/plan` 在原有 `action`、`answers`、`feedback` 外带上当前 `review_hash`。服务端核对运行、轮次、方案、报告及输入。退回后重新分析，旧轮次不能批准。输入发生变化返回 409，需取消旧计划后重新预查。普通计划沿用原协议。 |
+| 冻结范围 | `plan_proposal.tuning_contract` 随审批返回，批准后保存在运行的 `tuning_contract`。其中 `digest` 覆盖目标值、全部配表、文件归属、任务依赖、可识别事件与规则接口、原始输入、回归要求及验收摘要。修改草稿文字不会替换目标值。 |
+| 执行进度 | `GET /api/runs/{rid}` 中 `tuning_gate_id` 指向本轮集成任务。`tuning_checks[]` 记录轮次、状态、实际文件变化、责任角色、诊断与候选摘要。状态为 `passed`、`failed` 或 `unverified`。检查通过仍需完成最终验收。 |
+| 证据与发布 | `baseline_results[基线ID].integration_id` 关联本轮集成。发布后 `tuning_publication` 保存工程版本、文件清单摘要、验收及接口契约摘要、运行 ID、版本 ID。`sync=pending` 表示正式版本已更新，恢复原运行以补写记录。`sync=completed` 表示已同步。 |
+
+已关联的调参运行自动启用副本，禁用修改本轮范围的补充指令。可在计划卡退回修改。若要改参数、目标或体验锁，单独调整后重新预查。参见[集成、修复与发布流程](game-mind-architecture.md#第二阶段--把评审决定带到同一份候选上)。
+
 ### GameMind 创作实验
 
 下表相对于 `/api/projects/{pid}`，均使用创作端鉴权。写入和实验请求携带当前工程的 `expected_revision`，保留新项目时它位于 `recipe` 内。版本冲突时刷新项目并重新试验。字段类型以 `/openapi.json` 及 [TypeScript 契约](../web/src/generated/creator-api.ts) 为准。[接入和验证示例](game-mind-studio.md)涵盖判定钩子、局内授权以及导出范围。
@@ -739,6 +791,7 @@ type Event = { seq: number; ts: string; project_id: string; run_id: string|null;
 - `llm.reasoning_effort` 默认为 `auto`，也可选 `off`、`low`、`medium`、`high`、`max`、`ultra` 或 `persistent`。后两项要求 `protocol="openai_responses"`，服务主机为 `api.openai.com`、`8888.name` 或 `api.orange30.top`，且模型能力表允许工具和思考控制。
   - `ultra` 适用于 `gpt-6.3-astra`、`gpt-6.2-astra`、`gpt-6.2-sol`、`gpt-6.1-sol`，使用 `reasoning.effort="max"` 和 `multi_agent.enabled=true`。
   - `persistent` 仅适用于 `gpt-6.3-astra`，使用托管时钟和 `reasoning.experimental.persistent.deadline="24h"`，省略固定强度。两种模式均要求服务端支持对应的 Responses 测试版功能。
+  - 使用 `https://api.orange30.top` 和 Responses 时，模型列表和对话会自动补上 `/v1`。两个中转服务拒绝相应的高级参数时，若境可用同一模型的 `max` 补发一次并提示。兼容请求不提供托管时钟或托管多智能体，不改已保存的偏好。测试连接会重新检测所选档位。
   - 显式保存不兼容的模式会报错。仅切换主模型、连接或能力声明时，若新配置不支持之前的模式，偏好恢复为 `auto`。专家或视觉模型临时改用不支持的连接时，仅该请求回到自动策略。
 - `agent.max_continuations`：有近期成功产出或成功返回的校验、运行、试玩时额外续跑次数，默认 1，范围 0–3；0 关闭，不覆盖质量档位上限。
 - `agent.max_task_output_tokens`：单任务累计输出预算，默认 262144，范围 1024–2000000。

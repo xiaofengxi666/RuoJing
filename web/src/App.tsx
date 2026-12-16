@@ -62,6 +62,8 @@ export default function App() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [rememberedPid, setRememberedPid] = useState<string | null>(() => localStorage.getItem(LAST_PROJECT_KEY))
   const [selectedChat, setSelectedChat] = useState<ProjectChatSelection | null>(null)
+  const [chatList, setChatList] = useState<HTMLDivElement | null>(null)
+  const [petProject, setPetProject] = useState<string | null>(null)
   const { view, navigate: setView, register } = useWorkspaceRouter()
   const routePid = view.kind === 'project' || view.kind === 'canvas' || view.kind === 'components' ? view.pid : undefined
   const selectedPid = routePid ?? rememberedPid
@@ -115,9 +117,10 @@ export default function App() {
     if (!compact || !mobileNavOpen) return
     const previous = document.activeElement as HTMLElement | null
     const sidebar = document.getElementById('workspace-sidebar')
-    const focusable = () => Array.from(sidebar?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input') ?? [])
+    const focusable = () => Array.from(sidebar?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input') ?? []).filter(el => el.getClientRects().length)
     focusable()[0]?.focus()
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || document.activeElement?.closest('[role="dialog"]:not(#workspace-sidebar), [role="menu"]') || sidebar?.querySelector(':popover-open')) return
       if (e.key === 'Escape') setMobileNavOpen(false)
       if (e.key !== 'Tab') return
       const items = focusable()
@@ -194,7 +197,9 @@ export default function App() {
   }, [reloadMeta, reloadProjects])
 
   const project = projects.find((p) => p.id === selectedPid) ?? null
-  const chatFocused = !!project && view.kind === 'project' && view.tab === 'team' && view.chatFocused === true
+  const projectChat = !!project && view.kind === 'project' && view.tab === 'team'
+  const chatFocused = projectChat && view.chatFocused === true
+  useEffect(() => { setPetProject(null) }, [projectChat, selectedPid])
   const changeChatFocus = useCallback((focused: boolean) => {
     setView(current => current.kind === 'project' && current.tab === 'team'
       ? { ...current, chatFocused: focused } : current)
@@ -414,12 +419,12 @@ export default function App() {
     )
   }
 
-  return (
-    <WorkspaceGuards.Provider value={register}>
-    <MetaContext.Provider value={meta}>
-      <ToastContext.Provider value={notify}>
-        <div className={'app-shell' + (view.kind === 'canvas' ? ' canvas-mode' : '') + (!sidebarVisible ? ' sidebar-collapsed' : '') + (compact && mobileNavOpen ? ' sidebar-open' : '') + (chatFocused ? ' is-chat-focused' : '')}>
-          <Rail
+  const sidebarToggle = (!sidebarVisible || compact) && view.kind !== 'canvas' && (
+    <button className="icon-button sidebar-toggle" aria-label={sidebarVisible ? '收起侧栏' : '展开侧栏'} title={sidebarVisible ? '收起侧栏' : '展开侧栏'} aria-controls="workspace-sidebar" aria-expanded={sidebarVisible} onClick={() => compact ? setMobileNavOpen(open => !open) : toggleSidebar(false)}>
+      <PanelLeft size={18} />
+    </button>
+  )
+  const rail = <Rail
             view={view}
             onHome={() => setView({ kind: 'home' })}
             onProjects={() => setView({ kind: 'projects' })}
@@ -432,8 +437,23 @@ export default function App() {
             ecosystemActive={!!ecosystemSection}
             onEcosystem={openEcosystem}
           />
+  const guide = <button className={'pill guide-pill' + (view.kind === 'guide' ? ' active' : '')}
+    onClick={() => setView({ kind: 'guide' })}>使用指南</button>
+  const model = view.kind !== 'settings' && view.kind !== 'updates' && <ModelSelector key={view.kind} compact={projectChat} disabled={creating} onSettings={() => setView({ kind: 'settings', tab: 'llm' })} />
+  return (
+    <WorkspaceGuards.Provider value={register}>
+    <MetaContext.Provider value={meta}>
+      <ToastContext.Provider value={notify}>
+        <div className={'app-shell' + (view.kind === 'canvas' ? ' canvas-mode' : '') + (!sidebarVisible ? ' sidebar-collapsed' : '') + (compact && mobileNavOpen ? ' sidebar-open' : '') + (projectChat ? ' chat-workspace' : '') + (chatFocused ? ' is-chat-focused' : '')}>
+          {!projectChat && rail}
           {compact && mobileNavOpen && <button className="sidebar-backdrop" tabIndex={-1} aria-label="关闭项目导航" onClick={() => setMobileNavOpen(false)} />}
           <Sidebar
+            chat={projectChat ? {
+              listRef: setChatList, menu: <>{rail}{guide}</>, model,
+              onHome: () => setView({ kind: 'home' }),
+              petOpen: petProject === project.id,
+              onPet: () => { setMobileNavOpen(false); setPetProject(current => current === project.id ? null : project.id) },
+            } : undefined}
             modal={compact && mobileNavOpen}
             projects={projects}
             loaded={loaded}
@@ -450,27 +470,18 @@ export default function App() {
             }}
           />
           <main className={'main-workspace' + (view.kind === 'home' ? ' is-home' : view.kind === 'canvas' ? ' is-canvas' : '')}>
-            <div className="main-top">
+            {!projectChat && <div className="main-top">
               <div className="main-top-left">
-                {(!sidebarVisible || compact) && view.kind !== 'canvas' && (
-                  <button className="icon-button sidebar-toggle" aria-label={sidebarVisible ? '收起侧栏' : '展开侧栏'} title={sidebarVisible ? '收起侧栏' : '展开侧栏'} aria-controls="workspace-sidebar" aria-expanded={sidebarVisible} onClick={() => compact ? setMobileNavOpen(open => !open) : toggleSidebar(false)}>
-                    <PanelLeft size={18} />
-                  </button>
-                )}
+                {sidebarToggle}
                 {view.kind === 'home' && <span className="workspace-location">创作空间 <span>/</span> 灵感首页</span>}
                 <div className="breadcrumb">{crumbs()}</div>
               </div>
               <div className="top-pills">
                 <TaskInbox onOpen={openTask} />
-                <button
-                  className={'pill guide-pill' + (view.kind === 'guide' ? ' active' : '')}
-                  onClick={() => setView({ kind: 'guide' })}
-                >
-                  使用指南
-                </button>
-                {view.kind !== 'settings' && view.kind !== 'updates' && <ModelSelector key={view.kind} disabled={creating} onSettings={() => setView({ kind: 'settings', tab: 'llm' })} />}
+                {guide}
+                {model}
               </div>
-            </div>
+            </div>}
 
             {error && (
               <div className="error-banner" role="alert">
@@ -589,6 +600,7 @@ export default function App() {
                   key={project.id}
                   project={project}
                   compactActions={compact}
+                  chatNavigation={{ chatList, sidebarToggle, inbox: <TaskInbox onOpen={openTask} />, closeSidebar: () => setMobileNavOpen(false) }}
                   tab={view.tab}
                   events={events}
                   chatFocused={chatFocused}
@@ -664,7 +676,7 @@ export default function App() {
               />
             )}
 
-            {view.kind !== 'canvas' && <footer className="workspace-footer">内容由 AI 生成，仅供参考 · 若境 RUOJING 让游戏创意，成为现实</footer>}
+            {view.kind !== 'canvas' && !projectChat && <footer className="workspace-footer">内容由 AI 生成，仅供参考 · 若境 RUOJING 让游戏创意，成为现实</footer>}
           </main>
         </div>
 
@@ -686,7 +698,8 @@ export default function App() {
             onComplete={() => { setOnboardingRequired(false); setShowModelSetup(false) }} />
         </Suspense>}
 
-        <FloatingPet subscribe={events.subscribe} hidden={chatFocused || ['home', 'guide', 'projects', 'canvas', 'templates', 'assets', 'components', 'settings'].includes(view.kind) || (view.kind === 'project' && (view.tab === 'play' || view.tab === 'gamemind'))}
+        <FloatingPet subscribe={events.subscribe} hidden={chatFocused || (projectChat && petProject !== project.id) || ['home', 'guide', 'projects', 'canvas', 'templates', 'assets', 'components', 'settings'].includes(view.kind) || (view.kind === 'project' && (view.tab === 'play' || view.tab === 'gamemind'))}
+          onDismiss={projectChat ? () => setPetProject(null) : undefined}
           project={project} selectedChat={selectedChat}
           onOpenRun={(pid, rid) => openProject(pid, 'team', rid)}
           // 正看着专家团页时切到新任务；在别的页面不打断，进展由星灵播报

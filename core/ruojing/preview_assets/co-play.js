@@ -1,12 +1,36 @@
 (() => {
   if (window === parent) return;
   const { parent: origin, seed } = document.currentScript.dataset;
+  const realTimeout = setTimeout.bind(window);
   let random = Number(seed);
   Object.defineProperty(window, '__ruojingSeed', { value: random });
   Math.random = () => {
     random = (Math.imul(random, 1664525) + 1013904223) >>> 0;
     return random / 4294967296;
   };
+
+  // All frozen lanes share the preview origin. Start each one with its own
+  // empty Web Storage, including live comparisons, checks and recordings.
+  for (const key of ['localStorage', 'sessionStorage']) {
+    const data = new Map();
+    const store = {
+      get length() { return data.size; },
+      key: i => Array.from(data.keys())[i] ?? null,
+      getItem: name => data.get(String(name)) ?? null,
+      setItem(name, value) { data.set(String(name), String(value)); },
+      removeItem(name) { data.delete(String(name)); },
+      clear() { data.clear(); },
+    };
+    Object.defineProperty(window, key, { value: new Proxy(Object.create(null), {
+      get: (_, name) => name in store ? Reflect.get(store, name) : data.get(name),
+      set(_, name, value) { store.setItem(name, value); return true; },
+      deleteProperty(_, name) { store.removeItem(name); return true; },
+      has: (_, name) => name in store || data.has(name),
+      ownKeys: () => Array.from(data.keys()).filter(name => !(name in store)),
+      getOwnPropertyDescriptor: (_, name) => data.has(name) && !(name in store)
+        ? { value: data.get(name), enumerable: true, configurable: true, writable: true } : undefined,
+    }) });
+  }
 
   const recording = new URLSearchParams(location.search).get('__ruojing_timeline') === 'record';
   const timeline = window.__ruojingTimeline?.({ observe, clickTarget, recording });
@@ -38,7 +62,7 @@
     addEventListener('message', start);
     return;
   }
-  const wait = timeline?.wait || (ms => new Promise(resolve => setTimeout(resolve, ms)));
+  const wait = timeline?.wait || (ms => new Promise(resolve => realTimeout(resolve, ms)));
   let release;
   function resume() {
     const callback = release;
@@ -99,6 +123,31 @@
     return { text: (document.body?.innerText || '').trim().slice(0, 600) };
   }
 
+  // This runs only on an explicit request in a disposable copy. Never
+  // send input, change a tuning value, or write a verification receipt.
+  async function checkStudio() {
+    const table = new URL('tuning.json', location.href);
+    const loaded = performance.getEntriesByType('resource').some(entry => {
+      const url = new URL(entry.name);
+      return url.origin === table.origin && url.pathname === table.pathname &&
+        (!entry.responseStatus || entry.responseStatus === 200) && ['fetch', 'xmlhttprequest'].includes(entry.initiatorType);
+    });
+    const result = { ...observe(), loaded, setter: typeof window.__ruojingSetTuning === 'function', pause: 'missing' };
+    if (typeof window.__ruojingPauseForEdit !== 'function') return result;
+    result.pause = 'error';
+    try {
+      const restore = window.__ruojingPauseForEdit();
+      if (typeof restore !== 'function') return result;
+      try {
+        result.before = observe().state;
+        await wait(180);
+        result.after = observe().state;
+      } finally { restore(); }
+      result.pause = 'resumed';
+    } catch {}
+    return result;
+  }
+
   function clickTarget(input) {
     const { selector } = input;
     let { x: clientX, y: clientY } = input;
@@ -151,9 +200,13 @@
         reply(await timeline.run(data));
         return;
       }
-      if (data.action === 'ready') {
+      if (data.action === 'ready' || data.action === 'checkStudio') {
         for (let attempt = 0; attempt < 120 && window.__ruojingReady === false; attempt++) await wait(50);
         if (window.__ruojingReady === false) throw Error('游戏尚未准备好');
+        if (data.action === 'checkStudio') {
+          reply(await checkStudio());
+          return;
+        }
       } else if (data.action === 'locate' && Number.isFinite(data.x) && Number.isFinite(data.y)) {
         const hit = document.elementFromPoint(data.x, data.y);
         reply({ selector: targetSelector(hit) });

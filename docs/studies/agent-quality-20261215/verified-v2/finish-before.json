@@ -1,0 +1,80 @@
+{
+  "scope": "Diagnostic only. Identical recorded browser input, scored by two local runtimes.",
+  "revision": "77336c7112e3e667b46c8745439758b196e956524f0aee3f7341174c0c3f6282",
+  "source_sha256": {
+    "play_lab.py": "12bd7aaf1cf2fe415bfb86f381f7d2c77c99a8ffb8ce900f26a528468049de88",
+    "play_lab_search.py": "44de85c4595c8ac55d78b67f75eca202973f6b80245b502be6d146a3cd4e7480"
+  },
+  "devices": {
+    "desktop": {
+      "records": [
+        {
+          "route": "12121",
+          "phase": "end",
+          "sent": 4,
+          "fuel": 0,
+          "sha256": "bfca60eed7735ce6bb7bda819f9f648dbb8c8b04f37912df554068736fc79f97",
+          "frame_sha": "ad9a417063711119768f8eb0793fd9a66efafd68a939f5f80da0c49daf0c90c7"
+        },
+        {
+          "route": "211",
+          "phase": "play",
+          "sent": 7,
+          "fuel": 0,
+          "sha256": "7c1cfe34cb021f3189042d10c28c153e348230f54565d0f2e2a4750f08abd77d",
+          "frame_sha": "703138799513a7264ca8942ddc5cb4ff407ec5518a1176f312846c645dda8c4d"
+        },
+        {
+          "route": "211",
+          "phase": "play",
+          "sent": 7,
+          "fuel": 0,
+          "sha256": "bd708c1ed20dc41a9619b83aec60c865b2a2e428c844975e85ff1724eec997c7",
+          "frame_sha": "5ffaf3f02e61ee02f0e2681544a9087ac6564b94f5f8c524a6e7bcaab1c19bfb"
+        }
+      ],
+      "status": "confirmed",
+      "accepted": 1,
+      "comparable_scores": [
+        4,
+        7,
+        7
+      ]
+    },
+    "mobile": {
+      "records": [
+        {
+          "route": "12121",
+          "phase": "end",
+          "sent": 4,
+          "fuel": 0,
+          "sha256": "ae1a0089761bbde6abefe32f6bcb7c8d5a72e94c109add2565c9b489376525d3",
+          "frame_sha": "e2bf8d81deed48a09d2dcc714f6c7dedbd993bb8a8db54494475b509e3a1652f"
+        },
+        {
+          "route": "211",
+          "phase": "play",
+          "sent": 7,
+          "fuel": 0,
+          "sha256": "98b978c11921af981e743321da87eab21080ec8517da689f134adf6cc723d2c0",
+          "frame_sha": "2903e537cf8682849b673415d553bf3d0871ce2c0ee0434888bd113d4ded273b"
+        },
+        {
+          "route": "211",
+          "phase": "play",
+          "sent": 7,
+          "fuel": 0,
+          "sha256": "4c321aae7c2a2d137a869e3103c63bcff7364a7847c3c08bb786a796cb885427",
+          "frame_sha": "09e26eb27061f8af9e4152b82f1616e98d638c03bf532702b0f1921b8bf9002e"
+        }
+      ],
+      "status": "confirmed",
+      "accepted": 1,
+      "comparable_scores": [
+        4,
+        7,
+        7
+      ]
+    }
+  }
+}

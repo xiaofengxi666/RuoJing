@@ -24,7 +24,7 @@ from . import task_continuity
 from .rollout import JournalError, RecoveryRequired, RunPaused
 from .budget import OptionalRequestSkipped, RunBudgetPause, RunTokenBudget
 from .hooks import dispatch as dispatch_hook, remember_notes, require as require_hook
-from ..llm import LLMError, cached_tokens, cache_creation_tokens, supports_reasoning_control, tracked_chat
+from ..llm import LLMError, cached_tokens, cache_creation_tokens, reasoning_notice, supports_reasoning_control, tracked_chat
 from ..model_policy import ModelCapabilityError, connection_config, has_images, model_profile, prepare_request, request_model, select_model
 from ..pricing import price_snapshot
 from ..task_changes import capture as capture_changes, record_change
@@ -195,6 +195,7 @@ class ToolContext:
     report_usage: Callable[[dict, list[dict]], None] | None = None
     publish_execution_plan: Callable[[dict], None] | None = None
     checkpoint_champion: Callable[[str, dict], dict | None] | None = None
+    revise_maker: Callable[[list[dict]], None] | None = None
     check_baselines: Callable[[str, Callable[[], bool]], Awaitable[tuple[str, str] | None]] | None = None
     publish_baselines: Callable[[dict], None] | None = None
     active_call_key: str | None = None  # durable step/index; provider call IDs may repeat
@@ -239,6 +240,18 @@ class ToolContext:
             raise RunPaused("本次运行正在暂停，已保留当前步骤，等待恢复后继续。", "peer_pause",
                             deferred_tool=deferred_tool)
 
+    def report_reasoning_mode(self, record):
+        mode = record.get("reasoning_fallback") or record.get("sent_reasoning_mode")
+        if not mode or record["status"] != "completed":
+            return
+        # A continuation may not repeat the first turn's deadline or agent metadata.
+        key = (record["model"], record.get("connection"), mode, bool(record.get("reasoning_fallback")))
+        seen = self.state.setdefault("reported_reasoning_modes", [])
+        if key not in seen:
+            seen.append(key)
+            if message := reasoning_notice(record):
+                self.emit("agent.recovery", {"kind": "reasoning_mode", "message": message})
+
     def pause_for_provider_error(self, error, *, deferred_tool=None):
         if not self.run_id:
             return
@@ -258,7 +271,8 @@ class ToolContext:
             self.request_pause(pause)
         raise pause from None
 
-    async def chat(self, messages, tools=None, *, budget_defer_safe=False, role_purpose=None, optional=False, **kwargs):
+    async def chat(self, messages, tools=None, *, budget_defer_safe=False, role_purpose=None, optional=False,
+                   isolated_input=False, **kwargs):
         """Model-backed tools share the run allowance, including their vision calls.
 
         budget_defer_safe means this handler has performed no user-content or
@@ -269,6 +283,10 @@ class ToolContext:
         outcome = await dispatch_hook(self, "before_model", purpose=purpose,
                                       message_count=len(messages), tool_count=len(tools or []))
         require_hook(outcome)
+        # A blind observation may never acquire extra project text from hooks or a CLI session.
+        # Keep the hook decision and fail closed if its notes would change the supplied view.
+        if isolated_input and (outcome.notes or self.review_runtime or tools or not optional):
+            raise OptionalRequestSkipped
         if outcome.notes:
             messages = [*messages, {"role": "user", "content": "运行时检查提醒：\n" + "\n".join(outcome.notes)}]
         if self.review_runtime:
@@ -307,6 +325,10 @@ class ToolContext:
                       status="interrupted", prompt_tokens=None, completion_tokens=None,
                       pricing=price_snapshot(cfg, kwargs["model"]), source="agent" if role_purpose else "tool",
                       request_id=uuid.uuid4().hex)
+        if self.budget_phase:
+            record["budget_phase"] = self.budget_phase
+        if purpose == "review_playtest" and (self.active_call_key or "").startswith("delivery-visual:"):
+            record["review_evidence_id"] = self.active_call_key.partition(":")[2]
         if connection:
             record["connection"] = connection
         if controllable:
@@ -329,6 +351,7 @@ class ToolContext:
                     identity=identity, stage_id=self.budget_stage_id, connection=connection, optional=optional, role=self.role,
                     phase=self.budget_phase,
                     accounting=lambda: price_snapshot(cfg, kwargs["model"]),
+                    on_replay=lambda: record.update(budget_replay=True),
                     on_accounting=record.update, check_pause=check_pause, **kwargs)
             record.update(status="completed", retries=reply.retries, finish_reason=reply.finish_reason)
             for key in ("prompt_tokens", "completion_tokens"):
@@ -357,6 +380,7 @@ class ToolContext:
         finally:
             if not paused:
                 record["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+                self.report_reasoning_mode(record)
                 if self.record_model_call:
                     self.record_model_call(record)
                     self.emit("agent.model_call", record)

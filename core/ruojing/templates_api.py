@@ -72,9 +72,17 @@ def recommend_templates(body: TemplateQuery):
 def creation_plan(body: TemplateQuery):
     """Preview the same local matches used at project creation without installing files."""
     from .creation_kits import component_matches
+    from .quality_routes import requested_routes
+    from .runtime.web_creation import original_2d_request
     templates = recommendations(body.prompt, body.dimension)
     matched = next((row["id"] for row in templates if row["matched"]), None)
-    return dict(templates=templates, components=component_matches(body.prompt, body.dimension, matched))
+    try:
+        eligible = not matched and original_2d_request(body.dimension, body.prompt, requested_routes(body.prompt))
+    except ValueError:
+        # An acceptance declaration may still be incomplete while the creator is typing.
+        eligible = False
+    return dict(templates=templates, components=component_matches(body.prompt, body.dimension, matched),
+                free_creation_eligible=eligible)
 
 
 @router.get("/templates/{identity}")

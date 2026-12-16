@@ -59,6 +59,27 @@
         "title": "AcceptanceContract",
         "type": "object"
       },
+      "AnimationMarker": {
+        "properties": {
+          "event": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Event",
+            "type": "string"
+          },
+          "time_ms": {
+            "minimum": 0.0,
+            "title": "Time Ms",
+            "type": "number"
+          }
+        },
+        "required": [
+          "event",
+          "time_ms"
+        ],
+        "title": "AnimationMarker",
+        "type": "object"
+      },
       "AnnotationFrame": {
         "additionalProperties": false,
         "properties": {
@@ -323,6 +344,68 @@
           "stage"
         ],
         "title": "AssemblyIn",
+        "type": "object"
+      },
+      "AssetBudget": {
+        "properties": {
+          "maximum": {
+            "title": "Maximum",
+            "type": "integer"
+          },
+          "measured": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured"
+          },
+          "metric": {
+            "enum": [
+              "triangles",
+              "materials"
+            ],
+            "title": "Metric",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "within",
+              "over",
+              "unmeasured"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "metric",
+          "maximum",
+          "measured",
+          "status"
+        ],
+        "title": "AssetBudget",
+        "type": "object"
+      },
+      "AssetReference": {
+        "properties": {
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "line": {
+            "title": "Line",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file",
+          "line"
+        ],
+        "title": "AssetReference",
         "type": "object"
       },
       "Assist": {
@@ -5740,6 +5823,34 @@
         "title": "EvaluationInput",
         "type": "object"
       },
+      "EvidenceFrame": {
+        "properties": {
+          "elapsed_ms": {
+            "title": "Elapsed Ms",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "sha256",
+          "elapsed_ms",
+          "label"
+        ],
+        "title": "EvidenceFrame",
+        "type": "object"
+      },
       "EvolutionApply": {
         "additionalProperties": false,
         "properties": {
@@ -6473,6 +6584,83 @@
         "title": "ExperiencePoint",
         "type": "object"
       },
+      "ExperienceProgress": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/GoalCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectExperienceGoal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/GoalArchive"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "human": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalObservation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/GoalLock"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "snapshot": {
+            "title": "Snapshot",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "empty",
+              "pending",
+              "review",
+              "adjust",
+              "stopped",
+              "confirmed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "snapshot",
+          "goal",
+          "history",
+          "options",
+          "checks",
+          "human",
+          "status"
+        ],
+        "title": "ExperienceProgress",
+        "type": "object"
+      },
       "ExperienceProperty": {
         "additionalProperties": false,
         "properties": {
@@ -6811,6 +6999,379 @@
         "title": "ExpertMapping",
         "type": "object"
       },
+      "ExplorationState": {
+        "properties": {
+          "latest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExploreResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "snapshot": {
+            "title": "Snapshot",
+            "type": "string"
+          },
+          "team_available": {
+            "title": "Team Available",
+            "type": "boolean"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
+          }
+        },
+        "required": [
+          "snapshot",
+          "team_available",
+          "latest"
+        ],
+        "title": "ExplorationState",
+        "type": "object"
+      },
+      "ExploreCheck": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "report_url": {
+            "title": "Report Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "problem",
+          "report_url"
+        ],
+        "title": "ExploreCheck",
+        "type": "object"
+      },
+      "ExploreChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence_id": {
+            "pattern": "^pt_[a-f0-9]{32}$",
+            "title": "Evidence Id",
+            "type": "string"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "expected_snapshot": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Snapshot",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "expected_snapshot",
+          "evidence_id"
+        ],
+        "title": "ExploreChoice",
+        "type": "object"
+      },
+      "ExploreRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "expected_snapshot": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Snapshot",
+            "type": "string"
+          },
+          "goal": {
+            "default": "win",
+            "enum": [
+              "win",
+              "score"
+            ],
+            "title": "Goal",
+            "type": "string"
+          },
+          "parameter_id": {
+            "pattern": "^[a-z][a-z0-9_]{0,39}$",
+            "title": "Parameter Id",
+            "type": "string"
+          },
+          "route_id": {
+            "anyOf": [
+              {
+                "pattern": "^pt_[a-f0-9]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Id"
+          },
+          "source": {
+            "default": "check",
+            "enum": [
+              "check",
+              "local",
+              "swarmflow"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "token_budget": {
+            "default": 4096,
+            "maximum": 16000.0,
+            "minimum": 2048.0,
+            "title": "Token Budget",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "expected_snapshot",
+          "parameter_id"
+        ],
+        "title": "ExploreRequest",
+        "type": "object"
+      },
+      "ExploreResult": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/ExploreCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "device": {
+            "title": "Device",
+            "type": "string"
+          },
+          "excluded": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Excluded",
+            "type": "array"
+          },
+          "guard_count": {
+            "title": "Guard Count",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "metric": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metric"
+          },
+          "parameter": {
+            "$ref": "#/components/schemas/TuningParameter"
+          },
+          "previous_failures": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Previous Failures",
+            "type": "array"
+          },
+          "request": {
+            "$ref": "#/components/schemas/ExploreRequest"
+          },
+          "route_name": {
+            "title": "Route Name",
+            "type": "string"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          },
+          "selected": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected"
+          },
+          "status": {
+            "enum": [
+              "kept",
+              "checked",
+              "undecided",
+              "compared",
+              "blocked",
+              "verified"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens"
+          },
+          "trials": {
+            "items": {
+              "$ref": "#/components/schemas/ExploreTrial"
+            },
+            "title": "Trials",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "request",
+          "parameter",
+          "route_name",
+          "seed",
+          "device",
+          "metric",
+          "status",
+          "detail",
+          "tokens",
+          "previous_failures",
+          "trials",
+          "excluded",
+          "guard_count",
+          "selected",
+          "checks"
+        ],
+        "title": "ExploreResult",
+        "type": "object"
+      },
+      "ExploreTrial": {
+        "properties": {
+          "evidence_id": {
+            "title": "Evidence Id",
+            "type": "string"
+          },
+          "frame_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frame Url"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "report_url": {
+            "title": "Report Url",
+            "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "tuning_sha": {
+            "title": "Tuning Sha",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "evidence_id",
+          "tuning_sha",
+          "value",
+          "sources",
+          "phase",
+          "score",
+          "problem",
+          "report_url",
+          "frame_url"
+        ],
+        "title": "ExploreTrial",
+        "type": "object"
+      },
       "ExportMotions": {
         "additionalProperties": false,
         "properties": {
@@ -6998,6 +7559,18 @@
             "pattern": "^[a-f0-9]{64}$",
             "title": "Expected Revision",
             "type": "string"
+          },
+          "experience_goal_token": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experience Goal Token"
           },
           "highlights": {
             "default": "",
@@ -7401,6 +7974,87 @@
           "stage"
         ],
         "title": "ForkIn",
+        "type": "object"
+      },
+      "FrameBudget": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "fps_target": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fps Target"
+          },
+          "max_task_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Task Ms"
+          },
+          "p95_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P95 Ms"
+          },
+          "sampling": {
+            "enum": [
+              "route",
+              "peak",
+              "peak_replay"
+            ],
+            "title": "Sampling",
+            "type": "string"
+          },
+          "source_step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Step"
+          },
+          "status": {
+            "enum": [
+              "within",
+              "over",
+              "unmeasured"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sampling",
+          "source_step",
+          "count",
+          "p95_ms",
+          "max_task_ms",
+          "fps_target",
+          "status"
+        ],
+        "title": "FrameBudget",
         "type": "object"
       },
       "FusionCheck": {
@@ -8332,6 +8986,173 @@
         "title": "GenerationOptions",
         "type": "object"
       },
+      "GoalArchive": {
+        "properties": {
+          "ended_at": {
+            "title": "Ended At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "question",
+          "ended_at"
+        ],
+        "title": "GoalArchive",
+        "type": "object"
+      },
+      "GoalCheck": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "evidence_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Id"
+          },
+          "first_failure": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Failure"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "stale",
+              "changed",
+              "passed",
+              "failed",
+              "unverified"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "detail"
+        ],
+        "title": "GoalCheck",
+        "type": "object"
+      },
+      "GoalLock": {
+        "properties": {
+          "device": {
+            "enum": [
+              "desktop",
+              "mobile"
+            ],
+            "title": "Device",
+            "type": "string"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "name",
+          "device",
+          "fingerprint"
+        ],
+        "title": "GoalLock",
+        "type": "object"
+      },
+      "GoalObservation": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "keep",
+              "adjust",
+              "stop"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "decision",
+          "reason",
+          "created_at"
+        ],
+        "title": "GoalObservation",
+        "type": "object"
+      },
+      "GoalSnapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "expected_snapshot": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Snapshot",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "expected_snapshot"
+        ],
+        "title": "GoalSnapshot",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -8584,6 +9405,157 @@
           "prompt"
         ],
         "title": "ImageIn",
+        "type": "object"
+      },
+      "ImpactCheck": {
+        "properties": {
+          "baseline_id": {
+            "title": "Baseline Id",
+            "type": "string"
+          },
+          "device": {
+            "title": "Device",
+            "type": "string"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "input_label": {
+            "title": "Input Label",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "operator": {
+            "title": "Operator",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          },
+          "threshold_changed": {
+            "title": "Threshold Changed",
+            "type": "boolean"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "baseline_id",
+          "revision",
+          "name",
+          "device",
+          "seed",
+          "step",
+          "label",
+          "input_label",
+          "duration_ms",
+          "field",
+          "operator",
+          "value",
+          "threshold_changed"
+        ],
+        "title": "ImpactCheck",
+        "type": "object"
+      },
+      "ImpactDecision": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "text"
+        ],
+        "title": "ImpactDecision",
+        "type": "object"
+      },
+      "ImpactDesign": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "target",
+          "name",
+          "reason"
+        ],
+        "title": "ImpactDesign",
         "type": "object"
       },
       "Install": {
@@ -9523,6 +10495,240 @@
         "title": "MechanicResult",
         "type": "object"
       },
+      "MediaRoute": {
+        "properties": {
+          "baseline_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Id"
+          },
+          "baseline_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Revision"
+          },
+          "comparison": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PerformanceComparison"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contract_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contract Hash"
+          },
+          "device": {
+            "title": "Device",
+            "type": "string"
+          },
+          "goal_check": {
+            "title": "Goal Check",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "performance": {
+            "$ref": "#/components/schemas/FrameBudget"
+          },
+          "recording": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceFrame"
+            },
+            "title": "Recording",
+            "type": "array"
+          },
+          "report_url": {
+            "title": "Report Url",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "source": {
+            "enum": [
+              "regression",
+              "delivery",
+              "recorded",
+              "goal"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "split_capture": {
+            "title": "Split Capture",
+            "type": "boolean"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/MediaStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "viewport": {
+            "title": "Viewport",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "source",
+          "report_url",
+          "revision",
+          "device",
+          "seed",
+          "viewport",
+          "baseline_id",
+          "baseline_revision",
+          "contract_hash",
+          "run_id",
+          "split_capture",
+          "goal_check",
+          "steps",
+          "recording",
+          "performance",
+          "comparison",
+          "warnings"
+        ],
+        "title": "MediaRoute",
+        "type": "object"
+      },
+      "MediaStep": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "audio_peak": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Audio Peak",
+            "type": "object"
+          },
+          "changes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/MotionEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "frame_assets": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Frame Assets",
+            "type": "array"
+          },
+          "frames": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceFrame"
+            },
+            "title": "Frames",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "rendered_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rendered Models",
+            "type": "array"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "step",
+          "action",
+          "label",
+          "duration_ms",
+          "changes",
+          "events",
+          "audio_peak",
+          "rendered_models",
+          "frame_assets",
+          "frames"
+        ],
+        "title": "MediaStep",
+        "type": "object"
+      },
       "MemoryCreate": {
         "additionalProperties": false,
         "properties": {
@@ -9653,6 +10859,237 @@
           }
         },
         "title": "MemoryIn",
+        "type": "object"
+      },
+      "MindAsset": {
+        "properties": {
+          "asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id"
+          },
+          "budgets": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/AssetBudget"
+            },
+            "title": "Budgets",
+            "type": "array"
+          },
+          "clips": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MotionClip"
+            },
+            "title": "Clips",
+            "type": "array"
+          },
+          "dependencies": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Dependencies",
+            "type": "array"
+          },
+          "imported_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imported Sha256"
+          },
+          "kind": {
+            "enum": [
+              "model",
+              "image",
+              "audio",
+              "video"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "measurement_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measurement Url"
+          },
+          "origin": {
+            "default": "untracked",
+            "title": "Origin",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "references": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/AssetReference"
+            },
+            "title": "References",
+            "type": "array"
+          },
+          "required_clips": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Required Clips",
+            "type": "array"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          },
+          "slots": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Slots",
+            "type": "array"
+          },
+          "source_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Sha256"
+          },
+          "warnings": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "kind"
+        ],
+        "title": "MindAsset",
+        "type": "object"
+      },
+      "MindAssetGraph": {
+        "properties": {
+          "animations": {
+            "items": {
+              "$ref": "#/components/schemas/MotionBinding"
+            },
+            "title": "Animations",
+            "type": "array"
+          },
+          "assets": {
+            "items": {
+              "$ref": "#/components/schemas/MindAsset"
+            },
+            "title": "Assets",
+            "type": "array"
+          },
+          "canvas_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canvas Revision"
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goal"
+          },
+          "human": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalObservation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/MediaRoute"
+            },
+            "title": "Routes",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "canvas_revision",
+          "assets",
+          "animations",
+          "routes",
+          "goal",
+          "human",
+          "warnings"
+        ],
+        "title": "MindAssetGraph",
         "type": "object"
       },
       "MindItem": {
@@ -10207,6 +11644,21 @@
             "title": "Protocol",
             "type": "string"
           },
+          "reasoning_effort": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "off",
+              "low",
+              "medium",
+              "high",
+              "max",
+              "ultra",
+              "persistent"
+            ],
+            "title": "Reasoning Effort",
+            "type": "string"
+          },
           "role": {
             "anyOf": [
               {
@@ -10257,6 +11709,210 @@
           }
         },
         "title": "MotionAdjustment",
+        "type": "object"
+      },
+      "MotionBinding": {
+        "properties": {
+          "asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id"
+          },
+          "canvas_id": {
+            "title": "Canvas Id",
+            "type": "string"
+          },
+          "clip": {
+            "title": "Clip",
+            "type": "string"
+          },
+          "clip_index": {
+            "title": "Clip Index",
+            "type": "integer"
+          },
+          "first_frame": {
+            "title": "First Frame",
+            "type": "integer"
+          },
+          "fps": {
+            "title": "Fps",
+            "type": "integer"
+          },
+          "frames": {
+            "title": "Frames",
+            "type": "integer"
+          },
+          "machine": {
+            "title": "Machine",
+            "type": "string"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "source_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "model3d",
+                  "image"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Type"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "triggers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Triggers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "canvas_id",
+          "machine",
+          "state",
+          "clip",
+          "source_id",
+          "source_type",
+          "asset_id",
+          "clip_index",
+          "first_frame",
+          "frames",
+          "fps",
+          "triggers"
+        ],
+        "title": "MotionBinding",
+        "type": "object"
+      },
+      "MotionClip": {
+        "properties": {
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "number"
+          },
+          "keyframe_count": {
+            "title": "Keyframe Count",
+            "type": "integer"
+          },
+          "keyframes_ms": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Keyframes Ms",
+            "type": "array"
+          },
+          "markers": {
+            "items": {
+              "$ref": "#/components/schemas/AnimationMarker"
+            },
+            "title": "Markers",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nodes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Nodes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "duration_ms",
+          "keyframes_ms",
+          "keyframe_count",
+          "nodes",
+          "markers"
+        ],
+        "title": "MotionClip",
+        "type": "object"
+      },
+      "MotionEvent": {
+        "properties": {
+          "clip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clip"
+          },
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "marker": {
+            "default": "unlinked",
+            "enum": [
+              "unlinked",
+              "matched",
+              "mismatch"
+            ],
+            "title": "Marker",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "time_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Ms"
+          }
+        },
+        "required": [
+          "seq",
+          "event"
+        ],
+        "title": "MotionEvent",
         "type": "object"
       },
       "MotionExample": {
@@ -10937,6 +12593,60 @@
         "title": "PartsIn",
         "type": "object"
       },
+      "PerformanceComparison": {
+        "properties": {
+          "baseline_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Revision"
+          },
+          "baseline_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Url"
+          },
+          "comparable": {
+            "title": "Comparable",
+            "type": "boolean"
+          },
+          "p95_delta_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P95 Delta Ms"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          }
+        },
+        "required": [
+          "comparable",
+          "reasons"
+        ],
+        "title": "PerformanceComparison",
+        "type": "object"
+      },
       "PixelEffectSheet": {
         "additionalProperties": false,
         "properties": {
@@ -11116,6 +12826,18 @@
             "maxLength": 2000,
             "title": "Feedback",
             "type": "string"
+          },
+          "review_hash": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Hash"
           }
         },
         "required": [
@@ -12208,6 +13930,42 @@
         "title": "ProjectDetails",
         "type": "object"
       },
+      "ProjectExperienceGoal": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_revision": {
+            "title": "Created Revision",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "locks": {
+            "items": {
+              "$ref": "#/components/schemas/GoalLock"
+            },
+            "title": "Locks",
+            "type": "array"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "question",
+          "created_at",
+          "created_revision",
+          "locks"
+        ],
+        "title": "ProjectExperienceGoal",
+        "type": "object"
+      },
       "ProjectFileIn": {
         "additionalProperties": false,
         "properties": {
@@ -12236,6 +13994,153 @@
           "path"
         ],
         "title": "ProjectFileIn",
+        "type": "object"
+      },
+      "ProjectHubExport": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Author",
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 600,
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          },
+          "display_name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "app",
+              "swarmskill"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "slug": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+            "title": "Slug",
+            "type": "string"
+          },
+          "version": {
+            "default": "1.0.0",
+            "maxLength": 32,
+            "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "author",
+          "expected_revision",
+          "kind",
+          "display_name",
+          "description"
+        ],
+        "title": "ProjectHubExport",
+        "type": "object"
+      },
+      "ProjectHubPublish": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Author",
+            "type": "string"
+          },
+          "confirm": {
+            "const": true,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "description": {
+            "maxLength": 600,
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          },
+          "display_name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "app",
+              "swarmskill"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "market_url": {
+            "maxLength": 2000,
+            "title": "Market Url",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "slug": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+            "title": "Slug",
+            "type": "string"
+          },
+          "version": {
+            "default": "1.0.0",
+            "maxLength": 32,
+            "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+            "title": "Version",
+            "type": "string"
+          },
+          "visibility": {
+            "enum": [
+              "private",
+              "public"
+            ],
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "author",
+          "expected_revision",
+          "kind",
+          "display_name",
+          "description",
+          "market_url",
+          "sha256",
+          "visibility",
+          "confirm"
+        ],
+        "title": "ProjectHubPublish",
         "type": "object"
       },
       "ProjectIn": {
@@ -12877,9 +14782,9 @@
           }
         },
         "required": [
-          "skill",
           "slug",
           "author",
+          "skill",
           "market_url"
         ],
         "title": "Publish",
@@ -15119,9 +17024,9 @@
           }
         },
         "required": [
-          "skill",
           "slug",
-          "author"
+          "author",
+          "skill"
         ],
         "title": "SkillHubExport",
         "type": "object"
@@ -15357,6 +17262,92 @@
           "waits"
         ],
         "title": "Solution",
+        "type": "object"
+      },
+      "SourceFunction": {
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "column": {
+            "title": "Column",
+            "type": "integer"
+          },
+          "displays_output": {
+            "title": "Displays Output",
+            "type": "boolean"
+          },
+          "idle_calls": {
+            "title": "Idle Calls",
+            "type": "integer"
+          },
+          "input_event": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Event"
+          },
+          "line": {
+            "title": "Line",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/SourcePosition"
+            },
+            "title": "References",
+            "type": "array"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "write_site": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourcePosition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "line",
+          "column",
+          "text",
+          "symbol",
+          "calls",
+          "idle_calls",
+          "write_site",
+          "displays_output",
+          "input_event",
+          "references"
+        ],
+        "title": "SourceFunction",
         "type": "object"
       },
       "SourceInput": {
@@ -15617,6 +17608,34 @@
           "expected_version"
         ],
         "title": "SourcePatch",
+        "type": "object"
+      },
+      "SourcePosition": {
+        "properties": {
+          "column": {
+            "title": "Column",
+            "type": "integer"
+          },
+          "line": {
+            "title": "Line",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "line",
+          "column",
+          "text"
+        ],
+        "title": "SourcePosition",
         "type": "object"
       },
       "SpeechInput": {
@@ -16252,6 +18271,16 @@
               }
             ],
             "title": "Tool Profile"
+          },
+          "tuning_review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TuningReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "validation_brief": {
             "anyOf": [
@@ -17140,6 +19169,29 @@
         "title": "TuningChange",
         "type": "object"
       },
+      "TuningComparison": {
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "boolean"
+          },
+          "before": {
+            "title": "Before",
+            "type": "boolean"
+          },
+          "expression": {
+            "title": "Expression",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expression",
+          "before",
+          "after"
+        ],
+        "title": "TuningComparison",
+        "type": "object"
+      },
       "TuningDemo": {
         "additionalProperties": false,
         "description": "Only the input trace crosses from a live preview into a four-way trial.",
@@ -17179,6 +19231,129 @@
           "seed"
         ],
         "title": "TuningDemo",
+        "type": "object"
+      },
+      "TuningImpact": {
+        "properties": {
+          "baseline_count": {
+            "title": "Baseline Count",
+            "type": "integer"
+          },
+          "canvas_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canvas Revision"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/ImpactCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/ImpactDecision"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "design": {
+            "items": {
+              "$ref": "#/components/schemas/ImpactDesign"
+            },
+            "title": "Design",
+            "type": "array"
+          },
+          "parameter": {
+            "$ref": "#/components/schemas/TuningParameter"
+          },
+          "proposed": {
+            "title": "Proposed",
+            "type": "number"
+          },
+          "reads": {
+            "items": {
+              "$ref": "#/components/schemas/TuningRead"
+            },
+            "title": "Reads",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "snapshot": {
+            "title": "Snapshot",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "canvas_revision",
+          "snapshot",
+          "parameter",
+          "proposed",
+          "reads",
+          "design",
+          "checks",
+          "baseline_count",
+          "decisions",
+          "warnings"
+        ],
+        "title": "TuningImpact",
+        "type": "object"
+      },
+      "TuningImpactRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_canvas_revision": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Canvas Revision"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "parameter": {
+            "pattern": "^[a-z][a-z0-9_]{0,39}$",
+            "title": "Parameter",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "expected_canvas_revision",
+          "parameter",
+          "value"
+        ],
+        "title": "TuningImpactRequest",
         "type": "object"
       },
       "TuningParameter": {
@@ -17228,6 +19403,101 @@
           "step"
         ],
         "title": "TuningParameter",
+        "type": "object"
+      },
+      "TuningRead": {
+        "properties": {
+          "column": {
+            "title": "Column",
+            "type": "integer"
+          },
+          "comparison": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TuningComparison"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "line": {
+            "title": "Line",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "rules": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "line",
+          "column",
+          "fields",
+          "rules",
+          "comparison"
+        ],
+        "title": "TuningRead",
+        "type": "object"
+      },
+      "TuningReview": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_canvas_revision": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Canvas Revision"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "parameter": {
+            "pattern": "^[a-z][a-z0-9_]{0,39}$",
+            "title": "Parameter",
+            "type": "string"
+          },
+          "snapshot": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Snapshot",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "expected_canvas_revision",
+          "parameter",
+          "value",
+          "snapshot"
+        ],
+        "title": "TuningReview",
         "type": "object"
       },
       "TuningRevision": {
@@ -17367,6 +19637,43 @@
           "version_id"
         ],
         "title": "UndoIn",
+        "type": "object"
+      },
+      "UpdateExperienceGoal": {
+        "additionalProperties": false,
+        "properties": {
+          "baseline_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6,
+            "title": "Baseline Ids",
+            "type": "array"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "expected_snapshot": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Snapshot",
+            "type": "string"
+          },
+          "question": {
+            "maxLength": 600,
+            "minLength": 2,
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "expected_snapshot",
+          "question",
+          "baseline_ids"
+        ],
+        "title": "UpdateExperienceGoal",
         "type": "object"
       },
       "UploadIn": {
@@ -18891,6 +21198,195 @@
           "context"
         ],
         "title": "WorldSample",
+        "type": "object"
+      },
+      "WorldSourceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "field": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Field",
+            "type": "string"
+          },
+          "route_id": {
+            "pattern": "^pt_[a-f0-9]{32}$",
+            "title": "Route Id",
+            "type": "string"
+          },
+          "step": {
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Step",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "route_id",
+          "step",
+          "field"
+        ],
+        "title": "WorldSourceRequest",
+        "type": "object"
+      },
+      "WorldSourceResult": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "After"
+          },
+          "after_frame": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Frame"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Before"
+          },
+          "before_frame": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Frame"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/SourceFunction"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "device": {
+            "title": "Device",
+            "type": "string"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "idle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Idle"
+          },
+          "matched": {
+            "title": "Matched",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "route_id": {
+            "title": "Route Id",
+            "type": "string"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          },
+          "shared": {
+            "title": "Shared",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "matched",
+              "also_idle",
+              "no_match"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "route_id",
+          "step",
+          "field",
+          "action",
+          "device",
+          "seed",
+          "duration_ms",
+          "before",
+          "after",
+          "idle",
+          "before_frame",
+          "after_frame",
+          "status",
+          "shared",
+          "matched",
+          "candidates"
+        ],
+        "title": "WorldSourceResult",
         "type": "object"
       },
       "ruojing__canvas_api__ChangeIn": {
@@ -22666,6 +25162,86 @@
                 "schema": {
                   "$ref": "#/components/schemas/DirectorInfo"
                 }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/agentic-hub/export": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectHubExport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/agentic-hub/publish": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectHubPublish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -27739,6 +30315,174 @@
         }
       }
     },
+    "/api/projects/{pid}/experience-goal": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperienceProgress"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateExperienceGoal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperienceProgress"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/experience-goal/archive": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalSnapshot"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperienceProgress"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/experience-goal/replay": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalSnapshot"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperienceProgress"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{pid}/file": {
       "get": {
         "parameters": [
@@ -27965,6 +30709,114 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GameMind"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/game-mind/assets": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_revision",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-f0-9]{64}$",
+              "title": "Expected Revision",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fps",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 240,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fps"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MindAssetGraph"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/game-mind/impact": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TuningImpactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TuningImpact"
                 }
               }
             }
@@ -29165,6 +32017,172 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/play-exploration": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplorationState"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExploreRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExploreResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/play-exploration/apply": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExploreChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/play-exploration/verify": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExploreChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExploreResult"
+                }
               }
             }
           },
@@ -32116,6 +35134,51 @@
         }
       }
     },
+    "/api/projects/{pid}/world-model/source": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorldSourceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorldSourceResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/providers": {
       "get": {
         "responses": {
@@ -33181,6 +36244,7 @@
                 "",
                 "skill",
                 "swarmskill",
+                "app",
                 "agent-plugin",
                 "system-plugin",
                 "agent-connector",

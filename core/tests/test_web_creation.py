@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from conftest import call, reply, tool_results
-from ruojing.quality import HIGH_GATES, STANDARD_GATES
+from ruojing.quality import FREE_GATES, HIGH_GATES, STANDARD_GATES
 from ruojing.runtime.agent import Agent
 from ruojing.runtime.roles import Role
 from ruojing.runtime.team import Team
@@ -48,7 +48,7 @@ def test_focused_maker_reads_then_uses_authorized_tools_without_an_exploration_t
         return reply("只改了底色。")
 
     service = services(script)
-    service.settings.update(dict(agent=dict(web_creation_focus=enabled, web_art_direction=False)))
+    service.settings.update(dict(agent=dict(web_free_creation=False, web_creation_focus=enabled, web_art_direction=False)))
     pid = service.storage.create_project("考古", "web", "2d")["id"]
 
     async def execute():
@@ -118,7 +118,8 @@ def test_free_creation_expands_only_after_a_new_real_browser_preview(services, v
         return reply("只画了首屏。")
 
     service = services(script)
-    service.settings.update(dict(agent=dict(web_free_creation=True, native_image_input=True),
+    assert service.settings.get("agent.web_free_creation") is True
+    service.settings.update(dict(agent=dict(native_image_input=True),
         llm=dict(model="fixture", model_limits=[dict(pattern="fixture", context_window=128000,
                                                      max_output=16384, vision=vision)])))
     project = service.storage.create_project("月面", "web", "2d")
@@ -135,7 +136,8 @@ def test_free_creation_expands_only_after_a_new_real_browser_preview(services, v
 
     run = asyncio.run(execute())
     assert run["status"] != "completed"
-    assert run["game_production"]["free_creation"] and set(run["game_production"]["gates"]) == set(HIGH_GATES)
+    assert run["game_production"]["free_creation"] and run["game_production"]["autonomous"]
+    assert run["production"]["gates"] == run["game_production"]["gates"] == list(FREE_GATES)
     diagnostics = run["tasks"][0]["diagnostics"]
     assert diagnostics["creation_context"] == dict(status="ready", reads=3)
     assert diagnostics["free_preview"]["ok"] and diagnostics["free_preview"]["step"] == 3
@@ -148,8 +150,10 @@ def test_free_creation_expands_only_after_a_new_real_browser_preview(services, v
         assert "save_production_contract" not in request["tools"]
         assert "generate_image" not in request["tools"]
     for request in (third, fourth):
-        assert {"engine_run", "engine_validate", "save_production_contract",
+        assert {"engine_run", "engine_validate",
                 "review_playtest", "check_production_quality"} <= set(request["tools"])
+        assert "save_production_contract" not in request["tools"]
+        assert "PLAN.md" not in str(request["messages"])
         assert "generate_image" not in request["tools"]
         assert str(request["messages"]).count("已取得首版实机截图") == 1
         assert ("data:image/" in str(request["messages"])) is vision
@@ -230,9 +234,15 @@ def test_gameplay_gap_is_only_closed_by_replaying_the_same_scenario():
     assert _gameplay_gaps([failed, late_capture], ["desktop"])
     assert _gameplay_gaps([failed, dict(reduced, input_timing=timing[:-1])], ["desktop"])
     for genuine in (dict(failed, input_timing=timing), dict(failed, errors=["logic error"]),
-                    dict(failed, blocked_inputs=[1]), dict(failed, revision="other")):
+                    dict(failed, blocked_inputs=[1])):
         assert _gameplay_gaps([genuine, reduced], ["desktop"])
         assert "failed" in _playtest_metrics([genuine, reduced])[0].values()
+    # A success for a different submission cannot clear a delayed input or
+    # convert that missing measurement into a confirmed gameplay failure.
+    for field in ("revision", "run_id", "contract_hash"):
+        unrelated = dict(failed, **{field: "other"})
+        assert _gameplay_gaps([unrelated, reduced], ["desktop"])
+        assert list(_playtest_metrics([unrelated, reduced])[0].values()) == ["unverified"]
 
 
 def test_guide_is_frozen_and_unknown_chapters_are_preserved(services):

@@ -59,6 +59,13 @@ export function useParallelPlay(build: CoPlayVariants, replay: StageReplay) {
     catch (reason) { throw Error(slots[index] + ' 版 · ' + errMsg(reason)) }
   }
 
+  async function setPaused(current: Lane[], pause: boolean) {
+    const results = await Promise.all(current.map((_, i) => send(i, { action: pause ? 'pause' : 'resume' })))
+    if (results.some(data => data.paused !== pause)) throw Error('部分版本无法一起暂停或继续。')
+    setPoint(undefined)
+    setSnapshot(pause ? results.map(readSample) : undefined)
+  }
+
   async function advance(current: Lane[], events: (RecordedPlayEvent | undefined)[], replayIndex?: number) {
     // A branch may have reached a different screen. Avoid sending a partial click
     // to the other pages, and keep the last complete measurements available.
@@ -92,6 +99,7 @@ export function useParallelPlay(build: CoPlayVariants, replay: StageReplay) {
         if (!next) { setCursor(null); break }
         current = next
       }
+      if (replay.paused) await setPaused(current, true)
       if (!session.current.signal.aborted) { setLanes(current); setPending('') }
     } catch (reason) { fail(reason) }
   }
@@ -128,10 +136,7 @@ export function useParallelPlay(build: CoPlayVariants, replay: StageReplay) {
     running.current = true
     setPending(paused ? '继续试玩…' : '正在暂停…')
     try {
-      const results = await Promise.all(lanes.map((_, i) => send(i, { action: paused ? 'resume' : 'pause' })))
-      if (results.some(data => data.paused !== !paused)) throw Error('部分版本无法一起暂停或继续。')
-      setPoint(undefined)
-      setSnapshot(paused ? undefined : results.map(readSample))
+      await setPaused(lanes, !paused)
     } catch (reason) { fail(reason) }
     finally { running.current = false; setPending('') }
   }

@@ -1,0 +1,245 @@
+{
+  "scope": "Archive replay of the maker's four attachment slots. With and without first_choice in the same code. No model request or visual verdict.",
+  "source_sha256": "323ca08268b3046376b9507495bffad3655f16cad49e7d01cbaf791fe2b5c79f",
+  "methods": {
+    "ruojing.mind_choices": "efbf4f1abc44c52c70234c887129a50f668329663c640c4f0f2674223dc79f9f",
+    "ruojing.mind_endings": "4b9a926e28b81c20c62047d52f4febc13d193afeaa3eb96b083f644fb17159f5",
+    "ruojing.world_model": "a941748c149eb0615a2538a29f18dd5dfc74a4b6a5b95094ba34566af60ba8f8",
+    "ruojing.runtime.mind_delivery": "3f3fc33b0d758f99f220fd93a8b2a24e942347a6a57c591fc02095a0cf431125",
+    "ruojing.runtime.playtest_images": "4fa4aa400b2e7095db8339f9b27c4b7ac745b437372e61c43ee9d76ca4e09c68"
+  },
+  "games": {
+    "cloud2": {
+      "desktop": {
+        "report_sha": "a8246fb558d8702d23138236b706f85217e6a90c9d36a8b1f95e23fab3f94eee",
+        "same_choice": true,
+        "without": [
+          {
+            "file": "frame-01.png",
+            "sha256": "f3ef2cc68354232e27e38aebf518dcf5c603b4a06b48faf5f038a35122777889",
+            "label": "GameMind desktop desktop，版本 77336c7112e3，步骤 #2 before input（步骤从零开始），实机原图。"
+          },
+          {
+            "file": "frame-02.png",
+            "sha256": "24ef37b29ff4ac5fd1fa8a1fcf09e083e242e41b776d59ec93d44189ccb670f1",
+            "label": "GameMind desktop desktop，版本 77336c7112e3，步骤 #3 after input（步骤从零开始），实机原图。"
+          }
+        ],
+        "with": [
+          {
+            "file": "frame-01.png",
+            "sha256": "f3ef2cc68354232e27e38aebf518dcf5c603b4a06b48faf5f038a35122777889",
+            "label": "GameMind desktop desktop，版本 77336c7112e3，步骤 #2 before input（步骤从零开始），实机原图。"
+          },
+          {
+            "file": "frame-02.png",
+            "sha256": "24ef37b29ff4ac5fd1fa8a1fcf09e083e242e41b776d59ec93d44189ccb670f1",
+            "label": "GameMind desktop desktop，版本 77336c7112e3，步骤 #3 after input（步骤从零开始），实机原图。"
+          }
+        ]
+      },
+      "mobile": {
+        "report_sha": "44618331306fe0188c9abd41cb9992b93217b349a0410b915d499339ae7cbd63",
+        "same_choice": true,
+        "without": [
+          {
+            "file": "frame-01.png",
+            "sha256": "0fb4b49515bb87eeba44fa93b7aea08e5566ca892648ccc97256881a4c967b58",
+            "label": "GameMind mobile mobile，版本 77336c7112e3，步骤 #2 before input（步骤从零开始），实机原图。"
+          },
+          {
+            "file": "frame-02.png",
+            "sha256": "d420ea8408f3c67e74c85571f9ca255091f2dcb203062b67597750a75d762b04",
+            "label": "GameMind mobile mobile，版本 77336c7112e3，步骤 #3 after input（步骤从零开始），实机原图。"
+          }
+        ],
+        "with": [
+          {
+            "file": "frame-01.png",
+            "sha256": "0fb4b49515bb87eeba44fa93b7aea08e5566ca892648ccc97256881a4c967b58",
+            "label": "GameMind mobile mobile，版本 77336c7112e3，步骤 #2 首局首步后的画面，比较两种选择的后果。抓拍时刻可能不同（步骤从零开始），实机原图。"
+          },
+          {
+            "file": "frame-07.png",
+            "sha256": "39066b5a58f228b18494143997cb303eaaa09689da18d4639d6161f42c3d50c5",
+            "label": "GameMind mobile mobile，版本 77336c7112e3，步骤 #16 重开首步后的画面，比较两种选择的后果。抓拍时刻可能不同（步骤从零开始），实机原图。"
+          }
+        ]
+      }
+    },
+    "snow1": {
+      "desktop": {
+        "report_sha": "3575e708a2e6860b717a5978b7cc39c967e21a7067795d13a1bef023b444a59b",
+        "same_choice": true,
+        "without": [
+          {
+            "file": "frame-01.png",
+            "sha256": "51b86ce11a619fcded544af92cc296bb71e105ea4d6895150763f4adb93f9450",
+            "label": "GameMind desktop desktop，版本 1c033db2f7bc，步骤 #0 before input（步骤从零开始），实机原图。"
+          },
+          {
+            "file": "frame-02.png",
+            "sha256": "47d9663a9d10aa94cdbb5d0a4ff195d88e4903eee9018404d73a4523610b9c3f",
+            "label": "GameMind desktop desktop，版本 1c033db2f7bc，步骤 #1 after input（步骤从零开始），实机原图。"
+          }
+        ],
+        "with": [
+          {
+            "file": "frame-01.png",
+            "sha256": "51b86ce11a619fcded544af92cc296bb71e105ea4d6895150763f4adb93f9450",
+            "label": "GameMind desktop desktop，版本 1c033db2f7bc，步骤 #0 before input（步骤从零开始），实机原图。"
+          },
+          {
+            "file": "frame-02.png",
+            "sha256": "47d9663a9d10aa94cdbb5d0a4ff195d88e4903eee9018404d73a4523610b9c3f",
+            "label": "GameMind desktop desktop，版本 1c033db2f7bc，步骤 #1 after input（步骤从零开始），实机原图。"
+          }
+        ]
+      },
+      "mobile": {
+        "report_sha": "e837b0f01e4d1d47a056e1479dd7447169365ac1dc07cc6e89b849cc11f4c3d8",
+        "same_choice": true,
+        "without": [
+          {
+            "file": "frame-01.png",
+            "sha256": "0a7cba39b4ca31b65c8d351ef7dd2c3845f75f66e70c2b73753df15239353dfb",
+            "label": "GameMind mobile mobile，版本 1c033db2f7bc，步骤 #0 before input（步骤从零开始），实机原图。"
+          },
+          {
+            "file": "frame-02.png",
+            "sha256": "c33f8a0f5bb1c0a22043cec8d6159ed0dc69df8e9e292daf810ce9357b91e803",
+            "label": "GameMind mobile mobile，版本 1c033db2f7bc，步骤 #1 after input（步骤从零开始），实机原图。"
+          }
+        ],
+        "with": [
+          {
+            "file": "frame-02.png",
+            "sha256": "c33f8a0f5bb1c0a22043cec8d6159ed0dc69df8e9e292daf810ce9357b91e803",
+            "label": "GameMind mobile mobile，版本 1c033db2f7bc，步骤 #1 首局首步后的画面，比较两种选择的后果。抓拍时刻可能不同（步骤从零开始），实机原图。"
+          },
+          {
+            "file": "frame-07.png",
+            "sha256": "31a29cc2ed7d267c517533e83640445633d018f470a8b825d54acf3f1889623a",
+            "label": "GameMind mobile mobile，版本 1c033db2f7bc，步骤 #9 重开首步后的画面，比较两种选择的后果。抓拍时刻可能不同（步骤从零开始），实机原图。"
+          }
+        ]
+      }
+    },
+    "tram1": {
+      "desktop": {
+        "report_sha": "17133d7b4ee24eb9bdb89a0b012c1f5fd29ab64e0ed9349e45bbd21c4401aac9",
+        "same_choice": true,
+        "without": [
+          {
+            "file": "frame-01.png",
+            "sha256": "1028264f68cb4ad8886cb37c7b9e28e9f8c3635242448bbeef2d43f7d650cf83",
+            "label": "GameMind desktop desktop，版本 5aff581751c6，步骤 #2 before input（步骤从零开始），实机原图。"
+          },
+          {
+            "file": "frame-02.png",
+            "sha256": "4506a212982fc2234eaba8124abd156d627e29d1206773000f6d9bbb0f220d4b",
+            "label": "GameMind desktop desktop，版本 5aff581751c6，步骤 #3 after input（步骤从零开始），实机原图。"
+          }
+        ],
+        "with": [
+          {
+            "file": "frame-01.png",
+            "sha256": "1028264f68cb4ad8886cb37c7b9e28e9f8c3635242448bbeef2d43f7d650cf83",
+            "label": "GameMind desktop desktop，版本 5aff581751c6，步骤 #2 before input（步骤从零开始），实机原图。"
+          },
+          {
+            "file": "frame-02.png",
+            "sha256": "4506a212982fc2234eaba8124abd156d627e29d1206773000f6d9bbb0f220d4b",
+            "label": "GameMind desktop desktop，版本 5aff581751c6，步骤 #3 after input（步骤从零开始），实机原图。"
+          }
+        ]
+      },
+      "mobile": {
+        "report_sha": "b61dd2816d1a02d2cdfb2f071136a8411edbfd31225d4a1f46f22e5f7abc3a49",
+        "same_choice": true,
+        "without": [
+          {
+            "file": "frame-01.png",
+            "sha256": "16ccc20bb323cf680e421b035842b9cb20f5d57f455dab743baa3003ef939a4a",
+            "label": "GameMind mobile mobile，版本 5aff581751c6，步骤 #2 before input（步骤从零开始），实机原图。"
+          },
+          {
+            "file": "frame-02.png",
+            "sha256": "349a6e59a1fc15a5da8e9293189414c3e8864704cb3d2389fd1720879e8efdf1",
+            "label": "GameMind mobile mobile，版本 5aff581751c6，步骤 #3 after input（步骤从零开始），实机原图。"
+          }
+        ],
+        "with": [
+          {
+            "file": "frame-01.png",
+            "sha256": "16ccc20bb323cf680e421b035842b9cb20f5d57f455dab743baa3003ef939a4a",
+            "label": "GameMind mobile mobile，版本 5aff581751c6，步骤 #2 首局首步后的画面，比较两种选择的后果。抓拍时刻可能不同（步骤从零开始），实机原图。"
+          },
+          {
+            "file": "frame-07.png",
+            "sha256": "f971b5ffa618ec56379a50beec2db33d7ed58404c0f26d42046b824bf2f59bf4",
+            "label": "GameMind mobile mobile，版本 5aff581751c6，步骤 #15 重开首步后的画面，比较两种选择的后果。抓拍时刻可能不同（步骤从零开始），实机原图。"
+          }
+        ]
+      }
+    },
+    "pond1": {
+      "desktop": {
+        "report_sha": "95d5536a7cbadd390fa363c382d65c57b8f6dd855b12b44602d0280048a00377",
+        "same_choice": true,
+        "without": [
+          {
+            "file": "frame-01.png",
+            "sha256": "7e2b1dbe2e6862d9b864a2fbb0dc71fff12b3ec0717db14cbb4e9d06d2fd2c67",
+            "label": "GameMind desktop desktop，版本 5408bd052787，步骤 #0 before input（步骤从零开始），实机原图。"
+          },
+          {
+            "file": "frame-02.png",
+            "sha256": "6ecc9923a0a1891007d9396a8410fdae32f93ec1e0a16b6ad25bf516c4859fe6",
+            "label": "GameMind desktop desktop，版本 5408bd052787，步骤 #1 after input（步骤从零开始），实机原图。"
+          }
+        ],
+        "with": [
+          {
+            "file": "frame-01.png",
+            "sha256": "7e2b1dbe2e6862d9b864a2fbb0dc71fff12b3ec0717db14cbb4e9d06d2fd2c67",
+            "label": "GameMind desktop desktop，版本 5408bd052787，步骤 #0 before input（步骤从零开始），实机原图。"
+          },
+          {
+            "file": "frame-02.png",
+            "sha256": "6ecc9923a0a1891007d9396a8410fdae32f93ec1e0a16b6ad25bf516c4859fe6",
+            "label": "GameMind desktop desktop，版本 5408bd052787，步骤 #1 after input（步骤从零开始），实机原图。"
+          }
+        ]
+      },
+      "mobile": {
+        "report_sha": "29d16a2dc7442f3c2fe91593d445302fb6121544c58870f30ada0bd91b95518f",
+        "same_choice": true,
+        "without": [
+          {
+            "file": "frame-01.png",
+            "sha256": "951e14166924950808c13d530457a22c1754c9fdff4b943bb8266897575c22da",
+            "label": "GameMind mobile mobile，版本 5408bd052787，步骤 #0 before input（步骤从零开始），实机原图。"
+          },
+          {
+            "file": "frame-02.png",
+            "sha256": "7095c9b65af20f255887c60a457861965505ffcb32863f743177028e819e5766",
+            "label": "GameMind mobile mobile，版本 5408bd052787，步骤 #1 after input（步骤从零开始），实机原图。"
+          }
+        ],
+        "with": [
+          {
+            "file": "frame-02.png",
+            "sha256": "7095c9b65af20f255887c60a457861965505ffcb32863f743177028e819e5766",
+            "label": "GameMind mobile mobile，版本 5408bd052787，步骤 #1 首局首步后的画面，比较两种选择的后果。抓拍时刻可能不同（步骤从零开始），实机原图。"
+          },
+          {
+            "file": "frame-07.png",
+            "sha256": "33e8b7ec996e8807026fcb68524deb4c0d4f66c57b102e08636b2ac9c8aa5122",
+            "label": "GameMind mobile mobile，版本 5408bd052787，步骤 #13 重开首步后的画面，比较两种选择的后果。抓拍时刻可能不同（步骤从零开始），实机原图。"
+          }
+        ]
+      }
+    }
+  }
+}

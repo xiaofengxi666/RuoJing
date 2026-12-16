@@ -14,9 +14,12 @@ router = APIRouter(prefix="/api/projects/{pid}/iterations", tags=["iterations"])
 @router.get("")
 async def list_feedback(request: Request, pid: str):
     store = storage(request, pid)
-    revision = store.game_revision(pid)
-    return dict(current_revision=revision, items=[dict(item, stale=item["revision"] != revision)
-                for item in reversed(feedback_items(store, pid))])
+    from .experience_goals import feedback_context
+    with store._lock:
+        items = feedback_items(store, pid)
+        context = feedback_context(store, pid, store.game_revision(pid), items)
+        return dict(current_revision=context.revision, experience_goal=context.target,
+                    items=[dict(item, stale=not context.current(item)) for item in reversed(items)])
 
 
 @router.post("", status_code=201)

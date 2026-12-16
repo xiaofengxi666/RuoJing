@@ -23,6 +23,8 @@ def api_base(base, protocol):
     base = base.rstrip("/")
     if protocol == "anthropic" and not re.fullmatch(r"v\d+", urlsplit(base).path.rsplit("/", 1)[-1]):
         base += "/v1"
+    if protocol == "openai_responses" and base.lower() == "https://api.orange30.top":
+        base += "/v1"
     return base
 
 
@@ -179,6 +181,17 @@ def persistent_deadline(native):
     return saved if isinstance(saved, dict) and saved.get("type") == "reasoning_deadline" else None
 
 
+def hosted_mode_active(messages, mode):
+    """Never discard a running hosted clock or agent tree to retry a rejected turn."""
+    for message in messages:
+        native = message.get("_native_history") or {}
+        if mode == "persistent" and persistent_deadline(native):
+            return True
+        if native.get("responses_mode") == mode and native.get("openai_responses"):
+            return True
+    return False
+
+
 def _responses_request(body):
     items = []
     mode = body.get("reasoning_mode")
@@ -230,19 +243,28 @@ def _responses_request(body):
     if mode == "ultra":
         request["multi_agent"] = {"enabled": True}
         request["instructions"] = (
-            "当并行分工能提高速度或质量时，主动将相互独立的工作交给子智能体。"
+            "有可用的子智能体工具且分工能提高速度或质量时，主动将相互独立的工作交给子智能体。"
             "避免重复工作和并发修改同一文件，核对并整合结果后再向用户答复。"
         )
     elif mode == "persistent":
         # Stateless continuations repeat these settings and replay the server's original deadline.
         request["reasoning"] = {"experimental": {"persistent": {"deadline": "24h"}}}
         request.setdefault("tools", []).append({"type": "clock"})
+    elif body.get("reasoning_fallback") == "persistent" and body.get("tools"):
+        request["instructions"] = (
+            "以若境报告的本地任务预算为限。根据工具结果持续核对目标，发现问题就修正并复验。"
+            "目标达成后及时交付，遇到无法解决的阻碍时说明原因。"
+        )
+    if (mode == "ultra" or body.get("reasoning_fallback") == "ultra") and any(
+            tool.get("name") == "delegate_task" for tool in request.get("tools", ())):
+        request["instructions"] = request.get("instructions", "") + "若无托管子智能体，可用 delegate_task 委派独立的只读调查。"
     return request
 
 
 class ResponsesStream:
     def __init__(self, mode=None):
         self.mode = mode
+        self.mode_confirmed = False
         self.root_items = set()
         self.indices = {}
         self.done = set()
@@ -295,6 +317,13 @@ class ResponsesStream:
             return {}
         response = event["response"]
         self.output = response["output"]
+        if self.mode == "ultra":
+            self.mode_confirmed = (response.get("multi_agent") or {}).get("enabled") is True or any(
+                (item.get("agent") or {}).get("agent_name") or item["type"] in {"multi_agent_call", "multi_agent_call_output"}
+                for item in self.output)
+        elif self.mode == "persistent":
+            self.mode_confirmed = any(item["type"] in {"reasoning_deadline", "current_time_reminder", "clock_call"}
+                                      for item in self.output)
         delta, refused = {}, False
         for index, item in enumerate(self.output):
             if item["type"] == "function_call":

@@ -1,6 +1,7 @@
 """Tool permissions, discovery and per-request visibility shared by runtime adapters."""
 from ..library import catalog_for, indexed_knowledge_for, knowledge_for
 from . import task_continuity
+from . import maker_scope
 from .creation_policy import expert_generation_tools, generation_allows_tool
 from .production_routes import route_allows_tool
 from .roles import Role
@@ -117,20 +118,29 @@ class ToolScope:
         self.deferred_mcp = "mcp_call_tool" in self.allowed_tools and ctx.deferred_mcp_tools_enabled
         if self.deferred_mcp:
             self.optional_tools = self.optional_tools - {"mcp_call_tool"}
+        # A generic discovery preference must not replace a more specific creation profile.
         focused = (policy.get("creation_focus") and role.id == "agent" and not ctx.subagent_id
-                   and ctx.state.get("single_agent") and not self.deferred_mcp and not settings.get("on_demand_tools"))
+                   and ctx.state.get("single_agent") and not self.deferred_mcp)
+        self.scoped_maker = bool(ctx.state.get("maker_plan") and not ctx.state.get("agent_game_gate")
+                                 and role.id == "agent"
+                                 and ctx.state.get("single_agent") and not ctx.subagent_id
+                                 and ctx.tool_ceiling is None and ctx.verification_revision is None
+                                 and not ctx.state.get("peer_review_target") and not ctx.state.get("character_stage")
+                                 and (not ctx.harness or ctx.harness.id == "default"))
         self.compact_creation = bool(focused and ctx.tool_ceiling is None and ctx.verification_revision is None
                                      and (not ctx.harness or ctx.harness.id == "default"))
         self.free_creation = bool(policy.get("free_creation") and role.id == "agent" and not ctx.subagent_id
                                   and ctx.state.get("single_agent"))
-        if self.free_creation and not self.deferred_mcp:
+        if self.scoped_maker:
+            self.optional_tools = frozenset(self.allowed_tools) - maker_scope.CORE_TOOLS - stop_tools
+        elif self.free_creation and not self.deferred_mcp:
             from .web_creation import FREE_TOOLS
             self.optional_tools = frozenset(self.allowed_tools) - FREE_TOOLS - stop_tools
         elif focused:
             from .web_creation import DEFERRED
             self.optional_tools = DEFERRED.intersection(self.allowed_tools) - stop_tools
         # A craft specialist's own tools are frequent on their stage. Restricted tasks keep their explicit schemas.
-        if ((focused or self.free_creation or settings.get("on_demand_tools") is True)
+        if ((focused or self.free_creation or self.scoped_maker or settings.get("on_demand_tools") is True)
                 and self.optional_tools and "discover_tools" in registry.names()
                 and ctx.tool_ceiling is None and ctx.verification_revision is None and not ctx.state.get("peer_review_target")
                 and not ctx.state.get("character_stage") and role.id not in {"modeler", "artist"}):
@@ -197,7 +207,7 @@ class ToolScope:
                 prune_promotions(self.ctx, available_mcps(self.ctx))
             if not self.ctx.state.get("mcp_promotions"):
                 specs = [spec for spec in specs if spec["function"]["name"] != "mcp_call_tool"]
-        if "discover_tools" not in self.allowed_tools:
+        if "discover_tools" not in allowed:
             return specs
         from .permissions import fingerprint
         optional = {spec["function"]["name"]: spec["function"] for spec in specs
@@ -206,10 +216,18 @@ class ToolScope:
         if self.ctx.state.get("tool_catalog_hash") != digest:
             self.ctx.state.update(tool_catalog_hash=digest, loaded_tools=[])
         loaded = self.ctx.state.get("loaded_tools", ())
-        if self.free_creation and (execution.get("free_preview_seen") or execution.get("mind_draft_done")):
+        if self.scoped_maker and (self.ctx.state.get("file_changes") or self.ctx.state.get("playtests")):
+            loaded = maker_scope.CHECK_TOOLS.union(loaded)
+        elif self.scoped_maker and self.ctx.state.get("execution_plan"):
+            # An explicit plan can call for a pre-change baseline check.
+            loaded = {"engine_validate", "engine_run"}.union(loaded)
+        elif self.free_creation and (execution.get("free_preview_seen") or execution.get("mind_draft_done")):
             from .web_creation import DELIVERY_TOOLS
-            loaded = DELIVERY_TOOLS.union(loaded)
-        elif self.free_creation and execution.get("mind_opening"):
+            delivery = DELIVERY_TOOLS
+            if (self.ctx.state.get("game_production") or {}).get("autonomous"):
+                delivery = delivery - {"save_production_contract"}
+            loaded = delivery.union(loaded)
+        elif self.free_creation and (execution.get("mind_opening") or execution.get("candidate_revision")):
             loaded = {"engine_validate", "engine_run"}.union(loaded)
         catalog = {name: spec["description"].split("\n", 1)[0] for name, spec in optional.items()}
         self.ctx.state["discoverable_tools"] = catalog
@@ -219,9 +237,13 @@ class ToolScope:
             loader["description"] += " 当前目录：" + "、".join(catalog)
         else:
             visible = [spec for spec in visible if spec["function"] is not loader]
-        if self.compact_creation:
+        if self.compact_creation or self.scoped_maker:
             from .web_creation import compact_tool_guides
-            compact_tool_guides(visible, self.ctx.harness.tool_guides if self.ctx.harness else {})
+            autonomous = (self.ctx.state.get("game_production") or {}).get("autonomous")
+            defer_play = ((self.scoped_maker or autonomous) and "play_game" not in loaded and bool(catalog))
+            if compact_tool_guides(visible, self.ctx.harness.tool_guides if self.ctx.harness else {},
+                                   defer_play=defer_play):
+                catalog["play_game"] = "音频检测 audio_check、录制 record、预设 visual_setup、单文件 standalone 完整参数"
         return visible
 
     def present(self, tools: list[dict], execution: dict) -> None:

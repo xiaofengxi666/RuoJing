@@ -1,0 +1,683 @@
+{
+  "scope": "Deterministic state simulation. No browser, external model, or human judgments.",
+  "seed": 20261216,
+  "holdout": true,
+  "budget": 4,
+  "methods": [
+    "base",
+    "adjacent",
+    "current"
+  ],
+  "profiles": {
+    "tight": {
+      "rules": {
+        "turns": 6,
+        "maximum": 3,
+        "start": 1,
+        "cost": 1,
+        "restore": 2,
+        "resource": "energy",
+        "metric": "score",
+        "value": "current"
+      },
+      "vectors": [
+        [
+          2,
+          8,
+          4,
+          9,
+          9,
+          8
+        ],
+        [
+          8,
+          3,
+          5,
+          1,
+          1,
+          8
+        ],
+        [
+          9,
+          5,
+          7,
+          6,
+          1,
+          7
+        ],
+        [
+          7,
+          3,
+          6,
+          3,
+          3,
+          8
+        ],
+        [
+          8,
+          4,
+          9,
+          7,
+          1,
+          2
+        ],
+        [
+          2,
+          8,
+          4,
+          4,
+          9,
+          7
+        ],
+        [
+          2,
+          6,
+          1,
+          1,
+          1,
+          8
+        ],
+        [
+          3,
+          5,
+          6,
+          3,
+          1,
+          6
+        ]
+      ],
+      "starts": 331,
+      "methods": {
+        "base": {
+          "improved": 160,
+          "optimal": 13,
+          "attempts": 662,
+          "invalid": 8,
+          "pages": 1153
+        },
+        "adjacent": {
+          "improved": 251,
+          "optimal": 52,
+          "attempts": 662,
+          "invalid": 4,
+          "pages": 1244
+        },
+        "current": {
+          "improved": 323,
+          "optimal": 250,
+          "attempts": 662,
+          "invalid": 3,
+          "pages": 1316
+        }
+      },
+      "vs_base": {
+        "better": 309,
+        "tied": 22,
+        "worse": 0
+      }
+    },
+    "stock": {
+      "rules": {
+        "turns": 7,
+        "maximum": 7,
+        "start": 4,
+        "cost": 3,
+        "restore": 2,
+        "resource": "inventory",
+        "metric": "points",
+        "value": "price"
+      },
+      "vectors": [
+        [
+          3,
+          3,
+          7,
+          8,
+          3,
+          8,
+          8
+        ],
+        [
+          8,
+          7,
+          9,
+          4,
+          9,
+          1,
+          2
+        ],
+        [
+          7,
+          3,
+          3,
+          4,
+          5,
+          8,
+          3
+        ],
+        [
+          6,
+          4,
+          9,
+          7,
+          5,
+          1,
+          9
+        ],
+        [
+          2,
+          3,
+          3,
+          1,
+          5,
+          4,
+          8
+        ],
+        [
+          8,
+          2,
+          5,
+          3,
+          4,
+          8,
+          9
+        ],
+        [
+          8,
+          8,
+          2,
+          1,
+          4,
+          2,
+          2
+        ],
+        [
+          3,
+          5,
+          3,
+          8,
+          4,
+          7,
+          7
+        ]
+      ],
+      "starts": 380,
+      "methods": {
+        "base": {
+          "improved": 152,
+          "optimal": 9,
+          "attempts": 760,
+          "invalid": 69,
+          "pages": 1292
+        },
+        "adjacent": {
+          "improved": 152,
+          "optimal": 9,
+          "attempts": 760,
+          "invalid": 69,
+          "pages": 1292
+        },
+        "current": {
+          "improved": 354,
+          "optimal": 282,
+          "attempts": 760,
+          "invalid": 8,
+          "pages": 1494
+        }
+      },
+      "vs_base": {
+        "better": 335,
+        "tied": 45,
+        "worse": 0
+      }
+    },
+    "uneven": {
+      "rules": {
+        "turns": 7,
+        "maximum": 4,
+        "start": 2,
+        "cost": 2,
+        "restore": 3,
+        "resource": "fuel",
+        "metric": "points",
+        "value": "reward"
+      },
+      "vectors": [
+        [
+          2,
+          2,
+          7,
+          4,
+          3,
+          9,
+          8
+        ],
+        [
+          4,
+          4,
+          8,
+          4,
+          9,
+          6,
+          3
+        ],
+        [
+          2,
+          5,
+          5,
+          3,
+          3,
+          8,
+          3
+        ],
+        [
+          4,
+          5,
+          8,
+          7,
+          1,
+          6,
+          8
+        ],
+        [
+          9,
+          5,
+          1,
+          6,
+          9,
+          5,
+          8
+        ],
+        [
+          4,
+          9,
+          5,
+          9,
+          9,
+          4,
+          6
+        ],
+        [
+          3,
+          3,
+          7,
+          9,
+          8,
+          3,
+          7
+        ],
+        [
+          8,
+          6,
+          5,
+          5,
+          8,
+          3,
+          2
+        ]
+      ],
+      "starts": 486,
+      "methods": {
+        "base": {
+          "improved": 216,
+          "optimal": 8,
+          "attempts": 972,
+          "invalid": 46,
+          "pages": 1674
+        },
+        "adjacent": {
+          "improved": 386,
+          "optimal": 61,
+          "attempts": 972,
+          "invalid": 57,
+          "pages": 1844
+        },
+        "current": {
+          "improved": 474,
+          "optimal": 303,
+          "attempts": 972,
+          "invalid": 2,
+          "pages": 1932
+        }
+      },
+      "vs_base": {
+        "better": 463,
+        "tied": 23,
+        "worse": 0
+      }
+    },
+    "delayed": {
+      "rules": {
+        "turns": 6,
+        "maximum": 6,
+        "start": 0,
+        "cost": 2,
+        "restore": 3,
+        "resource": "crystals",
+        "metric": "stars",
+        "value": "batch"
+      },
+      "vectors": [
+        [
+          1,
+          7,
+          2,
+          2,
+          6,
+          1
+        ],
+        [
+          1,
+          1,
+          6,
+          3,
+          3,
+          6
+        ],
+        [
+          7,
+          5,
+          8,
+          7,
+          4,
+          5
+        ],
+        [
+          3,
+          3,
+          7,
+          8,
+          3,
+          6
+        ],
+        [
+          1,
+          4,
+          7,
+          1,
+          6,
+          9
+        ],
+        [
+          3,
+          1,
+          4,
+          2,
+          5,
+          6
+        ],
+        [
+          7,
+          9,
+          1,
+          7,
+          7,
+          5
+        ],
+        [
+          7,
+          8,
+          2,
+          5,
+          8,
+          2
+        ]
+      ],
+      "starts": 167,
+      "methods": {
+        "base": {
+          "improved": 72,
+          "optimal": 6,
+          "attempts": 334,
+          "invalid": 13,
+          "pages": 573
+        },
+        "adjacent": {
+          "improved": 72,
+          "optimal": 6,
+          "attempts": 334,
+          "invalid": 13,
+          "pages": 573
+        },
+        "current": {
+          "improved": 148,
+          "optimal": 118,
+          "attempts": 334,
+          "invalid": 0,
+          "pages": 649
+        }
+      },
+      "vs_base": {
+        "better": 139,
+        "tied": 28,
+        "worse": 0
+      }
+    },
+    "limited": {
+      "rules": {
+        "turns": 5,
+        "maximum": 1,
+        "start": 1,
+        "cost": 1,
+        "restore": 1,
+        "resource": "stamina",
+        "metric": "score",
+        "value": "offer"
+      },
+      "vectors": [
+        [
+          2,
+          8,
+          1,
+          3,
+          3
+        ],
+        [
+          6,
+          4,
+          3,
+          4,
+          6
+        ],
+        [
+          6,
+          7,
+          3,
+          1,
+          5
+        ],
+        [
+          3,
+          1,
+          1,
+          1,
+          5
+        ],
+        [
+          2,
+          6,
+          1,
+          5,
+          8
+        ],
+        [
+          5,
+          1,
+          8,
+          9,
+          1
+        ],
+        [
+          4,
+          2,
+          9,
+          5,
+          1
+        ],
+        [
+          9,
+          2,
+          4,
+          1,
+          5
+        ]
+      ],
+      "starts": 94,
+      "methods": {
+        "base": {
+          "improved": 32,
+          "optimal": 8,
+          "attempts": 188,
+          "invalid": 22,
+          "pages": 314
+        },
+        "adjacent": {
+          "improved": 54,
+          "optimal": 14,
+          "attempts": 188,
+          "invalid": 24,
+          "pages": 336
+        },
+        "current": {
+          "improved": 75,
+          "optimal": 69,
+          "attempts": 188,
+          "invalid": 14,
+          "pages": 357
+        }
+      },
+      "vs_base": {
+        "better": 64,
+        "tied": 30,
+        "worse": 0
+      }
+    },
+    "unknown": {
+      "rules": {
+        "turns": 8,
+        "maximum": 5,
+        "start": 1,
+        "cost": 1,
+        "restore": 1,
+        "resource": "ink",
+        "metric": "collected",
+        "value": "load"
+      },
+      "vectors": [
+        [
+          4,
+          5,
+          4,
+          1,
+          5,
+          8,
+          4,
+          2
+        ],
+        [
+          2,
+          2,
+          2,
+          8,
+          4,
+          6,
+          4,
+          1
+        ],
+        [
+          7,
+          6,
+          1,
+          9,
+          1,
+          5,
+          8,
+          2
+        ],
+        [
+          5,
+          3,
+          5,
+          4,
+          9,
+          4,
+          6,
+          4
+        ],
+        [
+          6,
+          5,
+          9,
+          7,
+          1,
+          5,
+          4,
+          3
+        ],
+        [
+          5,
+          4,
+          9,
+          4,
+          1,
+          9,
+          1,
+          5
+        ],
+        [
+          9,
+          3,
+          9,
+          6,
+          2,
+          9,
+          3,
+          1
+        ],
+        [
+          1,
+          8,
+          6,
+          5,
+          6,
+          3,
+          7,
+          3
+        ]
+      ],
+      "starts": 1000,
+      "methods": {
+        "base": {
+          "improved": 440,
+          "optimal": 1,
+          "attempts": 2000,
+          "invalid": 105,
+          "pages": 3440
+        },
+        "adjacent": {
+          "improved": 440,
+          "optimal": 1,
+          "attempts": 2000,
+          "invalid": 105,
+          "pages": 3440
+        },
+        "current": {
+          "improved": 977,
+          "optimal": 744,
+          "attempts": 2000,
+          "invalid": 0,
+          "pages": 3977
+        }
+      },
+      "vs_base": {
+        "better": 971,
+        "tied": 29,
+        "worse": 0
+      }
+    }
+  },
+  "source_sha256": {
+    "play_lab_search.py": "cd6df7b8a07f91bd597f930742cabfdef1e6605b756af08e446fd9f11eb0c688",
+    "turn_order.py": "90523099db1ca5b37f77e3c98cb4ddd99122c737b4763dede8a168a1cff51e3e"
+  }
+}

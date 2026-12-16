@@ -1,0 +1,851 @@
+{
+  "scope": "Rebuilt from measured traces. Web labDraft checked offline. No messages or API calls.",
+  "source": {
+    "play_lab.py": "ce5c237296d25a25827284185b06fac5a7d709c35e50730e4a7149c4857a8302",
+    "play_lab_search.py": "cd6df7b8a07f91bd597f930742cabfdef1e6605b756af08e446fd9f11eb0c688",
+    "turn_order.py": "90523099db1ca5b37f77e3c98cb4ddd99122c737b4763dede8a168a1cff51e3e",
+    "world_model.py": "a941748c149eb0615a2538a29f18dd5dfc74a4b6a5b95094ba34566af60ba8f8",
+    "world_evidence.py": "5633989a16e442fbaa47b1e1b23f7a55c2734825d30a33226747c8522a26cefb"
+  },
+  "revision": "61e1297b7a3d277b8c01828a1c3ea8f02b0210a11b6a1a0a0513e166eb91150c",
+  "seed": 123,
+  "budget": 4,
+  "frontend_sha": "192fe920fb7c1fe000119cfa7f76de5dc160a72800003bfd9cba91a7ca5c1bf3",
+  "audit_sha": "5f6a5e1b6fad2741e45732a1309112d175ff9468fa7111683534353ef5ca60d4",
+  "counts": {
+    "control": {
+      "drafts": 36,
+      "confirmed": 19,
+      "reversal": 0
+    },
+    "search": {
+      "drafts": 36,
+      "confirmed": 35,
+      "reversal": 12
+    }
+  },
+  "cases": {
+    "ADADA": {
+      "desktop": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 9
+        },
+        "search": {
+          "suggestion": "交换第 1、3 步的输入 · KeyA 与 KeyD。操作次数相同。第 1 步后，新路线 0，原路线 1。到第 3 步后新路线首次领先，4 比 1。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 12,
+          "changes": {
+            "first_change": 1,
+            "first_lead": 2,
+            "step_numbers": [
+              1,
+              3,
+              5,
+              7,
+              9
+            ],
+            "start": [
+              1,
+              1,
+              4,
+              4,
+              9
+            ],
+            "candidate": [
+              0,
+              4,
+              7,
+              7,
+              12
+            ]
+          },
+          "route": "DAADA"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 9
+        },
+        "search": {
+          "suggestion": "交换第 1、3 步的输入 · 触控 #light 与 触控 #dark。操作次数相同。第 1 步后，新路线 0，原路线 1。到第 3 步后新路线首次领先，4 比 1。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 12,
+          "changes": {
+            "first_change": 1,
+            "first_lead": 2,
+            "step_numbers": [
+              1,
+              3,
+              5,
+              7,
+              9
+            ],
+            "start": [
+              1,
+              1,
+              4,
+              4,
+              9
+            ],
+            "candidate": [
+              0,
+              4,
+              7,
+              7,
+              12
+            ]
+          },
+          "route": "DAADA"
+        }
+      }
+    },
+    "ADADD": {
+      "desktop": {
+        "control": {
+          "suggestion": "第 9 步：KeyD → KeyA。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 9,
+          "route": "ADADA"
+        },
+        "search": {
+          "suggestion": "第 1 步：KeyA → KeyD，共 3 处不同。第 1 步后，新路线 0，原路线 1。到第 3 步后新路线首次领先，4 比 1。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 12,
+          "changes": {
+            "first_change": 1,
+            "first_lead": 2,
+            "step_numbers": [
+              1,
+              3,
+              5,
+              7,
+              9
+            ],
+            "start": [
+              1,
+              1,
+              4,
+              4,
+              4
+            ],
+            "candidate": [
+              0,
+              4,
+              7,
+              7,
+              12
+            ]
+          },
+          "route": "DAADA"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "第 9 步：触控 #dark → 触控 #light。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 9,
+          "route": "ADADA"
+        },
+        "search": {
+          "suggestion": "第 1 步：触控 #light → 触控 #dark，共 3 处不同。第 1 步后，新路线 0，原路线 1。到第 3 步后新路线首次领先，4 比 1。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 12,
+          "changes": {
+            "first_change": 1,
+            "first_lead": 2,
+            "step_numbers": [
+              1,
+              3,
+              5,
+              7,
+              9
+            ],
+            "start": [
+              1,
+              1,
+              4,
+              4,
+              4
+            ],
+            "candidate": [
+              0,
+              4,
+              7,
+              7,
+              12
+            ]
+          },
+          "route": "DAADA"
+        }
+      }
+    },
+    "ADDAA": {
+      "desktop": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 7
+        },
+        "search": {
+          "suggestion": "调整第 1、3、5、7 步的操作顺序。操作次数相同。第 1 步后，新路线 0，原路线 1。到第 3 步后新路线首次领先，4 比 1。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 12,
+          "changes": {
+            "first_change": 1,
+            "first_lead": 2,
+            "step_numbers": [
+              1,
+              3,
+              5,
+              7,
+              9
+            ],
+            "start": [
+              1,
+              1,
+              1,
+              2,
+              7
+            ],
+            "candidate": [
+              0,
+              4,
+              7,
+              7,
+              12
+            ]
+          },
+          "route": "DAADA"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 7
+        },
+        "search": {
+          "suggestion": "调整第 1、3、5、7 步的操作顺序。操作次数相同。第 1 步后，新路线 0，原路线 1。到第 3 步后新路线首次领先，4 比 1。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 12,
+          "changes": {
+            "first_change": 1,
+            "first_lead": 2,
+            "step_numbers": [
+              1,
+              3,
+              5,
+              7,
+              9
+            ],
+            "start": [
+              1,
+              1,
+              1,
+              2,
+              7
+            ],
+            "candidate": [
+              0,
+              4,
+              7,
+              7,
+              12
+            ]
+          },
+          "route": "DAADA"
+        }
+      }
+    },
+    "ADDAD": {
+      "desktop": {
+        "control": {
+          "suggestion": "第 9 步：KeyD → KeyA。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 7,
+          "route": "ADDAA"
+        },
+        "search": {
+          "suggestion": "第 1 步：KeyA → KeyD，共 3 处不同。第 1 步后，新路线 0，原路线 1。到第 3 步后新路线首次领先，4 比 1。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 10,
+          "changes": {
+            "first_change": 1,
+            "first_lead": 2,
+            "step_numbers": [
+              1,
+              3,
+              5,
+              7,
+              9
+            ],
+            "start": [
+              1,
+              1,
+              1,
+              2,
+              2
+            ],
+            "candidate": [
+              0,
+              4,
+              4,
+              5,
+              10
+            ]
+          },
+          "route": "DADAA"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "第 9 步：触控 #dark → 触控 #light。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 7,
+          "route": "ADDAA"
+        },
+        "search": {
+          "suggestion": "第 1 步：触控 #light → 触控 #dark，共 3 处不同。第 1 步后，新路线 0，原路线 1。到第 3 步后新路线首次领先，4 比 1。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 10,
+          "changes": {
+            "first_change": 1,
+            "first_lead": 2,
+            "step_numbers": [
+              1,
+              3,
+              5,
+              7,
+              9
+            ],
+            "start": [
+              1,
+              1,
+              1,
+              2,
+              2
+            ],
+            "candidate": [
+              0,
+              4,
+              4,
+              5,
+              10
+            ]
+          },
+          "route": "DADAA"
+        }
+      }
+    },
+    "ADDDA": {
+      "desktop": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 6
+        },
+        "search": {
+          "suggestion": "第 1 步：KeyA → KeyD，共 3 处不同。第 1 步后，新路线 0，原路线 1。到第 3 步后新路线首次领先，4 比 1。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 12,
+          "changes": {
+            "first_change": 1,
+            "first_lead": 2,
+            "step_numbers": [
+              1,
+              3,
+              5,
+              7,
+              9
+            ],
+            "start": [
+              1,
+              1,
+              1,
+              1,
+              6
+            ],
+            "candidate": [
+              0,
+              4,
+              7,
+              7,
+              12
+            ]
+          },
+          "route": "DAADA"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "第 7 步：触控 #dark → 触控 #light。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 7,
+          "route": "ADDAA"
+        },
+        "search": {
+          "suggestion": "第 1 步：触控 #light → 触控 #dark，共 3 处不同。第 1 步后，新路线 0，原路线 1。到第 3 步后新路线首次领先，4 比 1。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 12,
+          "changes": {
+            "first_change": 1,
+            "first_lead": 2,
+            "step_numbers": [
+              1,
+              3,
+              5,
+              7,
+              9
+            ],
+            "start": [
+              1,
+              1,
+              1,
+              1,
+              6
+            ],
+            "candidate": [
+              0,
+              4,
+              7,
+              7,
+              12
+            ]
+          },
+          "route": "DAADA"
+        }
+      }
+    },
+    "ADDDD": {
+      "desktop": {
+        "control": {
+          "suggestion": "第 9 步：KeyD → KeyA。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 6,
+          "route": "ADDDA"
+        },
+        "search": {
+          "suggestion": "第 1 步：KeyA → KeyD，共 3 处不同。第 1 步后，新路线 0，原路线 1。到第 3 步后新路线首次领先，4 比 1。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 9,
+          "changes": {
+            "first_change": 1,
+            "first_lead": 2,
+            "step_numbers": [
+              1,
+              3,
+              5,
+              7,
+              9
+            ],
+            "start": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "candidate": [
+              0,
+              4,
+              4,
+              4,
+              9
+            ]
+          },
+          "route": "DADDA"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "第 7 步：触控 #dark → 触控 #light，共 2 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 7,
+          "route": "ADDAA"
+        },
+        "search": {
+          "suggestion": "第 1 步：触控 #light → 触控 #dark，共 3 处不同。第 1 步后，新路线 0，原路线 1。到第 3 步后新路线首次领先，4 比 1。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 9,
+          "changes": {
+            "first_change": 1,
+            "first_lead": 2,
+            "step_numbers": [
+              1,
+              3,
+              5,
+              7,
+              9
+            ],
+            "start": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "candidate": [
+              0,
+              4,
+              4,
+              4,
+              9
+            ]
+          },
+          "route": "DADDA"
+        }
+      }
+    },
+    "DAADD": {
+      "desktop": {
+        "control": {
+          "suggestion": "第 9 步：KeyD → KeyA。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 12,
+          "route": "DAADA"
+        },
+        "search": {
+          "suggestion": "第 9 步：KeyD → KeyA。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 12,
+          "route": "DAADA"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "第 9 步：触控 #dark → 触控 #light。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 12,
+          "route": "DAADA"
+        },
+        "search": {
+          "suggestion": "第 9 步：触控 #dark → 触控 #light。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 12,
+          "route": "DAADA"
+        }
+      }
+    },
+    "DADAA": {
+      "desktop": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 10
+        },
+        "search": {
+          "suggestion": "交换第 5、7 步的输入 · KeyD 与 KeyA。操作次数相同。核对玩家在选择前能否看出资源和下一步收益。",
+          "status": "confirmed",
+          "best": 12,
+          "route": "DAADA"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 10
+        },
+        "search": {
+          "suggestion": "交换第 5、7 步的输入 · 触控 #dark 与 触控 #light。操作次数相同。核对玩家在选择前能否看出资源和下一步收益。",
+          "status": "confirmed",
+          "best": 12,
+          "route": "DAADA"
+        }
+      }
+    },
+    "DADAD": {
+      "desktop": {
+        "control": {
+          "suggestion": "第 9 步：KeyD → KeyA。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "DADAA"
+        },
+        "search": {
+          "suggestion": "第 5 步：KeyD → KeyA，共 3 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 12,
+          "route": "DAADA"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "第 9 步：触控 #dark → 触控 #light。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "DADAA"
+        },
+        "search": {
+          "suggestion": "第 5 步：触控 #dark → 触控 #light，共 3 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 12,
+          "route": "DAADA"
+        }
+      }
+    },
+    "DADDA": {
+      "desktop": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 9
+        },
+        "search": {
+          "suggestion": "第 5 步：KeyD → KeyA。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 12,
+          "route": "DAADA"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "第 7 步：触控 #dark → 触控 #light。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "DADAA"
+        },
+        "search": {
+          "suggestion": "第 5 步：触控 #dark → 触控 #light。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 12,
+          "route": "DAADA"
+        }
+      }
+    },
+    "DADDD": {
+      "desktop": {
+        "control": {
+          "suggestion": "第 9 步：KeyD → KeyA。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 9,
+          "route": "DADDA"
+        },
+        "search": {
+          "suggestion": "第 5 步：KeyD → KeyA，共 2 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 12,
+          "route": "DAADA"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "第 7 步：触控 #dark → 触控 #light，共 2 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "DADAA"
+        },
+        "search": {
+          "suggestion": "第 5 步：触控 #dark → 触控 #light，共 2 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 12,
+          "route": "DAADA"
+        }
+      }
+    },
+    "DDAAD": {
+      "desktop": {
+        "control": {
+          "suggestion": "逐页检查报告中的操作目标和改动前的状态差异，缩短起点后再试。",
+          "status": "unstable",
+          "best": 4
+        },
+        "search": {
+          "suggestion": "第 3 步：KeyD → KeyA，共 3 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 12,
+          "route": "DAADA"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 4
+        },
+        "search": {
+          "suggestion": "第 3 步：触控 #dark → 触控 #light，共 3 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 12,
+          "route": "DAADA"
+        }
+      }
+    },
+    "DDADA": {
+      "desktop": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 8
+        },
+        "search": {
+          "suggestion": "第 3 步：KeyD → KeyA。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 12,
+          "route": "DAADA"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 8
+        },
+        "search": {
+          "suggestion": "第 3 步：触控 #dark → 触控 #light。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 12,
+          "route": "DAADA"
+        }
+      }
+    },
+    "DDADD": {
+      "desktop": {
+        "control": {
+          "suggestion": "第 9 步：KeyD → KeyA。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 8,
+          "route": "DDADA"
+        },
+        "search": {
+          "suggestion": "第 3 步：KeyD → KeyA，共 2 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 12,
+          "route": "DAADA"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "第 9 步：触控 #dark → 触控 #light。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 8,
+          "route": "DDADA"
+        },
+        "search": {
+          "suggestion": "第 3 步：触控 #dark → 触控 #light，共 2 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 12,
+          "route": "DAADA"
+        }
+      }
+    },
+    "DDDAA": {
+      "desktop": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 6
+        },
+        "search": {
+          "suggestion": "第 3 步：KeyD → KeyA，共 3 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 12,
+          "route": "DAADA"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 6
+        },
+        "search": {
+          "suggestion": "第 3 步：触控 #dark → 触控 #light，共 3 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 12,
+          "route": "DAADA"
+        }
+      }
+    },
+    "DDDAD": {
+      "desktop": {
+        "control": {
+          "suggestion": "第 9 步：KeyD → KeyA。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 6,
+          "route": "DDDAA"
+        },
+        "search": {
+          "suggestion": "第 3 步：KeyD → KeyA，共 2 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "DADAA"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "第 9 步：触控 #dark → 触控 #light。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 6,
+          "route": "DDDAA"
+        },
+        "search": {
+          "suggestion": "第 3 步：触控 #dark → 触控 #light，共 2 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "DADAA"
+        }
+      }
+    },
+    "DDDDA": {
+      "desktop": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 5
+        },
+        "search": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 5
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "第 7 步：触控 #dark → 触控 #light。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 6,
+          "route": "DDDAA"
+        },
+        "search": {
+          "suggestion": "第 7 步：触控 #dark → 触控 #light。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 6,
+          "route": "DDDAA"
+        }
+      }
+    },
+    "DDDDD": {
+      "desktop": {
+        "control": {
+          "suggestion": "逐页检查报告中的操作目标和改动前的状态差异，缩短起点后再试。",
+          "status": "unstable",
+          "best": 0
+        },
+        "search": {
+          "suggestion": "第 9 步：KeyD → KeyA。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 5,
+          "route": "DDDDA"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 0
+        },
+        "search": {
+          "suggestion": "第 7 步：触控 #dark → 触控 #light，共 2 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 6,
+          "route": "DDDAA"
+        }
+      }
+    }
+  }
+}

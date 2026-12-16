@@ -81,6 +81,8 @@ try {
   await waitFor('document.querySelector(".project-header h1")?.textContent.includes("平台发布验收")')
 
   const clickText = async text => {
+    await click('.conversation-bar .project-more')
+    await waitFor('!!document.querySelector(".chat-project-menu:popover-open")')
     await evaluate(`(() => { const button=[...document.querySelectorAll('button')].find(el=>el.textContent.trim()===${JSON.stringify(text)}&&el.getClientRects().length); if(!button)throw Error('Missing button'); button.setAttribute('data-verify-click','true') })()`)
     await click('[data-verify-click="true"]')
   }

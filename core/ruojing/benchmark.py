@@ -402,7 +402,7 @@ def _transient_before_output(error):
 class MeteredModel:
     def __init__(self, config, limit, *, on_call=None, on_start=None, retry_transient=False):
         config = {"truncation_max_tokens": DEFAULTS["llm"]["truncation_max_tokens"], **config}
-        self.client = OpenAICompatible(lambda: config, retries=0, stream_retries=0, rate_retries=0, timeout=120)
+        self.client = OpenAICompatible.single_attempt(lambda: config)
         self.limit, self.calls, self.responses = limit, 0, 0
         self.request_limit_hit = False
         self.retry_transient = retry_transient
@@ -629,6 +629,12 @@ def run_observations(run, events):
     metrics["memory_shadow_runs"] = int(has_sample(shadow))
     metrics["memory_selection_changes"] = int(has_sample(shadow) and shadow["changed_set"])
     goal_reviews = [(task.get("diagnostics") or {}).get("goal_review") or {} for task in run["tasks"]]
+    turns = [row["mind_turn"] for records in stage_calls.values() for row in records
+             if (row.get("mind_turn") or {}).get("phase") == "delivery"]
+    metrics["mind_handoffs"] = int(bool(turns))
+    metrics["mind_index_runs"] = int(any(turn.get("index") for turn in turns))
+    metrics["mind_read_requests"] = sum(turn.get("read_only") is True for turn in turns)
+    metrics["mind_initial_reads"] = sum(bool(turn.get("before_first_edit") and turn.get("read_only")) for turn in turns)
     metrics["goal_review_eligible"] = int(goal_review.eligible(run))
     metrics["goal_review_calls"] = sum(call.get("purpose") == "goal_review" for calls in stage_calls.values() for call in calls)
     metrics["goal_repairs"] = sum(review.get("repairs", 0) for review in goal_reviews)
@@ -664,6 +670,7 @@ def _rollup(rows):
                                        "agent_sessions", "task_steps", "status_queries", "memory_shadow_runs", "memory_selection_changes",
                                        "play_game_calls", "review_playtest_calls", "playtest_executions", "regression_reuses",
                                        "goal_review_eligible", "goal_review_calls", "goal_repairs", "goal_no_progress_stops",
+                                       "mind_handoffs", "mind_index_runs", "mind_read_requests", "mind_initial_reads",
                                        "tool_outputs_saved", "tool_output_synopses", "read_tool_output_calls",
                                        "mcp_discovery_rounds", "mcp_list_output_chars", "mcp_call_attempts", "mcp_call_errors",
                                        "history_search_calls", "history_read_calls", "task_note_calls", "history_sources", "history_index_errors",
@@ -865,7 +872,8 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
             if run["context"].get(field) != record[field]:
                 record["error_type"] = "WikiConditionMismatch"
                 return record
-        record.update({key: run[key] for key in ("harness_id", "harness_sha", "runtime_sha", "tool_schema_sha") if key in run})
+        record.update({key: run[key] for key in ("harness_id", "harness_sha", "runtime_sha", "tool_schema_sha",
+                                                  "web_runtime_sha", "experiment_config_sha") if key in run})
         generation_started = time.monotonic()
         try:
             await asyncio.wait_for(asyncio.shield(team.active[run["id"]]), args.timeout)

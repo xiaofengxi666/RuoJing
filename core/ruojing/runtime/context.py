@@ -311,6 +311,7 @@ _LOCAL_KEYS = (
     "_provenance",
     "_has_status_line",
     "_durable_context",
+    "_draft_index",
     "_history_user",
     "_history_pruned",
     subagent_snapshot.SUMMARY_KEY,
@@ -484,19 +485,28 @@ class ContextWindow:
             return self.budget
         return max(self.budget, min(window // 2, SCALED_CONTEXT_TOKENS) * SCALED_CHARS_PER_TOKEN)
 
+    def _limits(self, model, reported_window, output_tokens):
+        known = model_context_window(model, default=0, overrides=self.model_limits, reported=reported_window)
+        window = (known or model_context_window(model, overrides=self.model_limits)) if model else 0
+        factor = max(1.0, self.token_factor) if known else self.token_factor
+        reserve = max(min(RESERVE_MIN_TOKENS, window // 4), min(output_tokens, window // 2))
+        token_limit = window - window_margin(window) - reserve if window else None
+        return window, factor, self.budget_for(known), token_limit
+
+    def fits(self, messages, tools, *, model, reported_window=None, output_tokens=0):
+        """Drop optional additions instead of forcing compaction or reducing output space."""
+        _, factor, budget, limit = self._limits(model, reported_window, output_tokens)
+        size = _RequestSize(messages, tools, factor)
+        return size.chars <= budget and (not limit or size.tokens <= limit)
+
     async def compact(self, messages, tools, ctx, artifacts, *, force=False,
                       summarize: Summarizer | None = None, model: str | None = None,
                       shrink_step: int = 0, summarize_prefix: Summarizer | None = None, output_tokens: int = 0,
                       reported_window: int | None = None, request_tail=()) -> dict | None:
-        known_window = model_context_window(model, default=0, overrides=self.model_limits, reported=reported_window)
-        factor = max(1.0, self.token_factor) if known_window else self.token_factor
+        window, factor, budget, token_limit = self._limits(model, reported_window, output_tokens)
         size = _RequestSize([*messages, *request_tail], tools, factor)
         before, before_tokens = size.chars, size.tokens
-        window = (known_window or model_context_window(model, overrides=self.model_limits)) if model else 0
-        reserve = max(min(RESERVE_MIN_TOKENS, window // 4), min(output_tokens, window // 2))
-        token_limit = window - window_margin(window) - reserve if window else None
         over_tokens = bool(token_limit and before_tokens > token_limit)
-        budget = self.budget_for(known_window)
         if before <= budget and not over_tokens and not force:
             return None
         prefix = messages[:2]  # Never rewrite the original instructions or task.

@@ -54,7 +54,11 @@ def delivery_snapshot(store, pid, *, revision=None):
         experience = next((t.get("experience") for t in tasks if t["id"] == run.get("final_playtest_id")), None) or {}
         result["results"] = qa.get("acceptance_results", [])
         result["issues"] = [*experience.get("issues", []), *qa.get("issues", [])]
-        if run.get("project_baselines"):
+        # Incremental QA already includes its baseline failures, possibly
+        # corroborating an input assertion and a screenshot in a single issue.
+        reported = run.get("maker_plan") and not run.get("agent_game_gate") and any(
+            f["level"] == "P0" and "baseline" in f.get("areas", [f["area"]]) for f in qa.get("findings", ()))
+        if run.get("project_baselines") and not reported:
             result["issues"].extend(dict(severity="major", owner=engineer_for(project["engine"]),
                                          detail="项目回归：" + problem)
                                     for problem in baseline_problems(run, revision, failed_only=True))
@@ -70,7 +74,9 @@ def delivery_snapshot(store, pid, *, revision=None):
                     after_restore = True
                     break
         result["repair_draft"] = run.get("repair_draft")
-        if (checked and checked != revision) or after_restore or frozen.get("stale"):
+        if run.get("tuning_publication", {}).get("sync") == "pending":
+            result.update(state="incomplete", reason="已发布的调参版本待同步，请恢复本次运行。")
+        elif (checked and checked != revision) or after_restore or frozen.get("stale"):
             result.update(state="stale", reason="工程内容、模型来源或恢复记录已变化，请验证当前版本。")
         elif run["status"] in EXECUTING:
             result.update(state="checking" if frozen or run.get("final_qa_id") else "unverified",
@@ -80,13 +86,20 @@ def delivery_snapshot(store, pid, *, revision=None):
         elif checked and store.history._evidence(run, revision)["accepted"] and not run.get("history_error"):
             from .visual import validate_visual_sources
             try:
+                if run.get("tuning_contract"):
+                    from .runtime.tuning_integration import verified_reports
+                    verified_reports(store, run, revision)
                 evidence = {url for row in result["results"] if row.get("expect") and row["required"] for url in row["evidence"]}
                 entries = experience.get("evidence", [])
+                if run.get("maker_plan") and not run.get("agent_game_gate"):
+                    if not entries or not experience.get("evidence_ids"):
+                        raise ValueError("当前版本的实拍证据缺失")
+                    evidence.update(url for row in result["results"] if row["method"] == "playtest" for url in row["evidence"])
                 if evidence and not entries:
                     entries = [entry for task in tasks if task["id"] == run.get("final_qa_id")
                                for entry in task.get("playtests", []) if entry.get("report_url") in evidence]
                 for entry in entries:
-                    if run.get("agent_game_gate") or entry.get("report_url") in evidence:
+                    if run.get("agent_game_gate") or run.get("maker_plan") or entry.get("report_url") in evidence:
                         from .tools.playtest import verify_playtest_files
                         report = verify_playtest_files(store, pid, entry)
                         evidence.discard(report.get("report_url"))

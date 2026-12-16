@@ -8,7 +8,7 @@ from dataclasses import replace
 
 from .. import run_staging, task_changes
 from ..acceptance import contract_hash
-from ..art_comparison import art_profile, compare_art, region_objection, scored_items, style_concerns
+from ..art_comparison import art_profile, compare_art, region_changed, region_objection, scored_items, style_concerns
 from ..art_review import ART_RUBRIC, art_focus
 from ..game_production import RUBRIC, device_rubrics, gameplay_rubric
 from ..llm import parse_json
@@ -270,6 +270,7 @@ async def _evaluate(agent, ctx, reports, diag, paths):
         diag["reason"] = "baseline_failed"
         return
     reviews = []
+    target_pair = None
     for index, previous in enumerate(reports):
         await call("play_game", f"play:{index}", **previous["scenario"])
         entry = next(reversed(ctx.state["playtests"].values()))
@@ -281,6 +282,14 @@ async def _evaluate(agent, ctx, reports, diag, paths):
             return
         if gameplay_rubric(previous):
             reviews.append((entry, _frame_selection(previous, current), previous["visual_review"]["rubric_frames"]))
+            if previous["device"] == target["device"]:
+                target_pair = previous, current
+    # Adoption always requires a higher target score AND visibly different
+    # pixels there. The same veto can run before either paid candidate review.
+    if target_pair and not await asyncio.to_thread(region_changed, store, pid, *target_pair, target):
+        diag.update(reason="unverified_change", detail="原问题区域像素未变化，保留原版，未送审精修副本。",
+                    skipped_reviews=len(reviews))
+        return
     for entry, frames, expected in reviews:
         await call("review_playtest", "review:" + entry["id"], evidence_id=entry["id"], frame_files=frames,
                    focus=f"独立检查 {entry['device']} 最终局内帧的成品量表与美术五项。")
@@ -299,7 +308,7 @@ async def _evaluate(agent, ctx, reports, diag, paths):
         return
     original = [row for row in reports if gameplay_rubric(row)]
     revised = [row for row in current_reports if gameplay_rubric(row)]
-    if problem := region_objection(store, pid, original, revised):
+    if problem := await asyncio.to_thread(region_objection, store, pid, original, revised):
         diag.update(reason="unverified_change", detail=problem)
         return
     if any(style_concerns(row) for row in current_reports):

@@ -33,3 +33,13 @@
   .plan-review { padding: 14px; }
   .plan-actions button { flex: 1; justify-content: center; }
 }
+.plan-impact { padding: 10px 14px; border: 1px solid var(--brand-line); border-radius: 10px; background: var(--brand-wash); overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; }
+.plan-impact b { color: var(--warn); }
+.plan-impact p { margin: 3px 0; }
+.plan-impact summary { cursor: pointer; color: var(--brand-ink); }
+.tuning-association { overflow-wrap: anywhere; flex-wrap: wrap; }
+.tuning-freeze { margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--brand-line); }
+.tuning-progress { margin-bottom: 12px; background: var(--bg-panel); }
+.tuning-progress details, .tuning-scope { margin-top: 5px; font-size: 12px; color: var(--text-2); }
+.tuning-progress small, .tuning-scope small { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.tuning-progress .tuning-block { color: var(--warn); max-height: 7em; overflow: auto; }

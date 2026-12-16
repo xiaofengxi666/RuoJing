@@ -1,0 +1,550 @@
+[
+  {
+    "name": "loom1",
+    "device": "mobile",
+    "revision": "d35616a991e48737e46241387e904d4ec65f3b3605625cba6719160ec445a2ea",
+    "steps": 12,
+    "environment": {
+      "width": 390,
+      "height": 844,
+      "device_scale_factor": 1,
+      "seed": 123,
+      "touch_emulation_enabled": true
+    },
+    "checks": 12,
+    "ending_ui": {
+      "result": true,
+      "restart": true
+    },
+    "ending_frame": {
+      "file": "frame-05.png",
+      "sha": "586b17c94eaf39b6ec4d2986f575858851d62f72e83772cf8cfa6aba126f12f3"
+    },
+    "state_sha": "fc0e8ff9742fe446b1f62b3dbd973e9498ebbd048bbf2540d28c96c0a44f887a",
+    "checks_sha": "ba5707fe4de1aec76114b320763fd5d6699d6f21dbe571b1b2bc263d6af5c867",
+    "old_feedback": null,
+    "old_feedback_reason": "连拍能确认蓝线输入前后的进度变化、勾选、连接线点亮及下一颗绿星高亮，后续截图也显示完成结果和累计错线次数；但没有误选后立即清零的画面，无法完整判断失败反馈与成功反馈的视觉区别。",
+    "old_stills": [
+      -1,
+      0,
+      1,
+      6,
+      7,
+      8,
+      10,
+      11
+    ],
+    "new_stills": [
+      -1,
+      1,
+      2,
+      6,
+      7,
+      8,
+      10,
+      11
+    ],
+    "added": {
+      "step": 2,
+      "label": "误选橙线",
+      "path": "errors",
+      "actual": 1,
+      "file": "frame-02.png",
+      "sha": "1233ec740ea5488bf68fa746f23917b8f6fddc15207576806e0037fb01d1996c"
+    },
+    "maker_sha": [
+      "7ae14ec7039d953c1502c7e44d74c5b8545a9fae5dadb5acd19f85b5de1492a8",
+      "1233ec740ea5488bf68fa746f23917b8f6fddc15207576806e0037fb01d1996c"
+    ]
+  },
+  {
+    "name": "loom1",
+    "device": "desktop",
+    "revision": "d35616a991e48737e46241387e904d4ec65f3b3605625cba6719160ec445a2ea",
+    "steps": 12,
+    "environment": {
+      "width": 1440,
+      "height": 900,
+      "device_scale_factor": 1,
+      "seed": 123,
+      "touch_emulation_enabled": false
+    },
+    "checks": 12,
+    "ending_ui": {
+      "result": true,
+      "restart": null
+    },
+    "ending_frame": {
+      "file": "frame-05.png",
+      "sha": "5454aff39742a091564e4d53304bf323d493e29486c4940659e7a526ee29a6cd"
+    },
+    "state_sha": "fc0e8ff9742fe446b1f62b3dbd973e9498ebbd048bbf2540d28c96c0a44f887a",
+    "checks_sha": "ba5707fe4de1aec76114b320763fd5d6699d6f21dbe571b1b2bc263d6af5c867",
+    "old_feedback": null,
+    "old_feedback_reason": "连拍能够确认蓝线输入前后按钮亮度、已织计数、对勾、亮线和下一针提示的变化，结算结果也清楚；但未拍到误选及清零过程，无法完整判断成功与失败的视觉反馈差异。",
+    "old_stills": [
+      -1,
+      0,
+      1,
+      6,
+      7,
+      8,
+      10,
+      11
+    ],
+    "new_stills": [
+      -1,
+      1,
+      2,
+      6,
+      7,
+      8,
+      10,
+      11
+    ],
+    "added": {
+      "step": 2,
+      "label": "误选橙线",
+      "path": "errors",
+      "actual": 1,
+      "file": "frame-02.png",
+      "sha": "0a0d7872129c168754d88fea4a17d9c99d6e56390651d962508a50befd68839d"
+    },
+    "maker_sha": [
+      "d9e2e6a4286d15366f7df8eb9be536b11df9705d3b2b3de1e31222c85684d896",
+      "0a0d7872129c168754d88fea4a17d9c99d6e56390651d962508a50befd68839d"
+    ]
+  },
+  {
+    "name": "loom2",
+    "device": "mobile",
+    "revision": "ecc2c6872420c92eb4f951611adeb0bb069b3810ee96ed08e2988e7d0c6c8e85",
+    "steps": 12,
+    "environment": {
+      "width": 390,
+      "height": 844,
+      "device_scale_factor": 1,
+      "seed": 123,
+      "touch_emulation_enabled": true
+    },
+    "checks": 10,
+    "ending_ui": {
+      "result": true,
+      "restart": true
+    },
+    "ending_frame": {
+      "file": "frame-05.png",
+      "sha": "b7a6834f265db8537cfaf1707e852c271ebd683f75fc65c72904c0ded9e74de4"
+    },
+    "state_sha": "3ebd32f34bcad90d8fd17d76b483c75b5a8cccb1916f196ab78fd08de6a8a0b0",
+    "checks_sha": "eddd67682e4e45ad652b3363186e84b8c1f17a491bc89603c618e62e71bd1ae4",
+    "old_feedback": null,
+    "old_feedback_reason": "蓝线连拍可确认操作前0/4到操作后1/4的变化，以及星色高亮、勾选、指示移动和下一道文字提示；后续原帧可确认完成及重开。但没有误选与清空时的画面，无法完整评价成功和失败两类反馈的视觉差别。",
+    "old_stills": [
+      -1,
+      0,
+      1,
+      6,
+      7,
+      8,
+      10,
+      11
+    ],
+    "new_stills": [
+      -1,
+      1,
+      2,
+      6,
+      7,
+      8,
+      10,
+      11
+    ],
+    "added": {
+      "step": 2,
+      "label": "误选橙线",
+      "path": "errors",
+      "actual": 1,
+      "file": "frame-02.png",
+      "sha": "29b5b340fabbc8d008946f835dfd1f479c4e238e8729be3ed7dc18a33dd31f98"
+    },
+    "maker_sha": [
+      "7feb1e4a1eaa6778663086dd5155643874249df120d339e9f45b3cee93ef3d32",
+      "29b5b340fabbc8d008946f835dfd1f479c4e238e8729be3ed7dc18a33dd31f98"
+    ]
+  },
+  {
+    "name": "loom2",
+    "device": "desktop",
+    "revision": "ecc2c6872420c92eb4f951611adeb0bb069b3810ee96ed08e2988e7d0c6c8e85",
+    "steps": 12,
+    "environment": {
+      "width": 1440,
+      "height": 900,
+      "device_scale_factor": 1,
+      "seed": 123,
+      "touch_emulation_enabled": false
+    },
+    "checks": 10,
+    "ending_ui": {
+      "result": true,
+      "restart": null
+    },
+    "ending_frame": {
+      "file": "frame-05.png",
+      "sha": "1c961326c1772edcac3b0639d36c6ef07ea969866df9587428ce3352d50d18de"
+    },
+    "state_sha": "3ebd32f34bcad90d8fd17d76b483c75b5a8cccb1916f196ab78fd08de6a8a0b0",
+    "checks_sha": "ff0b4f11cdda7d5a8383902c1d8caf129100f152caa6a69e309189aa85807910",
+    "old_feedback": null,
+    "old_feedback_reason": "连拍可见蓝线输入前后进度、对勾、目标指示和底部提示同步变化，后续原帧显示完成与重开结果；但未捕获错误输入后的即时画面，不能完整评价成功与失败反馈的视觉区分。",
+    "old_stills": [
+      -1,
+      0,
+      1,
+      6,
+      7,
+      8,
+      10,
+      11
+    ],
+    "new_stills": [
+      -1,
+      1,
+      2,
+      6,
+      7,
+      8,
+      10,
+      11
+    ],
+    "added": {
+      "step": 2,
+      "label": "误选橙线",
+      "path": "errors",
+      "actual": 1,
+      "file": "frame-02.png",
+      "sha": "9fbe4c1351172db90848089640cc5b57d15db96e58b76ad818de8a2180ad25f1"
+    },
+    "maker_sha": [
+      "bb34927c843bce56b1828df710dfd16ecf863f37a79a153c8f35a11b9ed63227",
+      "9fbe4c1351172db90848089640cc5b57d15db96e58b76ad818de8a2180ad25f1"
+    ]
+  },
+  {
+    "name": "pond2",
+    "device": "mobile",
+    "revision": "1809d515eb7401dc09437c75ebc9922b2dd1ce07e7a3ac489703979583f98d8b",
+    "steps": 18,
+    "environment": {
+      "width": 390,
+      "height": 844,
+      "device_scale_factor": 1,
+      "seed": 123,
+      "touch_emulation_enabled": true
+    },
+    "checks": 11,
+    "ending_ui": {
+      "result": true,
+      "restart": true
+    },
+    "ending_frame": {
+      "file": "frame-05.png",
+      "sha": "9c4536762ee54c24982a0388d22b44cc1a9673ccc4c9425f4a423b959ade2515"
+    },
+    "state_sha": "0501907014428b0401ebfcad9573b9319402178238df79feda45f3a791c13dc1",
+    "checks_sha": "1106f52effe11e0aaabe2dbcf868fd127ba22b8889b5a379cba0aa7f76952731",
+    "old_feedback": null,
+    "old_feedback_reason": "连拍可辨认首跳前后的青蛙位置、落点水花、进度文字、路径颜色和撤销可用状态，frame-04.png及frame-05.png亦明确呈现成功结果。但未拍到裂石落水及失败结算，无法完整评价核心输入、成功与失败的反馈差别。",
+    "old_stills": [
+      -1,
+      0,
+      1,
+      11,
+      12,
+      14,
+      16,
+      17
+    ],
+    "new_stills": [
+      -1,
+      1,
+      3,
+      11,
+      12,
+      14,
+      16,
+      17
+    ],
+    "added": {
+      "step": 3,
+      "label": "裂石落水",
+      "path": "result",
+      "actual": "跌进荷塘",
+      "file": "frame-02.png",
+      "sha": "95bd94b6e04cd19b30cd9d26284af6402fa1de572b03b12e85e8d42c2b640004"
+    },
+    "maker_sha": [
+      "95bd94b6e04cd19b30cd9d26284af6402fa1de572b03b12e85e8d42c2b640004",
+      "a9e477c984603e08714553042d387bb5fd48ce632ae39fefd0779b8396443f5e"
+    ]
+  },
+  {
+    "name": "pond2",
+    "device": "desktop",
+    "revision": "1809d515eb7401dc09437c75ebc9922b2dd1ce07e7a3ac489703979583f98d8b",
+    "steps": 18,
+    "environment": {
+      "width": 1440,
+      "height": 900,
+      "device_scale_factor": 1,
+      "seed": 123,
+      "touch_emulation_enabled": false
+    },
+    "checks": 11,
+    "ending_ui": {
+      "result": true,
+      "restart": null
+    },
+    "ending_frame": {
+      "file": "frame-05.png",
+      "sha": "960cbe7c8f3c45564469955d2d1933833087404584a970d771b6a25eb9fa1de2"
+    },
+    "state_sha": "0501907014428b0401ebfcad9573b9319402178238df79feda45f3a791c13dc1",
+    "checks_sha": "7ce09b6170af5c6979883ff7afe9329d4ae192547993245043f0be9736056591",
+    "old_feedback": null,
+    "old_feedback_reason": "连拍能够辨认起跳、空中移动和落地，后续截图也显示位置更新、撤销启用、终点限制及成功结算。但没有失败状态原图，无法完整评价成功与失败的视觉反馈差异。",
+    "old_stills": [
+      -1,
+      0,
+      1,
+      11,
+      12,
+      14,
+      16,
+      17
+    ],
+    "new_stills": [
+      -1,
+      1,
+      3,
+      11,
+      12,
+      14,
+      16,
+      17
+    ],
+    "added": {
+      "step": 3,
+      "label": "裂石落水",
+      "path": "result",
+      "actual": "跌进荷塘",
+      "file": "frame-02.png",
+      "sha": "bd38219834584976f8d4dbdf5ddfd88dcd7712417638bb5c9751be624668a909"
+    },
+    "maker_sha": [
+      "bd38219834584976f8d4dbdf5ddfd88dcd7712417638bb5c9751be624668a909",
+      "fefd9bfd4fc2a172a83e7d4368e32ce9a32a64a1cf658d7b1ef81c6ee6f0b871"
+    ]
+  },
+  {
+    "name": "snow1",
+    "device": "mobile",
+    "revision": "7e48786954e5c6b20c67e1752ca2d44fa70b50ba7c3238348822d8d0cfc15eb5",
+    "steps": 11,
+    "environment": {
+      "width": 390,
+      "height": 844,
+      "device_scale_factor": 1,
+      "seed": 123,
+      "touch_emulation_enabled": true
+    },
+    "checks": 11,
+    "ending_ui": {
+      "result": true,
+      "restart": true
+    },
+    "ending_frame": {
+      "file": "frame-05.png",
+      "sha": "c1f0ae33be27ceca6cc2b4dcae973845c79404e59b1d9bb5f31baf6944c19031"
+    },
+    "state_sha": "e639335de544e01b2a501e0fc3f205b29df51cd11115da26d48542546edd8205",
+    "checks_sha": "d36e39c443e71f2b1db4255cab777942c718e9cee73d25ba697fc1243bf3f01b",
+    "old_feedback": null,
+    "old_feedback_reason": "连拍能够确认首更生火前后的温度变化、温室增亮、更次推进及行动结算文字，其他截图也展示了观测收益、低温变暗和成功结算；但没有实际失败画面，无法完整核对成功与失败的反馈差异。",
+    "old_stills": [
+      -1,
+      0,
+      1,
+      3,
+      5,
+      6,
+      9,
+      10
+    ],
+    "new_stills": [
+      -1,
+      0,
+      1,
+      3,
+      5,
+      6,
+      9,
+      10
+    ],
+    "maker_sha": [
+      "e8f866c238403abb1fec01183bfd4471c3d043ca7b515feb4f152348e5f876d4",
+      "9879b9a30b6b511e43debc7581227a30a9de1762686d440292ef2b557ce77cb9"
+    ]
+  },
+  {
+    "name": "snow1",
+    "device": "desktop",
+    "revision": "7e48786954e5c6b20c67e1752ca2d44fa70b50ba7c3238348822d8d0cfc15eb5",
+    "steps": 11,
+    "environment": {
+      "width": 1440,
+      "height": 900,
+      "device_scale_factor": 1,
+      "seed": 123,
+      "touch_emulation_enabled": false
+    },
+    "checks": 11,
+    "ending_ui": {
+      "result": true,
+      "restart": null
+    },
+    "ending_frame": {
+      "file": "frame-05.png",
+      "sha": "62310c5eb39f4857ce394181eedc5f08790df637d511732757e7baacb6a32a8b"
+    },
+    "state_sha": "e639335de544e01b2a501e0fc3f205b29df51cd11115da26d48542546edd8205",
+    "checks_sha": "d36e39c443e71f2b1db4255cab777942c718e9cee73d25ba697fc1243bf3f01b",
+    "old_feedback": null,
+    "old_feedback_reason": "连拍可确认首更生火前后的温度变化、完成标记、下一更高亮、灯光增强及行动结算文字。其他截图也能确认观测收益、成功结算和重开状态，但没有失败结算画面，无法完整判断量表要求的成功与失败反馈差异。",
+    "old_stills": [
+      -1,
+      0,
+      1,
+      3,
+      5,
+      6,
+      9,
+      10
+    ],
+    "new_stills": [
+      -1,
+      0,
+      1,
+      3,
+      5,
+      6,
+      9,
+      10
+    ],
+    "maker_sha": [
+      "de89407a7cc8301ef1dab9e2bc7b0c3e74d2ea03ea21e9b29db145aa7c21d0c5",
+      "ac39d1fd437655eccb7e8f3f52d8e36b39c2f870f832f041652661d6a9bb4166"
+    ]
+  },
+  {
+    "name": "snow2",
+    "device": "mobile",
+    "revision": "527d03568a68749e35cd4328286cae887c19019e8eb37a26ddc0fd788275422f",
+    "steps": 10,
+    "environment": {
+      "width": 390,
+      "height": 844,
+      "device_scale_factor": 1,
+      "seed": 123,
+      "touch_emulation_enabled": true
+    },
+    "checks": 10,
+    "ending_ui": {
+      "result": true,
+      "restart": true
+    },
+    "ending_frame": {
+      "file": "frame-05.png",
+      "sha": "b4c9b55c258f49b8641262dd1cc8f8af403d18d4f5d66454f5c8aefab0bb2a6c"
+    },
+    "state_sha": "3ac5b3b8fa9ca4cdbbf850b1d74d110b94eaf253eae4cbefa0e148cf11d1ca65",
+    "checks_sha": "1ee434f2418df6a6855f020ccb60bc2800c493f3a0af896e1817eb2ed7a5b7ac",
+    "old_feedback": null,
+    "old_feedback_reason": "生火连拍可对照操作前后的温度、更次、天气卡片、行动说明、烟气和暖光变化，观测结果及成功结算也有独立画面佐证。未提供结冰失败状态，无法完整评价成功与失败反馈的区分。",
+    "old_stills": [
+      -1,
+      0,
+      1,
+      3,
+      4,
+      5,
+      8,
+      9
+    ],
+    "new_stills": [
+      -1,
+      0,
+      1,
+      3,
+      4,
+      5,
+      8,
+      9
+    ],
+    "maker_sha": [
+      "9915a1169f7edb82fc9234ecf97177fed623b3eeb88d5782c243d7d2382b58f1",
+      "0dfe0fab4ee3849ad4eeba3c1eb49483f24ae0dafc6d70bf8b3125678449dc0c"
+    ]
+  },
+  {
+    "name": "snow2",
+    "device": "desktop",
+    "revision": "527d03568a68749e35cd4328286cae887c19019e8eb37a26ddc0fd788275422f",
+    "steps": 10,
+    "environment": {
+      "width": 1440,
+      "height": 900,
+      "device_scale_factor": 1,
+      "seed": 123,
+      "touch_emulation_enabled": false
+    },
+    "checks": 10,
+    "ending_ui": {
+      "result": true,
+      "restart": null
+    },
+    "ending_frame": {
+      "file": "frame-05.png",
+      "sha": "c95869a003cd7dbb3c07798cbf66dd0d9536b444a6e5e419c54dc28a40e10309"
+    },
+    "state_sha": "3ac5b3b8fa9ca4cdbbf850b1d74d110b94eaf253eae4cbefa0e148cf11d1ca65",
+    "checks_sha": "f66e76d767f81ac42a4fbc1167204187f397e981173c6243a501728d247f5ed4",
+    "old_feedback": 2,
+    "old_feedback_reason": "操作前后的连拍及后续原帧共同显示温度更新、更次推进、天气卡勾选、生火结算文字、烟囱冒烟和雪地增亮；另一次首更观测可见记录增加及温度下降，成功结算有明确文字和天色变化。已展示的核心输入均有可辨结果，失败状态未被本次证据覆盖。",
+    "old_stills": [
+      -1,
+      0,
+      1,
+      3,
+      4,
+      5,
+      8,
+      9
+    ],
+    "new_stills": [
+      -1,
+      0,
+      1,
+      3,
+      4,
+      5,
+      8,
+      9
+    ],
+    "maker_sha": [
+      "d2c96353271dd871a95d6b9c986e12f4d429f8754c2ef961ae015bd09e00dc0e",
+      "1b7f7452223daee949f30b0c8636fda4b5aaa58920316f0a0ef1d5fb1945a2e6"
+    ]
+  }
+]

@@ -1,15 +1,16 @@
 # 网页小游戏规范（{dimension}）
 
-完整 Web 游戏可用 `save_production_contract` 分批保存设计、调参、素材和英文画风。新建或本轮补齐的生产模块在 `vendor/`。从 `src/main.js` 导入 `../vendor/ruojing-bootstrap.js` 的 `bootstrapGame({inspect, selfTests, onTuning, onSuspend, audioOptions, init})`。`init({tuning, audio})` 可异步加载素材、挂载界面和绑定输入，并可返回清理函数。开始按钮的真实手势中调用 `audio.startMusic()`，拾取时调用 `audio.play("coin")`，静音按钮调用 `audio.mute(value)`。
+完整 Web 游戏可用 `save_production_contract` 分批保存设计、调参、素材和英文画风。新建或本轮补齐的生产模块在 `vendor/`。从 `src/main.js` 导入 `../vendor/ruojing-bootstrap.js` 的 `bootstrapGame({inspect, selfTests, onTuning, onSuspend, onPauseForEdit, audioOptions, init})`。`init({tuning, audio, rule})` 可异步加载素材、挂载界面和绑定输入，并可返回清理函数。开始按钮的真实手势中调用 `audio.startMusic()`，拾取时调用 `audio.play("coin")`，静音按钮调用 `audio.mute(value)`。
 
 - `import {createJuice} from '../vendor/ruojing-juice.js'`。命中时 `juice.shake(.3)`，主循环分别用 `juice.consumeDt(dt)` 推进玩法、`juice.update(dt)` 更新表现，最后 `juice.render(ctx)`。时间单位为秒。
 - `import {createSynthAudio} from '../vendor/ruojing-synth.js'`。独立使用时可用 `createSynthAudio({mood:'cozy'})`。bootstrap 已提供音频实例。事件预设包括 jump、land、hit、explode、coin、powerup、click、error、win、lose、dash、step。
 - `import {createGameUI} from '../vendor/ruojing-ui.js'`，HTML 引入 `<link rel="stylesheet" href="vendor/ruojing-ui.css">`。用 `controls:'dpad'|'lr'|'joystick'` 或自定义按键，`onControlChange(input, actionId)` 接收方向和按下的按钮。写入得分用 `ui.setHud({score: value})`，结束时 `ui.showResult({won,title,summary})`。游戏主动暂停或恢复时同步调用 `ui.setPhase(phase)`。
 - `bootstrapGame` 在 `inspect()` 未提供 `overflow` 时，按页面实测宽度补充横向溢出状态。保留模板基线要求的其他真实状态，不硬编码断言结果。
+- 新版 `bootstrapGame` 的 `init({tuning,audio,rule})` 支持共创。在初始化时声明真实判定，例如 `const safe=rule('safe','落点安全',['未破裂','有体力'],'src/main.js · land')`，在原判断处用 `safe(!broken,energy>0)` 决定结果。条件按顺序传布尔值，只替换等价的全满足判定，保留原有选择和结局。编辑预览可暂停从 init 启动的帧循环与计时器。用 `performance.now()` 计时。自定义时钟用 `onPauseForEdit` 同步暂停并返回恢复函数。旧项目先核对实际接口，不覆盖已有实现。
 - 手机 HUD 关键数值、状态和操作文字建议至少 16px，`small` 或 `data-rj-aux` 辅助标签至少 14px。长数字预留位宽、分行；不要缩字、隐藏提示或挤压触区。试玩 `mobile_type` 报告可见 DOM 文字的最小计算字号，不含 Canvas 绘制文字。
 - 有声音频验收会在有效的 `core` 输入前寻找可操作的 `[data-rj-mute]` 或 `#mute`，在独立页面重放静音与恢复。自定义按钮用 `audio_check.mute_selector`，指定动作用从零起的 `core_step_index`，限次动作用 `rearm_steps` 回位。显式配置会预留复测页。
 
-目标：在桌面和手机浏览器中通过 HTTP 预览 `index.html` 即可游玩，无需构建步骤，单个文件夹可部署到任意静态服务器。ES Module 不保证支持双击 file:// 打开。
+桌面与手机通过 HTTP 打开 `index.html` 即可玩，无需构建。整个文件夹能直接部署到静态服务器。ES Module 不保证支持 file://。
 
 ## 制作质量与设计
 
@@ -19,25 +20,25 @@
 
 若开局和动作都有独立按钮，且 `window.__ruojingInspect()` 能返回与规则一致的完整公开状态，可在 `evolution` 内加 `"browser":{"start":"#start","controls":{"north":"#north","south":"#south"},"win_text":"送达 {score} 袋"}`。按钮 ID 要与页面一致，动作表需一一对应。页面读取 `window.__ruojingSeed`，开始后为第 0 步。`win_text` 可省略；提供时须有 `score_key`，结算文字只在获胜后出现。保存后，运行时用独立开局预演四条路线，逐步比对；不为此增加隐藏状态或泄露答案。预演不替代正式双端验收。
 
-若运行时指出网页与规则不一致并给出修复机会，先核对 `src/main.js` 与 `src/rules.js`。检查开始时使用的种子、实际按钮传入的动作、每步状态和结算文字是否共用同一份结果。只在 `src/main.js` 修通用逻辑，不给特定种子或输入写特例，不伪造观测，不改规则、关卡或验收路线。保存后由运行时先重放失败路线，再核对其他三条。无法定位时如实说明。
+网页与规则不一致获准修复时，核对 `src/main.js` 和 `src/rules.js` 的开局种子、按钮动作、逐步状态及结算文字。仅修 `src/main.js` 通用逻辑。禁止特判种子或输入、伪造观测、改规则、关卡或验收路线。保存后运行时先复验失败路线，再查另三条。无法定位请明说。
 
 规则型游戏可在独立 ES 模块 `src/rules.js` 定义并导出 `createState(seed, config)` 和 `step(state, action)`，由正常输入与更新循环共用。config 来自可选的 `src/rules.json`，缺省为 null。模块只依赖种子、逻辑 tick 和 JSON 数据，不导入其他模块。工程师和 QA 可用 `check_game_rules` 重放路线，传入 seed 和 routes，每条含 name、actions、expect，逐动作重复次数可填 repetitions。工具在 QuickJS 中记录初态与每步状态的 SHA-256；固定清单的 simulate 项用顶层 criterion_id 绑定。旧项目也可通过浏览器的 `window.__ruojingRules` 重放。
 
 已有 Web RJ-Env 适配的项目可传 `environment="rj-env"`，由 `src/rules.js` 的 `createEnvironment(config)` 返回 v1 实例。`reset(seed)`、`step({action}, dt)` 与 `observe()` 同步返回 JSON 观测。`step_seconds` 定义每步秒数，`expect` 从完整观测按路径读取 `states`、`events`、`score` 和 `result` 等字段。浏览器可用同一工厂提供独立的 `window.__rj`，实际玩法仍由真实输入和 `window.__ruojingInspect()` 验收。
 
-游戏可选提供同步 `window.__ruojingSelfTests()`，返回例如 `[{name:"库存非负", passed:stock >= 0}]`。每条可带 detail，名称唯一，返回 1–32 条、总共最多 8 KiB。试玩在操作结束时调用，逐条记录结果，同一次同步调用前后的 `__ruojingInspect()` 快照必须一致。
+可选同步 `window.__ruojingSelfTests()` 返回 1–32 条、合计最多 8 KiB，如 `[{name:"库存非负",passed:stock>=0}]`。名称唯一，可带 detail。试玩结束逐条记录，同步调用前后 `__ruojingInspect()` 快照须一致。
 
-- 纯展示页面以 presentation 验收清单为准：检查加载状态、旋转/缩放/光照、桌面与手机布局，不强加游戏循环、分数、胜负、重开或音效。快速直出不强制新增设计文档，工程师负责设计与实现。
-- 按本次任务保存的制作质量完成可玩的指定流程。标准档交付玩法闭环和基础反馈，高档打磨手感与表现，极高档精修主场景和关键资产，最高档按代表场景验收画面和性能。Ultra 档沿指定路线精修关键场景和转场，按快照中的成品参考补齐开场与加载、各级菜单、HUD 和声音分层，并用目标设备实测发行构建的帧时间和加载。
-- 开工先读用户需求、现有代码、GDD 与资产；已有脚手架只是技术演示，必须实现用户指定的玩法，不能只修改名称后交付。
-- 先确定 3–5 个主题色、字体层级、角色轮廓、场景层次和 HUD 位置。完整游戏在规划时先查项目与内置素材库，优先用与题材匹配且许可明确的素材。有已启用的生成服务时按独立槽位并行准备主体、场景和声音，将局内使用位置写进素材清单。缺少合适的现成素材及生成服务时，制作符合风格的原创或程序化素材和循环伴奏，并记录实际采用的方式。
-- 开始游戏时若 `play_game` 报告强制样式与布局耗时，检查新控件出现后是否立即读取尺寸或调用 `focus()`。首次显示的符号也可能触发字体回退。可保留按钮的操作文字、快捷键和可访问名称，只替换图标后用同设备、同种子冷启动复测。
-- 若开局长任务主要耗在 `AudioContext` 创建，可在 `async init` 加载资源时 `await audio.prepare?.()`，不提前播放，仍由手势启动。比较 `bootstrap_ready_ms` 与 `start_response_ms`（按下到开始断言值首次变化，包含按住时长），不要只把卡顿移到加载页。
-- 以运行快照的机器验收为准。把核心取舍、高潮及失败条件记录在设计契约中，使用局内步骤的 `purpose`、断言和连拍保留证据。游戏从 `tuning.json` 读取可实时修改的数值；游戏逻辑直接使用这些参数。
-- 新手引导是基础体验。开始按钮不是玩法说明：首次决策前让玩家看清目标、如何操作、结果如何判断。复杂联动可用一个可跳过的练习，出错能重试，局内复看规则不重开。双端实测第一步，不靠长篇说明或剧透答案。高档再打磨挑战节奏、操作/受击/得分反馈、结算与再来一局。
-- 从脚手架新建游戏时，读完相关文件后，首个写入回合只完成一个小而可运行的模块：只发一次单文件写入或编辑，不在这一回合推演整站或同时生成 HTML、CSS 和 JS。确认写入成功，再按依赖分文件补齐并验证。
-- 修复已有游戏时优先用 `edit_file` 做最小补丁，保留无关的界面、输入与玩法并验证回归。不要为了高品质目标重新拆分或重写整站。
-- 收尾条件：同一工程版本在目标设备上的功能试玩和必需视觉项均已通过，`review_playtest` 无 blocker/major、只剩 minor/suggestion 时优先交付。可选样式微调最多合并一轮，随后复验并总结；剩余建议列为后续事项，不逐项「改 CSS → 双端试玩 → 再评审」，也不为此申请整轮续跑。功能回归失败、阻塞级缺陷和必需验收项未通过仍须修复。
+- 纯展示页按 presentation 验收加载、旋转/缩放/光照和双端布局，免游戏循环、分数、胜负、重开与音效。快速直出由工程师设计实现，免新设计文档。
+- 按任务质量档完成指定流程。标准档交付玩法闭环及基础反馈，高档打磨手感与表现，极高档精修主场景和关键资产，最高档验收代表场景画面与性能。Ultra 沿指定路线精修关键场景和转场，对照快照参考补齐开场与加载、各级菜单、HUD、声音分层，在目标设备实测发行版帧时间和加载。
+- 先读需求、现有代码、GDD 与资产。脚手架仅作演示，禁止只改名交付。须实现指定玩法。
+- 先定 3–5 个主题色、字体层级、角色轮廓、场景层次和 HUD 位置。完整游戏先查项目与内置库，优先用匹配且许可明确的素材。有已启用生成服务时分槽并行准备主体、场景和声音。两者都缺时自制合风格的原创或程序化素材及循环伴奏。清单注明来源和局内位置。
+- `play_game` 报告开局强制样式与布局耗时时，检查显示控件后立即读尺寸或 `focus()`、新符号字体回退。可仅替换图标，保留操作文字、快捷键和可访问名称，同设备同种子冷启动复测。
+- 开局卡在 `AudioContext` 创建时可在 `async init` 加载时 `await audio.prepare?.()`，仍由手势播放。对比 `bootstrap_ready_ms` 和 `start_response_ms`（按下至开始断言值首变，含按住时间），避免转移卡顿到加载页。
+- 按运行快照的机器验收执行。设计契约记录核心取舍、高潮及失败条件，局内 `purpose`、断言和连拍留证。玩法直接读取 `tuning.json` 的实时可调参数。
+- 首次决策前讲清目标、操作及后果。复杂联动可加可跳过、可重试的练习。局内复看规则保留进度。双端实测第一步，避免长文和剧透。高档打磨挑战节奏、操作/受击/得分反馈、结算与重玩。
+- 脚手架新建时先读相关文件。首个写入回合只写或编辑一次单文件，完成一个小而可运行的模块，勿推演整站或同时生成 HTML、CSS 和 JS。成功后按依赖分文件补齐并验证。
+- 修复已有游戏时优先用 `edit_file` 做最小补丁，保留无关界面、输入与玩法，验证回归。勿为高品质目标重拆或重写整站。
+- 同版目标设备的功能试玩和必需视觉项均通过，`review_playtest` 无 blocker/major、仅余 minor/suggestion 时优先交付。可选样式微调最多合并一轮，复验后总结，余项列为建议。勿逐项改 CSS、双端试玩、再评审或为此申请整轮续跑。功能回归失败、阻塞级缺陷和必需项未通过仍须修复。
 
 ## 结构
 - `index.html`：入口，`<script type="module" src="src/main.js">`。

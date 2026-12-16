@@ -28,6 +28,11 @@ def test_art_style_only_resolves_compatible_tower_games(prompt, expected):
 
 def test_preview_resolves_specific_features_and_honours_exclusions():
     get = lambda p: creation_plan(TemplateQuery(prompt=p, dimension="2d"))
+    assert not get(TOWER)["free_creation_eligible"]
+    assert get(HARBOR)["free_creation_eligible"]
+    assert not get(HARBOR + "，需要规则仿真")["free_creation_eligible"]
+    assert not get(HARBOR + "，桌面手机 A/B 路线")["free_creation_eligible"]
+    assert not get(HARBOR + "\n玩法验收契约：{")["free_creation_eligible"]
     assert get(TOWER)["templates"][0]["id"] == TIDELINE
     assert [row["id"] for row in get(TOWER)["components"]] == ["tideline-crew"]
     named = get(TOWER + "，使用灯港的角色档案")
@@ -52,6 +57,8 @@ def test_preview_resolves_specific_features_and_honours_exclusions():
 
 def start(services, prompt):
     svc = services(lambda *_: reply("仅检查已安装的组件"))
+    if prompt == HARBOR:
+        svc.settings.update({"agent": {"web_free_creation": False}})
     project = svc.storage.create_project("组合", "web", "2d")
     pid = project["id"]
     svc.ensure_scaffold(pid)

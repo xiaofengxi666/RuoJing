@@ -235,3 +235,42 @@ def runtime_fingerprint():
         code.update(path.relative_to(root).as_posix().encode("utf-8") + b"\0")
         code.update(path.read_bytes().replace(b"\r\n", b"\n") + b"\0")
     return code.hexdigest()
+
+
+def web_runtime_files():
+    """Additional comparison evidence, separate from the Python resume check."""
+    root = Path(__file__).resolve().parents[1]
+    files = [root / name for name in ("game_probe.js", "key_source_probe.js", "engines/scripts/web_navigation.cjs")]
+    files.extend(path for path in (root / "engines/vendor").glob("ruojing-*") if path.suffix in {".js", ".css"})
+    hashes = {}
+    for path in sorted(files):
+        try:
+            value = hashlib.sha256(path.read_bytes()).hexdigest()
+        except OSError:
+            value = None
+        hashes[path.relative_to(root).as_posix()] = value
+    return hashes
+
+
+def web_runtime_fingerprint(files):
+    # A snapshot with unreadable probes cannot establish comparability.
+    if not files.get("engines/vendor/ruojing-bootstrap.js") or not all(files.values()):
+        return None
+    return digest(files)
+
+
+def experiment_config(run, llm):
+    """Use an allow-list. Provider settings, prompts and paths never enter the card."""
+    from ..agent_features import AGENT_FEATURES
+
+    settings = run.get("runtime_settings", {})
+    policy = run.get("game_production") or {}
+    return dict(version=1,
+                model={k: llm[k] for k in ("model", "vision_model", "protocol", "reasoning_effort",
+                                           "temperature", "max_tokens") if k in llm},
+                switches={k: settings.get(k, spec.default) for k, spec in AGENT_FEATURES.items()
+                          if spec.stage not in ("已移除", "弃用")},
+                active={k: v for k, v in policy.items() if type(v) is bool},
+                limits={k: settings[k] for k in ("max_run_tokens", "max_task_seconds", "max_task_output_tokens",
+                                                 "budget_cost_weighted") if k in settings},
+                execution={k: run.get(k) for k in ("mode", "runtime", "quality", "creation_stage", "production_route")})

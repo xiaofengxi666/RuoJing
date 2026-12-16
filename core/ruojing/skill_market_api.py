@@ -92,7 +92,7 @@ async def test_connection(request: Request):
 
 @router.get("/assets")
 async def assets(request: Request, keyword: str = Query("", max_length=200),
-                 plugin_type: Literal["", "skill", "swarmskill", "agent-plugin", "system-plugin", "agent-connector",
+                 plugin_type: Literal["", "skill", "swarmskill", "app", "agent-plugin", "system-plugin", "agent-connector",
                                       "agent-mcp", "agent-template", "agent-group", "agent-expert", "agent-expert-group"] = "",
                  page: int = Query(1, ge=1), page_size: int = Query(12, ge=1, le=50),
                  order_by: Literal["install_count", "update_time", "create_time"] = "install_count",

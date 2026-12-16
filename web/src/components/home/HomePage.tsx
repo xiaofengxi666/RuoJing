@@ -632,8 +632,9 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
         productionRoute !== 'html' && productionRoute !== 'blender' &&
         <TemplateSuggestions prompt={prompt} dimension={dimension} busy={busy} onCreated={onExampleCreated}
           autoComponents={mode === 'agent' && runtime === 'native' && permission.mode !== 'ask' &&
-            !attachments.items.length && !settings?.agent.staged_run_workspace &&
-            !settings?.agent.web_free_creation && !settings?.agent.web_game_mind}
+            !attachments.items.length && !settings?.agent.staged_run_workspace && !settings?.agent.web_game_mind}
+          freeCreation={!!settings?.agent.web_free_creation && quality === 'high' &&
+            !runMode.goalMode && !settings.agent.agent_goal_loop}
           onChoose={next => { setPrompt(next); input.current?.focus() }} />}
       {attachments.effectPicker}
       </>}

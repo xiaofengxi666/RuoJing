@@ -13,6 +13,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "core"))
 
 from ruojing.benchmark import save
+from ruojing.level_transfer import production_probe
 from ruojing.playtest_assets import source_revision
 from ruojing.playtesting import PlayScenario, run_scenario
 from ruojing.quality_routes import requested_routes, route_specs
@@ -155,7 +156,12 @@ def wind_plan(plan, capacity):
 
 
 async def wind_trials(args, template, files):
-    if template.source.revision != "a9b9ce0a1711cb4b9ec27d7f788f2a862d59612bde7cc9e47b64ab998d0b2a22":
+    # The second release changed the shared starter JS/CSS. Its wave logic
+    # and tuning are byte-identical. Still validate every observed wave below.
+    if template.source.revision not in {
+        "a9b9ce0a1711cb4b9ec27d7f788f2a862d59612bde7cc9e47b64ab998d0b2a22",
+        "6c967cabfadd3cc0e39935395000dc9b0264e87ca4884d0cd6b598fe8bb615c3",
+    }:
         raise ValueError("Recheck the wave and coverage model against the updated template")
     plans = list(product(("12", "13", "23"), repeat=3))
     settings = json.loads(files["tuning.json"])
@@ -189,7 +195,8 @@ async def main():
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=False)
     cases = json.loads(SUITE.read_text(encoding="utf-8"))["cases"]
-    prompts = {case["id"]: dict(raw=requested_routes(case["prompt"]), expanded=requested_routes(case_prompt(case)))
+    prompts = {case["id"]: dict(raw=requested_routes(case["prompt"]), expanded=requested_routes(case_prompt(case)),
+                                suggestion=production_probe(case["prompt"], None, True))
                for case in cases}
     lake_case = next(case for case in cases if case["id"] == "frozen-lake")
     feedback = None

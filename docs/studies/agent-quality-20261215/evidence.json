@@ -1,0 +1,823 @@
+{
+  "protocol": {
+    "cases_sha": "f2ffec517cc67b4c1b91d054100cb6d20df81258ce7a907d85f02b4c960d5c76",
+    "model": "gpt-6.3-astra",
+    "temperature": 0.2,
+    "reasoning_effort": "high",
+    "limits": {
+      "timeout": 900,
+      "max_requests": 24,
+      "max_run_tokens": 800000,
+      "pages": 12
+    },
+    "mind": "2df44bb9e0e556f597ee83da08680446e686cbb22c9332bae01b6808452ba35a",
+    "codex": {
+      "binary_sha": "e117a54303968441cc439813dfa111a590ce5e4c87b05be3bbe99318ef74538d",
+      "catalog_sha": "46a084eb29fd60c0c70794695f30cf0a427f02622e5c5888001bd010de64d8cb",
+      "template_sha": "6e6fec53f844610a8e2283eb363f6796ac96ae04a6ac9cdbaab04edc1b968655"
+    },
+    "visual_protocol": "44a545987d270f9008515f045dc79514724784d9990068dcd3314275d9c7f009"
+  },
+  "dimensions": [
+    "art",
+    "layout",
+    "feedback",
+    "clarity",
+    "continuity"
+  ],
+  "trials": {
+    "cloud2": {
+      "title": "云邮局",
+      "votes": [
+        {
+          "first": "codex",
+          "codex": [
+            9,
+            8,
+            9,
+            9,
+            9
+          ],
+          "mind": [
+            9,
+            9,
+            8,
+            9,
+            9
+          ]
+        },
+        {
+          "first": "mind",
+          "mind": [
+            9,
+            9,
+            8,
+            9,
+            9
+          ],
+          "codex": [
+            9,
+            8,
+            9,
+            8,
+            9
+          ]
+        }
+      ],
+      "mind": {
+        "status": "cancelled",
+        "requests": 21,
+        "seconds": 901.86,
+        "prompt_tokens": 584819,
+        "completion_tokens": 31606,
+        "passed_gates": null,
+        "reported_gates": null,
+        "timed_out": true,
+        "phase_use": {
+          "build": 477083,
+          "verify": 5673,
+          "repair": 133669
+        },
+        "first_play_tokens": 114407,
+        "revision": "77336c7112e3e667b46c8745439758b196e956524f0aee3f7341174c0c3f6282",
+        "replay_passes": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ]
+      },
+      "codex": {
+        "status": "completed",
+        "requests": 18,
+        "seconds": 615.08,
+        "prompt_tokens": 366355,
+        "completion_tokens": 22763,
+        "first_play_tokens": 146376,
+        "revision": "ba2c42ec5cae8520a9f004925a9ad1cbedd73bf51567cb909d382e4d355a022d",
+        "replay_passes": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ]
+      }
+    },
+    "snow1": {
+      "title": "雪山气象站",
+      "votes": [
+        {
+          "first": "mind",
+          "mind": [
+            9,
+            9,
+            9,
+            9,
+            9
+          ],
+          "codex": [
+            9,
+            9,
+            9,
+            9,
+            10
+          ]
+        },
+        {
+          "first": "codex",
+          "codex": [
+            9,
+            9,
+            9,
+            9,
+            10
+          ],
+          "mind": [
+            9,
+            9,
+            9,
+            9,
+            9
+          ]
+        }
+      ],
+      "mind": {
+        "status": "incomplete",
+        "requests": 22,
+        "seconds": 869.16,
+        "prompt_tokens": 643656,
+        "completion_tokens": 27032,
+        "passed_gates": null,
+        "reported_gates": null,
+        "timed_out": false,
+        "phase_use": {
+          "build": 495634,
+          "verify": 34827,
+          "repair": 140227
+        },
+        "first_play_tokens": 97110,
+        "revision": "1c033db2f7bcd77aa369548b06d1a5a294d3f259558f1c3a7a692af38d4a24c5",
+        "replay_passes": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ]
+      },
+      "codex": {
+        "status": "completed",
+        "requests": 22,
+        "seconds": 824.41,
+        "prompt_tokens": 589991,
+        "completion_tokens": 25699,
+        "first_play_tokens": 52610,
+        "revision": "345499461fc86ce21c55751de1a1065ab55decbbd61df66ff8038c51b15414a0",
+        "replay_passes": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ]
+      }
+    },
+    "tram1": {
+      "title": "枫叶缆车",
+      "votes": [
+        {
+          "first": "mind",
+          "mind": [
+            9,
+            9,
+            7,
+            9,
+            9
+          ],
+          "codex": [
+            9,
+            8,
+            9,
+            9,
+            9
+          ]
+        },
+        {
+          "first": "codex",
+          "codex": [
+            9,
+            9,
+            9,
+            9,
+            9
+          ],
+          "mind": [
+            9,
+            9,
+            7,
+            9,
+            10
+          ]
+        }
+      ],
+      "mind": {
+        "status": "incomplete",
+        "requests": 15,
+        "seconds": 687.84,
+        "prompt_tokens": 371883,
+        "completion_tokens": 22274,
+        "passed_gates": 10,
+        "reported_gates": 11,
+        "timed_out": false,
+        "phase_use": {
+          "build": 357784,
+          "verify": 36373,
+          "repair": 0
+        },
+        "first_play_tokens": 66241,
+        "revision": "5aff581751c6413a0b77315233f5e02a955c76e201afbd4e24c42fb4a2f35c39",
+        "replay_passes": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ]
+      },
+      "codex": {
+        "status": "completed",
+        "requests": 21,
+        "seconds": 666.56,
+        "prompt_tokens": 447030,
+        "completion_tokens": 23872,
+        "first_play_tokens": 129186,
+        "revision": "72f74d6413f69e85877784f073ca294fab4eecd1aeb0e3571bb48686be876051",
+        "replay_passes": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ]
+      }
+    },
+    "pond1": {
+      "title": "荷塘踏石",
+      "votes": [
+        {
+          "first": "codex",
+          "codex": [
+            9,
+            9,
+            7,
+            9,
+            9
+          ],
+          "mind": [
+            9,
+            9,
+            9,
+            9,
+            9
+          ]
+        },
+        {
+          "first": "mind",
+          "mind": [
+            9,
+            9,
+            9,
+            9,
+            10
+          ],
+          "codex": [
+            9,
+            9,
+            8,
+            9,
+            9
+          ]
+        }
+      ],
+      "mind": {
+        "status": "completed",
+        "requests": 14,
+        "seconds": 647.67,
+        "prompt_tokens": 290827,
+        "completion_tokens": 21176,
+        "passed_gates": 11,
+        "reported_gates": 11,
+        "timed_out": false,
+        "phase_use": {
+          "build": 276072,
+          "verify": 35931,
+          "repair": 0
+        },
+        "first_play_tokens": 85086,
+        "revision": "5408bd0527876be9c7f64cb32c8ef2d83758134522376963f3de039e2cd7ea3e",
+        "replay_passes": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ]
+      },
+      "codex": {
+        "status": "completed",
+        "requests": 16,
+        "seconds": 477.95,
+        "prompt_tokens": 310730,
+        "completion_tokens": 20509,
+        "first_play_tokens": 100570,
+        "revision": "d2e766f31b0fae80d56db89c661e27a7add065441cfc20c85cbf9cfe64537417",
+        "replay_passes": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ]
+      }
+    }
+  },
+  "interrupted_tram": {
+    "mind": {
+      "status": "failed",
+      "requests": 4,
+      "seconds": 185.72,
+      "prompt_tokens": 24496,
+      "completion_tokens": 6579,
+      "interrupted": "stream_error",
+      "missing_usage": 1
+    },
+    "codex": {
+      "status": "completed",
+      "requests": 4,
+      "seconds": 188.41,
+      "prompt_tokens": 13181,
+      "completion_tokens": 5499,
+      "interrupted": "stream_error",
+      "missing_usage": 1
+    }
+  },
+  "sweeps": {
+    "cloud2": {
+      "routes": 19,
+      "expected": {
+        "送达4封": 2,
+        "送达3封": 2,
+        "送达6封": 3,
+        "送达5封": 3,
+        "送达2封": 2,
+        "送达1封": 2,
+        "送达8封": 1,
+        "送达7封": 1,
+        "送达10封": 1,
+        "送达9封": 1,
+        "送达0封": 1
+      },
+      "results": {
+        "mind-1440": {
+          "sha": "046ceb8b3284699a37b7d63823c9d57908672064c1576e12bbc0f75fd65a4848",
+          "passed": 19,
+          "failed": []
+        },
+        "mind-390": {
+          "sha": "cab8ef7c2bfb259ad818fdc28de7fda15108c21b725bd1c84e265ae36db61662",
+          "passed": 19,
+          "failed": []
+        },
+        "codex-1440": {
+          "sha": "0ba552fae69f6d4c9e486d4545d80c80ad212a3fbe802d502730c0965ffeebd7",
+          "passed": 19,
+          "failed": []
+        },
+        "codex-390": {
+          "sha": "122011001547ca198e6213501ac53b95fafdddf01abcc09bf152ca187f8154f7",
+          "passed": 19,
+          "failed": []
+        }
+      }
+    },
+    "snow1": {
+      "routes": 11,
+      "expected": {
+        "观测0次": 1,
+        "观测1次": 4,
+        "温室结冰": 6
+      },
+      "results": {
+        "mind-1440": {
+          "sha": "ef155a7c8ab5e440229bda2c1d2212f2f6f14245089862b0bb767ce450b5208d",
+          "passed": 11,
+          "failed": []
+        },
+        "mind-390": {
+          "sha": "9fb2a79a973319b8e0de623120a60b5b7a7908478ab3ff8599119b171d6f6923",
+          "passed": 11,
+          "failed": []
+        },
+        "codex-1440": {
+          "sha": "9966707124fe2dccd9bfd0b507e06c5e3e5ffaaed75c853025a028ea41d584be",
+          "passed": 11,
+          "failed": []
+        },
+        "codex-390": {
+          "sha": "496d0df02ae792ef84a29a93a3317e6985977233232cf4bb7e607c26bb7242e3",
+          "passed": 11,
+          "failed": []
+        }
+      }
+    }
+  },
+  "frames": [
+    {
+      "arm": "mind",
+      "revision": "5aff581751c6413a0b77315233f5e02a955c76e201afbd4e24c42fb4a2f35c39",
+      "width": 390,
+      "action": "2",
+      "end": "收集5片",
+      "frames": {
+        "before": {
+          "file": "mind-390-2-before.png",
+          "sha256": "32c3fc691068fcc9428face2e8d428c03d0e3b6142b44cf8c1a62d39443d35c2",
+          "ms": [
+            null,
+            null
+          ]
+        },
+        "early": {
+          "file": "mind-390-2-early.png",
+          "sha256": "8bb39b6b8136248fc0df446561ef7fdbbd058590368478eeeb383d0fdfb7e988",
+          "ms": [
+            132,
+            265
+          ]
+        },
+        "late": {
+          "file": "mind-390-2-late.png",
+          "sha256": "75f9117f6a077d676d8564e07ea7c93a1ffc5b6f82f37b707890d2f14b0c10c4",
+          "ms": [
+            1011,
+            1139
+          ]
+        }
+      }
+    },
+    {
+      "arm": "codex",
+      "revision": "72f74d6413f69e85877784f073ca294fab4eecd1aeb0e3571bb48686be876051",
+      "width": 390,
+      "action": "2",
+      "end": "收集5片",
+      "frames": {
+        "before": {
+          "file": "codex-390-2-before.png",
+          "sha256": "dcc3bef1af36ee797543ed87c30dd3f0a7fb5d3b41f1d1976ac7cd08157e6a12",
+          "ms": [
+            null,
+            null
+          ]
+        },
+        "early": {
+          "file": "codex-390-2-early.png",
+          "sha256": "2854670db355352741eb2a7e3bf5cd1fa4c7ea5308a7e81399c1fe7415e5aca7",
+          "ms": [
+            117,
+            237
+          ]
+        },
+        "late": {
+          "file": "codex-390-2-late.png",
+          "sha256": "b4c14ab06532eef10bcbad3cbd2335199d02cd3e0dea9a99c3f7b65930590689",
+          "ms": [
+            1011,
+            1115
+          ]
+        }
+      }
+    },
+    {
+      "arm": "mind",
+      "revision": "5aff581751c6413a0b77315233f5e02a955c76e201afbd4e24c42fb4a2f35c39",
+      "width": 390,
+      "action": "1",
+      "end": "收集4片",
+      "frames": {
+        "before": {
+          "file": "mind-390-1-before.png",
+          "sha256": "32c3fc691068fcc9428face2e8d428c03d0e3b6142b44cf8c1a62d39443d35c2",
+          "ms": [
+            null,
+            null
+          ]
+        },
+        "early": {
+          "file": "mind-390-1-early.png",
+          "sha256": "1febf3e80ab69f6ec34e9f18a8db9541a962e08574250d7ad07c24da42d1af39",
+          "ms": [
+            110,
+            244
+          ]
+        },
+        "late": {
+          "file": "mind-390-1-late.png",
+          "sha256": "75d295c5caea5f0e936fd173dadd56829282b5818d92d02b591987625486a55e",
+          "ms": [
+            1003,
+            1141
+          ]
+        }
+      }
+    },
+    {
+      "arm": "codex",
+      "revision": "72f74d6413f69e85877784f073ca294fab4eecd1aeb0e3571bb48686be876051",
+      "width": 390,
+      "action": "1",
+      "end": "收集4片",
+      "frames": {
+        "before": {
+          "file": "codex-390-1-before.png",
+          "sha256": "f70eca1acc3f91b3566956cd6a8a18995745c2d240a1b8d2f6fa9d06d8675e9e",
+          "ms": [
+            null,
+            null
+          ]
+        },
+        "early": {
+          "file": "codex-390-1-early.png",
+          "sha256": "bac2f9d7fecde93ada33b23ea4aadae8a51e040355aacb1d5a2901bea7289dd2",
+          "ms": [
+            112,
+            221
+          ]
+        },
+        "late": {
+          "file": "codex-390-1-late.png",
+          "sha256": "f55dfb7dc082072b7ee540112aec0fc496ade9e6c5ec332361cd7332279f3429",
+          "ms": [
+            1020,
+            1137
+          ]
+        }
+      }
+    },
+    {
+      "arm": "mind",
+      "revision": "5aff581751c6413a0b77315233f5e02a955c76e201afbd4e24c42fb4a2f35c39",
+      "width": 1440,
+      "action": "2",
+      "end": "收集5片",
+      "frames": {
+        "before": {
+          "file": "mind-1440-2-before.png",
+          "sha256": "edcf721ec5f679ae25e1cb3c6b2eb2f83c936949b2fc1b6f8363c402e5a082fd",
+          "ms": [
+            null,
+            null
+          ]
+        },
+        "early": {
+          "file": "mind-1440-2-early.png",
+          "sha256": "d8af390fbe014c3e2e3c4c9b3d581f20b629ef4b205e21bebb188832cafc4873",
+          "ms": [
+            181,
+            457
+          ]
+        },
+        "late": {
+          "file": "mind-1440-2-late.png",
+          "sha256": "96f20840fb566708ccedbca6b3abab12af5a2fd40bbd9da28d8e8cc737a10e5d",
+          "ms": [
+            1008,
+            1285
+          ]
+        }
+      }
+    },
+    {
+      "arm": "codex",
+      "revision": "72f74d6413f69e85877784f073ca294fab4eecd1aeb0e3571bb48686be876051",
+      "width": 1440,
+      "action": "2",
+      "end": "收集5片",
+      "frames": {
+        "before": {
+          "file": "codex-1440-2-before.png",
+          "sha256": "db008134772d2db29c5244028ae4d573b59a0fdcc4d2f3d0311a99e9ede6870d",
+          "ms": [
+            null,
+            null
+          ]
+        },
+        "early": {
+          "file": "codex-1440-2-early.png",
+          "sha256": "77dfbcb91d47dd6a695b50397cc0e17480501c3b65e508b609be1493decf4637",
+          "ms": [
+            173,
+            505
+          ]
+        },
+        "late": {
+          "file": "codex-1440-2-late.png",
+          "sha256": "98043cd7ebcda992f985437ecbc922884762c4e734998b886973d0e30c2c351e",
+          "ms": [
+            1011,
+            1359
+          ]
+        }
+      }
+    },
+    {
+      "arm": "mind",
+      "revision": "5aff581751c6413a0b77315233f5e02a955c76e201afbd4e24c42fb4a2f35c39",
+      "width": 1440,
+      "action": "1",
+      "end": "收集4片",
+      "frames": {
+        "before": {
+          "file": "mind-1440-1-before.png",
+          "sha256": "ff2609c60c6e6e15e202e1c834d857138933f40f3dc41beca54175dae2e3f6c8",
+          "ms": [
+            null,
+            null
+          ]
+        },
+        "early": {
+          "file": "mind-1440-1-early.png",
+          "sha256": "0e365fa3541e1f842677ebcf64ba08d91104206790b49a37271ff957d0d5a909",
+          "ms": [
+            172,
+            440
+          ]
+        },
+        "late": {
+          "file": "mind-1440-1-late.png",
+          "sha256": "a87078372a781450d96ce5db2155e0d5f3d15a8082d94f52e1e44759d2cf3c74",
+          "ms": [
+            1020,
+            1301
+          ]
+        }
+      }
+    },
+    {
+      "arm": "codex",
+      "revision": "72f74d6413f69e85877784f073ca294fab4eecd1aeb0e3571bb48686be876051",
+      "width": 1440,
+      "action": "1",
+      "end": "收集4片",
+      "frames": {
+        "before": {
+          "file": "codex-1440-1-before.png",
+          "sha256": "db008134772d2db29c5244028ae4d573b59a0fdcc4d2f3d0311a99e9ede6870d",
+          "ms": [
+            null,
+            null
+          ]
+        },
+        "early": {
+          "file": "codex-1440-1-early.png",
+          "sha256": "6cb98845c7a34955a482e4a7b11580ae64580151c4a91e508581785779e12830",
+          "ms": [
+            182,
+            506
+          ]
+        },
+        "late": {
+          "file": "codex-1440-1-late.png",
+          "sha256": "e0cbbdf49015d6ee8db9ca7d18ef0b50d693f404572d6cd9e70b607059ad7d7a",
+          "ms": [
+            1016,
+            1349
+          ]
+        }
+      }
+    }
+  ],
+  "audio": {
+    "revision": "5aff581751c6413a0b77315233f5e02a955c76e201afbd4e24c42fb4a2f35c39",
+    "runner": "ebafda4e975f274a9ca234d3fe36292cf8b60f38dcfef250f9643a2419612b17",
+    "rows": [
+      {
+        "device": "mobile",
+        "variant": "original",
+        "pages": 2,
+        "passed": false,
+        "reason": "input_unconfirmed",
+        "inputs": [
+          {
+            "purpose": "muted_core",
+            "before": 1,
+            "after": 2,
+            "peaks": {
+              "music": 0,
+              "sfx": 0
+            }
+          }
+        ],
+        "main_checks": 14,
+        "report": "50c0b6d6cb9c34820b9f8117ffbdbb979b12e5884e3b9e9e279ef531822e658a"
+      },
+      {
+        "device": "mobile",
+        "variant": "extra_input",
+        "pages": 2,
+        "passed": true,
+        "reason": null,
+        "inputs": [
+          {
+            "purpose": "muted_core",
+            "before": 1,
+            "after": 2,
+            "peaks": {
+              "music": 0,
+              "sfx": 0
+            }
+          },
+          {
+            "purpose": "core",
+            "before": 1,
+            "after": 2,
+            "peaks": {
+              "music": 0.081125,
+              "sfx": 0.107295
+            }
+          }
+        ],
+        "main_checks": 14,
+        "report": "03ec436a1c9745b3c948c6e0cf08a98fbd73cd6825ae802739040caad8b24949"
+      },
+      {
+        "device": "desktop",
+        "variant": "original",
+        "pages": 2,
+        "passed": false,
+        "reason": "input_unconfirmed",
+        "inputs": [
+          {
+            "purpose": "muted_core",
+            "before": 1,
+            "after": 2,
+            "peaks": {
+              "music": 0,
+              "sfx": 0
+            }
+          },
+          {
+            "purpose": "core",
+            "before": 4,
+            "after": 4,
+            "peaks": {
+              "music": 0.077205,
+              "sfx": 0
+            }
+          }
+        ],
+        "main_checks": 14,
+        "report": "c5889b12e0ed35c12558f84e54de68146053c81cef5e6f9100d8e9fa0920778d"
+      },
+      {
+        "device": "desktop",
+        "variant": "extra_input",
+        "pages": 2,
+        "passed": true,
+        "reason": null,
+        "inputs": [
+          {
+            "purpose": "muted_core",
+            "before": 1,
+            "after": 2,
+            "peaks": {
+              "music": 0,
+              "sfx": 0
+            }
+          },
+          {
+            "purpose": "core",
+            "before": 1,
+            "after": 2,
+            "peaks": {
+              "music": 0.067534,
+              "sfx": 0.101566
+            }
+          }
+        ],
+        "main_checks": 14,
+        "report": "d34972c23e20b78523bff31f5be924c52acd9f192c7e0fad2b11686aee7cc796"
+      }
+    ]
+  }
+}

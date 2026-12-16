@@ -43,6 +43,7 @@ class Input(BaseModel):
 
 class Milestone(Input):
     mark: Literal["start", "core", "peak", "climax", "ending", "restart", "again"] | None = None
+    capture: bool = Field(False, strict=True)
     path: str = Field("phase", min_length=1, max_length=120)
     op: Literal["equals", "changed", "greater_than", "less_than", "contains"] = "equals"
     value: str | float | bool | None = None
@@ -68,6 +69,45 @@ class Milestone(Input):
                         purpose=self.mark if self.mark in PURPOSES else None, burst=self.mark == "core")
 
 
+def _contrast_frame(steps, start, ending):
+    """Pick an existing assertion, never infer a failure or create an input from a label."""
+    requested = [i for i, step in enumerate(steps) if step.capture]
+    timed = any(step.at_ms is not None for step in steps)
+    if requested:
+        index = requested[0]
+        step = steps[index]
+        if (timed or len(requested) != 1 or not start < index < ending or step.mark
+                or step.value is None and step.op != "changed"):
+            raise ValueError("capture=true 仅用于非定时路线中 start 和 ending 之间一个有状态断言的普通步骤")
+        return index
+    if timed:
+        return None
+    outcome = None
+    for index in range(start + 1, ending):
+        step = steps[index]
+        if step.mark or step.op != "equals":
+            continue
+        field = step.path.rsplit(".", 1)[-1].casefold()
+        value = step.value
+        if field in {"errors", "mistakes", "misses"} and type(value) in (int, float) and value > 0:
+            return index
+        if isinstance(value, str) and value.strip():
+            if field == "phase" and value.casefold() in {"lost", "failed", "defeat"}:
+                return index
+            # A generic result can also be ordinary progress. Prefer a later
+            # explicit mistake, and don't spend the slot on a second victory.
+            if outcome is None and field in {"result", "outcome"} and not victory(value):
+                outcome = index
+    return outcome
+
+
+class Balance(BaseModel):
+    """Optional direction for the one-step experiment. No values are written by this request."""
+    model_config = ConfigDict(extra="forbid")
+    parameter: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
+    direction: Literal["lower", "higher"] = "lower"
+
+
 class Playthrough(BaseModel):
     """Optional shortcut for original art and matching desktop/touch controls."""
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -83,6 +123,7 @@ class Playthrough(BaseModel):
     rearm: list[Input] = Field(default_factory=list, max_length=20)
     mute_selector: str | None = Field(None, min_length=1, max_length=200)
     positive: str | None = Field(None, min_length=1, max_length=120)
+    balance: Balance | None = None
     result_text: str | None = Field(None, min_length=1, max_length=120)
     idle_ms: int | None = Field(None, ge=500, le=55000, strict=True)
     idle_phase: str | None = Field(None, min_length=1, max_length=120)
@@ -103,13 +144,26 @@ class Playthrough(BaseModel):
         return self
 
     def route(self, device):
+        start = next(i for i, s in enumerate(self.steps) if s.mark == "start")
         core = next(i for i, s in enumerate(self.steps) if s.mark == "core")
+        ending = next(i for i, s in enumerate(self.steps) if s.mark == "ending")
         frames = {i for i, s in enumerate(self.steps) if s.mark in MARKS}
         frames.update((core - 1, len(self.steps) - 1))
         # The game already has a cold-start image. Keep the immediate
         # pre-action, climax, ending and replay images when a route is longer.
         if len(frames) > 7:
-            frames.remove(next(i for i, s in enumerate(self.steps) if s.mark == "start"))
+            frames.remove(start)
+        contrast = _contrast_frame(self.steps, start, ending)
+        if contrast is not None and contrast not in frames:
+            # The production burst includes the pre-input view. Only an explicit
+            # request may displace a distinct lead-in when all seven slots are used.
+            if len(frames) == 7:
+                if start in frames:
+                    frames.remove(start)
+                elif self.steps[contrast].capture:
+                    frames.remove(core - 1)
+            if len(frames) < 7:
+                frames.add(contrast)
         steps = [s.step(device, i, i in frames) for i, s in enumerate(self.steps)]
         if self.idle_ms and (feedback := timed_feedback_frame(steps)) is not None:
             # A first hit also has its own pre-input burst image. When the seven
@@ -118,7 +172,6 @@ class Playthrough(BaseModel):
                 if len(frames) >= 7:
                     steps[0].capture = False
                 steps[feedback].capture = True
-        ending = next(i for i, s in enumerate(self.steps) if s.mark == "ending")
         if self.result_text:
             steps.insert(ending + 1, PlayStep(action="inspect", label="结算区显示预期结果", expect=Expectation(
                 criterion_id="gameplay", area="ending", check_id="result_text", source="text",

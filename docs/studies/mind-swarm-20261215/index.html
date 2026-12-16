@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>风渠守护 · GameMind 蜂群设计实验</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#142f31;--light:#536965;--green:#006858;--orange:#a33e20;--line:#cdd9d5}
+body{margin:0;background:#f3f5f0;color:var(--ink);font:16px/1.65 "Segoe UI","Microsoft YaHei",sans-serif}
+main,header{width:min(1112px,92vw);margin:auto}
+header{display:flex;align-items:center;justify-content:space-between;padding:24px 0 18px;border-bottom:1px solid var(--line);font-size:14px}
+header b{display:flex;align-items:center;gap:10px;letter-spacing:.05em}
+header svg{width:32px;height:32px}
+header span,small,.note{color:var(--light);font-size:14px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(28px,4vw,44px);letter-spacing:-.025em;line-height:1.3;margin:26px 0 8px;text-wrap:balance}
+h2{font-size:23px;margin:28px 0 8px}
+h3{font-size:18px;display:flex;align-items:center;justify-content:space-between}
+nav, .presets,.pick{display:flex;flex-wrap:wrap;gap:8px}
+nav{margin:20px 0 0}
+button,select{font:inherit;color:var(--ink);cursor:pointer;min-height:44px;border:1px solid #a8bdb6;background:#fff;padding:6px 14px;border-radius:9px}
+button:hover, select:hover{border-color:var(--green);box-shadow:0 0 0 1px var(--green)}
+button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}
+:focus-visible{outline:3px solid #c05b14;outline-offset:3px}
+#verdict{color:#153d35;background:#dcece3;border-radius:12px;display:grid;grid-template-columns:1fr 3fr;gap:16px;padding:16px 20px;margin:14px 0 24px;align-items:center}
+#verdict strong{font-size:21px}
+#verdict strong small{display:block;font-weight:400}
+#verdict[data-issue=true]{background:#f8e6d8;color:#81371f}
+.strip{display:flex;justify-content:space-between;gap:14px;align-items:center;flex-wrap:wrap;margin:16px 0}
+.pick label{display:flex;align-items:center;gap:8px;color:var(--light);font-size:14px}
+select{padding:3px 7px;font-size:16px;font-weight:600}
+.presets button{font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+article{padding:16px 18px;border-radius:15px;border:1px solid var(--line);background:#fff}
+article.recommend{box-shadow:inset 0 0 0 2px var(--green)}
+h3 span{font-size:13px;font-weight:500}
+.good{color:var(--green)}.bad{color:var(--orange)}
+.score{display:flex;gap:12px;align-items:baseline;margin:12px 0 4px}
+.score b{font-size:28px;line-height:1.2}
+.score em{font-style:normal;font-size:18px;font-weight:600}
+.plot{margin:6px 0;width:100%;display:block}
+.stats{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:14px}
+.tiles{display:grid;grid-template-columns:repeat(27,1fr);gap:2px;margin:10px 0 12px}
+.tiles i{height:13px;border-radius:2px;background:#e3eae5}
+.tiles .win{background:#148775}
+.tiles .selected{outline:2px solid #122e32;outline-offset:1px}
+#source{margin:14px 0 6px;font-size:15px;font-weight:600}
+.detail{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin:30px 0;border-top:1px solid var(--line)}
+.flow{padding-left:24px;margin:12px 0}
+li{margin:9px 0}
+table{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums;margin-bottom:12px}
+th,td{padding:7px 0;text-align:left;border-bottom:1px solid var(--line)}
+th{font-weight:500;color:var(--light)}td:last-child,th:last-child{text-align:right}
+footer{border-top:1px solid var(--line);padding:16px 0 32px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+a{color:var(--green);text-underline-offset:.25em}
+@media(max-width:870px){.grid,.detail{grid-template-columns:1fr}.detail{gap:0}.grid article{display:grid;grid-template-columns:1fr 1fr;gap:4px 16px;align-items:center}.plot{grid-column:2;grid-row:1/6}#verdict{grid-template-columns:1fr;gap:8px}}
+@media(max-width:630px){header{font-size:12px}header span{font-size:12px}nav{display:grid;grid-template-columns:1fr}nav button{text-align:left}.grid article{display:block}.presets{width:100%}.presets button{flex:1;padding:5px}.pick{gap:5px;justify-content:space-between;width:100%}.pick label{display:grid;gap:2px;flex:1}.pick select{width:100%}article{padding:15px}#verdict{padding:13px}h2{font-size:20px}}
+</style>
+<header><b><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#006858"/><path d="M7 12q5 -5 11 0t11 0M7 18q5 -5 11 0t11 0M7 24q5 -5 11 0t11 0" stroke="#cbf5d8" fill="none" stroke-width="2.4"/></svg>若境 · GameMind</b><span>蜂群设计实验 / 风渠守护</span></header>
+<main>
+<h1>一套布置能通关，算不算问题？</h1>
+<p>三条风渠，两台风机。每波开闸前，选两条渠布置风机。每漏一点来潮就损失一点屏障，守住三波获胜，全部引流可得 15 点。先选设计目标。</p>
+<nav aria-label="设计目标">
+<button data-goal="switch">通关必须换位</button>
+<button data-goal="perfect">拿满分才需要换位</button>
+<button data-goal="keep_opening">通关必须换位，首波也要照旧</button>
+</nav>
+<section id="verdict" aria-live="polite"><strong></strong><p></p></section>
+<h2>用同一套操作，比较三版结局</h2>
+<div class="strip">
+<div class="presets" role="group" aria-label="选择一条路线">
+<button data-route="13-13-13">固定西东</button><button data-route="12-13-23">按波换位</button><button data-route="12-12-23">晚一波换位</button>
+</div>
+<div class="pick"></div>
+</div>
+<div class="grid"></div>
+<p id="source" aria-live="polite"></p>
+<p class="note">折线表示每波结束后的剩余屏障。下方每格代表一套三波计划，绿色为获胜，描边为所选计划。即使提前失败，仍按计划计数。27 套计划只覆盖每波恰用两台风机的情形。</p>
+<div class="detail">
+<section>
+<h2>制作过程中怎样协作</h2>
+<ol class="flow">
+<li><b>锁定目标。</b> 重开恢复 3 点屏障，标准路线引流 15 点，晚换位仍能引流至少 14 点并过关。</li>
+<li><b>提出不同改法。</b> 三个搜索器分别优先保留第一、二、三波，轮流提出改动小的排法。每条渠的来潮总量不变。</li>
+<li><b>交叉试玩。</b> 用三种固定摆法找捷径，另查开局、标准解和补救。记下失败路线，在下个副本复试。</li>
+<li><b>保留选择权。</b> 看看哪一波更难了。没有符合约束的方案就保留原版，交给创作者决定是否继续。</li>
+</ol>
+</section>
+<section><h2>哪种搜索更省检查？</h2>
+<p class="note">同一目标下，按六种优先顺序分别搜索。表中列出各组调用规则检查的次数范围，越少越好。</p>
+<table><thead><tr><th>策略</th><th>最少至最多</th></tr></thead><tbody></tbody></table>
+<p class="note" id="finding"></p>
+</section></div>
+<footer><small>本地规则实验 · Edge 桌面与触控模拟 · 未调用大模型</small><span><a href="README.md">研究说明</a>　<a href="evidence.json">实验数据</a></span></footer>
+</main>
+<script>
+const goals={
+  switch:['试试改波次版',1,'把中渠第二波的 2 点来潮移到第一波。固定西东会在第三波失守，晚一波调整仍有机会。代价是固定西东开局后只剩 1 点屏障。','waves',[40,106,40,118,55,57,198,210,40,118],'三路轮流、遇错即停的平均检查次数最低。共享反例组只有两种顺序少于单路遇错即停组。'],
+  perfect:['保留原版',9,'固定西东可以过关，但只引流 13 点。按波换位能拿满 15 点。原版已经给了玩家追求满分的理由。','base',Array(10).fill(6),'原版已满足要求，各策略都在首个候选停止。'],
+  keep_opening:['当前范围内无解',0,'保留首波原布局会排除唯一满足换位目标的排法。可以保留原版，或由创作者主动扩大允许调整的范围。','',[1460,1460,2153,2156,1460,1460,8640,8640,2153,2156],'没有可采纳方案。遇错即停比优先复查旧问题更省检查。']
+};
+const versions=[
+ ['base','原版',3,[[3,1,0],[2,2,2],[1,1,3]]],
+ ['shield','降低屏障',2,[[3,1,0],[2,2,2],[1,1,3]]],
+ ['waves','调整波次',3,[[3,3,0],[2,0,2],[1,1,3]]]
+];
+const power={'12':[3,3,1],'13':[2,2,2],'23':[1,3,3]};
+const pairs=Object.keys(power);
+const routes=pairs.flatMap(a=>pairs.flatMap(b=>pairs.map(c=>[a,b,c].join('-'))));
+const records=['12-12-12','13-13-13','23-23-23','12-13-23','12-12-23'];
+const all=s=>Array.from(document.querySelectorAll(s)), get=s=>document.querySelector(s);
+let goal='switch';
+get('.pick').innerHTML=[1,2,3].map(n=>'<label>第 '+n+' 波<select><option value="12">西中</option><option value="13">西东</option><option value="23">中东</option></select></label>').join('');
+function play(route,start,waves) {
+  const shields=[start];
+  let total=0;
+  for(const [i,key] of route.split('-').entries()){
+    let left=shields[i];
+    waves[i].forEach((value,j)=>{
+      const save=Math.min(value,power[key][j]);
+      total+=save;
+      left-=value-save;
+    });
+    shields.push(Math.max(0,left));
+    if(left<=0)break;
+  }
+  return {total,shields,win:shields.at(-1)>0};
+}
+function plot({shields,win}){
+  const col=win?'#006858':'#a33e20';
+  const x=i=>25+81*i, y=v=>102-v*24;
+  const line=shields.map((s,i)=>x(i)+','+y(s)).join(' ');
+  let body=[0,1,2,3].map(v=>'<path d="M25 '+y(v)+'h243" stroke="#dbe3e1" stroke-dasharray="4 4"/>').join('');
+  body+='<polyline points="'+line+'" fill="none" stroke="'+col+'" stroke-width="3"/>';
+  for(const [i,t] of ['开局','第一波','第二波','第三波'].entries()){
+    body+='<text x="'+x(i)+'" y="129" fill="#51635e">'+t+'</text>';
+    if(i>=shields.length) continue;
+    body+='<circle cx="'+x(i)+'" cy="'+y(shields[i])+'" r="5" fill="'+col+'"/><text x="'+x(i)+'" y="'+(y(shields[i])-10)+'" font-weight="bold" fill="'+col+'">'+shields[i]+'</text>';
+  }
+  return '<svg class="plot" viewBox="0 0 294 140" font-size="13" text-anchor="middle" role="img" aria-label="屏障依次为 '+shields.join('、')+'">'+body+'</svg>';
+}
+function draw(){
+  const [title,count,why,chosen,cost,note]=goals[goal];
+  const r=all('select').map(e=>e.value).join('-');
+  all('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.goal===goal||b.dataset.route===r));
+  get('#verdict').dataset.issue=!count;
+  get('#verdict strong').innerHTML=title+'<small>符合规则的排法　'+count+' / 1,440</small>';
+  get('#verdict p').textContent=why;
+  get('.grid').innerHTML=versions.map(([id,label,start,waves])=>{
+    const use=id===chosen, data=play(r,start,waves);
+    const cells=routes.map(other=>play(other,start,waves).win);
+    const result=data.win?'守住了':'第 '+(data.shields.length-1)+' 波失守';
+    return '<article class="'+(use?'recommend':'')+'"><h3>'+label+'<span class="'+(start===2?'bad':'good')+'">'+(start===2?'重开检查失败':use?'符合当前目标':'重开检查通过')+'</span></h3>'+
+      '<div class="score '+(data.win?'good':'bad')+'"><b>'+result+'</b><em>引流 '+data.total+'</em></div>'+plot(data)+
+      '<div class="stats"><span>重开 '+start+' 点</span><span>能赢的计划 '+cells.filter(Boolean).length+' / 27</span></div>'+
+      '<div class="tiles" aria-hidden="true">'+cells.map((ok,i)=>'<i class="'+(ok?'win':'')+(routes[i]===r?' selected':'')+'"></i>').join('')+'</div>'+
+      '<small>中渠每波来潮　'+waves.map(row=>row[1]).join(' → ')+'</small></article>';
+  }).join('');
+  get('#source').textContent=records.includes(r)?'所选路线已在三版中用 Edge 键盘和模拟触控复跑。':'所选路线只做了规则推算，尚无单独的浏览器回放。';
+  get('tbody').innerHTML=['单路，遇错即停','单路，优先复查反例','三路轮流，遇错即停','三路轮流，逐项查完','三路共享反例，优先复查'].map((name,i)=>
+    '<tr><td>'+name+'</td><td>'+(cost[i*2]===cost[i*2+1]?cost[i*2]:cost[i*2]+' – '+cost[i*2+1])+'</td></tr>').join('');
+  get('#finding').textContent=note+' 这里没有测量模型费用、并发速度或玩家偏好。';
+}
+function selectRoute(r){
+  all('select').forEach((s,i)=>s.value=r.split('-')[i]);
+  draw();
+}
+all('select').forEach(s=>s.onchange=draw);
+all('[data-route]').forEach(b=>b.onclick=()=>selectRoute(b.dataset.route));
+all('[data-goal]').forEach(b=>b.onclick=()=>{goal=b.dataset.goal;draw()});
+selectRoute('13-13-13');
+</script>
+</html>

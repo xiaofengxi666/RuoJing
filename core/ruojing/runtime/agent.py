@@ -19,7 +19,7 @@ from .hooks import HookBlocked, dispatch as dispatch_hook, remember_notes, requi
 from .tool_execution import ToolExecutor, publish_execution_plan
 from .tools import ToolContext, ToolOutput, ToolRegistry
 from . import goal_review, task_continuity
-from .native_images import attach_native_images, native_vision_supported
+from .native_images import attach_native_images, image_input_rejected, native_vision_supported
 from .jobs import BACKGROUND_GUIDANCE, SessionJobs
 from .inbox import DIRECTED_NOTE_HEADER, format_steering_batch, has_interrupting_steering, normalize_delivery_mode, steering_text
 from .routing import IN_SESSION_ESCALATION_REASONS, REOPEN_REASON_LABELS
@@ -157,10 +157,14 @@ class Agent:
                                  directed_team_notes=self.directed_team_notes)
 
     def _budget_tools(self):
-        if not getattr(self, "execution", {}).get("mind_verify_only") or self.execution.get("steering_seen"):
+        state = getattr(self, "execution", {})
+        if state.get("candidate_recheck"):
+            from ..verification import TOOLS
+            return [name for name in self.allowed_tools if name in TOOLS]
+        if not state.get("mind_verify_only") or state.get("steering_seen"):
             return self.allowed_tools
         from ..verification import TOOLS
-        return [name for name in self.allowed_tools if name in TOOLS or name in {"discover_tools", "check_production_quality"}]
+        return [name for name in self.allowed_tools if name in TOOLS or name == "check_production_quality"]
 
     def _call_scope(self):
         return self._scope.call_scope(self._budget_tools(), getattr(self, "execution", {}))
@@ -504,6 +508,12 @@ class Agent:
         self.execution["web_wrap_up_ignored_revisions"] = list({
             entry.get("revision") for entry in self.ctx.state.get("playtests", {}).values()})
         if any(not item.get("synthetic") for item in pending):
+            if self.ctx.revise_maker:
+                self.ctx.revise_maker(pending)
+                if self.execution.pop("candidate_revision", None):
+                    self.result.diagnostics["candidates"][-1].update(status="superseded")
+                for key in ("route_delivery_requested", "pending_game_summary", "last_route_defect", "candidate_recheck"):
+                    self.execution.pop(key, None)
             if self.execution.get("starter_focus"):
                 from .starter_context import restore_controller_guide
                 self._starter_discovery(enable=False)
@@ -522,6 +532,11 @@ class Agent:
             STEERING_HEADER +
             "先检查已有成果，在当前职责内调整工作，不能仅在总结中复述要求。\n\n" +
             format_steering_batch(pending), PROVENANCE_KEY: PROVENANCE_RUNTIME})
+        if self.ctx.revise_maker:
+            self._history[-1]["content"] += "\n验收要求已更新，旧版试玩证据不再适用。"
+            if self._scope.scoped_maker:
+                from .maker_scope import brief
+                self._history[-1]["content"] += brief(self.ctx.state["maker_plan"])
         if self._tag_user_turns:
             self._history[-1]["_history_user"] = [steering_text(item) for item in pending if not item.get("synthetic")]
         self.execution["steering_seen"] = pending[-1]["seq"]
@@ -601,7 +616,7 @@ class Agent:
         return True
 
     async def _run(self, task: str, result: AgentResult) -> AgentResult:
-        self.ctx.output_model, self.ctx.output_model_key = self._request_model(self.model_purpose)
+        self._select_output_model(self.model_purpose)
         self.ctx.reported_windows = self.execution.setdefault("reported_windows", {})
         messages, state = self._history, self.execution
         if state.get("visual_publication"):
@@ -613,12 +628,25 @@ class Agent:
             self.ctx.inspect_status = lambda: self._inspect_status(tools)
         choice_routes = ((self.ctx.state.get("game_production") or {}).get("choice_routes")
                          if self.ctx.state.get("single_agent") and self.ctx.state.get("agent_game_gate") else None)
-        probe = "probe_game_decision" in self.allowed_tools
+        autonomous = self.free_creation and (self.ctx.state.get("game_production") or {}).get("autonomous")
+        scoped = self._scope.scoped_maker
+        probe = not autonomous and "probe_game_decision" in self.allowed_tools
         difficulty = (self.ctx.state.get("game_production") or {}).get("difficulty_probe")
         if (choice_routes or probe or difficulty) and ("discover_tools" in self.allowed_tools or self.deferred_mcp):
             state.setdefault("presented_tools", [spec["function"]["name"] for spec in tools])
         while True:
             self._check_pause()
+            if state["phase"] == "observe_final_response":
+                # Preserve the maker's final answer across an interrupted optional
+                # observation. Never sample the maker again just to finish it.
+                from .player_observer import observe_delivery
+                if not self._has_steering(interrupt_only=False):
+                    await observe_delivery(self)
+                state["phase"] = "sample"
+                if not self._has_steering(interrupt_only=False):
+                    result.status, result.termination_reason = "completed", "final_response"
+                    return result
+                state["step"] += 1
             if state["phase"] == "loop_summary":
                 if await self._finish_loop(result):
                     return result
@@ -628,10 +656,12 @@ class Agent:
             if state["phase"] == "sample" and self.jobs:
                 await self.jobs.collect()
             if state["phase"] == "sample":
-                steered = self._receive_steering() and (self.ctx.check_baselines is not None or self.goal_loop)
+                steered = self._receive_steering() and (scoped or autonomous or self.ctx.check_baselines is not None or self.goal_loop)
                 if steered:
                     state.pop("route_delivery_requested", None)
                     state.pop("pending_game_summary", None)
+                    state.pop("candidate_revision", None)
+                    state.pop("last_route_defect", None)
                 self._receive_directed_notes()
                 self._remind_web_wrap_up()
                 can_verify = not steered and not self.jobs and not self._has_steering(interrupt_only=False)
@@ -668,8 +698,34 @@ class Agent:
                     if self._has_steering(interrupt_only=False):
                         continue
                 requested = bool(state.get("route_delivery_requested"))
+                # Let the maker consider a verified candidate once, before
+                # automatic visual review would finish a passing submission.
+                offer = state.pop("mind_balance_offer", None)
+                balance_turn = bool(offer and not requested and can_verify and not state.get("steering_seen")
+                                    and offer == self.ctx.services.storage.game_revision(self.ctx.project_id))
                 delivery = None
-                if choice_routes and can_verify:
+                quality = []
+                if requested and can_verify and (scoped or autonomous):
+                    from .candidate_review import confirm_snapshot
+                    if not confirm_snapshot(self):
+                        return result
+                if autonomous and requested and can_verify:
+                    from .free_delivery import prepare_submission
+                    # Prepare authorized runtime checks even on submission before first play.
+                    self._present_tools(self._tool_specs())
+                    if await prepare_submission(self):
+                        result.diagnostics["candidates"][-1].update(status="returned")
+                        state.pop("candidate_revision", None)
+                        self._checkpoint()
+                        continue
+                    if self._has_steering(interrupt_only=False):
+                        continue
+                if scoped and requested and can_verify:
+                    from .candidate_review import check_increment
+                    delivery = await check_increment(self)
+                    if self._has_steering(interrupt_only=False):
+                        continue
+                elif choice_routes and can_verify:
                     from .route_verification import check_saved_routes
                     from .strategy_search import check_strategy_search
                     final = requested or self.ctx.budget_phase == "verify" or state["step"] > self.max_steps
@@ -678,8 +734,7 @@ class Agent:
                         await check_strategy_search(self, final=final)
                     if self._has_steering(interrupt_only=False):
                         continue
-                elif can_verify:
-                    quality = []
+                elif can_verify and not balance_turn and (not autonomous or requested):
                     delivery = self._budget_delivery(final=requested, quality_results=quality)
                     if (delivery and delivery[0] != "completed"
                             and (self.ctx.state.get("game_production") or {}).get("auto_visual_review")):
@@ -689,13 +744,21 @@ class Agent:
                             continue
                         if self._has_steering(interrupt_only=False):
                             continue
-                        delivery = self._budget_delivery(final=requested)
+                        quality = []
+                        delivery = self._budget_delivery(final=requested, quality_results=quality)
                         if reviewed and delivery and delivery[0] != "completed" and not requested:
                             from .route_verification import _feedback
                             _feedback(self, "当前版本送审后仍未通过：" + delivery[1])
                     if delivery and delivery[0] == "completed" and self.ctx.check_baselines:
                         revision = self.ctx.services.storage.game_revision(self.ctx.project_id)
                         delivery = await self._check_baselines(revision) or delivery
+                        if autonomous and state.get("candidate_revision") and delivery[0].startswith("baseline_"):
+                            from .review_findings import baseline_findings
+                            run = dict(id=self.ctx.run_id, acceptance=self.ctx.state["acceptance"],
+                                       project_baselines=self.ctx.state["project_baselines"],
+                                       baseline_results=self.ctx.state.get("baseline_results", {}))
+                            candidate = result.diagnostics["candidates"][-1]
+                            candidate["findings"] = [*baseline_findings(run, revision), *candidate.get("findings", ())]
                         if self._has_steering(interrupt_only=False):
                             continue
                 if self.goal_loop and delivery and delivery[0] == "completed":
@@ -705,6 +768,8 @@ class Agent:
                     if action == "stop":
                         return result
                     if action == "work":
+                        if state.pop("candidate_revision", None):
+                            result.diagnostics["candidates"][-1].update(status="returned")
                         state.pop("route_delivery_requested", None)
                         state.pop("pending_game_summary", None)
                         delivery = None
@@ -716,13 +781,31 @@ class Agent:
                         continue
                     if result.diagnostics.get("visual_polish", {}).get("status") in ("retained", "adopted"):
                         delivery = self._budget_delivery(final=True)
+                if (delivery and delivery[0] == "completed"
+                        and (self.ctx.state.get("game_production") or {}).get("player_observer")):
+                    from .player_observer import observe_delivery
+                    await observe_delivery(self)
+                    if self._has_steering(interrupt_only=False):
+                        continue
                 if delivery:
                     status, detail = delivery
+                    if state.get("candidate_revision"):
+                        from .candidate_review import MAX_CANDIDATES, finish
+                        if not finish(self, status, detail):
+                            return result
+                        last_version = result.diagnostics["candidates"][-1]["round"] >= MAX_CANDIDATES
+                        if (scoped or last_version) and self._verification_checkpoint("increment" if scoped else "free_delivery"):
+                            if last_version:
+                                result.status, result.termination_reason = "incomplete", "candidate_limit"
+                                result.text = "已达到两轮修复上限。已恢复工作版本，仍需复验。"
+                                return result
+                            continue
                     state.pop("route_delivery_requested", None)
                     summary = state.pop("pending_game_summary", "")
                     if status == "completed":
                         result.status, result.termination_reason = status, "verified_delivery"
-                        result.text = ("最终版本已通过引擎检查、双端 A/B 回放及本次制作验收。" if choice_routes
+                        result.text = (detail if scoped else
+                                       "最终版本已通过引擎检查、双端 A/B 回放及本次制作验收。" if choice_routes
                                        else "最终版本已通过工程校验、运行检查和双端试玩。")
                         if self.ctx.check_baselines:
                             result.text += "项目回归基线已通过。"
@@ -730,13 +813,29 @@ class Agent:
                             result.text += "独立目标验收已通过。"
                         if summary:
                             result.text = summary + "\n\n" + result.text
+                        if autonomous and (notice := result.diagnostics.get("free_visual_notice")):
+                            result.text += "\n" + notice
                         return result
+                    if requested and (scoped or autonomous):
+                        from .candidate_review import MAX_CANDIDATES, offer_final_recheck
+                        if result.diagnostics["candidates"][-1]["round"] >= MAX_CANDIDATES:
+                            if offer_final_recheck(self, detail):
+                                continue
+                            result.status, result.termination_reason = "incomplete", "candidate_limit"
+                            result.text = "已达到两轮修复上限。尚未通过的检查：" + detail
+                            return result
                     if status in {"baseline_failed", "baseline_unverified"}:
                         if status == "baseline_failed" and self._offer_baseline_repair(detail):
                             continue
                         result.status, result.termination_reason, result.text = "incomplete", "baseline_delivery", detail
                         return result
-                    if ((self.ctx.budget_phase == "verify" or (choice_routes and state["step"] > self.max_steps))
+                    visual_pending = self.ctx.budget_phase == "verify" and self._mind_visual_pending(quality)
+                    if visual_pending:
+                        from .route_verification import _feedback
+                        _feedback(self, "本版其他必需检查已通过，继续验证。用 play_game 补拍缺失设备，"
+                                  "保留真实输入与断言，为核心动作标 purpose=core 并 capture。"
+                                  "可在同一路线拍下不同结局和重开。勿重复送审相同画面。\n" + detail)
+                    elif ((self.ctx.budget_phase == "verify" or (choice_routes and state["step"] > self.max_steps))
                             and self._advance_budget_phase(delivery_error=detail)):
                         self._checkpoint()
                         continue
@@ -745,12 +844,19 @@ class Agent:
                         return result
                     if choice_routes or requested:
                         defect = [self.ctx.services.storage.game_revision(self.ctx.project_id), detail]
+                        if scoped or autonomous:
+                            from .candidate_review import blocker_signature
+                            defect[1] = blocker_signature(result.diagnostics["candidates"][-1], detail)
                         if (state.pop("route_budget_exhausted", False) or state.get("last_route_defect") == defect
                                 or state["step"] > self.max_steps):
                             result.status, result.termination_reason, result.text = "incomplete", "route_delivery", detail
                             return result
                         state["last_route_defect"] = defect
-                        messages.append({"role": "user", "content": "交付检查未通过，请在当前工程修复：" + detail})
+                        if scoped or autonomous:
+                            from .free_delivery import feedback
+                            feedback(self, detail)
+                        elif not visual_pending:
+                            messages.append({"role": "user", "content": "交付检查未通过，请在当前工程修复：" + detail})
                         self._checkpoint()
             if state["step"] > self.max_steps and not self._continue_budget():
                 if (not state.get("budget_phase") and self.ctx.state.get("single_agent")
@@ -808,6 +914,16 @@ class Agent:
                     from .opening_progress import focus_entry
                     tools = focus_entry(self, tools)
                     self._present_tools(tools)
+                if autonomous and state.get("free_preview_seen") and not state.get("free_preview_reviewed"):
+                    from .free_delivery import review_first_play
+                    await review_first_play(self)
+                    if self._has_steering(interrupt_only=False):
+                        continue
+                if autonomous and can_verify and self.ctx.state["game_production"].get("free_decision"):
+                    from .mind_balance import check_free_balance
+                    await check_free_balance(self)
+                    if self._has_steering(interrupt_only=False):
+                        continue
                 if "prompt_budget" not in result.diagnostics:
                     self._record_prompt_budget(messages, tools)
                 try:
@@ -863,7 +979,7 @@ class Agent:
                         # DeepSeek 等思考模式要求工具调用轮次回传推理内容，缺失会被拒绝；新一轮用户消息后再清除。
                         assistant["reasoning_content"] = reply.reasoning
                 messages.append(assistant)
-                if reply.content and (reply.tool_calls or not (self.ctx.check_baselines or self.goal_loop
+                if reply.content and (reply.tool_calls or not (scoped or self.ctx.check_baselines or self.goal_loop
                                                                or self.ctx.state.get("agent_game_gate"))):
                     self.ctx.emit("agent.message", {"text": reply.content})
                 if truncated:
@@ -891,10 +1007,23 @@ class Agent:
                         continue
                     trial = state.get("starter_walk", {})
                     recheck = trial.get("repair") or trial.get("replay")
-                    if (choice_routes or self.ctx.check_baselines or self.goal_loop or recheck) and reply.content and reply.content.strip():
-                        if self.ctx.check_baselines or self.goal_loop:
+                    submitted = scoped and (self.ctx.state.get("file_changes") or self.ctx.state.get("playtests"))
+                    if scoped and not submitted and not self.ctx.check_baselines:
+                        plan = self.ctx.state["maker_plan"]
+                        if plan.get("label") or plan.get("require_visual") or plan["scope"] != "edit":
+                            result.status, result.termination_reason = "incomplete", "missing_candidate"
+                            result.text = "未取得本轮工程修改或试玩证据，未验收交付。"
+                            return result
+                    if (submitted or autonomous or choice_routes or self.ctx.check_baselines or self.goal_loop or recheck
+                            or balance_turn) and reply.content and reply.content.strip():
+                        if scoped or autonomous or self.ctx.check_baselines or self.goal_loop or balance_turn:
                             state["pending_game_summary"] = reply.content.strip()
+                        state.pop("candidate_revision", None)
                         state.update(route_delivery_requested=True, step=state["step"] + 1)
+                        if scoped or autonomous:
+                            from .candidate_review import confirm_snapshot
+                            if not confirm_snapshot(self):
+                                return result
                         self._checkpoint()
                         continue
                     if self.ctx.budget_phase == "verify" and self._verification_found_failure() and self._advance_budget_phase():
@@ -907,7 +1036,10 @@ class Agent:
                         if self._nudge("missing_stop_tool"):
                             continue
                         result.termination_reason = "missing_stop_tool"
-                    elif self._submit_for_polish():
+                    elif postcheck := self._submission_check():
+                        if postcheck == "observe":
+                            state["phase"] = "observe_final_response"
+                            continue
                         state.update(route_delivery_requested=True, pending_game_summary=result.text, step=state["step"] + 1)
                         self._checkpoint()
                         continue
@@ -918,6 +1050,7 @@ class Agent:
                 state.update(phase="tools", calls=[asdict(c) for c in reply.tool_calls], next_call=0,
                              failures=[], successes=0, reply_text=reply.content)
                 sample = result.model_calls[-1]
+                state["local_persistent"] = sample.get("reasoning_fallback") == "persistent"
                 if sample.get("length_retry") and sample.get("reasoning_effort") == "off" and not reply.reasoning:
                     state["end_non_thinking_turn"] = True
                 # The complete model decision lands BEFORE any tool starts.
@@ -965,6 +1098,11 @@ class Agent:
                         state["successes"] += 1
                         state.setdefault("successful_tools", []).append(call.name)
                         self._note_progress(call, args, output)
+                        if (state.get("mind_draft_done") and not state.get("steering_seen")
+                                and call.name in {"write_file", "edit_file", "patch_files"}):
+                            draft = result.diagnostics.get("mind_draft", {})
+                            if draft.get("status") == "submitted":
+                                draft.setdefault("first_edit_step", state["step"])
                     if output.uncertain:
                         result.text = output.text
                         result.status = "incomplete"
@@ -985,11 +1123,14 @@ class Agent:
                 self._checkpoint()
             if verify_trigger := state.pop("champion_verify_trigger", None):
                 self._verification_checkpoint(verify_trigger)
-            if self.status_line and state.get("status_step") != state["step"]:
+            if (self.status_line or state.get("local_persistent")) and state.get("status_step") != state["step"]:
                 state["status_step"] = state["step"]
                 if (messages[-1]["role"] == "tool" and messages[-1].get("_tool_outcome", {}).get("tool") != "inspect_run_status"
                         and isinstance(messages[-1].get("content"), str)):
-                    messages[-1]["content"] += "\n\n" + self._status_text(tools)
+                    status = (self._status_text(tools) if self.status_line else
+                              f"[本地任务预算] 第 {state['step']}/{self.max_steps} 步，"
+                              f"剩余 {max(0, int(self.max_task_seconds - self._elapsed()))} 秒。")
+                    messages[-1]["content"] += "\n\n" + status
                     messages[-1]["_has_status_line"] = True
             if self._has_steering(interrupt_only=False):
                 state.update(phase="sample", step=state["step"] + 1, calls=[], next_call=0)
@@ -1027,6 +1168,10 @@ class Agent:
                 observe_batch(self, calls)
             self._sync_durable_context(result)
             state.update(phase="sample", step=state["step"] + 1, calls=[], next_call=0)
+            if state.get("candidate_recheck") and state["step"] > self.max_steps:
+                # The last allowed call can itself supply the missing proof.
+                # Evaluate it without extending the session for a summary.
+                state["route_delivery_requested"] = True
         result.termination_reason = "max_steps"
         while self.jobs:
             await self.jobs.wait(allow_input=False)
@@ -1056,7 +1201,7 @@ class Agent:
             await self.jobs.collect()
         if self._has_steering(interrupt_only=False):
             return False
-        gated = bool(capped.get("failed") or self.stop_tools.intersection(self.allowed_tools)
+        gated = bool(capped.get("failed") or self._scope.scoped_maker or self.stop_tools.intersection(self.allowed_tools)
                      or self.ctx.check_baselines or self.ctx.state.get("agent_game_gate"))
         if not capped.get("prompted"):
             if not gated:
@@ -1122,7 +1267,8 @@ class Agent:
 
     def _advance_budget_phase(self, *, delivery_error="") -> bool:
         """Keep verification and repair in the same single-agent session."""
-        if not self.ctx.state.get("single_agent") or self.ctx.token_budget is None:
+        if (not self.ctx.state.get("single_agent") or self.ctx.token_budget is None
+                or self.execution.get("candidate_recheck")):
             return False
         budget = self.ctx.token_budget.data
         if not (budget.get("verification_reserve") or budget.get("repair_reserve")):
@@ -1203,13 +1349,27 @@ class Agent:
         if trial.get("route") and trial.get("checked") != self.ctx.services.storage.game_revision(self.ctx.project_id):
             return "工程已改变，当前版本尚未通过解谜回归。"
 
-    def _submit_for_polish(self):
+    def _submission_check(self):
         policy = self.ctx.state.get("game_production") or {}
-        if (not policy.get("delivery_polish") or "visual" not in policy.get("gates", ())
-                or not self.ctx.state.get("playtests") or "visual_polish" in self.result.diagnostics):
-            return False
+        polish = (policy.get("delivery_polish") and "visual" in policy.get("gates", ())
+                  and "visual_polish" not in self.result.diagnostics)
+        observe = policy.get("player_observer") and "player_observer" not in self.result.diagnostics
+        if not self.ctx.state.get("playtests") or not (polish or observe):
+            return None
         delivery = self._budget_delivery(final=True)
-        return delivery is not None and delivery[0] == "completed"
+        if delivery and delivery[0] == "completed":
+            return "polish" if polish else "observe"
+
+    def _mind_visual_pending(self, rows):
+        from .mind_review import only_visual_evidence_missing
+
+        policy = self.ctx.state.get("game_production") or {}
+        state = self.execution
+        return (self.ctx.token_budget is not None and self.ctx.token_budget.data["version"] == 2
+                and policy.get("game_mind") and policy.get("auto_visual_review")
+                and not policy.get("choice_routes") and not policy.get("autonomous")
+                and state.get("mind_opening") and not state.get("steering_seen") and not state.get("starter_walk")
+                and only_visual_evidence_missing(rows, self.ctx.services.storage.game_revision(self.ctx.project_id)))
 
     def _budget_delivery(self, *, final=False, quality_results=None):
         repair = self.result.diagnostics.get("baseline_repair")
@@ -1238,9 +1398,8 @@ class Agent:
                 return None
         run = dict(id=ctx.run_id, project_id=ctx.project_id, acceptance=contract,
                    game_production=ctx.state.get("game_production"))
-        delivery = verify_session_delivery(ctx, run)
-        if quality_results is not None:
-            quality_results.extend(run.get("quality_results", ()))
+        candidate = self.result.diagnostics["candidates"][-1] if self.execution.get("candidate_revision") else None
+        delivery = verify_session_delivery(ctx, run, results=quality_results, candidate=candidate)
         if delivery[0] == "completed" and (witness := self.execution.get("starter_walk", {}).get("replay")):
             from .starter_regression import replay_issue
             if issue := replay_issue(ctx, revision, witness):
@@ -1248,11 +1407,12 @@ class Agent:
         return delivery
 
     def _verification_found_failure(self):
-        from ..playtest_evidence import effective_attempts
+        from ..playtest_evidence import effective_attempts, engine_status, playtest_status
         revision = self.ctx.services.storage.game_revision(self.ctx.project_id)
         playtests = effective_attempts(self.ctx.state.get("playtests", {}).values())
-        return any(row.get("revision") == revision and row.get("ok") is False
-                   for row in (*self.ctx.state.get("engine_checks", {}).values(), *playtests))
+        return (any(row.get("revision") == revision and engine_status(action, row) == "failed"
+                    for action, row in self.ctx.state.get("engine_checks", {}).items())
+                or any(row.get("revision") == revision and playtest_status(row) == "failed" for row in playtests))
 
     def _enter_budget_phase(self, phase, *, announce=True):
         self.ctx.budget_phase = self.execution["budget_phase"] = phase
@@ -1348,6 +1508,7 @@ class Agent:
 
     def _web_wrap_up_steps(self) -> tuple[int, str, str] | None:
         if (not self.web_wrap_up_limits or self.ctx.project.get("engine") != "web"
+                or (self.ctx.state.get("game_production") or {}).get("autonomous")
                 or self.role.id in {"producer", "qa", "playtester"} or self.stop_tools.intersection(self.allowed_tools)):
             return None
         playtests = self.ctx.state.get("playtests") or {}
@@ -1442,6 +1603,8 @@ class Agent:
 
     def _continue_budget(self) -> bool:
         state = self.execution
+        if state.get("candidate_recheck"):
+            return False
         used = int(state.get("continuations", 0))
         # Validation roles must submit their report; extensions cannot waive it.
         if (self.base_max_steps < 8 or used >= self.max_continuations or self.max_steps >= self.continuation_step_cap
@@ -1603,8 +1766,13 @@ class Agent:
             return []
         return sanitize_request_messages(task_continuity.note_messages(self.ctx))[0]
 
+    def _select_output_model(self, purpose):
+        self.ctx.output_model, self.ctx.output_model_key = self._request_model(purpose)
+        self.ctx.native_image_input = (self.native_images
+            and self.ctx.output_model_key not in self.execution.get("rejected_image_models", ()))
+
     async def _sample(self, messages, tools, result: AgentResult, *, purpose=None):
-        self.ctx.output_model, self.ctx.output_model_key = self._request_model(purpose or self.model_purpose)
+        self._select_output_model(purpose or self.model_purpose)
 
         async def retry(data):
             await self._executor.cancel_prewarmed()
@@ -1623,18 +1791,29 @@ class Agent:
             try:
                 async with self.ctx.lane("llm"):
                     # 总结请求带工具定义只为复用请求前缀，返回的调用不会执行，也不能提前预热。
-                    options = dict(on_retry=retry, on_delta=None if self.ctx.check_baselines or self.goal_loop else
+                    gated = (self.ctx.check_baselines or self.goal_loop or self._scope.scoped_maker
+                             or (self.ctx.state.get("game_production") or {}).get("autonomous"))
+                    options = dict(on_retry=retry, on_delta=None if gated else
                                    lambda text: self.ctx.emit("agent.delta", {"text": text}),
                                    on_tool_call=self._executor.prewarm if tools and purpose != "summary" else None)
-                    try:
-                        reply = await self._chat(messages, tools or None, result, purpose or self.model_purpose, **options)
-                    except LLMError as error:
-                        if error.code == "context_limit" or not self._output_escalated or error.status not in {400, 413, 422}:
-                            raise
-                        # 服务端不接受提高后的输出上限（内置上限表未逐一实测）：本任务不再尝试，按常规上限重发这一次。
-                        self.execution["output_escalation_rejected"] = True
-                        await self._executor.cancel_prewarmed()
-                        reply = await self._chat(messages, tools or None, result, purpose or self.model_purpose, **options)
+                    while True:
+                        try:
+                            reply = await self._chat(messages, tools or None, result, purpose or self.model_purpose, **options)
+                            break
+                        except LLMError as error:
+                            if (getattr(error, "native_image_rejected", False)
+                                    and error.window_key not in self.execution.get("rejected_image_models", ())):
+                                self.execution.setdefault("rejected_image_models", []).append(error.window_key)
+                                self.ctx.native_image_input = False
+                                self.ctx.emit("agent.recovery", {"message": "制作模型拒收图片，本次会话对该模型改用文字，保留截图供视觉模型复核。"})
+                            elif (self._output_escalated and not self.execution.get("output_escalation_rejected")
+                                  and error.code != "context_limit" and error.status in {400, 413, 422}):
+                                self.execution["output_escalation_rejected"] = True
+                            else:
+                                raise
+                            # Only retry the rejected inference, with that capability disabled.
+                            await self._executor.cancel_prewarmed()
+                            self._checkpoint()
                 break
             except LLMError as error:
                 await self._executor.cancel_prewarmed()
@@ -1707,9 +1886,13 @@ class Agent:
                     result.diagnostics["folded_read_chars"] = result.diagnostics.get("folded_read_chars", 0) + removed
             if folded_chars:
                 result.diagnostics["folded_write_chars"] = result.diagnostics.get("folded_write_chars", 0) + folded_chars
-            if state.get("mind_draft_done") and not state.get("steering_seen"):
-                from .draft_context import compact_delivery
-                outbound, saved = compact_delivery(outbound, result.diagnostics.get("mind_draft"), step=state.get("step"))
+            if not state.get("steering_seen") and (state.get("mind_draft_done") or state.get("mind_preview")):
+                from .draft_context import compact_delivery, compact_opening
+                saved = {}
+                if state.get("mind_draft_done"):
+                    outbound, saved = compact_delivery(outbound, result.diagnostics.get("mind_draft"), step=state.get("step"))
+                elif purpose == self.model_purpose and (self.ctx.state.get("game_production") or {}).get("game_mind"):
+                    outbound, saved = compact_opening(outbound, self.ctx, result.diagnostics, state.get("step"))
                 if saved:
                     totals = result.diagnostics.setdefault("mind_context_saved", {})
                     for key, amount in saved.items():
@@ -1722,20 +1905,44 @@ class Agent:
             repairs = result.diagnostics.setdefault("tool_call_repairs", {"relabelled_ids": 0, "inserted_synthetic": 0, "dropped_orphans": 0})
             for rkey, rval in repair_stats.items():
                 repairs[rkey] = repairs.get(rkey, 0) + rval
-        if purpose != "summary" and not reviewing:
-            native = self.native_images and native_vision_supported(cfg, selected or cfg["model"], self.model_limits)
-            outbound.extend(self._note_tail(purpose))
-            outbound = attach_native_images(outbound, self.ctx.services.storage, self.ctx.project_id, enabled=native)
-        messages = model_messages(outbound)
         connection = cfg["base_url"] if cfg is not settings else None
         window_key = self._window_key(name, connection)
         self.token_factor = self._route_token_factors.get(window_key, 1.0)
         self.context.token_factor = self.token_factor
+        normal = int(kwargs.get("max_tokens") or cfg.get("max_tokens", 8192))
+        draft_turn = None
+        sent_paths = set()
+        if purpose != "summary" and not reviewing:
+            tail = self._note_tail(purpose)
+            draft = result.diagnostics.get("mind_draft") or {}
+            if (purpose == self.model_purpose and not state.get("steering_seen")
+                    and draft.get("status") in {"drafting", "submitted"}):
+                phase = "draft" if state.get("mind_drafting") else "delivery"
+                draft_turn = dict(phase=phase, step=state["step"])
+                if phase == "delivery":
+                    draft_turn["before_first_edit"] = "first_edit_step" not in draft
+                    if (draft_turn["before_first_edit"]
+                            and (self.ctx.state.get("game_production") or {}).get("game_mind_handoff")
+                            and {"read_file", "edit_file"} <= {s["function"]["name"] for s in tools or ()}):
+                        from .draft_context import indexed_handoff
+                        candidate, index = await asyncio.to_thread(indexed_handoff, outbound, self.ctx)
+                        route = selected or cfg["model"]
+                        if index and self.context.fits(
+                                [*candidate, *tail], tools, model=route,
+                                reported_window=state.get("reported_windows", {}).get(window_key),
+                                output_tokens=min(normal, model_output_limit(route, normal, self.model_limits))):
+                            outbound = candidate
+                            draft_turn["index"] = index
+            rejected = window_key in state.get("rejected_image_models", ())
+            native = self.native_images and not rejected and native_vision_supported(cfg, name, self.model_limits)
+            outbound.extend(tail)
+            outbound = attach_native_images(outbound, self.ctx.services.storage, self.ctx.project_id,
+                                            enabled=native, sent_paths=sent_paths, rejected=rejected)
+        messages = model_messages(outbound)
         provider = self.model
         if connection and (bind := getattr(provider, "for_connection", None)):
             provider = bind(cfg)
         remaining = self.max_task_output_tokens - self._output_spent()
-        normal = int(kwargs.get("max_tokens") or cfg.get("max_tokens", 8192))
         # 摘要等辅助请求自带上限，不参与截断后的提升。
         raised = (None if purpose == "summary" or kwargs.get("max_tokens") else
                   self._escalated_limit(cfg, selected or cfg["model"], messages, tools, normal, window_key))
@@ -1756,6 +1963,11 @@ class Agent:
         record = dict(model=selected or cfg["model"], purpose=purpose,
                       role=self.role.id, tier=tier, status="interrupted", prompt_tokens=None,
                       completion_tokens=None, retries=0, pricing=price_snapshot(cfg, selected or cfg["model"]))
+        phase = "verify" if reviewing else self.ctx.budget_phase
+        if phase:
+            record["budget_phase"] = phase
+        if draft_turn:
+            record["mind_turn"] = draft_turn
         if connection:
             record["connection"] = connection
         if supports_reasoning_control(cfg["base_url"], selected or cfg["model"], cfg.get("protocol", "openai")):
@@ -1791,6 +2003,7 @@ class Agent:
                             verified_repair=bool(self.execution.get("verified_repair")) and purpose == self.model_purpose,
                             check_pause=self._check_pause,
                             accounting=record["pricing"], connection=connection,
+                            on_replay=lambda: record.update(budget_replay=True),
                             on_accounting=record.update, model=selected or cfg["model"], **kwargs)
             self._calibrate_tokens(messages, tools, reply)
             self._route_token_factors[window_key] = self.token_factor
@@ -1800,6 +2013,17 @@ class Agent:
             record.update(status="completed", retries=reply.retries, finish_reason=reply.finish_reason,
                           reasoning_chars=len(reply.reasoning),
                           skill_inputs=request_skill_inputs(self.ctx.state, self.role.id, messages))
+            if (sent_paths and purpose == self.model_purpose and reply.finish_reason not in {"length", "content_filter"}
+                    and (self.ctx.state.get("game_production") or {}).get("autonomous")):
+                seen = result.diagnostics.setdefault("free_images", [])
+                for identity in self.ctx.state.get("playtests", {}):
+                    if identity not in seen and any(path.startswith(f"runtime/visual/{identity}/playtest-native.")
+                                                    for path in sent_paths):
+                        seen.append(identity)
+            if draft_turn:
+                names = [call.name for call in reply.tool_calls]
+                draft_turn.update(read_only=bool(names) and all(name in {"read_file", "read_project"} for name in names),
+                                  file_reads=names.count("read_file"), project_reads=names.count("read_project"))
             if catalog := self.ctx.state.get("canvas_catalog"):
                 text, receipt = catalog
                 if any(message.get("role") == "system" and isinstance(message.get("content"), str)
@@ -1832,6 +2056,9 @@ class Agent:
             raise LLMError("达到单任务运行时长预算，已停止模型请求并保留成果。", code="task_time_budget") from None
         except LLMError as error:
             error.window_key = window_key
+            if sent_paths and image_input_rejected(error):
+                error.native_image_rejected = True
+                record["native_image_rejected"] = True
             record.update(status="failed", error_code=error.code)
             if error.rejected:  # 明确拒绝的请求用量为 0，而不是未知
                 record.update(prompt_tokens=0, completion_tokens=0, http_status=error.status)
@@ -1847,6 +2074,7 @@ class Agent:
                 result.model_calls.append(record)
                 if self.ctx.report_usage:
                     self.ctx.report_usage(result.usage, result.model_calls)
+                self.ctx.report_reasoning_mode(record)
                 self.ctx.emit("agent.model_call", record)
                 remember_notes(self.ctx, await dispatch_hook(self.ctx, "after_model", purpose=purpose,
                     status=record["status"], model=record["model"], elapsed_ms=record["elapsed_ms"]))

@@ -450,17 +450,26 @@ def test_only_opted_in_agent_receives_anonymous_aggregate(experiment, tmp_path, 
     prompt = "制作一款九宫格联动解谜游戏"
 
     async def create(shared):
+        first = len(service.model.requests)
         project = service.storage.create_project("点灯", "web", "2d")
         if shared:
             enable_shared_context(service, project["id"])
         team = Team(service)
         run = team.start(project["id"], prompt, mode="agent", creation_stage="deliver")
         await team.active[run["id"]]
-        return production_prompt(run["game_production"])
+        policy = run["game_production"]
+        requests = service.model.requests[first:]
+        assert requests
+        expected = shared and service.settings.get("memory.enabled", True)
+        assert bool(policy.get("player_lessons")) == expected
+        for item in requests:
+            text = str(item["messages"])
+            assert "不能进入" not in text
+            assert text.count("12 份匿名答卷") == int(expected)
+        return production_prompt(policy)
 
     assert "匿名试玩经验" not in asyncio.run(create(False))
     text = asyncio.run(create(True))
     assert "12 份匿名答卷" in text and "格边缘" in text and "不能进入" not in text
-    assert any("12 份匿名答卷" in str(item["messages"]) for item in service.model.requests)
     service.settings.update({"memory": {"enabled": False}})
     assert "匿名试玩经验" not in asyncio.run(create(True))

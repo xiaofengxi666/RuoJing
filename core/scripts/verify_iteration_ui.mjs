@@ -44,10 +44,16 @@ try {
   const { project: windgate } = await json('/api/templates/tpl_00000000100d/remix', 'POST', { name: '风渠观察表验收夹具' })
   browser = await openBrowser({ executable: process.env.RUOJING_BROWSER, profile: path.join(output, 'chrome'), width: 1440, height: 1080 })
   const { send, evaluate, waitFor, click } = browser
+  const openCreatedProject = async () => {
+    await waitFor('!!document.querySelector(".cv-conversation-drawer .run-card")')
+    await click('[aria-label="关闭项目对话"]')
+    await click('.cv-open-project')
+    await waitFor('!!document.querySelector(".project-page")')
+  }
   const openPlay = async project => {
     await click('.sidebar .project-item[title=' + JSON.stringify(project.description || project.name) + ']')
     await waitFor('!!document.querySelector("#project-tab-play")')
-    await click('#project-tab-play')
+    await click(await evaluate('!!document.querySelector(".chat-play")') ? '.chat-play' : '#project-tab-play')
     await waitFor('!!document.querySelector(".play-frame") && document.querySelector(".iteration-panel fieldset")?.disabled === false')
   }
   const fill = (selector, value) => evaluate('(() => { const el=document.querySelector(' + JSON.stringify(selector) + '); if(!el) throw Error("Missing field"); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el,' + JSON.stringify(value) + '); el.dispatchEvent(new Event("input",{bubbles:true})); el.dispatchEvent(new Event("change",{bubbles:true})); })()')
@@ -55,13 +61,15 @@ try {
   await send('Page.navigate', { url: base })
   await waitFor('document.readyState === "complete"')
   await evaluate('sessionStorage.setItem(' + JSON.stringify('ruojing.session:' + base) + ',' + JSON.stringify(token) + '); localStorage.setItem("ruojing.view","home")')
+  // The polish stage belongs to the team workflow. Original single-agent games use autonomous delivery.
+  await evaluate('localStorage.setItem("ruojing.homeMode","team"); localStorage.setItem("ruojing.homeEngine","web")')
   await send('Page.reload')
   await waitFor('!!document.querySelector("textarea[aria-label=游戏创意]")')
   await waitFor(deliverySelected, 'HTML5 home defaults to delivery', 35000)
   await fill('textarea[aria-label=游戏创意]', '制作星图航行小游戏')
   await waitFor('!document.querySelector("button[aria-label=开始制作]").disabled')
   await click('button[aria-label=开始制作]')
-  await waitFor('!!document.querySelector(".project-page")')
+  await openCreatedProject()
   const deliveryProject = (await json('/api/projects')).find(p => p.name.includes('星图航行'))
   assert.ok(deliveryProject)
   const delivery = (await json('/api/projects/' + deliveryProject.id + '/runs'))[0]
@@ -93,7 +101,7 @@ try {
   await browser.screenshot(path.join(output, 'creation-mobile.png'))
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1080, deviceScaleFactor: 1, mobile: false })
   await click('button[aria-label=开始制作]')
-  await waitFor('!!document.querySelector(".project-page")')
+  await openCreatedProject()
   const created = (await json('/api/projects')).find(p => p.name.includes('验证资源'))
   assert.ok(created)
   const initial = (await json('/api/projects/' + created.id + '/runs'))[0]
@@ -179,6 +187,7 @@ try {
   assert.equal(next.iteration_feedback.observations, record.observations)
   await json('/api/runs/' + next.id + '/cancel', 'POST')
   mark('feedback creates an editable draft and submission preserves its exact source')
+  await click('.conversation-bar .project-more')
   await click('#project-tab-history')
   await waitFor('!!document.querySelector(".version-card")')
   await click('.version-card')

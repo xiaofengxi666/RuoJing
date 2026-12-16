@@ -12,9 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from .library import SkillInput
 
 
-class SkillHubExport(BaseModel):
+class HubPackage(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
-    skill: SkillInput
     slug: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
     author: str = Field(min_length=1, max_length=80)
     version: str = Field(default="1.0.0", max_length=32, pattern=r"^[0-9]+\.[0-9]+\.[0-9]+$")
@@ -30,6 +29,10 @@ class SkillHubExport(BaseModel):
     @property
     def filename(self):
         return f"{self.slug}-{self.version}.zip"
+
+
+class SkillHubExport(HubPackage):
+    skill: SkillInput
 
 
 def export_skill_package(spec: SkillHubExport) -> bytes:

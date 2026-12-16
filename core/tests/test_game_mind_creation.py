@@ -84,7 +84,7 @@ def test_mind_first_write_and_world_in_same_play_receipt(services):
     run = make_game(service, project)
     policy = run["game_production"]
     assert policy["game_mind"] and policy["free_creation"] and policy["auto_visual_review"]
-    assert not run["runtime_settings"]["web_free_creation"]
+    assert run["runtime_settings"]["web_free_creation"] and not policy.get("autonomous")
     assert set(policy["gates"]) == set(HIGH_GATES) and run["status"] != "completed"
     first, second, third = service.model.requests[:3]
     assert {"write_file", "ask_user", "read_file", "edit_file"} <= set(first["tools"])

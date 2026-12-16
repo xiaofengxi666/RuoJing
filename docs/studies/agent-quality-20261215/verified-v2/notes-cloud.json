@@ -1,0 +1,952 @@
+{
+  "scope": "Rebuilt from measured traces. Web labDraft checked offline. No messages or API calls.",
+  "source": {
+    "play_lab.py": "ce5c237296d25a25827284185b06fac5a7d709c35e50730e4a7149c4857a8302",
+    "play_lab_search.py": "cd6df7b8a07f91bd597f930742cabfdef1e6605b756af08e446fd9f11eb0c688",
+    "turn_order.py": "90523099db1ca5b37f77e3c98cb4ddd99122c737b4763dede8a168a1cff51e3e",
+    "world_model.py": "a941748c149eb0615a2538a29f18dd5dfc74a4b6a5b95094ba34566af60ba8f8",
+    "world_evidence.py": "5633989a16e442fbaa47b1e1b23f7a55c2734825d30a33226747c8522a26cefb"
+  },
+  "revision": "77336c7112e3e667b46c8745439758b196e956524f0aee3f7341174c0c3f6282",
+  "seed": 123,
+  "budget": 4,
+  "frontend_sha": "192fe920fb7c1fe000119cfa7f76de5dc160a72800003bfd9cba91a7ca5c1bf3",
+  "audit_sha": "f5421a921b3d9407508ce35ff9572f341199e1964c2702a0bdab6d7409640438",
+  "counts": {
+    "control": {
+      "drafts": 36,
+      "confirmed": 19,
+      "reversal": 0
+    },
+    "search": {
+      "drafts": 36,
+      "confirmed": 36,
+      "reversal": 16
+    }
+  },
+  "cases": {
+    "12121": {
+      "desktop": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 4
+        },
+        "search": {
+          "suggestion": "调整第 2、4、6、8 步的操作顺序。操作次数相同。第 2 步后，新路线 0，原路线 1。到第 4 步后新路线首次领先，5 比 1。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 10,
+          "changes": {
+            "first_change": 1,
+            "first_lead": 2,
+            "step_numbers": [
+              2,
+              4,
+              6,
+              8,
+              10
+            ],
+            "start": [
+              1,
+              1,
+              3,
+              3,
+              4
+            ],
+            "candidate": [
+              0,
+              5,
+              5,
+              9,
+              10
+            ]
+          },
+          "route": "21211"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 4
+        },
+        "search": {
+          "suggestion": "调整第 2、4、6、8 步的操作顺序。操作次数相同。第 2 步后，新路线 0，原路线 1。到第 4 步后新路线首次领先，5 比 1。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 10,
+          "changes": {
+            "first_change": 1,
+            "first_lead": 2,
+            "step_numbers": [
+              2,
+              4,
+              6,
+              8,
+              10
+            ],
+            "start": [
+              1,
+              1,
+              3,
+              3,
+              4
+            ],
+            "candidate": [
+              0,
+              5,
+              5,
+              9,
+              10
+            ]
+          },
+          "route": "21211"
+        }
+      }
+    },
+    "12122": {
+      "desktop": {
+        "control": {
+          "suggestion": "第 10 步：Digit2 → Digit1。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 4,
+          "route": "12121"
+        },
+        "search": {
+          "suggestion": "第 2 步：Digit1 → Digit2，共 5 处不同。第 2 步后，新路线 0，原路线 1。到第 4 步后新路线首次领先，5 比 1。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 10,
+          "changes": {
+            "first_change": 1,
+            "first_lead": 2,
+            "step_numbers": [
+              2,
+              4,
+              6,
+              8,
+              10
+            ],
+            "start": [
+              1,
+              1,
+              3,
+              3,
+              3
+            ],
+            "candidate": [
+              0,
+              5,
+              5,
+              9,
+              10
+            ]
+          },
+          "route": "21211"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "第 10 步：触控 #k2 → 触控 #k1。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 4,
+          "route": "12121"
+        },
+        "search": {
+          "suggestion": "第 2 步：触控 #k1 → 触控 #k2，共 5 处不同。第 2 步后，新路线 0，原路线 1。到第 4 步后新路线首次领先，5 比 1。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 10,
+          "changes": {
+            "first_change": 1,
+            "first_lead": 2,
+            "step_numbers": [
+              2,
+              4,
+              6,
+              8,
+              10
+            ],
+            "start": [
+              1,
+              1,
+              3,
+              3,
+              3
+            ],
+            "candidate": [
+              0,
+              5,
+              5,
+              9,
+              10
+            ]
+          },
+          "route": "21211"
+        }
+      }
+    },
+    "12211": {
+      "desktop": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 6
+        },
+        "search": {
+          "suggestion": "交换第 2、4 步的输入 · Digit1 与 Digit2。操作次数相同。第 2 步后，新路线 0，原路线 1。到第 4 步后新路线首次领先，5 比 1。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 10,
+          "changes": {
+            "first_change": 1,
+            "first_lead": 2,
+            "step_numbers": [
+              2,
+              4,
+              6,
+              8,
+              10
+            ],
+            "start": [
+              1,
+              1,
+              1,
+              5,
+              6
+            ],
+            "candidate": [
+              0,
+              5,
+              5,
+              9,
+              10
+            ]
+          },
+          "route": "21211"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 6
+        },
+        "search": {
+          "suggestion": "交换第 2、4 步的输入 · 触控 #k1 与 触控 #k2。操作次数相同。第 2 步后，新路线 0，原路线 1。到第 4 步后新路线首次领先，5 比 1。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 10,
+          "changes": {
+            "first_change": 1,
+            "first_lead": 2,
+            "step_numbers": [
+              2,
+              4,
+              6,
+              8,
+              10
+            ],
+            "start": [
+              1,
+              1,
+              1,
+              5,
+              6
+            ],
+            "candidate": [
+              0,
+              5,
+              5,
+              9,
+              10
+            ]
+          },
+          "route": "21211"
+        }
+      }
+    },
+    "12212": {
+      "desktop": {
+        "control": {
+          "suggestion": "第 10 步：Digit2 → Digit1。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 6,
+          "route": "12211"
+        },
+        "search": {
+          "suggestion": "第 2 步：Digit1 → Digit2，共 3 处不同。第 2 步后，新路线 0，原路线 1。到第 4 步后新路线首次领先，5 比 1。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 10,
+          "changes": {
+            "first_change": 1,
+            "first_lead": 2,
+            "step_numbers": [
+              2,
+              4,
+              6,
+              8,
+              10
+            ],
+            "start": [
+              1,
+              1,
+              1,
+              5,
+              5
+            ],
+            "candidate": [
+              0,
+              5,
+              5,
+              9,
+              10
+            ]
+          },
+          "route": "21211"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "第 10 步：触控 #k2 → 触控 #k1。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 6,
+          "route": "12211"
+        },
+        "search": {
+          "suggestion": "第 2 步：触控 #k1 → 触控 #k2，共 3 处不同。第 2 步后，新路线 0，原路线 1。到第 4 步后新路线首次领先，5 比 1。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 10,
+          "changes": {
+            "first_change": 1,
+            "first_lead": 2,
+            "step_numbers": [
+              2,
+              4,
+              6,
+              8,
+              10
+            ],
+            "start": [
+              1,
+              1,
+              1,
+              5,
+              5
+            ],
+            "candidate": [
+              0,
+              5,
+              5,
+              9,
+              10
+            ]
+          },
+          "route": "21211"
+        }
+      }
+    },
+    "12221": {
+      "desktop": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 2
+        },
+        "search": {
+          "suggestion": "第 2 步：Digit1 → Digit2，共 3 处不同。第 2 步后，新路线 0，原路线 1。到第 4 步后新路线首次领先，5 比 1。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 10,
+          "changes": {
+            "first_change": 1,
+            "first_lead": 2,
+            "step_numbers": [
+              2,
+              4,
+              6,
+              8,
+              10
+            ],
+            "start": [
+              1,
+              1,
+              1,
+              1,
+              2
+            ],
+            "candidate": [
+              0,
+              5,
+              5,
+              9,
+              10
+            ]
+          },
+          "route": "21211"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "第 8 步：触控 #k2 → 触控 #k1。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 6,
+          "route": "12211"
+        },
+        "search": {
+          "suggestion": "第 2 步：触控 #k1 → 触控 #k2，共 3 处不同。第 2 步后，新路线 0，原路线 1。到第 4 步后新路线首次领先，5 比 1。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 10,
+          "changes": {
+            "first_change": 1,
+            "first_lead": 2,
+            "step_numbers": [
+              2,
+              4,
+              6,
+              8,
+              10
+            ],
+            "start": [
+              1,
+              1,
+              1,
+              1,
+              2
+            ],
+            "candidate": [
+              0,
+              5,
+              5,
+              9,
+              10
+            ]
+          },
+          "route": "21211"
+        }
+      }
+    },
+    "12222": {
+      "desktop": {
+        "control": {
+          "suggestion": "第 10 步：Digit2 → Digit1。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 2,
+          "route": "12221"
+        },
+        "search": {
+          "suggestion": "第 2 步：Digit1 → Digit2，共 3 处不同。第 2 步后，新路线 0，原路线 1。到第 4 步后新路线首次领先，5 比 1。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 9,
+          "changes": {
+            "first_change": 1,
+            "first_lead": 2,
+            "step_numbers": [
+              2,
+              4,
+              6,
+              8,
+              10
+            ],
+            "start": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "candidate": [
+              0,
+              5,
+              5,
+              9,
+              9
+            ]
+          },
+          "route": "21212"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "第 8 步：触控 #k2 → 触控 #k1，共 2 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 6,
+          "route": "12211"
+        },
+        "search": {
+          "suggestion": "第 2 步：触控 #k1 → 触控 #k2，共 3 处不同。第 2 步后，新路线 0，原路线 1。到第 4 步后新路线首次领先，5 比 1。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 9,
+          "changes": {
+            "first_change": 1,
+            "first_lead": 2,
+            "step_numbers": [
+              2,
+              4,
+              6,
+              8,
+              10
+            ],
+            "start": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "candidate": [
+              0,
+              5,
+              5,
+              9,
+              9
+            ]
+          },
+          "route": "21212"
+        }
+      }
+    },
+    "21121": {
+      "desktop": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 8
+        },
+        "search": {
+          "suggestion": "交换第 6、8 步的输入 · Digit1 与 Digit2。操作次数相同。第 6 步后，新路线 5，原路线 7。到第 8 步后新路线首次领先，9 比 7。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 10,
+          "changes": {
+            "first_change": 3,
+            "first_lead": 4,
+            "step_numbers": [
+              2,
+              4,
+              6,
+              8,
+              10
+            ],
+            "start": [
+              0,
+              5,
+              7,
+              7,
+              8
+            ],
+            "candidate": [
+              0,
+              5,
+              5,
+              9,
+              10
+            ]
+          },
+          "route": "21211"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 8
+        },
+        "search": {
+          "suggestion": "交换第 6、8 步的输入 · 触控 #k1 与 触控 #k2。操作次数相同。第 6 步后，新路线 5，原路线 7。到第 8 步后新路线首次领先，9 比 7。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 10,
+          "changes": {
+            "first_change": 3,
+            "first_lead": 4,
+            "step_numbers": [
+              2,
+              4,
+              6,
+              8,
+              10
+            ],
+            "start": [
+              0,
+              5,
+              7,
+              7,
+              8
+            ],
+            "candidate": [
+              0,
+              5,
+              5,
+              9,
+              10
+            ]
+          },
+          "route": "21211"
+        }
+      }
+    },
+    "21122": {
+      "desktop": {
+        "control": {
+          "suggestion": "第 10 步：Digit2 → Digit1。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 8,
+          "route": "21121"
+        },
+        "search": {
+          "suggestion": "第 6 步：Digit1 → Digit2，共 3 处不同。第 6 步后，新路线 5，原路线 7。到第 8 步后新路线首次领先，9 比 7。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 10,
+          "changes": {
+            "first_change": 3,
+            "first_lead": 4,
+            "step_numbers": [
+              2,
+              4,
+              6,
+              8,
+              10
+            ],
+            "start": [
+              0,
+              5,
+              7,
+              7,
+              7
+            ],
+            "candidate": [
+              0,
+              5,
+              5,
+              9,
+              10
+            ]
+          },
+          "route": "21211"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "第 10 步：触控 #k2 → 触控 #k1。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 8,
+          "route": "21121"
+        },
+        "search": {
+          "suggestion": "第 6 步：触控 #k1 → 触控 #k2，共 3 处不同。第 6 步后，新路线 5，原路线 7。到第 8 步后新路线首次领先，9 比 7。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。",
+          "status": "confirmed",
+          "best": 10,
+          "changes": {
+            "first_change": 3,
+            "first_lead": 4,
+            "step_numbers": [
+              2,
+              4,
+              6,
+              8,
+              10
+            ],
+            "start": [
+              0,
+              5,
+              7,
+              7,
+              7
+            ],
+            "candidate": [
+              0,
+              5,
+              5,
+              9,
+              10
+            ]
+          },
+          "route": "21211"
+        }
+      }
+    },
+    "21212": {
+      "desktop": {
+        "control": {
+          "suggestion": "第 10 步：Digit2 → Digit1。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "21211"
+        },
+        "search": {
+          "suggestion": "第 10 步：Digit2 → Digit1。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "21211"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "第 10 步：触控 #k2 → 触控 #k1。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "21211"
+        },
+        "search": {
+          "suggestion": "第 10 步：触控 #k2 → 触控 #k1。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "21211"
+        }
+      }
+    },
+    "21221": {
+      "desktop": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 6
+        },
+        "search": {
+          "suggestion": "第 8 步：Digit2 → Digit1。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "21211"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "第 8 步：触控 #k2 → 触控 #k1。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "21211"
+        },
+        "search": {
+          "suggestion": "第 8 步：触控 #k2 → 触控 #k1。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "21211"
+        }
+      }
+    },
+    "21222": {
+      "desktop": {
+        "control": {
+          "suggestion": "第 10 步：Digit2 → Digit1。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 6,
+          "route": "21221"
+        },
+        "search": {
+          "suggestion": "第 8 步：Digit2 → Digit1，共 2 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "21211"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "第 8 步：触控 #k2 → 触控 #k1，共 2 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "21211"
+        },
+        "search": {
+          "suggestion": "第 8 步：触控 #k2 → 触控 #k1，共 2 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "21211"
+        }
+      }
+    },
+    "22112": {
+      "desktop": {
+        "control": {
+          "suggestion": "逐页检查报告中的操作目标和改动前的状态差异，缩短起点后再试。",
+          "status": "unstable",
+          "best": 6
+        },
+        "search": {
+          "suggestion": "第 4 步：Digit2 → Digit1，共 3 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "21211"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 6
+        },
+        "search": {
+          "suggestion": "第 4 步：触控 #k2 → 触控 #k1，共 3 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "21211"
+        }
+      }
+    },
+    "22121": {
+      "desktop": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 3
+        },
+        "search": {
+          "suggestion": "第 4 步：Digit2 → Digit1，共 3 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "21211"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 3
+        },
+        "search": {
+          "suggestion": "第 4 步：触控 #k2 → 触控 #k1，共 3 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "21211"
+        }
+      }
+    },
+    "22122": {
+      "desktop": {
+        "control": {
+          "suggestion": "第 10 步：Digit2 → Digit1。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 3,
+          "route": "22121"
+        },
+        "search": {
+          "suggestion": "第 4 步：Digit2 → Digit1，共 4 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "21211"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "第 10 步：触控 #k2 → 触控 #k1。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 3,
+          "route": "22121"
+        },
+        "search": {
+          "suggestion": "第 4 步：触控 #k2 → 触控 #k1，共 4 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "21211"
+        }
+      }
+    },
+    "22211": {
+      "desktop": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 5
+        },
+        "search": {
+          "suggestion": "第 4 步：Digit2 → Digit1。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "21211"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 5
+        },
+        "search": {
+          "suggestion": "第 4 步：触控 #k2 → 触控 #k1。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "21211"
+        }
+      }
+    },
+    "22212": {
+      "desktop": {
+        "control": {
+          "suggestion": "第 10 步：Digit2 → Digit1。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 5,
+          "route": "22211"
+        },
+        "search": {
+          "suggestion": "第 4 步：Digit2 → Digit1，共 2 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "21211"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "第 10 步：触控 #k2 → 触控 #k1。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 5,
+          "route": "22211"
+        },
+        "search": {
+          "suggestion": "第 4 步：触控 #k2 → 触控 #k1，共 2 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "21211"
+        }
+      }
+    },
+    "22221": {
+      "desktop": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 1
+        },
+        "search": {
+          "suggestion": "第 4 步：Digit2 → Digit1，共 2 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "21211"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "第 8 步：触控 #k2 → 触控 #k1。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 5,
+          "route": "22211"
+        },
+        "search": {
+          "suggestion": "第 4 步：触控 #k2 → 触控 #k1，共 2 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 10,
+          "route": "21211"
+        }
+      }
+    },
+    "22222": {
+      "desktop": {
+        "control": {
+          "suggestion": "逐页检查报告中的操作目标和改动前的状态差异，缩短起点后再试。",
+          "status": "unstable",
+          "best": 0
+        },
+        "search": {
+          "suggestion": "第 4 步：Digit2 → Digit1，共 2 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 6,
+          "route": "21221"
+        }
+      },
+      "mobile": {
+        "control": {
+          "suggestion": "检查各次试玩的停滞或失败位置，录制更接近目标的起点后再试。",
+          "status": "not_found",
+          "best": 0
+        },
+        "search": {
+          "suggestion": "第 4 步：触控 #k2 → 触控 #k1，共 2 处不同。核对玩家做决定之前能否看出选项差别和收益。",
+          "status": "confirmed",
+          "best": 6,
+          "route": "21221"
+        }
+      }
+    }
+  }
+}

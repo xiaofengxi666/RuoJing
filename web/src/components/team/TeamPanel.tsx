@@ -10,8 +10,10 @@ import {
   CheckCheck,
   ClipboardCheck,
   Code2,
+  CornerDownLeft,
   Gamepad2,
   History,
+  Layers,
   Lightbulb,
   ListChecks,
   LoaderCircle,
@@ -68,7 +70,7 @@ import SteeringComposer, { SteeringHistory } from './SteeringComposer'
 import AcceptanceDetails from './AcceptanceDetails'
 import PermissionAudit from './PermissionAudit'
 import { useKnowledgeToggle } from './KnowledgeToggle'
-import PlanReviewCard, { useRunModeMenu } from './PlanReviewCard'
+import PlanReviewCard, { TuningProgress, useRunModeMenu } from './PlanReviewCard'
 import CreationSelect from '../home/CreationSelect'
 import AgentRuntimeSelect from './AgentRuntimeSelect'
 import { runtimeBudgetIssue, runtimeForMode } from '../../agent-runtimes'
@@ -80,7 +82,9 @@ import DecisionTrace from './DecisionTrace'
 import CollaborationTimeline from '../project/CollaborationTimeline'
 import ComposerPermissions, { useComposerPermission } from './ComposerPermissions'
 import { useVoiceInput } from './useVoiceInput'
-import ConversationBar from './ConversationBar'
+import ConversationBar, { type ChatWorkspace } from './ConversationBar'
+import ChatInspector from './ChatInspector'
+import { EarlierTurns, ProjectContext, TuningOutcome } from './ChatTurns'
 import ConversationSearch from './ConversationSearch'
 import StageReviewCard from './StageReviewCard'
 import McpAppCard from './McpAppCard'
@@ -88,6 +92,7 @@ import { isStageGate, parseStageSpec } from '../../stage-review'
 import './request-composer.css'
 
 type Props = {
+  workspace?: ChatWorkspace
   project: Project
   subscribe: Subscribe
   onChatSelected: (chat: ProjectChatSelection) => void
@@ -135,7 +140,7 @@ function defaultRun(list: RunSummary[]) {
   return list.find(item => item.status !== 'queued' && predecessors.has(item.id)) ?? list[0]
 }
 
-export default function TeamPanel({ project, subscribe, onChatSelected, chatFocused, onChatFocusChange, initialRunId, onOpenRun, onOpenTab, onConfigure, draft, iterationDraft, onDraftConsumed }: Props) {
+export default function TeamPanel({ workspace, project, subscribe, onChatSelected, chatFocused, onChatFocusChange, initialRunId, onOpenRun, onOpenTab, onConfigure, draft, iterationDraft, onDraftConsumed }: Props) {
   const { roles, blender, settings, promptForModel } = useMeta()
   const fusion = settings?.llm.team_fusion
   const input = useRef<HTMLTextAreaElement>(null)
@@ -159,7 +164,8 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
   const computerUse = useComputerUseCommand(prompt, setPrompt, input, { permissionMode: permission.mode,
     runtime: selectedRuntime, disabled: submitting || conversationBusy || !conversationId || !composerDraft.ready,
     onConfigure: () => onConfigure('extensions') })
-  const mode = computerUse.active ? computerUse.isBlender ? 'expert' : 'agent' : preferredMode
+  const tuningReview = composerDraft.value.tuningReview
+  const mode = computerUse.active ? computerUse.isBlender ? 'expert' : 'agent' : tuningReview ? 'team' : preferredMode
   const role = computerUse.active ? computerUse.isBlender ? 'modeler' : '' : preferredRole
   const workflow = computerUse.active ? 'auto' : preferredWorkflow
   const productionRoute = computerUse.active ? computerUse.isBlender ? 'blender' : 'auto' : preferredRoute
@@ -204,6 +210,11 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
   const selectedCard = useRef<HTMLElement>(null)
   const dialogue = useRef<HTMLDivElement>(null)
   const taskArea = useRef<HTMLDivElement>(null)
+  const taskDetails = useRef<HTMLDetailsElement>(null)
+  const [detailsOpen, setDetailsOpen] = useState(false)
+  const [contextOpen, setContextOpen] = useState(false)
+  const closeDetails = useCallback(() => setDetailsOpen(false), [])
+  const searchArea = useRef<HTMLDivElement>(null)
   const showExpertRoster = (run?.mode ?? mode) !== 'agent'
 
   const runIdRef = useRef<string | null>(null)
@@ -217,7 +228,7 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
   const awaiting = run?.status === 'awaiting_approval' && !!run.plan_proposal
   const canQueue = !!run && (active || run.status === 'interrupted')
   const queueMode = !!run && queueFor === run.id
-  const steeringMode = active && !awaiting && !queueMode && run?.purpose !== 'verification'
+  const steeringMode = active && !awaiting && !queueMode && run?.purpose !== 'verification' && !run?.tuning_review && !run?.tuning_contract
   const followUps = run ? runs.filter(item => item.queue_after_run_id === run.id) : []
 
   useEffect(() => {
@@ -230,7 +241,7 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
       if (first) setTeamField(optionsStore, 'role', first.id)
     }
   }, [roles, role, project.engine, optionsStore, computerUse.active])
-  const expertMenu = useExpertMenu({ engine: project.engine, mode, role, teamId, experts: roles, disabled: submitting || computerUse.active,
+  const expertMenu = useExpertMenu({ engine: project.engine, mode, role, teamId, experts: roles, disabled: submitting || computerUse.active || !!tuningReview,
     onMode: value => { optionsTouched.current = true; setTeamField(optionsStore, 'mode', value); if (value === 'agent' || value === 'expert' && workflow === 'direct') setTeamField(optionsStore, 'workflow', 'auto') },
     onRole: value => setTeamField(optionsStore, 'role', value), onTeam: value => {
       optionsTouched.current = true
@@ -248,7 +259,7 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
         team_id: activeTeam, expert_roles: selectedExperts, skill_ids: chatSkill.skill_ids, generation_options: generation,
         production_route: productionRoute, workflow, workflow_steps: workflow === 'custom' ? workflowSteps : undefined }
     : undefined)
-  const runMode = useRunModeMenu(mode === 'auto' || mode === 'team', submitting)
+  const runMode = useRunModeMenu(mode === 'auto' || mode === 'team', submitting, !!tuningReview)
   const knowledge = useKnowledgeToggle(submitting)
   const attachments = useAttachments({ project, disabled: submitting || conversationBusy || !conversationId || !composerDraft.ready,
     effects: { dimension: project.dimension, context: prompt.trim() || project.description },
@@ -555,6 +566,10 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
     if (computerUse.blocked) return
     if ((text.length < 2 && !attachments.items.length) || submitting || voice.active || conversationBusy || !conversationId || !composerDraft.ready || !runsLoaded || detailLoading) return
     if (chatSkill.issue) { setError(chatSkill.issue); return }
+    if (tuningReview && (mode !== 'team' || queueMode || computerUse.active)) {
+      setError('调参评审需要单独提交给专家团。请切回专家团协作或移除预查关联。')
+      return
+    }
     if (validationError) { setError(validationError); return }
     if (routeIssue) { setError(routeIssue); return }
     if (preflight.blocked) return
@@ -579,7 +594,7 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
         submittedDraft = { ...submittedDraft, attachments: submittedDraft.attachments.map(item => item.key === key
           ? assetAttachment(asset, item) : item) }
       }) : undefined
-      const r = await api.createRun(project.id, { conversation_id: conversationId, queue_after_run_id: queueMode ? run.id : undefined, attachments: refs, prompt: submittedPrompt, permission_mode: mode === 'agent' && runtime === 'jiuwenswarm' ? 'auto' : permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), feedback_id: feedbackId, mode, runtime, skill_ids: chatSkill.skill_ids, skill_inputs: chatSkill.skill_inputs, expert_roles: (mode === 'team' || mode === 'auto') && !teamId ? expertRoles ?? undefined : undefined, generation_options: generation, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, workflow, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, production_route: productionRoute })
+      const r = await api.createRun(project.id, { conversation_id: conversationId, queue_after_run_id: queueMode ? run.id : undefined, attachments: refs, prompt: submittedPrompt, permission_mode: mode === 'agent' && runtime === 'jiuwenswarm' ? 'auto' : permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), feedback_id: feedbackId, tuning_review: tuningReview, mode, runtime, skill_ids: chatSkill.skill_ids, skill_inputs: chatSkill.skill_inputs, expert_roles: (mode === 'team' || mode === 'auto') && !teamId ? expertRoles ?? undefined : undefined, generation_options: generation, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, workflow, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, production_route: productionRoute })
       setTeamField(historyStore, 'runs', (rs) => [r, ...rs.filter((x) => x.id !== r.id)])
       composerDraft.clearMatching(submittedDraft)
       knowledge.reset()
@@ -675,7 +690,7 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
     if ((!draft && !iterationDraft) || !composerDraft.ready || !runsLoaded || detailLoading || (runId && !run)) return
     const text = iterationDraft?.text ?? draft ?? ''
     if (iterationDraft && hasActiveRuns) {
-      setError('本项目已有任务正在执行或等待恢复，请先结束任务，再从试玩记录生成草稿。')
+      setError('本项目已有任务正在执行或等待恢复，请先结束任务，再生成草稿。')
       onDraftConsumed?.()
       return
     }
@@ -683,16 +698,46 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
       setQueueFor(null)
       setSteerDraft(text)
     } else {
-      setPrompt(text)
-      setFeedbackId(iterationDraft?.feedback_id)
-      setTeamField(optionsStore, 'mode', 'team')
+      composerDraft.setValue(previous => ({ ...previous, prompt: text, feedbackId: iterationDraft?.feedback_id,
+        tuningReview: iterationDraft?.tuning_review }))
+      if (!iterationDraft?.tuning_review) setTeamField(optionsStore, 'mode', 'team')
       window.setTimeout(() => input.current?.focus(), 0)
     }
     onDraftConsumed?.()
   }, [draft, iterationDraft, composerDraft.ready, hasActiveRuns, runsLoaded, detailLoading, runId, run, onDraftConsumed])
   const { currentTasks, done, total } = taskProgress(run?.tasks ?? [])
   const busyRoles = new Set(currentTasks.filter((t) => t.status === 'running').map((t) => t.role))
-  const focusComposer = () => input.current?.focus()
+  const focusComposer = () => { closeDetails(); requestAnimationFrame(() => input.current?.focus()) }
+  const showTasks = () => {
+    if (taskDetails.current) taskDetails.current.open = true
+    taskArea.current?.scrollIntoView({ block: 'start' })
+  }
+  const showHistory = () => {
+    if (chatFocused) onChatFocusChange(false)
+    setTeamField(historyStore, 'side', 'runs')
+    setDetailsOpen(true)
+    requestAnimationFrame(() => {
+      searchArea.current?.scrollIntoView({ block: 'start' })
+      searchArea.current?.querySelector('input')?.focus({ preventScroll: true })
+    })
+  }
+  const openTurn = async (id: string) => {
+    if (workspace?.compact) closeDetails()
+    if (id !== runIdRef.current) { const selecting = selectRun(id); onOpenRun(id); await selecting }
+    requestAnimationFrame(() => {
+      if (id === runIdRef.current) {
+        selectedCard.current?.focus({ preventScroll: true })
+        selectedCard.current?.scrollIntoView({ block: 'start' })
+      }
+    })
+  }
+  const currentChat = conversations?.items.find(chat => chat.id === conversationId)
+  const latestTurn = runs.length ? defaultRun(runs) : undefined
+  const tuningStopped = !!workspace && !!run?.tuning_contract && !run.tuning_publication && ['incomplete', 'failed'].includes(run.status)
+  const canDraft = !hasActiveRuns && !computerUse.active && !voice.active && !submitting && !conversationBusy && composerDraft.ready
+  const runtimeSelect = <AgentRuntimeSelect mode={mode} value={runtime} disabled={submitting}
+    onChange={value => { runtimeTouched.current = true; setTeamField(optionsStore, 'selectedRuntime', value); if (value === 'deepseek_harness' && permission.mode === 'ask') permission.change('auto') }}/>
+
   const openBrief = () => setBriefDraft(validationBrief ?? emptyBrief())
   const closeSettings = () => setTeamField(optionsStore, 'creationSettingsOpen', false)
   const settingsSummary = [PRODUCTION_ROUTE_LABELS[productionRoute], STAGE_LABELS[creationStage], project.engine === 'web' && `质量：${qualityLabel(quality)}`].filter(Boolean).join(' · ')
@@ -704,9 +749,8 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
     setTeamField(historyStore, 'taskFilter', current => current === id ? null : id)
     dialogue.current?.scrollIntoView({ block: 'start' })
   }
-  // 空项目一键把项目简介放进输入框；已有输入时追加在后面，不覆盖。
-  const startFromBrief = () => {
-    const brief = project.description.trim()
+  // Both project briefs and manual follow-ups preserve any existing unsent draft.
+  const appendDraft = (brief: string) => {
     setPrompt((current) => !current.trim() ? brief : current.includes(brief) ? current : `${current.trimEnd()}\n${brief}`)
     window.setTimeout(() => {
       const el = input.current
@@ -716,39 +760,201 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
     }, 0)
   }
 
+  const pauseControls = run && <>
+    {run.status !== 'awaiting_approval' && <button className="secondary full" onClick={pause}
+      disabled={pausing || cancelling || !!run.pause_reason}>
+      <Pause size={14} />{pausing || run.pause_reason === 'user_pause' ? '正在保存暂停点…' : '暂停运行'}
+    </button>}
+    <button className="secondary full danger-hover" onClick={cancel} disabled={cancelling}>
+      <Square size={14} />
+      {cancelling ? '正在取消…' : '取消运行'}
+    </button>
+  </>
+  const inspector = (
+    <div className="inspector-inner">
+      {!workspace && <div className="inspector-heading">
+        <span>
+          <Sparkles size={15} />
+          制作面板
+        </span>
+        <span className={'panel-indicator ' + (shown ? RUN_TONE[shown.status] ?? '' : '')}>
+          <i />
+          {shown ? (RUN_STATUS_LABEL[shown.status] ?? shown.status) : '空闲'}
+        </span>
+      </div>}
+
+      {/* 五步制作流程：跟随当前查看的运行 */}
+      {shown?.production_route && <p className="composer-hint">{shown.mode === 'agent' ? '单智能体 · ' : ''}制作方式：{shown.computer_use === 'blender' ? 'Blender 窗口实时建模' : shown.computer_use === 'computer' ? `应用工具 · ${shown.computer_use_app || '自动选择'}` : PRODUCTION_ROUTE_LABELS[shown.production_route]}</p>}
+      {shown && <ValidationBriefSummary stage={shown.creation_stage} brief={shown.validation_brief} feedbackId={shown.feedback_id}/>}
+      <section className={'production-summary ' + progress.tone} aria-label="制作进度">
+        {shown && (
+          <div className="summary-main" aria-live="polite">
+            <span className="summary-icon">
+              <SummaryIcon size={16} className={progress.tone === 'busy' ? 'spin' : ''} />
+            </span>
+            <div>
+              <strong>{progress.title}</strong>
+              <p title={progress.desc}>{progress.desc}</p>
+            </div>
+          </div>
+        )}
+        <ol className="workflow" aria-label="制作流程">
+          {(shown?.mode === 'agent' || !shown && mode === 'agent' ? AGENT_STEPS : STEPS).map((label, i) => {
+            const stepDone = i < progress.done
+            const current = !stepDone && i === progress.current
+            return (
+              <li key={label} className={'step' + (stepDone ? ' done' : current ? ' current' : '')} aria-current={current ? 'step' : undefined}>
+                <b aria-hidden="true">{stepDone ? <Check size={11} strokeWidth={3} /> : i + 1}</b>
+                <span>
+                  {i === STEPS.length - 1 && shown?.acceptance && shown.acceptance.scope !== 'game' ? '查看成果' : label}
+                  {stepDone && <span className="sr-only">（已完成）</span>}
+                </span>
+                {current && !shown && <small>{progress.desc}</small>}
+              </li>
+            )
+          })}
+        </ol>
+        {run && (
+          <dl className="brief-stats">
+            <div>
+              <dt>任务</dt>
+              <dd>{total ? <>{done}<small> / {total}</small></> : '—'}</dd>
+            </div>
+            <div>
+              <dt>输入 Tokens</dt>
+              <dd>{compact(run.usage?.prompt_tokens)}</dd>
+            </div>
+            <div>
+              <dt>输出 Tokens</dt>
+              <dd>{compact(run.usage?.completion_tokens)}</dd>
+            </div>
+          </dl>
+        )}
+      </section>
+
+      {run && (!workspace || !active) && (
+        <div className="inspector-bottom">
+          <div className="action-caption">下一步</div>
+          {active ? (
+            <>
+              {pauseControls}
+              <p>已完成任务的产出会保留</p>
+            </>
+          ) : run.status === 'interrupted' ? (
+            <>
+              <button className="primary full" onClick={() => { closeDetails(); recoveryPanel.current?.scrollIntoView({ block: 'center' }) }}>
+                查看恢复选项 <ArrowRight size={15} />
+              </button>
+              <p>保留已有成果，核对后继续原任务</p>
+            </>
+          ) : run.status === 'completed' && (project.preview_url || project.engine === 'unreal') && !['asset', 'presentation'].includes(run.acceptance?.scope ?? '') ? (
+            <>
+              <button className="primary full" onClick={() => onOpenTab('play')}>
+                <Gamepad2 size={16} />
+                去试玩
+                <ArrowRight size={15} />
+              </button>
+              <p>不满意？在输入框继续提修改意见</p>
+            </>
+          ) : run.status === 'completed' ? (
+            <>
+              <button className="primary full" onClick={() => onOpenTab('workspace')}>
+                <Code2 size={16} />
+                打开工程
+                <ArrowRight size={15} />
+              </button>
+              <p>{['asset', 'presentation'].includes(run.acceptance?.scope ?? '') ? '查看本轮成果及需要人工评审的项目' : project.engine === 'web' ? '在工程页运行或导出 Web 版本即可试玩' : '在工程页查看、校验和运行当前引擎的工程'}</p>
+            </>
+          ) : (
+            <>
+              <button className="primary full" onClick={focusComposer}>
+                <PenLine size={16} />
+                {run.status === 'incomplete' ? '继续完善' : '调整需求，重新开始'}
+                <ArrowRight size={15} />
+              </button>
+              <p>{run.status === 'incomplete' ? '查看未完成任务或验收问题，补充要求后继续制作' : '修改或补充需求后重新提交'}</p>
+            </>
+          )}
+        </div>
+      )}
+
+      {workspace?.verification}
+      <div className="inspector-tabs">
+        <button className={side === 'runs' ? 'active' : ''} aria-pressed={side === 'runs'} onClick={() => setTeamField(historyStore, 'side', 'runs')}>
+          本聊天记录{runs.length > 0 && <small>{runs.length}{nextCursor ? '+' : ''}</small>}
+        </button>
+        {showExpertRoster && <button className={side === 'roles' ? 'active' : ''} aria-pressed={side === 'roles'} onClick={() => setTeamField(historyStore, 'side', 'roles')}>
+          专家团{roles.length > 0 && <small>{roles.length}</small>}
+        </button>}
+      </div>
+      <div ref={searchArea} className="inspector-body">
+        {side === 'runs' || !showExpertRoster ? (
+          conversationId && <ConversationSearch key={conversationId} projectId={project.id} chatId={conversationId}
+            selected={runId} onSelect={openTurn}>
+            {runs.length ? (
+              <div className="version-list">
+                {runs.map((r) => (
+                  <button
+                    key={r.id}
+                    className={'version-item' + (r.id === runId ? ' current-version' : '')}
+                    aria-pressed={r.id === runId}
+                    onClick={() => void openTurn(r.id)}
+                  >
+                    <span className={'version-dot ' + (RUN_TONE[r.status] ?? '')} />
+                    <span className="version-content">
+                      <span className="label-row">
+                        <strong>{r.mode === 'agent' ? '单智能体' : r.requested_mode === 'auto' ? '自动安排' : r.mode === 'team' ? '专家团协作' : roleName(roles, r.role)}</strong>
+                        <small>{fmtRelative(r.created_at)}</small>
+                      </span>
+                      <span className="version-prompt">{r.prompt}</span>
+                      <small>{RUN_STATUS_LABEL[r.status] ?? r.status}</small>
+                    </span>
+                  </button>
+                ))}
+                {nextCursor && <button className="btn" disabled={listLoading} onClick={loadMore}>
+                  {listLoading ? '正在加载…' : '加载更多运行'}
+                </button>}
+              </div>
+            ) : (
+              <div className="panel-empty">
+                <History size={20} />
+                <p>本聊天提交的每一次需求都会记录在这里，可随时切回查看</p>
+              </div>
+            )}
+          </ConversationSearch>
+        ) : (
+          <div className="role-list">
+            {roles.map((r) => (
+              <div key={r.id} className="role-row" style={{ ['--role' as string]: r.color }} title={r.tools.join(' · ')}>
+                <span className="role-avatar">{r.name.slice(0, 1)}</span>
+                <span>
+                  <strong>
+                    {r.name}
+                    {busyRoles.has(r.id) && <em>工作中</em>}
+                  </strong>
+                  <small>{r.title}</small>
+                  <p>{r.description}</p>
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  )
   return (
-    <div className="team-layout">
+    <div className={'team-layout' + (workspace && detailsOpen && !chatFocused ? ' details-open' : '')}>
       <div className="team-main">
-        <ConversationBar chats={conversations} selected={conversationId} busy={conversationBusy}
+        <ConversationBar workspace={workspace} projectName={project.name} details={detailsOpen} onDetails={() => setDetailsOpen(!detailsOpen)}
+          onSearch={showHistory} chats={conversations} selected={conversationId} busy={conversationBusy}
           disabled={submitting || voice.active || steeringBusy} onSelect={cid => void changeConversation(cid)}
           onCreate={() => void changeConversation()} onReload={() => void loadConversations()}
-          focused={chatFocused} onFocusChange={onChatFocusChange}/>
+          focused={chatFocused} onFocusChange={value => { closeDetails(); onChatFocusChange(value) }}/>
         {run ? (
           <div className="team-stream" data-activity-viewport>
-            {awaiting && <PlanReviewCard key={run.id} run={run} proposal={run.plan_proposal!} initialFeedback={steerDraft}
-              cancelling={cancelling} onCancel={cancel} onDecided={() => { setSteerDraft(''); void refreshRunDetail(run.id) }} />}
-            {stageGates.map((pending) => <StageReviewCard key={`${pending.session_id}:${pending.key}`} run={run} pending={pending}
-              busy={resuming || cancelling} submitsDirectly={stageDirect(pending)} onOpenTab={onOpenTab}
-              canPlay={!!project.preview_url || project.engine === 'unreal'}
-              resolution={resolutions.find((item) => item.session_id === pending.session_id && item.key === pending.key)}
-              onDecide={(decision, value) => decideStage(pending, decision, value)}/>)}
-            {run.mcp_apps?.map(app => <McpAppCard key={run.id + app.id} runId={run.id} app={app}/>)}
+            {workspace && <EarlierTurns key={run.id} runs={runs} selected={run.id} onSelect={openTurn} onHistory={showHistory}
+              onLoadMore={nextCursor ? loadMore : undefined} loading={listLoading}/>}
             <section className="run-card run-thread" ref={selectedCard} tabIndex={-1}>
-              <div className="run-card-head">
-                <strong>本次需求</strong>
-                <span className={'status-chip ' + (RUN_TONE[run.status] ?? '')}>
-                  <i />
-                  {RUN_STATUS_LABEL[run.status] ?? run.status}
-                </span>
-                <span className="note-shot">{run.mode === 'agent' ? '单智能体' : run.requested_mode === 'auto' ? '自动安排' : run.mode === 'team' ? '专家团' : roleName(roles, run.role)}</span>
-                {run.goal_mode && <span className="note-shot"><Target size={12}/> 目标模式</span>}
-                {run.computer_use ? <span className="note-shot">应用操作 · {run.computer_use === 'blender' ? 'Blender 实时通道' : run.computer_use_app || '自动选择'}</span>
-                  : project.engine === 'web' && run.quality && <span className="note-shot">{qualityLabel(run.quality)}</span>}
-                <span className="grow" />
-                {run.tasks.length > 0 && <button type="button" className="text-button" onClick={() => taskArea.current?.scrollIntoView({ block: 'start' })}><ListChecks size={14} />任务看板</button>}
-                <button className="secondary small" onClick={() => setReplayRunId(run.id)}><History size={13} />运行回放</button>
-                <small className="muted">{fmtRelative(run.created_at)}</small>
-              </div>
               <div className="run-dialogue">
                 <div className="run-user-message">
                   <div className="run-prompt"><Markdown content={run.prompt} className="run-markdown" /></div>
@@ -760,10 +966,38 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
                     </ResourceLink>
                     : <span key={`${item.kind}:${item.ref}`} className="run-attachment-name">{item.kind === 'file' ? item.ref : item.name}</span>)}</div>}
                 </div>
+                <div className="run-card-head">
+                  {workspace ? <span className="chat-author"><Sparkles size={18} aria-hidden="true"/>若境</span> : <strong>本次需求</strong>}
+                  {!tuningStopped && <span className={'status-chip ' + (RUN_TONE[run.status] ?? '')}>
+                    <i />
+                    {RUN_STATUS_LABEL[run.status] ?? run.status}
+                  </span>}
+                  <span className="grow" />
+                  {run.tasks.length > 0 && <button type="button" className="text-button" onClick={showTasks}><ListChecks size={14} />任务看板</button>}
+                  <button className="secondary small" onClick={() => setReplayRunId(run.id)}><History size={13} />运行回放</button>
+                  <small className="muted">{fmtRelative(run.created_at)}</small>
+                </div>
+              {awaiting && <PlanReviewCard key={run.id} run={run} proposal={run.plan_proposal!} initialFeedback={steerDraft}
+                cancelling={cancelling} onCancel={cancel} onDecided={() => { setSteerDraft(''); void refreshRunDetail(run.id) }} />}
+              {stageGates.map((pending) => <StageReviewCard key={`${pending.session_id}:${pending.key}`} run={run} pending={pending}
+                busy={resuming || cancelling} submitsDirectly={stageDirect(pending)} onOpenTab={onOpenTab}
+                canPlay={!!project.preview_url || project.engine === 'unreal'}
+                resolution={resolutions.find((item) => item.session_id === pending.session_id && item.key === pending.key)}
+                onDecide={(decision, value) => decideStage(pending, decision, value)}/>)}
+              {run.mcp_apps?.map(app => <McpAppCard key={run.id + app.id} runId={run.id} app={app}/>)}
+              {!!run.steering?.length && <SteeringHistory run={run} active={active} onChanged={() => void refreshRunDetail(run.id)} />}
                 <div ref={dialogue} className="run-dialogue-body">
+                  {tuningStopped && <TuningOutcome run={run} onDraft={canDraft ? appendDraft : undefined}/>}
+                  {run.error && !tuningStopped && !run.summary?.includes(run.error) && <p className="job-error" role="alert">{run.error}</p>}
+                  {!tuningStopped && run.summary && <section className="run-delivery">
+                    <h3>{run.computer_use ? '应用操作结果' : '交付总结'}</h3>
+                    <Markdown content={run.summary} className="run-markdown" />
+                  </section>}
+
                   <ActivityFeed
                     key={run.id}
                     conversationProject={project.id}
+                    condensed={!!workspace && (awaiting || localQuestionsOnly || !!run.live_permissions?.length || (!active && !!(run.summary || run.error || run.status === 'interrupted')))}
                     items={feed}
                     tasks={run.tasks}
                     taskFilter={taskFilter}
@@ -773,54 +1007,9 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
                     earlierError={olderError}
                     onClearFilter={() => setTeamField(historyStore, 'taskFilter', null)}
                   />
-                  {run.summary && <section className="run-delivery">
-                    <h3>{run.computer_use ? '应用操作结果' : '交付总结'}</h3>
-                    <Markdown content={run.summary} className="run-markdown" />
-                  </section>}
                 </div>
               </div>
-              {run.routing && <div className="run-block" role="status">
-                <span className="section-eyebrow">{run.routing.strategy === 'pending' ? '正在安排' : run.routing.strategy === 'focused' ? '局部制作 · 保留验收' : run.routing.escalated ? '已升级为专家团' : '专家团协作'}</span>
-                <Markdown content={run.routing.reason} className="run-markdown" />
-              </div>}
-              <RunChampion run={run}/>
-              <RunEfficiency run={run}/>
-              <CollaborationTimeline run={run} feed={feed} selectedTask={taskFilter} onSelectTask={filterActivity}/>
-              <HandoffReviews reviews={run.handoff_reviews} tasks={run.tasks}/>
-              <DecisionTrace run={run}/>
-              {run.team_fusion && <div className="run-block" role="status">
-                <span className="section-eyebrow">专家团混合模式</span>
-                <p>领导：{run.team_fusion.lead_model} · 执行：{run.team_fusion.executor_model}</p>
-                <p className="muted">领导模型规划与最终 QA，执行模型制作与自测。</p>
-                {run.fusion_escalations?.map(item => <p key={item.task_id}>领导模型接管：{run.tasks.find(task => task.id === item.task_id)?.title ?? item.task_id} · {item.reason}</p>)}
-              </div>}
-              {run.cost_summary && <p className="muted small">模型请求费用估算：{formatCosts(run.cost_summary)}</p>}
-              {!!run.session_model_calls && <details className="run-block">
-                <summary>{run.mode === 'agent' ? '智能体' : '专家'}推理记录 · {Object.values(run.session_model_calls).flat().length} 次</summary>
-                <p className="muted">记录规划、制作、验收及视觉工具的模型请求；资产生成服务调用见对应工具记录。</p>
-                {Object.entries(run.session_model_calls).map(([session, calls]) => <div key={session}>
-                  <small className="muted">{session.startsWith('plan') ? '规划' : session.startsWith('summary') ? '交付总结' : roleName(roles, calls[0]?.role)}</small>
-                  {calls.map((call, index) => <p key={index}>
-                    {call.model}{call.connection && ' · ' + call.connection} · {(call.elapsed_ms / 1000).toFixed(1)} 秒 · {call.status === 'completed' ? '已返回' : '未完成'}
-                    {' · '}{call.prompt_tokens == null || call.completion_tokens == null ? '用量未知' : `${call.prompt_tokens + call.completion_tokens} Tokens`}
-                    {call.cached_tokens != null ? ` · 缓存命中 ${call.cached_tokens}` : ' · 缓存命中未知'}
-                    {call.cache_creation_tokens != null && ` · 缓存写入 ${call.cache_creation_tokens}`}
-                    {call.network_attempts != null ? ` · 网络尝试 ${call.network_attempts} 次` : ' · 网络尝试未知'}
-                    {call.retries > 0 && ` · 重试 ${call.retries} 次`}
-                  </p>)}
-                </div>)}
-              </details>}
-              {!!run.steering?.length && <SteeringHistory run={run} active={active} onChanged={() => void refreshRunDetail(run.id)} />}
-              <RunContextDetails context={run.context} tasks={run.tasks} loads={run.skill_loads} reads={run.knowledge_reads} wikiSearches={run.game_wiki_searches} calls={run.session_model_calls}/>
-              {run.plan_summary && (
-                <div className="run-block">
-                  <span className="section-eyebrow">{run.mode === 'agent' ? '制作方式' : '制作人规划'}</span>
-                  <Markdown content={run.plan_summary} className="run-markdown" />
-                </div>
-              )}
-              <AcceptanceDetails contract={run.acceptance} history={run.acceptance_history}
-                results={run.tasks.find(t => t.id === run.final_qa_id)?.qa?.acceptance_results}/>
-              {run.error && <p className="job-error">{run.error}</p>}
+
               {run.live_permissions?.map(card => <div className="run-block" key={card.id} role="group" aria-label="运行中审批">
                 <strong>{card.tool} 请求批准</strong>
                 <p>{card.detail}</p>
@@ -828,7 +1017,6 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
                   onClick={() => void api.decideLivePermission(run.id, card.id, option.id)
                     .catch(reason => setError(errMsg(reason)))}>{option.label}</button>)}
               </div>)}
-              <PermissionAudit key={run.id} runId={run.id} status={run.status} />
               {(run.status === 'interrupted' || (run.status === 'running' && localQuestionsOnly)) && (() => {
                 const pending = run.pending_calls ?? []
                 const asks = pending.filter(item => item.tool === 'ask_user' && parseAskUser(item.arguments))
@@ -904,39 +1092,101 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
                   <button className="secondary" onClick={cancel} disabled={resuming || cancelling}>结束本次运行</button>
                 </div>
               })()}
+              <details key={run.id} className="chat-records" ref={taskDetails} open={!workspace || undefined}>
+                <summary><ListChecks size={16}/>任务与验收{total > 0 && <span>· {total} 个任务</span>}</summary>
+                <div className="run-attributes">
+                  <span className="note-shot">{run.mode === 'agent' ? '单智能体' : run.requested_mode === 'auto' ? '自动安排' : run.mode === 'team' ? '专家团' : roleName(roles, run.role)}</span>
+                  {run.goal_mode && <span className="note-shot"><Target size={12}/> 目标模式</span>}
+                  {run.computer_use ? <span className="note-shot">应用操作 · {run.computer_use === 'blender' ? 'Blender 实时通道' : run.computer_use_app || '自动选择'}</span>
+                    : project.engine === 'web' && run.quality && <span className="note-shot">{qualityLabel(run.quality)}</span>}
+                </div>
+                {!awaiting && run.tuning_contract && <TuningProgress run={run} />}
+                {tuningStopped && run.summary && <Markdown content={run.summary} className="run-markdown"/>}
+                {run.routing && <div className="run-block" role="status">
+                  <span className="section-eyebrow">{run.routing.strategy === 'pending' ? '正在安排' : run.routing.strategy === 'focused' ? '局部制作 · 保留验收' : run.routing.escalated ? '已升级为专家团' : '专家团协作'}</span>
+                  <Markdown content={run.routing.reason} className="run-markdown" />
+                </div>}
+                <RunChampion run={run}/>
+                <RunEfficiency key={run.id} run={run} runs={runs} onReviewDraft={run.status === 'completed' && !hasActiveRuns
+                  && composerDraft.ready && conversationId && !conversationBusy && !submitting
+                  && !computerUse.active && !voice.active && !detailLoading ? appendDraft : undefined}/>
+                <CollaborationTimeline run={run} feed={feed} selectedTask={taskFilter} onSelectTask={filterActivity}/>
+                <HandoffReviews reviews={run.handoff_reviews} tasks={run.tasks}/>
+                <DecisionTrace run={run}/>
+                {run.team_fusion && <div className="run-block" role="status">
+                  <span className="section-eyebrow">专家团混合模式</span>
+                  <p>领导：{run.team_fusion.lead_model} · 执行：{run.team_fusion.executor_model}</p>
+                  <p className="muted">领导模型规划与最终 QA，执行模型制作与自测。</p>
+                  {run.fusion_escalations?.map(item => <p key={item.task_id}>领导模型接管：{run.tasks.find(task => task.id === item.task_id)?.title ?? item.task_id} · {item.reason}</p>)}
+                </div>}
+                {run.cost_summary && <p className="muted small">模型请求费用估算：{formatCosts(run.cost_summary)}</p>}
+                {!!run.session_model_calls && <details className="run-block">
+                  <summary>{run.mode === 'agent' ? '智能体' : '专家'}推理记录 · {Object.values(run.session_model_calls).flat().length} 次</summary>
+                  <p className="muted">记录规划、制作、验收及视觉工具的模型请求；资产生成服务调用见对应工具记录。</p>
+                  {Object.entries(run.session_model_calls).map(([session, calls]) => <div key={session}>
+                    <small className="muted">{session.startsWith('plan') ? '规划' : session.startsWith('summary') ? '交付总结' : roleName(roles, calls[0]?.role)}</small>
+                    {calls.map((call, index) => <p key={index}>
+                      {call.model}{call.connection && ' · ' + call.connection} · {(call.elapsed_ms / 1000).toFixed(1)} 秒 · {call.status === 'completed' ? '已返回' : '未完成'}
+                      {' · '}{call.prompt_tokens == null || call.completion_tokens == null ? '用量未知' : `${call.prompt_tokens + call.completion_tokens} Tokens`}
+                      {call.cached_tokens != null ? ` · 缓存命中 ${call.cached_tokens}` : ' · 缓存命中未知'}
+                      {call.cache_creation_tokens != null && ` · 缓存写入 ${call.cache_creation_tokens}`}
+                      {call.network_attempts != null ? ` · 网络尝试 ${call.network_attempts} 次` : ' · 网络尝试未知'}
+                      {call.retries > 0 && ` · 重试 ${call.retries} 次`}
+                    </p>)}
+                  </div>)}
+                </details>}
+                <RunContextDetails context={run.context} tasks={run.tasks} loads={run.skill_loads} reads={run.knowledge_reads} wikiSearches={run.game_wiki_searches} calls={run.session_model_calls}/>
+                {run.plan_summary && (
+                  <div className="run-block">
+                    <span className="section-eyebrow">{run.mode === 'agent' ? '制作方式' : '制作人规划'}</span>
+                    <Markdown content={run.plan_summary} className="run-markdown" />
+                  </div>
+                )}
+                <AcceptanceDetails contract={run.acceptance} history={run.acceptance_history}
+                  results={run.tasks.find(t => t.id === run.final_qa_id)?.qa?.acceptance_results}/>
+                <PermissionAudit key={run.id} runId={run.id} status={run.status} />
+                <RunGraph run={run} selected={taskFilter} onSelect={filterActivity}/>
+                <div ref={taskArea} className="run-task-area">
+                  <TaskBoard
+                    runId={run.id}
+                    decisions={run.steering}
+                    feedbackEnabled={['queued', 'planning', 'running'].includes(run.status)}
+                    tasks={run.tasks}
+                    projectRevision={run.execution_plan_revision}
+                    selected={taskFilter}
+                    onSelect={filterActivity}
+                    onOpenRunLog={() => setReplayRunId(run.id)}
+                    planning={planning}
+                  />
+                </div>
+              </details>
             </section>
-            <RunGraph run={run} selected={taskFilter} onSelect={filterActivity}/>
-            <div ref={taskArea} className="run-task-area">
-              <TaskBoard
-                runId={run.id}
-                decisions={run.steering}
-                feedbackEnabled={['queued', 'planning', 'running'].includes(run.status)}
-                tasks={run.tasks}
-                projectRevision={run.execution_plan_revision}
-                selected={taskFilter}
-                onSelect={filterActivity}
-                onOpenRunLog={() => setReplayRunId(run.id)}
-                planning={planning}
-              />
-            </div>
           </div>
         ) : (
           <div className="viewport">
             <div className="empty-viewport">
-              {detailLoading || conversationBusy ? (
+              {detailLoading || conversationBusy || (conversationId && !runsLoaded) ? (
                 <LoaderCircle size={28} className="spin" />
               ) : runId ? (
                 <>
                   <h2>运行记录暂时无法加载</h2>
                   <button className="secondary" onClick={() => selectRun(runId)}>重新加载运行记录</button>
                 </>
+              ) : workspace ? (
+                <div className="chat-welcome">
+                  <Sparkles size={28} aria-hidden="true"/>
+                  <h2>{project.preview_url || currentChat?.inherited_from ? '接下来想改点什么？' : '想做一个什么样的游戏？'}</h2>
+                  {currentChat?.inherited_from && <p>已继承「{currentChat.inherited_from}」的交接摘要。</p>}
+                  {project.description.trim() && <button type="button" className="secondary" disabled={submitting || !composerDraft.ready}
+                    onClick={() => appendDraft(project.description.trim())}><CornerDownLeft size={15}/>用项目简介起草</button>}
+                </div>
               ) : (
                 <>
                   <div className="orbital" aria-hidden="true">{mode === 'agent' ? <Bot size={30} strokeWidth={1.6}/> : <Users size={30} strokeWidth={1.6}/>}</div>
                   <h2>{(conversations?.items.length ?? 0) > 1 ? '开始新的聊天，继续完善这个游戏。' : project.preview_url ? '玩一玩，再说说想怎么改。' : mode === 'agent' ? '让智能体，实现你的游戏创意。' : '让专家团，为你造一个游戏。'}</h2>
                   <p>{project.preview_url ? '调整玩法、画风或难度，从一个具体想法开始。切换到「试玩」查看游戏效果。' : mode === 'agent' ? '在下方描述你的想法，由一个智能体直接完成制作、调试与自测。' : '在下方描述你的想法，制作人会拆解任务，调度所选专家完成制作与检查。'}</p>
                   {project.description.trim() && (
-                    <button type="button" className="brief-starter" onClick={startFromBrief} disabled={submitting}>
+                    <button type="button" className="brief-starter" onClick={() => appendDraft(project.description.trim())} disabled={submitting}>
                       <span className="brief-starter-icon" aria-hidden="true"><Sparkles size={16} /></span>
                       <span className="brief-starter-text">
                         <strong>从项目简介开始</strong>
@@ -953,6 +1203,12 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
         )}
 
         <div className="composer-dock">
+          {workspace && run && latestTurn && latestTurn.id !== run.id &&
+            <button className="text-button chat-latest" onClick={() => void openTurn(latestTurn.id)}>正在查看历史记录 · 返回最新一轮<ArrowRight size={14}/></button>}
+          {workspace && run && active && <div className="chat-live-controls">
+            <span role="status">{progress.title}</span>
+            {pauseControls}
+          </div>}
           {submitting && <p role="status" className="muted small">{queueMode ? '正在提交下一轮需求…' : '正在提交本轮需求…'}</p>}
           {conversationId && !composerDraft.ready && <p role="status">正在恢复此聊天的草稿…</p>}
           {composerDraft.warning && <p role="status" className="editor-notice">{composerDraft.warning}</p>}
@@ -972,7 +1228,7 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
           </div>}
           {canQueue && <div className="segmented round-input-mode" role="group" aria-label="需求处理方式">
             <button type="button" aria-pressed={!queueMode} className={!queueMode ? 'active' : ''} disabled={submitting || steeringBusy || voice.active} onClick={() => setQueueFor(null)}>
-              {run.status === 'interrupted' ? '新建任务' : awaiting ? '本轮计划' : run.purpose === 'verification' ? '本轮验证' : '调整本轮'}
+              {run.status === 'interrupted' ? '新建任务' : awaiting ? '本轮计划' : run.tuning_review ? '本轮调参' : run.purpose === 'verification' ? '本轮验证' : '调整本轮'}
             </button>
             <button type="button" aria-pressed={queueMode} className={queueMode ? 'active' : ''} disabled={submitting || steeringBusy || voice.active} onClick={() => setQueueFor(run.id)}>排到下一轮</button>
           </div>}
@@ -999,7 +1255,7 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
               placeholder={
                 queueMode ? '填写下一轮需求，本轮结束后按提交顺序开始…' : mode !== 'expert'
                   ? run
-                    ? '继续制作，例如：把主角换成像素风小狐狸，再加一个 Boss 关…'
+                    ? workspace ? '继续讨论，或描述你想做的改动…' : '继续制作，例如：把主角换成像素风小狐狸，再加一个 Boss 关…'
                     : project.preview_url ? '说说想改什么，例如：降低第一关难度，换成太空主题…' : '描述你的游戏想法，例如：让一只会二段跳的猫在像素城市里冒险…'
                   : '给这位专家布置任务…'
               }
@@ -1012,19 +1268,24 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
             {computerUse.suggestions}
             {computerUse.feedback}
             <div className="composer-bar request-tools" role="group" aria-label="本轮需求操作">
-              <ComposerPlusMenu onOpen={() => { attachments.refresh(); computerUse.refresh() }} entries={[...attachments.entries, { kind: 'divider', id: 'attachments' }, ...computerUse.entries, chatSkill.entry, ...(!computerUse.active ? [expertMenu.entry] : []), { kind: 'divider', id: 'modes' }, ...runMode.entries, knowledge.entry]} disabled={submitting}/>
+              <ComposerPlusMenu onOpen={() => { attachments.refresh(); computerUse.refresh() }} disabled={submitting}
+                entries={[...attachments.entries, { kind: 'divider', id: 'attachments' }, ...computerUse.entries, chatSkill.entry,
+                  ...(!computerUse.active ? [expertMenu.entry] : []), { kind: 'divider', id: 'modes' },
+                  ...(workspace ? [{ kind: 'action' as const, id: 'validation', label: '本轮验证卡', icon: ClipboardCheck, onClick: openBrief }] : []),
+                  ...runMode.entries, knowledge.entry]}/>
+              {workspace && <button type="button" className="request-option chat-context" aria-haspopup="dialog" aria-label="项目上下文"
+                title="项目上下文" onClick={() => setContextOpen(true)}><Layers size={16}/><span>项目上下文</span></button>}
               <div className="request-selects" data-permission={permission.mode}>
                 {runtime === 'jiuwenswarm' && mode === 'agent'
                   ? <span className="muted" title="工具权限由 JiuwenSwarm Gateway 管理；ACP 授权请求需在 Gateway 侧预先配置">Gateway 工具权限</span>
                   : <ComposerPermissions value={permission.mode} onChange={permission.change} disabled={submitting} askDisabled={runtime === 'deepseek_harness'}/>}
-                <CreationModeSelect value={mode} disabled={submitting || computerUse.active} onChange={value => { optionsTouched.current = true; setTeamField(optionsStore, 'mode', value); if (value !== 'team') setTeamField(optionsStore, 'teamId', ''); if (value === 'agent' || value === 'expert' && workflow === 'direct') setTeamField(optionsStore, 'workflow', 'auto') }}/>
-                <AgentRuntimeSelect mode={mode} value={runtime} disabled={submitting}
-                  onChange={value => { runtimeTouched.current = true; setTeamField(optionsStore, 'selectedRuntime', value); if (value === 'deepseek_harness' && permission.mode === 'ask') permission.change('auto') }}/>
+                <CreationModeSelect value={mode} disabled={submitting || computerUse.active || !!tuningReview} onChange={value => { optionsTouched.current = true; setTeamField(optionsStore, 'mode', value); if (value !== 'team') setTeamField(optionsStore, 'teamId', ''); if (value === 'agent' || value === 'expert' && workflow === 'direct') setTeamField(optionsStore, 'workflow', 'auto') }}/>
+                {!workspace && runtimeSelect}
               </div>
               <button type="button" className="request-option" disabled={submitting || computerUse.active} aria-haspopup="dialog" aria-label="制作设置" title={`制作设置：${settingsSummary}`}
                 onClick={() => setTeamField(optionsStore, 'creationSettingsOpen', true)}><Settings2 size={16}/><span>制作设置</span></button>
-              <button type="button" className="request-option" disabled={submitting} aria-haspopup="dialog" aria-label="本轮验证卡" title={validationBrief ? '编辑本轮验证卡' : '添加本轮验证卡'}
-                onClick={openBrief}><ClipboardCheck size={16}/><span>验证卡</span></button>
+              {!workspace && <button type="button" className="request-option" disabled={submitting} aria-haspopup="dialog" aria-label="本轮验证卡" title={validationBrief ? '编辑本轮验证卡' : '添加本轮验证卡'}
+                onClick={openBrief}><ClipboardCheck size={16}/><span>验证卡</span></button>}
               <div className="request-send">
                 {voice.button}
                 <button type="submit" className="send-button" title={queueMode ? '排到下一轮（Ctrl + Enter）' : '发送（Ctrl + Enter）'} aria-keyshortcuts="Control+Enter Meta+Enter" aria-label={queueMode ? '提交下一轮需求' : mode === 'agent' ? '发送给智能体' : '发送给专家团'} disabled={computerUse.blocked || conversationBusy || !conversationId || !composerDraft.ready || !runsLoaded || detailLoading || voice.active || !!chatSkill.issue || !!routeIssue || !!runtimeIssue || !!validationError || preflight.blocked || (prompt.trim().length < 2 && !attachments.items.length) || submitting || (mode === 'team' && expertMenu.teamIssue)}>
@@ -1041,6 +1302,10 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
               <p className="muted small" role="status">本次使用外部 CLI 模型，未启用若境专家团混合模式。</p>}
             {validationError && <p role="status" className="iteration-source">{validationError}</p>}
             {feedbackId && <div className="iteration-source">来源试玩反馈：{feedbackId}<button type="button" className="text-button" onClick={() => setFeedbackId(undefined)}>移除关联</button></div>}
+            {tuningReview && <div className="iteration-source tuning-association">
+              调参预查 · {tuningReview.parameter} → {tuningReview.value} · 批准后锁定此值，改目标请重新预查
+              <button type="button" disabled={submitting} className="text-button"
+                onClick={() => composerDraft.setValue(previous => ({ ...previous, tuningReview: undefined }))}>移除关联</button></div>}
             {expertMenu.dialog}
             {routeIssue && <p role="alert">{routeIssue}</p>}
             {runtimeIssue && <p role="alert">{runtimeIssue}</p>}
@@ -1052,9 +1317,11 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
           </form>}
           {attachments.effectPicker}
         </div>
+        {contextOpen && <ProjectContext project={project} chat={currentChat} run={run} onClose={() => setContextOpen(false)} onWorkspace={() => onOpenTab('context')}/>}
         {creationSettingsOpen && <Modal className="request-settings" title={<><Settings2 size={18}/>制作设置</>} onClose={closeSettings}
           footer={<button type="button" className="primary" onClick={closeSettings}>完成</button>}>
           <div className="request-settings-grid">
+            {workspace && <div><span>智能体运行时</span>{runtimeSelect}</div>}
             <div><span>制作方式</span><ProductionRouteSelect engine={project.engine} value={productionRoute} blender={blender} disabled={submitting || computerUse.active} issue={routeIssue}
               onChange={value => { routeTouched.current = true; setTeamField(optionsStore, 'productionRoute', value) }}/></div>
             {mode !== 'agent' && <div><span>制作流程</span><CreationSelect<WorkflowMode> label="制作流程" hint="选择自动、快速直出或自定义步骤" icon={Workflow} value={workflow} onChange={value => setTeamField(optionsStore, 'workflow', value)} disabled={submitting || computerUse.active}
@@ -1082,187 +1349,9 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
         </Modal>}
       </div>
 
-      <aside className="inspector" aria-label="制作面板">
-        <div className="inspector-inner">
-          <div className="inspector-heading">
-            <span>
-              <Sparkles size={15} />
-              制作面板
-            </span>
-            <span className={'panel-indicator ' + (shown ? RUN_TONE[shown.status] ?? '' : '')}>
-              <i />
-              {shown ? (RUN_STATUS_LABEL[shown.status] ?? shown.status) : '空闲'}
-            </span>
-          </div>
-
-          {/* 五步制作流程：跟随当前查看的运行 */}
-          {shown?.production_route && <p className="composer-hint">{shown.mode === 'agent' ? '单智能体 · ' : ''}制作方式：{shown.computer_use === 'blender' ? 'Blender 窗口实时建模' : shown.computer_use === 'computer' ? `应用工具 · ${shown.computer_use_app || '自动选择'}` : PRODUCTION_ROUTE_LABELS[shown.production_route]}</p>}
-          {shown && <ValidationBriefSummary stage={shown.creation_stage} brief={shown.validation_brief} feedbackId={shown.feedback_id}/>}
-          <section className={'production-summary ' + progress.tone} aria-label="制作进度">
-            {shown && (
-              <div className="summary-main" aria-live="polite">
-                <span className="summary-icon">
-                  <SummaryIcon size={16} className={progress.tone === 'busy' ? 'spin' : ''} />
-                </span>
-                <div>
-                  <strong>{progress.title}</strong>
-                  <p title={progress.desc}>{progress.desc}</p>
-                </div>
-              </div>
-            )}
-            <ol className="workflow" aria-label="制作流程">
-              {(shown?.mode === 'agent' || !shown && mode === 'agent' ? AGENT_STEPS : STEPS).map((label, i) => {
-                const stepDone = i < progress.done
-                const current = !stepDone && i === progress.current
-                return (
-                  <li key={label} className={'step' + (stepDone ? ' done' : current ? ' current' : '')} aria-current={current ? 'step' : undefined}>
-                    <b aria-hidden="true">{stepDone ? <Check size={11} strokeWidth={3} /> : i + 1}</b>
-                    <span>
-                      {i === STEPS.length - 1 && shown?.acceptance && shown.acceptance.scope !== 'game' ? '查看成果' : label}
-                      {stepDone && <span className="sr-only">（已完成）</span>}
-                    </span>
-                    {current && !shown && <small>{progress.desc}</small>}
-                  </li>
-                )
-              })}
-            </ol>
-            {run && (
-              <dl className="brief-stats">
-                <div>
-                  <dt>任务</dt>
-                  <dd>{total ? <>{done}<small> / {total}</small></> : '—'}</dd>
-                </div>
-                <div>
-                  <dt>输入 Tokens</dt>
-                  <dd>{compact(run.usage?.prompt_tokens)}</dd>
-                </div>
-                <div>
-                  <dt>输出 Tokens</dt>
-                  <dd>{compact(run.usage?.completion_tokens)}</dd>
-                </div>
-              </dl>
-            )}
-          </section>
-
-          {run && (
-            <div className="inspector-bottom">
-              <div className="action-caption">下一步</div>
-              {active ? (
-                <>
-                  {run.status !== 'awaiting_approval' && <button className="secondary full" onClick={pause}
-                    disabled={pausing || cancelling || !!run.pause_reason}>
-                    <Pause size={14} />{pausing || run.pause_reason === 'user_pause' ? '正在保存暂停点…' : '暂停运行'}
-                  </button>}
-                  <button className="secondary full danger-hover" onClick={cancel} disabled={cancelling}>
-                    <Square size={14} />
-                    {cancelling ? '正在取消…' : '取消运行'}
-                  </button>
-                  <p>已完成任务的产出会保留</p>
-                </>
-              ) : run.status === 'interrupted' ? (
-                <>
-                  <button className="primary full" onClick={() => recoveryPanel.current?.scrollIntoView({ block: 'center' })}>
-                    查看恢复选项 <ArrowRight size={15} />
-                  </button>
-                  <p>保留已有成果，核对后继续原任务</p>
-                </>
-              ) : run.status === 'completed' && (project.preview_url || project.engine === 'unreal') && !['asset', 'presentation'].includes(run.acceptance?.scope ?? '') ? (
-                <>
-                  <button className="primary full" onClick={() => onOpenTab('play')}>
-                    <Gamepad2 size={16} />
-                    去试玩
-                    <ArrowRight size={15} />
-                  </button>
-                  <p>不满意？在输入框继续提修改意见</p>
-                </>
-              ) : run.status === 'completed' ? (
-                <>
-                  <button className="primary full" onClick={() => onOpenTab('workspace')}>
-                    <Code2 size={16} />
-                    打开工程
-                    <ArrowRight size={15} />
-                  </button>
-                  <p>{['asset', 'presentation'].includes(run.acceptance?.scope ?? '') ? '查看本轮成果及需要人工评审的项目' : project.engine === 'web' ? '在工程页运行或导出 Web 版本即可试玩' : '在工程页查看、校验和运行当前引擎的工程'}</p>
-                </>
-              ) : (
-                <>
-                  <button className="primary full" onClick={focusComposer}>
-                    <PenLine size={16} />
-                    {run.status === 'incomplete' ? '继续完善' : '调整需求，重新开始'}
-                    <ArrowRight size={15} />
-                  </button>
-                  <p>{run.status === 'incomplete' ? '查看未完成任务或验收问题，补充要求后继续制作' : '修改或补充需求后重新提交'}</p>
-                </>
-              )}
-            </div>
-          )}
-
-          <div className="inspector-tabs">
-            <button className={side === 'runs' ? 'active' : ''} aria-pressed={side === 'runs'} onClick={() => setTeamField(historyStore, 'side', 'runs')}>
-              本聊天记录{runs.length > 0 && <small>{runs.length}{nextCursor ? '+' : ''}</small>}
-            </button>
-            {showExpertRoster && <button className={side === 'roles' ? 'active' : ''} aria-pressed={side === 'roles'} onClick={() => setTeamField(historyStore, 'side', 'roles')}>
-              专家团{roles.length > 0 && <small>{roles.length}</small>}
-            </button>}
-          </div>
-          <div className="inspector-body">
-            {side === 'runs' || !showExpertRoster ? (
-              conversationId && <ConversationSearch key={conversationId} projectId={project.id} chatId={conversationId}
-                selected={runId} onSelect={async id => {
-                  if (id !== runIdRef.current) { const selecting = selectRun(id); onOpenRun(id); await selecting }
-                  requestAnimationFrame(() => { if (runIdRef.current === id) selectedCard.current?.focus() })
-                }}>
-                {runs.length ? (
-                  <div className="version-list">
-                    {runs.map((r) => (
-                      <button
-                        key={r.id}
-                        className={'version-item' + (r.id === runId ? ' current-version' : '')}
-                        aria-pressed={r.id === runId}
-                        onClick={() => { if (r.id !== runId) { void selectRun(r.id); onOpenRun(r.id) } }}
-                      >
-                        <span className={'version-dot ' + (RUN_TONE[r.status] ?? '')} />
-                        <span className="version-content">
-                          <span className="label-row">
-                            <strong>{r.mode === 'agent' ? '单智能体' : r.requested_mode === 'auto' ? '自动安排' : r.mode === 'team' ? '专家团协作' : roleName(roles, r.role)}</strong>
-                            <small>{fmtRelative(r.created_at)}</small>
-                          </span>
-                          <span className="version-prompt">{r.prompt}</span>
-                          <small>{RUN_STATUS_LABEL[r.status] ?? r.status}</small>
-                        </span>
-                      </button>
-                    ))}
-                    {nextCursor && <button className="btn" disabled={listLoading} onClick={loadMore}>
-                      {listLoading ? '正在加载…' : '加载更多运行'}
-                    </button>}
-                  </div>
-                ) : (
-                  <div className="panel-empty">
-                    <History size={20} />
-                    <p>本聊天提交的每一次需求都会记录在这里，可随时切回查看</p>
-                  </div>
-                )}
-              </ConversationSearch>
-            ) : (
-              <div className="role-list">
-                {roles.map((r) => (
-                  <div key={r.id} className="role-row" style={{ ['--role' as string]: r.color }} title={r.tools.join(' · ')}>
-                    <span className="role-avatar">{r.name.slice(0, 1)}</span>
-                    <span>
-                      <strong>
-                        {r.name}
-                        {busyRoles.has(r.id) && <em>工作中</em>}
-                      </strong>
-                      <small>{r.title}</small>
-                      <p>{r.description}</p>
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      </aside>
+      {workspace ? <ChatInspector open={detailsOpen && !chatFocused} compact={workspace.compact} onClose={closeDetails}>
+        {inspector}
+      </ChatInspector> : <aside className="inspector" aria-label="制作面板">{inspector}</aside>}
       {replayRunId && <RunReplayPlayer key={replayRunId} runId={replayRunId} onClose={() => setReplayRunId(null)} />}
     </div>
   )

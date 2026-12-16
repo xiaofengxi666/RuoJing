@@ -1,0 +1,1391 @@
+[
+  {
+    "game": "grid",
+    "device": "desktop",
+    "kind": "clean",
+    "revision": "613600834d7a6edfe51e4d1295a541d70f6441d8f3c6bc4f2be4def94a92855e",
+    "field": "moves",
+    "step": 2,
+    "visible": 1,
+    "after": 1,
+    "seed": 123,
+    "events": [
+      {
+        "kind": "click",
+        "selector": "[data-action=\"start\"]"
+      },
+      {
+        "kind": "key",
+        "code": "ArrowRight",
+        "duration_ms": 150
+      }
+    ],
+    "seconds": 7.751,
+    "before": 0,
+    "idle": 0,
+    "matched": 3,
+    "status": "matched",
+    "active": [
+      "src/main.js:16",
+      "src/main.js:2",
+      "src/main.js:29"
+    ],
+    "symbols": [
+      "move",
+      "render",
+      null
+    ],
+    "input_events": [
+      null,
+      null,
+      "keydown"
+    ],
+    "writes": [
+      20,
+      null,
+      null
+    ],
+    "displays": [
+      false,
+      true,
+      false
+    ],
+    "image_sha256": "472af6aa75830ca062c4b9cfe49099ed3e9283e25bae9865ba92da784dff9bff"
+  },
+  {
+    "game": "grid",
+    "device": "desktop",
+    "kind": "input",
+    "revision": "efc9aa69f6080ff795ccc3902af70e32ab50c165da9d2120614d34e228806ce6",
+    "field": "moves",
+    "step": 2,
+    "visible": 2,
+    "after": 2,
+    "seed": 123,
+    "events": [
+      {
+        "kind": "click",
+        "selector": "[data-action=\"start\"]"
+      },
+      {
+        "kind": "key",
+        "code": "ArrowRight",
+        "duration_ms": 150
+      }
+    ],
+    "change": {
+      "path": "src/main.js",
+      "line": 31,
+      "column": 16
+    },
+    "expected": "src/main.js:29",
+    "name": [
+      "src/main.js:2",
+      "src/main.js:15",
+      "src/main.js:16"
+    ],
+    "position": [
+      "src/main.js:2",
+      "src/main.js:15",
+      "src/main.js:16"
+    ],
+    "ts": "5.9.3",
+    "first": {
+      "path": "src/main.js",
+      "line": 1,
+      "column": 35
+    },
+    "seconds": 9.245,
+    "before": 0,
+    "idle": 0,
+    "matched": 3,
+    "status": "matched",
+    "active": [
+      "src/main.js:16",
+      "src/main.js:2",
+      "src/main.js:29"
+    ],
+    "symbols": [
+      "move",
+      "render",
+      null
+    ],
+    "input_events": [
+      null,
+      null,
+      "keydown"
+    ],
+    "writes": [
+      20,
+      null,
+      null
+    ],
+    "displays": [
+      false,
+      true,
+      false
+    ],
+    "name_rank": null,
+    "position_rank": null,
+    "active_rank": 3,
+    "image_sha256": "c5ae78d282b1b7081a6f84fb15ce6379318c548aa6e6dcea41c40fceab791762",
+    "earlier": [
+      {
+        "active": [
+          "src/main.js:16",
+          "src/main.js:2",
+          "src/main.js:29"
+        ],
+        "active_rank": 3,
+        "seconds": 5.349,
+        "revision": "efc9aa69f6080ff795ccc3902af70e32ab50c165da9d2120614d34e228806ce6"
+      },
+      {
+        "active": [
+          "src/main.js:16",
+          "src/main.js:2",
+          "src/main.js:29"
+        ],
+        "active_rank": 3,
+        "seconds": 5.568,
+        "revision": "efc9aa69f6080ff795ccc3902af70e32ab50c165da9d2120614d34e228806ce6"
+      }
+    ]
+  },
+  {
+    "game": "grid",
+    "device": "desktop",
+    "kind": "state",
+    "revision": "3285ed7f902c4a9e457856399936758a0ed704990034dc3c3eedd5d433b72aab",
+    "field": "moves",
+    "step": 2,
+    "visible": 2,
+    "after": 2,
+    "seed": 123,
+    "events": [
+      {
+        "kind": "click",
+        "selector": "[data-action=\"start\"]"
+      },
+      {
+        "kind": "key",
+        "code": "ArrowRight",
+        "duration_ms": 150
+      }
+    ],
+    "change": {
+      "path": "src/main.js",
+      "line": 20,
+      "column": 19
+    },
+    "expected": "src/main.js:16",
+    "name": [
+      "src/main.js:2",
+      "src/main.js:15",
+      "src/main.js:16"
+    ],
+    "position": [
+      "src/main.js:2",
+      "src/main.js:15",
+      "src/main.js:16"
+    ],
+    "ts": "5.9.3",
+    "first": {
+      "path": "src/main.js",
+      "line": 1,
+      "column": 35
+    },
+    "seconds": 7.638,
+    "before": 0,
+    "idle": 0,
+    "matched": 3,
+    "status": "matched",
+    "active": [
+      "src/main.js:16",
+      "src/main.js:2",
+      "src/main.js:29"
+    ],
+    "symbols": [
+      "move",
+      "render",
+      null
+    ],
+    "input_events": [
+      null,
+      null,
+      "keydown"
+    ],
+    "writes": [
+      20,
+      null,
+      null
+    ],
+    "displays": [
+      false,
+      true,
+      false
+    ],
+    "name_rank": 3,
+    "position_rank": 3,
+    "active_rank": 1,
+    "image_sha256": "80e274119d95c9e7c726d2a5fd24bc2311bcc9882e3c9d18baefd256ba941089",
+    "earlier": [
+      {
+        "active": [
+          "src/main.js:16",
+          "src/main.js:2",
+          "src/main.js:29"
+        ],
+        "active_rank": 1,
+        "seconds": 7.159,
+        "revision": "3285ed7f902c4a9e457856399936758a0ed704990034dc3c3eedd5d433b72aab"
+      },
+      {
+        "active": [
+          "src/main.js:16",
+          "src/main.js:2",
+          "src/main.js:29"
+        ],
+        "active_rank": 1,
+        "seconds": 6.092,
+        "revision": "3285ed7f902c4a9e457856399936758a0ed704990034dc3c3eedd5d433b72aab"
+      }
+    ]
+  },
+  {
+    "game": "grid",
+    "device": "desktop",
+    "kind": "display",
+    "revision": "615eab61c0a9bff610a6fc3abbf7ab053f30340790f471cdf51997e5e25ca5f8",
+    "field": "moves",
+    "step": 2,
+    "visible": 2,
+    "after": 1,
+    "seed": 123,
+    "events": [
+      {
+        "kind": "click",
+        "selector": "[data-action=\"start\"]"
+      },
+      {
+        "kind": "key",
+        "code": "ArrowRight",
+        "duration_ms": 150
+      }
+    ],
+    "change": {
+      "path": "src/main.js",
+      "line": 4,
+      "column": 50
+    },
+    "expected": "src/main.js:2",
+    "name": [
+      "src/main.js:2",
+      "src/main.js:15",
+      "src/main.js:16"
+    ],
+    "position": [
+      "src/main.js:2",
+      "src/main.js:15",
+      "src/main.js:16"
+    ],
+    "ts": "5.9.3",
+    "first": {
+      "path": "src/main.js",
+      "line": 1,
+      "column": 35
+    },
+    "seconds": 6.525,
+    "before": 0,
+    "idle": 0,
+    "matched": 3,
+    "status": "matched",
+    "active": [
+      "src/main.js:16",
+      "src/main.js:2",
+      "src/main.js:29"
+    ],
+    "symbols": [
+      "move",
+      "render",
+      null
+    ],
+    "input_events": [
+      null,
+      null,
+      "keydown"
+    ],
+    "writes": [
+      20,
+      null,
+      null
+    ],
+    "displays": [
+      false,
+      true,
+      false
+    ],
+    "name_rank": 1,
+    "position_rank": 1,
+    "active_rank": 2,
+    "image_sha256": "80e274119d95c9e7c726d2a5fd24bc2311bcc9882e3c9d18baefd256ba941089",
+    "earlier": [
+      {
+        "active": [
+          "src/main.js:16",
+          "src/main.js:2",
+          "src/main.js:29"
+        ],
+        "active_rank": 2,
+        "seconds": 7.355,
+        "revision": "615eab61c0a9bff610a6fc3abbf7ab053f30340790f471cdf51997e5e25ca5f8"
+      },
+      {
+        "active": [
+          "src/main.js:16",
+          "src/main.js:2",
+          "src/main.js:29"
+        ],
+        "active_rank": 2,
+        "seconds": 6.916,
+        "revision": "615eab61c0a9bff610a6fc3abbf7ab053f30340790f471cdf51997e5e25ca5f8"
+      }
+    ]
+  },
+  {
+    "game": "portrait-tower",
+    "device": "mobile",
+    "kind": "clean",
+    "revision": "5b0ff03089505db0a4e4304dd19be5ed3ec65410db7f20cfed7c3cbed67e6e40",
+    "field": "coins",
+    "step": 1,
+    "visible": 40,
+    "after": 40,
+    "seed": 123,
+    "events": [
+      {
+        "kind": "touch",
+        "selector": "[data-action=\"build-west\"]"
+      }
+    ],
+    "seconds": 5.136,
+    "before": 65,
+    "idle": 65,
+    "matched": 3,
+    "status": "matched",
+    "active": [
+      "src/main.js:18",
+      "src/main.js:9",
+      "src/main.js:38"
+    ],
+    "symbols": [
+      "improve",
+      "render",
+      null
+    ],
+    "input_events": [
+      null,
+      null,
+      null
+    ],
+    "writes": [
+      21,
+      null,
+      null
+    ],
+    "displays": [
+      false,
+      true,
+      false
+    ],
+    "image_sha256": "4ad8a6c9d2cde2d1e9c83914b6424e147fc175dc1439c529e01c97b23f9a0cdc"
+  },
+  {
+    "game": "portrait-tower",
+    "device": "mobile",
+    "kind": "input",
+    "revision": "68e72ebdea9cd3015771418c2138651bd2b7c36480a4a8c18297d0a869eeb341",
+    "field": "coins",
+    "step": 1,
+    "visible": 30,
+    "after": 30,
+    "seed": 123,
+    "events": [
+      {
+        "kind": "touch",
+        "selector": "[data-action=\"build-west\"]"
+      }
+    ],
+    "change": {
+      "path": "src/main.js",
+      "line": 38,
+      "column": 23
+    },
+    "expected": "src/main.js:38",
+    "name": [
+      "src/main.js:9",
+      "src/main.js:18",
+      "src/main.js:26"
+    ],
+    "position": [
+      "src/main.js:9",
+      "src/main.js:18",
+      "src/main.js:26"
+    ],
+    "ts": "5.9.3",
+    "first": {
+      "path": "src/main.js",
+      "line": 2,
+      "column": 26
+    },
+    "seconds": 5.031,
+    "before": 65,
+    "idle": 65,
+    "matched": 3,
+    "status": "matched",
+    "active": [
+      "src/main.js:18",
+      "src/main.js:9",
+      "src/main.js:38"
+    ],
+    "symbols": [
+      "improve",
+      "render",
+      null
+    ],
+    "input_events": [
+      null,
+      null,
+      null
+    ],
+    "writes": [
+      21,
+      null,
+      null
+    ],
+    "displays": [
+      false,
+      true,
+      false
+    ],
+    "name_rank": null,
+    "position_rank": null,
+    "active_rank": 3,
+    "image_sha256": "2dc027a1072e89bfc38172ccdd7b780a3d221f4a88c6fb8a362451f9b2b8fe76",
+    "earlier": [
+      {
+        "active": [
+          "src/main.js:18",
+          "src/main.js:9",
+          "src/main.js:38"
+        ],
+        "active_rank": 3,
+        "seconds": 4.977,
+        "revision": "68e72ebdea9cd3015771418c2138651bd2b7c36480a4a8c18297d0a869eeb341"
+      },
+      {
+        "active": [
+          "src/main.js:18",
+          "src/main.js:9",
+          "src/main.js:38"
+        ],
+        "active_rank": 3,
+        "seconds": 5.139,
+        "revision": "68e72ebdea9cd3015771418c2138651bd2b7c36480a4a8c18297d0a869eeb341"
+      }
+    ]
+  },
+  {
+    "game": "portrait-tower",
+    "device": "mobile",
+    "kind": "state",
+    "revision": "30193677bd27e697535903b4ebb4b920c27d01e3ca2e6669f1c3d2ed523da624",
+    "field": "coins",
+    "step": 1,
+    "visible": 30,
+    "after": 30,
+    "seed": 123,
+    "events": [
+      {
+        "kind": "touch",
+        "selector": "[data-action=\"build-west\"]"
+      }
+    ],
+    "change": {
+      "path": "src/main.js",
+      "line": 21,
+      "column": 3
+    },
+    "expected": "src/main.js:18",
+    "name": [
+      "src/main.js:9",
+      "src/main.js:18",
+      "src/main.js:26"
+    ],
+    "position": [
+      "src/main.js:9",
+      "src/main.js:18",
+      "src/main.js:26"
+    ],
+    "ts": "5.9.3",
+    "first": {
+      "path": "src/main.js",
+      "line": 2,
+      "column": 26
+    },
+    "seconds": 5.979,
+    "before": 65,
+    "idle": 65,
+    "matched": 3,
+    "status": "matched",
+    "active": [
+      "src/main.js:18",
+      "src/main.js:9",
+      "src/main.js:38"
+    ],
+    "symbols": [
+      "improve",
+      "render",
+      null
+    ],
+    "input_events": [
+      null,
+      null,
+      null
+    ],
+    "writes": [
+      21,
+      null,
+      null
+    ],
+    "displays": [
+      false,
+      true,
+      false
+    ],
+    "name_rank": 2,
+    "position_rank": 2,
+    "active_rank": 1,
+    "image_sha256": "2dc027a1072e89bfc38172ccdd7b780a3d221f4a88c6fb8a362451f9b2b8fe76",
+    "earlier": [
+      {
+        "active": [
+          "src/main.js:18",
+          "src/main.js:9",
+          "src/main.js:38"
+        ],
+        "active_rank": 1,
+        "seconds": 4.779,
+        "revision": "30193677bd27e697535903b4ebb4b920c27d01e3ca2e6669f1c3d2ed523da624"
+      },
+      {
+        "active": [
+          "src/main.js:18",
+          "src/main.js:9",
+          "src/main.js:38"
+        ],
+        "active_rank": 1,
+        "seconds": 4.816,
+        "revision": "30193677bd27e697535903b4ebb4b920c27d01e3ca2e6669f1c3d2ed523da624"
+      }
+    ]
+  },
+  {
+    "game": "portrait-tower",
+    "device": "mobile",
+    "kind": "display",
+    "revision": "341652f7c4ee3009e9c6343b30933b202a173822c8e826eab4b20bcd70215798",
+    "field": "coins",
+    "step": 1,
+    "visible": 30,
+    "after": 40,
+    "seed": 123,
+    "events": [
+      {
+        "kind": "touch",
+        "selector": "[data-action=\"build-west\"]"
+      }
+    ],
+    "change": {
+      "path": "src/main.js",
+      "line": 10,
+      "column": 47
+    },
+    "expected": "src/main.js:9",
+    "name": [
+      "src/main.js:9",
+      "src/main.js:18",
+      "src/main.js:26"
+    ],
+    "position": [
+      "src/main.js:9",
+      "src/main.js:18",
+      "src/main.js:26"
+    ],
+    "ts": "5.9.3",
+    "first": {
+      "path": "src/main.js",
+      "line": 2,
+      "column": 26
+    },
+    "seconds": 5.888,
+    "before": 65,
+    "idle": 65,
+    "matched": 3,
+    "status": "matched",
+    "active": [
+      "src/main.js:18",
+      "src/main.js:9",
+      "src/main.js:38"
+    ],
+    "symbols": [
+      "improve",
+      "render",
+      null
+    ],
+    "input_events": [
+      null,
+      null,
+      null
+    ],
+    "writes": [
+      21,
+      null,
+      null
+    ],
+    "displays": [
+      false,
+      true,
+      false
+    ],
+    "name_rank": 1,
+    "position_rank": 1,
+    "active_rank": 2,
+    "image_sha256": "2dc027a1072e89bfc38172ccdd7b780a3d221f4a88c6fb8a362451f9b2b8fe76",
+    "earlier": [
+      {
+        "active": [
+          "src/main.js:18",
+          "src/main.js:9",
+          "src/main.js:38"
+        ],
+        "active_rank": 2,
+        "seconds": 5.686,
+        "revision": "341652f7c4ee3009e9c6343b30933b202a173822c8e826eab4b20bcd70215798"
+      },
+      {
+        "active": [
+          "src/main.js:18",
+          "src/main.js:9",
+          "src/main.js:38"
+        ],
+        "active_rank": 2,
+        "seconds": 6.086,
+        "revision": "341652f7c4ee3009e9c6343b30933b202a173822c8e826eab4b20bcd70215798"
+      }
+    ]
+  },
+  {
+    "game": "parcel-round",
+    "device": "desktop",
+    "kind": "clean",
+    "revision": "bfd9088bcaf1abecb42e52364df9a68edda6dd67978a11d3dd00f9310ad8dc58",
+    "field": "count",
+    "step": 2,
+    "visible": 1,
+    "after": 1,
+    "seed": 123,
+    "events": [
+      {
+        "kind": "click",
+        "selector": "#start"
+      },
+      {
+        "kind": "key",
+        "code": "Space",
+        "duration_ms": 150
+      }
+    ],
+    "seconds": 6.187,
+    "before": 0,
+    "idle": 0,
+    "matched": 8,
+    "status": "matched",
+    "active": [
+      "src/round.js:9",
+      "src/main.js:11",
+      "src/main.js:35"
+    ],
+    "symbols": [
+      "collect",
+      "render",
+      null
+    ],
+    "input_events": [
+      null,
+      null,
+      "keydown"
+    ],
+    "writes": [
+      11,
+      null,
+      null
+    ],
+    "displays": [
+      false,
+      true,
+      false
+    ],
+    "image_sha256": "ad4c0d7d3743c832be443029bb8b766a7e59fafcf28fbc2692dd4dd0f33e8e17"
+  },
+  {
+    "game": "parcel-round",
+    "device": "desktop",
+    "kind": "input",
+    "revision": "c3e5e8ff92c24e290ce8dce1c7c75b7845a9ff8f90410bb0032fc0cc4ce1d842",
+    "field": "count",
+    "step": 2,
+    "visible": 2,
+    "after": 2,
+    "seed": 123,
+    "events": [
+      {
+        "kind": "click",
+        "selector": "#start"
+      },
+      {
+        "kind": "key",
+        "code": "Space",
+        "duration_ms": 150
+      }
+    ],
+    "change": {
+      "path": "src/main.js",
+      "line": 39,
+      "column": 3
+    },
+    "expected": "src/main.js:35",
+    "name": [
+      "src/main.js:11",
+      "src/round.js:1",
+      "src/round.js:9"
+    ],
+    "position": [
+      "src/round.js:25",
+      "src/main.js:11"
+    ],
+    "ts": "5.9.3",
+    "first": {
+      "path": "src/main.js",
+      "line": 12,
+      "column": 17
+    },
+    "seconds": 7.337,
+    "before": 0,
+    "idle": 0,
+    "matched": 8,
+    "status": "matched",
+    "active": [
+      "src/round.js:9",
+      "src/main.js:11",
+      "src/main.js:35"
+    ],
+    "symbols": [
+      "collect",
+      "render",
+      null
+    ],
+    "input_events": [
+      null,
+      null,
+      "keydown"
+    ],
+    "writes": [
+      11,
+      null,
+      null
+    ],
+    "displays": [
+      false,
+      true,
+      false
+    ],
+    "name_rank": null,
+    "position_rank": null,
+    "active_rank": 3,
+    "image_sha256": "9e2b5fffae6e145a56efa22a5b6ae7f7a1a94d81f07d935ea18d4d9105bc0957",
+    "earlier": [
+      {
+        "active": [
+          "src/round.js:9",
+          "src/main.js:11",
+          "src/audio.js:35"
+        ],
+        "active_rank": null,
+        "seconds": 7.71,
+        "revision": "c3e5e8ff92c24e290ce8dce1c7c75b7845a9ff8f90410bb0032fc0cc4ce1d842"
+      },
+      {
+        "active": [
+          "src/round.js:9",
+          "src/main.js:11",
+          "src/main.js:20"
+        ],
+        "active_rank": null,
+        "seconds": 7.339,
+        "revision": "c3e5e8ff92c24e290ce8dce1c7c75b7845a9ff8f90410bb0032fc0cc4ce1d842"
+      }
+    ]
+  },
+  {
+    "game": "parcel-round",
+    "device": "desktop",
+    "kind": "state",
+    "revision": "73e9e11dc677ab0928c0122d91e94d53726ee1d9ca4d516ee1044b80c4c8eee0",
+    "field": "count",
+    "step": 2,
+    "visible": 2,
+    "after": 2,
+    "seed": 123,
+    "events": [
+      {
+        "kind": "click",
+        "selector": "#start"
+      },
+      {
+        "kind": "key",
+        "code": "Space",
+        "duration_ms": 150
+      }
+    ],
+    "change": {
+      "path": "src/round.js",
+      "line": 11,
+      "column": 7
+    },
+    "expected": "src/round.js:9",
+    "name": [
+      "src/main.js:11",
+      "src/round.js:1",
+      "src/round.js:9"
+    ],
+    "position": [
+      "src/round.js:25",
+      "src/main.js:11"
+    ],
+    "ts": "5.9.3",
+    "first": {
+      "path": "src/main.js",
+      "line": 12,
+      "column": 17
+    },
+    "seconds": 6.245,
+    "before": 0,
+    "idle": 0,
+    "matched": 8,
+    "status": "matched",
+    "active": [
+      "src/round.js:9",
+      "src/main.js:11",
+      "src/main.js:35"
+    ],
+    "symbols": [
+      "collect",
+      "render",
+      null
+    ],
+    "input_events": [
+      null,
+      null,
+      "keydown"
+    ],
+    "writes": [
+      11,
+      null,
+      null
+    ],
+    "displays": [
+      false,
+      true,
+      false
+    ],
+    "name_rank": 3,
+    "position_rank": null,
+    "active_rank": 1,
+    "image_sha256": "9e2b5fffae6e145a56efa22a5b6ae7f7a1a94d81f07d935ea18d4d9105bc0957",
+    "earlier": [
+      {
+        "active": [
+          "src/round.js:9",
+          "src/main.js:11",
+          "src/audio.js:35"
+        ],
+        "active_rank": 1,
+        "seconds": 6.24,
+        "revision": "73e9e11dc677ab0928c0122d91e94d53726ee1d9ca4d516ee1044b80c4c8eee0"
+      },
+      {
+        "active": [
+          "src/round.js:9",
+          "src/main.js:11",
+          "src/main.js:20"
+        ],
+        "active_rank": 1,
+        "seconds": 7.333,
+        "revision": "73e9e11dc677ab0928c0122d91e94d53726ee1d9ca4d516ee1044b80c4c8eee0"
+      }
+    ]
+  },
+  {
+    "game": "parcel-round",
+    "device": "desktop",
+    "kind": "display",
+    "revision": "16fa356d31fdd65ee271944669602744c7fb7fd9a79fd2765a2ef590e7b76213",
+    "field": "count",
+    "step": 2,
+    "visible": 2,
+    "after": 1,
+    "seed": 123,
+    "events": [
+      {
+        "kind": "click",
+        "selector": "#start"
+      },
+      {
+        "kind": "key",
+        "code": "Space",
+        "duration_ms": 150
+      }
+    ],
+    "change": {
+      "path": "src/main.js",
+      "line": 14,
+      "column": 3
+    },
+    "expected": "src/main.js:11",
+    "name": [
+      "src/main.js:11",
+      "src/round.js:1",
+      "src/round.js:9"
+    ],
+    "position": [
+      "src/round.js:25",
+      "src/main.js:11"
+    ],
+    "ts": "5.9.3",
+    "first": {
+      "path": "src/main.js",
+      "line": 12,
+      "column": 17
+    },
+    "seconds": 6.278,
+    "before": 0,
+    "idle": 0,
+    "matched": 8,
+    "status": "matched",
+    "active": [
+      "src/round.js:9",
+      "src/main.js:11",
+      "src/main.js:35"
+    ],
+    "symbols": [
+      "collect",
+      "render",
+      null
+    ],
+    "input_events": [
+      null,
+      null,
+      "keydown"
+    ],
+    "writes": [
+      11,
+      null,
+      null
+    ],
+    "displays": [
+      false,
+      true,
+      false
+    ],
+    "name_rank": 1,
+    "position_rank": 2,
+    "active_rank": 2,
+    "image_sha256": "9e2b5fffae6e145a56efa22a5b6ae7f7a1a94d81f07d935ea18d4d9105bc0957",
+    "earlier": [
+      {
+        "active": [
+          "src/round.js:9",
+          "src/main.js:11",
+          "src/audio.js:35"
+        ],
+        "active_rank": 2,
+        "seconds": 7.164,
+        "revision": "16fa356d31fdd65ee271944669602744c7fb7fd9a79fd2765a2ef590e7b76213"
+      },
+      {
+        "active": [
+          "src/round.js:9",
+          "src/main.js:11",
+          "src/main.js:20"
+        ],
+        "active_rank": 2,
+        "seconds": 5.802,
+        "revision": "16fa356d31fdd65ee271944669602744c7fb7fd9a79fd2765a2ef590e7b76213"
+      }
+    ]
+  },
+  {
+    "game": "cloud",
+    "device": "desktop",
+    "kind": "clean",
+    "revision": "16d4bc8596232815b9f3affe2c7033cbc687c0cbd18b10c4fdc6cabb63ebb2c8",
+    "field": "fuel",
+    "step": 2,
+    "visible": 0,
+    "after": 0,
+    "seed": 123,
+    "events": [
+      {
+        "kind": "click",
+        "selector": "#start"
+      },
+      {
+        "kind": "key",
+        "code": "Digit1",
+        "duration_ms": 1600
+      }
+    ],
+    "seconds": 10.322,
+    "before": 1,
+    "idle": 1,
+    "matched": 16,
+    "status": "matched",
+    "active": [
+      "main.js:67",
+      "main.js:24",
+      "main.js:105"
+    ],
+    "symbols": [
+      "advance",
+      "hud",
+      null
+    ],
+    "input_events": [
+      null,
+      null,
+      "keydown"
+    ],
+    "writes": [
+      75,
+      null,
+      null
+    ],
+    "displays": [
+      true,
+      true,
+      false
+    ],
+    "image_sha256": "511db3ade93c876ca4523be81508ded47cc9cbc4c0a1f4a32fabb1af78b611f1"
+  },
+  {
+    "game": "cloud",
+    "device": "desktop",
+    "kind": "input",
+    "revision": "679515d3b7414d12c676cb5ef452e130ef8eb3358548a4dd462fab5d43156823",
+    "field": "fuel",
+    "step": 2,
+    "visible": 2,
+    "after": 2,
+    "seed": 123,
+    "events": [
+      {
+        "kind": "click",
+        "selector": "#start"
+      },
+      {
+        "kind": "key",
+        "code": "Digit1",
+        "duration_ms": 1600
+      }
+    ],
+    "change": {
+      "path": "main.js",
+      "line": 110,
+      "column": 41
+    },
+    "expected": "main.js:105",
+    "name": [
+      "main.js:10",
+      "main.js:24",
+      "main.js:26"
+    ],
+    "position": [
+      "main.js:10",
+      "main.js:24",
+      "main.js:26"
+    ],
+    "ts": "5.9.3",
+    "first": {
+      "path": "main.js",
+      "line": 6,
+      "column": 23
+    },
+    "seconds": 10.911,
+    "before": 1,
+    "idle": 1,
+    "matched": 16,
+    "status": "matched",
+    "active": [
+      "main.js:67",
+      "main.js:24",
+      "main.js:105"
+    ],
+    "symbols": [
+      "advance",
+      "hud",
+      null
+    ],
+    "input_events": [
+      null,
+      null,
+      "keydown"
+    ],
+    "writes": [
+      75,
+      null,
+      null
+    ],
+    "displays": [
+      true,
+      true,
+      false
+    ],
+    "name_rank": null,
+    "position_rank": null,
+    "active_rank": 3,
+    "image_sha256": "498d42c395d101594f91680e0fa18a1e340b717d951f8bf1278f8b20d46d5d0d",
+    "earlier": [
+      {
+        "active": [
+          "main.js:67",
+          "main.js:24",
+          "stage.js:85"
+        ],
+        "active_rank": null,
+        "seconds": 12.971,
+        "revision": "679515d3b7414d12c676cb5ef452e130ef8eb3358548a4dd462fab5d43156823"
+      },
+      {
+        "active": [
+          "main.js:67",
+          "main.js:24",
+          "main.js:105"
+        ],
+        "active_rank": 3,
+        "seconds": 10.915,
+        "revision": "679515d3b7414d12c676cb5ef452e130ef8eb3358548a4dd462fab5d43156823"
+      }
+    ]
+  },
+  {
+    "game": "cloud",
+    "device": "desktop",
+    "kind": "state",
+    "revision": "298e121ce735d1906963d994e18d947650ba1c75086b7850cc1d94b1dff01ce4",
+    "field": "fuel",
+    "step": 2,
+    "visible": 2,
+    "after": 2,
+    "seed": 123,
+    "events": [
+      {
+        "kind": "click",
+        "selector": "#start"
+      },
+      {
+        "kind": "key",
+        "code": "Digit1",
+        "duration_ms": 1600
+      }
+    ],
+    "change": {
+      "path": "main.js",
+      "line": 75,
+      "column": 9
+    },
+    "expected": "main.js:67",
+    "name": [
+      "main.js:10",
+      "main.js:24",
+      "main.js:26"
+    ],
+    "position": [
+      "main.js:10",
+      "main.js:24",
+      "main.js:26"
+    ],
+    "ts": "5.9.3",
+    "first": {
+      "path": "main.js",
+      "line": 6,
+      "column": 23
+    },
+    "seconds": 10.158,
+    "before": 1,
+    "idle": 1,
+    "matched": 16,
+    "status": "matched",
+    "active": [
+      "main.js:67",
+      "main.js:24",
+      "main.js:105"
+    ],
+    "symbols": [
+      "advance",
+      "hud",
+      null
+    ],
+    "input_events": [
+      null,
+      null,
+      "keydown"
+    ],
+    "writes": [
+      75,
+      null,
+      null
+    ],
+    "displays": [
+      true,
+      true,
+      false
+    ],
+    "name_rank": null,
+    "position_rank": null,
+    "active_rank": 1,
+    "image_sha256": "b88d875581400d232c0ba4d355b81752ac073fa614902e2ecfc25bb335dae520",
+    "earlier": [
+      {
+        "active": [
+          "main.js:67",
+          "main.js:24",
+          "stage.js:85"
+        ],
+        "active_rank": 1,
+        "seconds": 11.499,
+        "revision": "298e121ce735d1906963d994e18d947650ba1c75086b7850cc1d94b1dff01ce4"
+      },
+      {
+        "active": [
+          "main.js:67",
+          "main.js:24",
+          "main.js:105"
+        ],
+        "active_rank": 1,
+        "seconds": 10.973,
+        "revision": "298e121ce735d1906963d994e18d947650ba1c75086b7850cc1d94b1dff01ce4"
+      }
+    ]
+  },
+  {
+    "game": "cloud",
+    "device": "desktop",
+    "kind": "display",
+    "revision": "57c0659866660cdc2bf4d2931fd1a187b4d01ada82bcfe384a609b4d5db2f177",
+    "field": "fuel",
+    "step": 2,
+    "visible": 2,
+    "after": 0,
+    "seed": 123,
+    "events": [
+      {
+        "kind": "click",
+        "selector": "#start"
+      },
+      {
+        "kind": "key",
+        "code": "Digit1",
+        "duration_ms": 1600
+      }
+    ],
+    "change": {
+      "path": "main.js",
+      "line": 25,
+      "column": 17
+    },
+    "expected": "main.js:24",
+    "name": [
+      "main.js:10",
+      "main.js:24",
+      "main.js:26"
+    ],
+    "position": [
+      "main.js:10",
+      "main.js:24",
+      "main.js:26"
+    ],
+    "ts": "5.9.3",
+    "first": {
+      "path": "main.js",
+      "line": 6,
+      "column": 23
+    },
+    "seconds": 10.807,
+    "before": 1,
+    "idle": 1,
+    "matched": 16,
+    "status": "matched",
+    "active": [
+      "main.js:67",
+      "main.js:24",
+      "main.js:105"
+    ],
+    "symbols": [
+      "advance",
+      "hud",
+      null
+    ],
+    "input_events": [
+      null,
+      null,
+      "keydown"
+    ],
+    "writes": [
+      75,
+      null,
+      null
+    ],
+    "displays": [
+      true,
+      true,
+      false
+    ],
+    "name_rank": 2,
+    "position_rank": 2,
+    "active_rank": 2,
+    "image_sha256": "5b3ab51a525edb403957a39cef187c311899a0b55d9f39a545b7362262dc30d6",
+    "earlier": [
+      {
+        "active": [
+          "main.js:67",
+          "main.js:24",
+          "stage.js:85"
+        ],
+        "active_rank": 2,
+        "seconds": 9.376,
+        "revision": "57c0659866660cdc2bf4d2931fd1a187b4d01ada82bcfe384a609b4d5db2f177"
+      },
+      {
+        "active": [
+          "main.js:67",
+          "main.js:24",
+          "main.js:105"
+        ],
+        "active_rank": 2,
+        "seconds": 13.162,
+        "revision": "57c0659866660cdc2bf4d2931fd1a187b4d01ada82bcfe384a609b4d5db2f177"
+      }
+    ]
+  }
+]

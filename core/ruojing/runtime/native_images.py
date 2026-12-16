@@ -10,10 +10,11 @@ review_animation) stay with the independent vision model.
 import base64
 import hashlib
 import io
+import re
 
 from PIL import Image
 
-from ..model_policy import model_profile
+from ..model_policy import model_vision
 from ..paths import filesystem_path
 from ..storage import PathError, _atomic_write, safe_join
 
@@ -28,12 +29,33 @@ ATTACHMENT_HEADER = ("以下是本批工具结果返回的图片附件，按工�
 NATIVE_REVIEW_NOTE = "主专家直接查看原图（原生图片输入），没有视觉模型代看结论。"
 
 
-def native_vision_supported(llm_settings, model, model_limits=()) -> bool:
-    """Only an explicit vision=true declaration enables native images; undeclared models keep the vision model."""
+def native_vision_supported(llm_settings, model, model_limits=None) -> bool:
+    """Honor explicit capability overrides before built-in vision model IDs."""
     if llm_settings.get("managed_cloud"):
         return False  # The hosted gateway routes image requests to its own vision model.
-    profile = model_profile(model or llm_settings.get("model"), model_limits) or {}
-    return profile.get("vision") is True
+    rows = llm_settings.get("model_limits") if model_limits is None else model_limits
+    return model_vision(model or llm_settings.get("model"), rows) is True
+
+
+def image_input_rejected(error):
+    """Only recover a definite modality rejection, never other failed or uncertain requests."""
+    if error.status not in (400, 415, 422) or error.code not in {"model_error", "model_capability"}:
+        return False
+    if re.search(r"\b(?:image|image_url|input_image) (?:format|type|size|resolution|encoding|mime)\b"
+                 r"|(?:图片|图像)(?:格式|尺寸|大小|分辨率|编码)", str(error), re.I):
+        return False
+    if re.search(r"\b(?:image|image_url|input_image) (?:format|type|size|resolution|encoding|mime)\b"
+                 r"|(?:图片|图像)(?:格式|尺寸|大小|分辨率|编码)", str(error), re.I):
+        return False
+    return bool(re.search(
+        r"(?:does(?:n't| not) support|cannot (?:accept|process)|unsupported|not support)\s+(?:\w+ ){0,3}"
+        r"(?:image(?:_url|s)?\b|vision\b|multimodal\b|input_image\b)"
+        r"|(?:image_url|input_image|image inputs?|image modality|images|vision)[^\n]{0,55}"
+        r"(?:not supported|unsupported|not allowed|only supported|not enabled)"
+        r"|(?:only supports?|only accepts?) (?:plain )?text(?:\b|_)"
+        r"|(?:不支持|不接受|无法处理)(?:输入|上传|识别|传入)?(?:图片|图像|视觉|多模态)"
+        r"|(?:图片|图像|视觉|多模态)(?:输入|能力)?(?:不支持|不可用|未启用)",
+        str(error), re.I))
 
 
 def native_main_vision(ctx) -> bool:
@@ -117,7 +139,7 @@ def _load(storage, pid, ref):
     return {"type": "image_url", "image_url": {"url": url}}, None
 
 
-def attach_native_images(messages, storage, pid, *, enabled, limit=MAX_REQUEST_IMAGES):
+def attach_native_images(messages, storage, pid, *, enabled, limit=MAX_REQUEST_IMAGES, sent_paths=None, rejected=False):
     """Return a provider transcript copy with the newest image references attached.
 
     Whole tool results are kept or dropped together, newest first. History messages are never mutated;
@@ -147,7 +169,8 @@ def attach_native_images(messages, storage, pid, *, enabled, limit=MAX_REQUEST_I
         if refs:
             notes = []
             if not enabled:
-                notes.append("当前请求的模型未声明支持图片，本条结果的图片未发送；需要判断画面时请重新调用看图工具。")
+                notes.append("当前模型接口拒收图片，本次没有发送图片。请根据实测数据判断，需要时调用独立看图工具。"
+                             if rejected else "当前请求未开启看图或模型未声明支持图片，本条结果的图片未发送。")
             elif index not in selected:
                 notes.append(f"较早的图片未再随请求发送（每次最多附最新 {limit} 张）；需要时请重新调用看图工具。")
             else:
@@ -158,6 +181,8 @@ def attach_native_images(messages, storage, pid, *, enabled, limit=MAX_REQUEST_I
                         notes.append(f"{label} 未发送：{problem}。")
                     else:
                         pending.extend([{"type": "text", "text": label}, part])
+                        if sent_paths is not None:
+                            sent_paths.add(ref["path"])
             if notes and isinstance(item.get("content"), str):
                 item = {**item, "content": item["content"] + "\n［" + " ".join(notes) + "］"}
         out.append(item)

@@ -10,7 +10,7 @@ from .benchmark_effects import (arm_result, assertion_effect, assertion_markdown
                                 delivery_pair, effect_markdown)
 from .config import DEFAULTS
 from .harness_check import validate
-from .runtime.harness import digest, load_harness, runtime_fingerprint
+from .runtime.harness import digest, load_harness, runtime_fingerprint, web_runtime_files, web_runtime_fingerprint
 
 ARMS = ("baseline", "candidate")
 EVALUATED_RUN_STATUSES = frozenset({"completed", "failed", "incomplete"})
@@ -137,7 +137,8 @@ def execution_order(pair_index):
 def provenance():
     from .tools import builtin, knowledge, playtest  # noqa: F401
     from .runtime.tools import registry
-    return dict(runtime_sha=runtime_fingerprint(), tool_schema_sha=digest(registry.specs(registry.names())))
+    return dict(runtime_sha=runtime_fingerprint(), tool_schema_sha=digest(registry.specs(registry.names())),
+                web_runtime_sha=web_runtime_fingerprint(web_runtime_files()))
 
 
 HANDOFF_FIELDS = ("review_count", "first_issue", "independent", "rework_tasks", "advisory_tokens")
@@ -226,8 +227,11 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
             reasons.append("本组运行开关与计划不一致")
         if any(row.get(field) != harnesses[arm][field] for field in ("harness_id", "harness_sha")):
             reasons.append("Harness 身份不匹配")
-        if any(row.get(field) != value for field, value in runtime.items()):
+        if any(row.get(field) != value for field, value in runtime.items() if field != "web_runtime_sha"):
             reasons.append("运行时代码或工具定义不匹配")
+        if "web_runtime_sha" in runtime and (not runtime["web_runtime_sha"]
+                                              or row.get("web_runtime_sha") != runtime["web_runtime_sha"]):
+            reasons.append("Web 试玩探针或引擎资源不匹配")
         if row.get("conditions_sha") != condition_sha or row.get("suite_sha") != suite_sha:
             reasons.append("模型、预算或评测条件不匹配")
         if row.get("knowledge_mode") != expected_row["knowledge_mode"]:
@@ -326,6 +330,7 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
                    "task_steps", "status_queries", "memory_shadow_runs", "memory_selection_changes",
                    "play_game_calls", "review_playtest_calls", "playtest_executions", "regression_reuses",
                    "goal_review_eligible", "goal_review_calls", "goal_repairs", "goal_no_progress_stops",
+                   "mind_handoffs", "mind_index_runs", "mind_read_requests", "mind_initial_reads",
                    "tool_outputs_saved", "tool_output_synopses", "read_tool_output_calls",
                    "mcp_discovery_rounds", "mcp_list_output_chars", "mcp_call_attempts", "mcp_call_errors",
                    "history_search_calls", "history_read_calls", "task_note_calls", "history_sources", "history_index_errors",
@@ -375,6 +380,8 @@ def markdown(result, label="Harness"):
                   play_game_calls="试玩调用次数", review_playtest_calls="截图评审调用次数",
                   goal_review_eligible="适用目标验收的运行数", goal_review_calls="独立目标评审请求数",
                   goal_repairs="目标修复轮数", goal_no_progress_stops="目标无进展停止次数",
+                  mind_handoffs="自主起稿交稿后有制作请求的运行数", mind_index_runs="实际附带交稿文件索引的运行数",
+                  mind_read_requests="交稿后只读请求数", mind_initial_reads="交稿到首次写入前的只读请求数",
                   tool_outputs_saved="工具超限归档次数", tool_output_synopses="超限归档结构摘要次数",
                   read_tool_output_calls="归档回读调用次数",
                   mcp_discovery_rounds="MCP 发现轮数", mcp_list_output_chars="MCP 目录返回模型的字符数",

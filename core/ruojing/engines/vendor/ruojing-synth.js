@@ -224,6 +224,13 @@ export function createSynthAudio({mood = "arcade", tempo = 112, masterGain = .7}
       return muted;
     },
     get muted() { return muted; },
+    suspendForEdit() {
+      if (!ctx || disposed || ctx.state !== "running") return;
+      const stopped = ctx.suspend().then(() => true, () => false);
+      return () => { void stopped.then(ok => {
+        if (ok && !disposed && ctx.state === "suspended") return ctx.resume();
+      }).catch(() => {}); };
+    },
     dispose() {
       if (disposed) return;
       disposed = true;

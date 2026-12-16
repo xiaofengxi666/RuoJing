@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import PurePosixPath
 import re
+from collections import Counter
 from threading import Lock
 from urllib.parse import unquote, urlsplit
 
@@ -38,8 +39,11 @@ def check_build_receipt(root, files):
 
 
 class DependencyTrace:
-    def __init__(self, files):
+    def __init__(self, files, *, sample_step=None):
         self.files = files
+        self.sample_step = sample_step
+        self.functions = Counter()
+        self.blocks = {}
         self.requested = set()
         self.loaded = set()
         self.executed = set()
@@ -95,21 +99,42 @@ class DependencyTrace:
         try:
             async with asyncio.timeout(3):
                 await cdp.send("Profiler.enable")
-                await cdp.send("Profiler.startPreciseCoverage", {"callCount": True, "detailed": False})
+                await cdp.send("Profiler.startPreciseCoverage", {"callCount": True, "detailed": self.sample_step is not None})
             self.coverage_started = True
         except (ValueError, OSError, TimeoutError):
             self.issues.add("浏览器未启用 JS 精确覆盖率")
+
+    async def sample(self, cdp, *, keep_functions=False):
+        """Taking precise coverage resets V8's counters. Retain the union for file-level reports."""
+        if not self.coverage_started:
+            raise ValueError("浏览器未启用 JS 精确覆盖率")
+        async with asyncio.timeout(3):
+            coverage = await cdp.send("Profiler.takePreciseCoverage")
+        for script in coverage["result"]:
+            if not any(r["count"] > 0 for f in script["functions"] for r in f["ranges"]):
+                continue
+            path = self._path(cdp.origin, script["url"])
+            if not path:
+                continue
+            self.executed.add(path)
+            if not keep_functions or not path.lower().endswith((".js", ".mjs", ".cjs")):
+                continue
+            for function in script["functions"]:
+                # The outer range describes calls. Nested ranges override it for branches.
+                ranges = function["ranges"]
+                if ranges and ranges[0]["count"] > 0:
+                    outer = ranges[0]
+                    key = path, outer["startOffset"], outer["endOffset"]
+                    self.functions[key] += outer["count"]
+                    self.blocks.setdefault(key, []).append([
+                        (block["startOffset"], block["endOffset"], block["count"]) for block in ranges[1:]])
 
     async def finish(self, cdp):
         if not self.coverage_started:
             return
         try:
             async with asyncio.timeout(3):
-                coverage = await cdp.send("Profiler.takePreciseCoverage")
-                for script in coverage["result"]:
-                    if any(r["count"] > 0 for f in script["functions"] for r in f["ranges"]):
-                        if path := self._path(cdp.origin, script["url"]):
-                            self.executed.add(path)
+                await self.sample(cdp)
                 await cdp.send("Profiler.stopPreciseCoverage")
         except (KeyError, TypeError, ValueError, OSError, TimeoutError):
             self.issues.add("浏览器未完成 JS 精确覆盖率采集")

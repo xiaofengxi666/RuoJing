@@ -1005,6 +1005,30 @@ export interface paths {
             };
         };
     };
+    "/api/projects/{pid}/agentic-hub/export": {
+        post: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            requestBody: { content: { "application/json": components["schemas"]["ProjectHubExport"]; }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
+    "/api/projects/{pid}/agentic-hub/publish": {
+        post: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            requestBody: { content: { "application/json": components["schemas"]["ProjectHubPublish"]; }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": unknown; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
     "/api/projects/{pid}/artifact": {
         get: {
             parameters: { query: {
@@ -2329,6 +2353,51 @@ export interface paths {
             };
         };
     };
+    "/api/projects/{pid}/experience-goal": {
+        get: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["ExperienceProgress"]; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+        put: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            requestBody: { content: { "application/json": components["schemas"]["UpdateExperienceGoal"]; }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["ExperienceProgress"]; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
+    "/api/projects/{pid}/experience-goal/archive": {
+        post: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            requestBody: { content: { "application/json": components["schemas"]["GoalSnapshot"]; }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["ExperienceProgress"]; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
+    "/api/projects/{pid}/experience-goal/replay": {
+        post: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            requestBody: { content: { "application/json": components["schemas"]["GoalSnapshot"]; }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["ExperienceProgress"]; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
     "/api/projects/{pid}/file": {
         get: {
             parameters: { query: {
@@ -2395,6 +2464,32 @@ export interface paths {
             }; };
             responses: {
                 200: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["GameMind"]; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
+    "/api/projects/{pid}/game-mind/assets": {
+        get: {
+            parameters: { query: {
+                expected_revision: string;
+                fps?: number | null;
+            }; path: {
+                pid: string;
+            }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["MindAssetGraph"]; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
+    "/api/projects/{pid}/game-mind/impact": {
+        post: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            requestBody: { content: { "application/json": components["schemas"]["TuningImpactRequest"]; }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["TuningImpact"]; }; };
                 422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
             };
         };
@@ -2734,6 +2829,51 @@ export interface paths {
             requestBody: { content: { "application/json": components["schemas"]["PageIn"]; }; };
             responses: {
                 200: { headers: { [name: string]: unknown; }; content: { "application/json": unknown; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
+    "/api/projects/{pid}/play-exploration": {
+        get: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["ExplorationState"]; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+        post: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            requestBody: { content: { "application/json": components["schemas"]["ExploreRequest"]; }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["ExploreResult"]; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
+    "/api/projects/{pid}/play-exploration/apply": {
+        post: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            requestBody: { content: { "application/json": components["schemas"]["ExploreChoice"]; }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": unknown; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
+    "/api/projects/{pid}/play-exploration/verify": {
+        post: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            requestBody: { content: { "application/json": components["schemas"]["ExploreChoice"]; }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["ExploreResult"]; }; };
                 422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
             };
         };
@@ -3545,6 +3685,18 @@ export interface paths {
             };
         };
     };
+    "/api/projects/{pid}/world-model/source": {
+        post: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            requestBody: { content: { "application/json": components["schemas"]["WorldSourceRequest"]; }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["WorldSourceResult"]; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
     "/api/projects/open": {
         post: {
             requestBody: { content: { "application/json": components["schemas"]["ProjectOpen"]; }; };
@@ -3880,7 +4032,7 @@ export interface paths {
                 order_by?: "install_count" | "update_time" | "create_time";
                 page?: number;
                 page_size?: number;
-                plugin_type?: "" | "skill" | "swarmskill" | "agent-plugin" | "system-plugin" | "agent-connector" | "agent-mcp" | "agent-template" | "agent-group" | "agent-expert" | "agent-expert-group";
+                plugin_type?: "" | "skill" | "swarmskill" | "app" | "agent-plugin" | "system-plugin" | "agent-connector" | "agent-mcp" | "agent-template" | "agent-group" | "agent-expert" | "agent-expert-group";
             }; };
             responses: {
                 200: { headers: { [name: string]: unknown; }; content: { "application/json": unknown; }; };
@@ -4619,6 +4771,13 @@ export interface components {
             /** @description Web 游戏/增量默认桌面与手机全流程；按需求明确选择适用设备和流程 */
             web_coverage?: components["schemas"]["WebCoverage"] | null;
         };
+        /** AnimationMarker */
+        AnimationMarker: {
+            /** Event */
+            event: string;
+            /** Time Ms */
+            time_ms: number;
+        };
         /** AnnotationFrame */
         AnnotationFrame: {
             /**
@@ -4712,6 +4871,30 @@ export interface components {
             stage: "references" | "candidates" | "materials" | "proportions" | "rigging" | "animation" | "avatar";
             /** Version Id */
             version_id: string;
+        };
+        /** AssetBudget */
+        AssetBudget: {
+            /** Maximum */
+            maximum: number;
+            /** Measured */
+            measured: number | null;
+            /**
+             * Metric
+             * @enum {string}
+             */
+            metric: "triangles" | "materials";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "within" | "over" | "unmeasured";
+        };
+        /** AssetReference */
+        AssetReference: {
+            /** File */
+            file: string;
+            /** Line */
+            line: number;
         };
         /** Assist */
         Assist: {
@@ -6711,6 +6894,17 @@ export interface components {
             /** Type */
             type: string;
         };
+        /** EvidenceFrame */
+        EvidenceFrame: {
+            /** Elapsed Ms */
+            elapsed_ms: number;
+            /** Label */
+            label: string;
+            /** Sha256 */
+            sha256: string;
+            /** Url */
+            url: string;
+        };
         /** EvolutionApply */
         EvolutionApply: {
             /** Evidence Id */
@@ -6965,6 +7159,26 @@ export interface components {
             /** Seconds */
             seconds: number;
         };
+        /** ExperienceProgress */
+        ExperienceProgress: {
+            /** Checks */
+            checks: components["schemas"]["GoalCheck"][];
+            goal: components["schemas"]["ProjectExperienceGoal"] | null;
+            /** History */
+            history: components["schemas"]["GoalArchive"][];
+            human: components["schemas"]["GoalObservation"] | null;
+            /** Options */
+            options: components["schemas"]["GoalLock"][];
+            /** Revision */
+            revision: string;
+            /** Snapshot */
+            snapshot: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "empty" | "pending" | "review" | "adjust" | "stopped" | "confirmed";
+        };
         /** ExperienceProperty */
         ExperienceProperty: {
             /** Path */
@@ -7070,6 +7284,119 @@ export interface components {
             /** Roles */
             roles: string[];
         };
+        /** ExplorationState */
+        ExplorationState: {
+            latest: components["schemas"]["ExploreResult"] | null;
+            /** Snapshot */
+            snapshot: string;
+            /** Team Available */
+            team_available: boolean;
+            /** Warning */
+            warning?: string | null;
+        };
+        /** ExploreCheck */
+        ExploreCheck: {
+            /** Name */
+            name: string;
+            /** Problem */
+            problem: string | null;
+            /** Report Url */
+            report_url: string;
+        };
+        /** ExploreChoice */
+        ExploreChoice: {
+            /** Evidence Id */
+            evidence_id: string;
+            /** Expected Revision */
+            expected_revision: string;
+            /** Expected Snapshot */
+            expected_snapshot: string;
+        };
+        /** ExploreRequest */
+        ExploreRequest: {
+            /** Expected Revision */
+            expected_revision: string;
+            /** Expected Snapshot */
+            expected_snapshot: string;
+            /**
+             * Goal
+             * @default win
+             * @enum {string}
+             */
+            goal?: "win" | "score";
+            /** Parameter Id */
+            parameter_id: string;
+            /** Route Id */
+            route_id?: string | null;
+            /**
+             * Source
+             * @default check
+             * @enum {string}
+             */
+            source?: "check" | "local" | "swarmflow";
+            /**
+             * Token Budget
+             * @default 4096
+             */
+            token_budget?: number;
+        };
+        /** ExploreResult */
+        ExploreResult: {
+            /** Checks */
+            checks: components["schemas"]["ExploreCheck"][];
+            /** Detail */
+            detail: string;
+            /** Device */
+            device: string;
+            /** Excluded */
+            excluded: string[];
+            /** Guard Count */
+            guard_count: number;
+            /** Id */
+            id: string;
+            /** Metric */
+            metric: string | null;
+            parameter: components["schemas"]["TuningParameter"];
+            /** Previous Failures */
+            previous_failures: number[];
+            request: components["schemas"]["ExploreRequest"];
+            /** Route Name */
+            route_name: string;
+            /** Seed */
+            seed: number;
+            /** Selected */
+            selected: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "kept" | "checked" | "undecided" | "compared" | "blocked" | "verified";
+            /** Tokens */
+            tokens: number | null;
+            /** Trials */
+            trials: components["schemas"]["ExploreTrial"][];
+        };
+        /** ExploreTrial */
+        ExploreTrial: {
+            /** Evidence Id */
+            evidence_id: string;
+            /** Frame Url */
+            frame_url: string | null;
+            /** Phase */
+            phase: string | null;
+            /** Problem */
+            problem: string | null;
+            /** Report Url */
+            report_url: string;
+            /** Score */
+            score: number | null;
+            /** Sources */
+            sources: string[];
+            /** Tuning Sha */
+            tuning_sha: string;
+            /** Value */
+            value: number;
+        };
         /** ExportMotions */
         ExportMotions: {
             /** Clip Names */
@@ -7142,6 +7469,8 @@ export interface components {
             decision: "keep" | "adjust" | "stop";
             /** Expected Revision */
             expected_revision: string;
+            /** Experience Goal Token */
+            experience_goal_token?: string | null;
             /**
              * Highlights
              * @default
@@ -7311,6 +7640,29 @@ export interface components {
             target_slots?: string[];
             /** Version Id */
             version_id: string;
+        };
+        /** FrameBudget */
+        FrameBudget: {
+            /** Count */
+            count: number;
+            /** Fps Target */
+            fps_target: number | null;
+            /** Max Task Ms */
+            max_task_ms: number | null;
+            /** P95 Ms */
+            p95_ms: number | null;
+            /**
+             * Sampling
+             * @enum {string}
+             */
+            sampling: "route" | "peak" | "peak_replay";
+            /** Source Step */
+            source_step: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "within" | "over" | "unmeasured";
         };
         /** FusionCheck */
         FusionCheck: {
@@ -7628,6 +7980,68 @@ export interface components {
             /** Video */
             video?: boolean | null;
         };
+        /** GoalArchive */
+        GoalArchive: {
+            /** Ended At */
+            ended_at: string;
+            /** Id */
+            id: string;
+            /** Question */
+            question: string;
+        };
+        /** GoalCheck */
+        GoalCheck: {
+            /** Detail */
+            detail: string;
+            /** Evidence Id */
+            evidence_id?: string | null;
+            /** First Failure */
+            first_failure?: number | null;
+            /** Id */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "stale" | "changed" | "passed" | "failed" | "unverified";
+        };
+        /** GoalLock */
+        GoalLock: {
+            /**
+             * Device
+             * @enum {string}
+             */
+            device: "desktop" | "mobile";
+            /** Fingerprint */
+            fingerprint: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Revision */
+            revision: number;
+        };
+        /** GoalObservation */
+        GoalObservation: {
+            /** Created At */
+            created_at: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "keep" | "adjust" | "stop";
+            /** Id */
+            id: string;
+            /** Reason */
+            reason: string;
+        };
+        /** GoalSnapshot */
+        GoalSnapshot: {
+            /** Expected Revision */
+            expected_revision: string;
+            /** Expected Snapshot */
+            expected_snapshot: string;
+        };
         /** Habits */
         Habits: {
             /** Action Holds */
@@ -7746,6 +8160,55 @@ export interface components {
              * @default
              */
             style?: string;
+        };
+        /** ImpactCheck */
+        ImpactCheck: {
+            /** Baseline Id */
+            baseline_id: string;
+            /** Device */
+            device: string;
+            /** Duration Ms */
+            duration_ms: number | null;
+            /** Field */
+            field: string;
+            /** Input Label */
+            input_label: string;
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+            /** Operator */
+            operator: string;
+            /** Revision */
+            revision: number;
+            /** Seed */
+            seed: number | null;
+            /** Step */
+            step: number;
+            /** Threshold Changed */
+            threshold_changed: boolean;
+            /** Value */
+            value: boolean | number | string | null;
+        };
+        /** ImpactDecision */
+        ImpactDecision: {
+            /** Id */
+            id: string;
+            /** Revision */
+            revision: number;
+            /** Text */
+            text: string;
+        };
+        /** ImpactDesign */
+        ImpactDesign: {
+            /** Name */
+            name: string;
+            /** Reason */
+            reason: string;
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
         };
         /** Install */
         Install: {
@@ -8096,6 +8559,73 @@ export interface components {
             /** Warnings */
             warnings: string[];
         };
+        /** MediaRoute */
+        MediaRoute: {
+            /** Baseline Id */
+            baseline_id: string | null;
+            /** Baseline Revision */
+            baseline_revision: number | null;
+            comparison: components["schemas"]["PerformanceComparison"] | null;
+            /** Contract Hash */
+            contract_hash: string | null;
+            /** Device */
+            device: string;
+            /** Goal Check */
+            goal_check: boolean;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            performance: components["schemas"]["FrameBudget"];
+            /** Recording */
+            recording: components["schemas"]["EvidenceFrame"][];
+            /** Report Url */
+            report_url: string;
+            /** Revision */
+            revision: string;
+            /** Run Id */
+            run_id: string | null;
+            /** Seed */
+            seed: number | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "regression" | "delivery" | "recorded" | "goal";
+            /** Split Capture */
+            split_capture: boolean;
+            /** Steps */
+            steps: components["schemas"]["MediaStep"][];
+            /** Viewport */
+            viewport: string;
+            /** Warnings */
+            warnings: string[];
+        };
+        /** MediaStep */
+        MediaStep: {
+            /** Action */
+            action: string;
+            /** Audio Peak */
+            audio_peak: {
+                [key: string]: number;
+            };
+            /** Changes */
+            changes: string[];
+            /** Duration Ms */
+            duration_ms: number;
+            /** Events */
+            events: components["schemas"]["MotionEvent"][];
+            /** Frame Assets */
+            frame_assets: string[];
+            /** Frames */
+            frames: components["schemas"]["EvidenceFrame"][];
+            /** Label */
+            label: string;
+            /** Rendered Models */
+            rendered_models: string[];
+            /** Step */
+            step: number;
+        };
         /** MemoryCreate */
         MemoryCreate: {
             /**
@@ -8124,6 +8654,86 @@ export interface components {
             state?: ("active" | "resolved" | "superseded") | null;
             /** Text */
             text?: string | null;
+        };
+        /** MindAsset */
+        MindAsset: {
+            /** Asset Id */
+            asset_id?: string | null;
+            /**
+             * Budgets
+             * @default []
+             */
+            budgets?: components["schemas"]["AssetBudget"][];
+            /**
+             * Clips
+             * @default []
+             */
+            clips?: components["schemas"]["MotionClip"][];
+            /**
+             * Dependencies
+             * @default []
+             */
+            dependencies?: string[];
+            /** Imported Sha256 */
+            imported_sha256?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "model" | "image" | "audio" | "video";
+            /** Measurement Url */
+            measurement_url?: string | null;
+            /**
+             * Origin
+             * @default untracked
+             */
+            origin?: string;
+            /** Path */
+            path: string;
+            /**
+             * References
+             * @default []
+             */
+            references?: components["schemas"]["AssetReference"][];
+            /**
+             * Required Clips
+             * @default []
+             */
+            required_clips?: string[];
+            /** Sha256 */
+            sha256?: string | null;
+            /** Size */
+            size?: number | null;
+            /**
+             * Slots
+             * @default []
+             */
+            slots?: string[];
+            /** Source Sha256 */
+            source_sha256?: string | null;
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings?: string[];
+        };
+        /** MindAssetGraph */
+        MindAssetGraph: {
+            /** Animations */
+            animations: components["schemas"]["MotionBinding"][];
+            /** Assets */
+            assets: components["schemas"]["MindAsset"][];
+            /** Canvas Revision */
+            canvas_revision: string | null;
+            /** Goal */
+            goal: string | null;
+            human: components["schemas"]["GoalObservation"] | null;
+            /** Revision */
+            revision: string;
+            /** Routes */
+            routes: components["schemas"]["MediaRoute"][];
+            /** Warnings */
+            warnings: string[];
         };
         /** MindItem */
         MindItem: {
@@ -8347,6 +8957,12 @@ export interface components {
              * @enum {string}
              */
             protocol?: "openai" | "openai_responses" | "anthropic" | "google";
+            /**
+             * Reasoning Effort
+             * @default auto
+             * @enum {string}
+             */
+            reasoning_effort?: "auto" | "off" | "low" | "medium" | "high" | "max" | "ultra" | "persistent";
             /** Role */
             role?: string | null;
         };
@@ -8372,6 +8988,67 @@ export interface components {
              * @default false
              */
             plantFeet?: boolean;
+        };
+        /** MotionBinding */
+        MotionBinding: {
+            /** Asset Id */
+            asset_id: string | null;
+            /** Canvas Id */
+            canvas_id: string;
+            /** Clip */
+            clip: string;
+            /** Clip Index */
+            clip_index: number;
+            /** First Frame */
+            first_frame: number;
+            /** Fps */
+            fps: number;
+            /** Frames */
+            frames: number;
+            /** Machine */
+            machine: string;
+            /** Source Id */
+            source_id: string | null;
+            /** Source Type */
+            source_type: ("model3d" | "image") | null;
+            /** State */
+            state: string;
+            /** Triggers */
+            triggers: string[];
+        };
+        /** MotionClip */
+        MotionClip: {
+            /** Duration Ms */
+            duration_ms: number;
+            /** Keyframe Count */
+            keyframe_count: number;
+            /** Keyframes Ms */
+            keyframes_ms: number[];
+            /** Markers */
+            markers: components["schemas"]["AnimationMarker"][];
+            /** Name */
+            name: string;
+            /** Nodes */
+            nodes: string[];
+        };
+        /** MotionEvent */
+        MotionEvent: {
+            /** Clip */
+            clip?: string | null;
+            /** Event */
+            event: string;
+            /**
+             * Marker
+             * @default unlinked
+             * @enum {string}
+             */
+            marker?: "unlinked" | "matched" | "mismatch";
+            /** Seq */
+            seq: number;
+            /** Target */
+            target?: string | null;
+            /** Time Ms */
+            time_ms?: number | null;
         };
         /** MotionExample */
         MotionExample: {
@@ -8601,6 +9278,19 @@ export interface components {
             /** Scale */
             scale: number;
         };
+        /** PerformanceComparison */
+        PerformanceComparison: {
+            /** Baseline Revision */
+            baseline_revision?: string | null;
+            /** Baseline Url */
+            baseline_url?: string | null;
+            /** Comparable */
+            comparable: boolean;
+            /** P95 Delta Ms */
+            p95_delta_ms?: number | null;
+            /** Reasons */
+            reasons: string[];
+        };
         /** Ping */
         Ping: {
             /**
@@ -8684,6 +9374,8 @@ export interface components {
              * @default
              */
             feedback?: string;
+            /** Review Hash */
+            review_hash?: string | null;
         };
         /** PlanIn */
         PlanIn: {
@@ -9095,6 +9787,19 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** ProjectExperienceGoal */
+        ProjectExperienceGoal: {
+            /** Created At */
+            created_at: string;
+            /** Created Revision */
+            created_revision: string;
+            /** Id */
+            id: string;
+            /** Locks */
+            locks: components["schemas"]["GoalLock"][];
+            /** Question */
+            question: string;
+        };
         /** ProjectFileIn */
         ProjectFileIn: {
             /** Path */
@@ -9104,6 +9809,66 @@ export interface components {
              * @enum {string}
              */
             tool: "blender" | "web" | "tripo" | "meshy" | "ue" | "unity" | "other";
+        };
+        /** ProjectHubExport */
+        ProjectHubExport: {
+            /** Author */
+            author: string;
+            /** Description */
+            description: string;
+            /** Display Name */
+            display_name: string;
+            /** Expected Revision */
+            expected_revision: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "app" | "swarmskill";
+            /** Slug */
+            slug: string;
+            /**
+             * Version
+             * @default 1.0.0
+             */
+            version?: string;
+        };
+        /** ProjectHubPublish */
+        ProjectHubPublish: {
+            /** Author */
+            author: string;
+            /**
+             * Confirm
+             * @constant
+             */
+            confirm: true;
+            /** Description */
+            description: string;
+            /** Display Name */
+            display_name: string;
+            /** Expected Revision */
+            expected_revision: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "app" | "swarmskill";
+            /** Market Url */
+            market_url: string;
+            /** Sha256 */
+            sha256: string;
+            /** Slug */
+            slug: string;
+            /**
+             * Version
+             * @default 1.0.0
+             */
+            version?: string;
+            /**
+             * Visibility
+             * @enum {string}
+             */
+            visibility: "private" | "public";
         };
         /** ProjectIn */
         ProjectIn: {
@@ -10314,6 +11079,30 @@ export interface components {
             /** Waits */
             waits: number;
         };
+        /** SourceFunction */
+        SourceFunction: {
+            /** Calls */
+            calls: number;
+            /** Column */
+            column: number;
+            /** Displays Output */
+            displays_output: boolean;
+            /** Idle Calls */
+            idle_calls: number;
+            /** Input Event */
+            input_event: string | null;
+            /** Line */
+            line: number;
+            /** Path */
+            path: string;
+            /** References */
+            references: components["schemas"]["SourcePosition"][];
+            /** Symbol */
+            symbol: string | null;
+            /** Text */
+            text: string;
+            write_site: components["schemas"]["SourcePosition"] | null;
+        };
         /** SourceInput */
         SourceInput: {
             /**
@@ -10422,6 +11211,17 @@ export interface components {
             token?: string | null;
             /** Use Enabled */
             use_enabled?: boolean | null;
+        };
+        /** SourcePosition */
+        SourcePosition: {
+            /** Column */
+            column: number;
+            /** Line */
+            line: number;
+            /** Path */
+            path: string;
+            /** Text */
+            text: string;
         };
         /** SpeechInput */
         SpeechInput: {
@@ -10604,6 +11404,7 @@ export interface components {
             team_id?: string | null;
             /** Tool Profile */
             tool_profile?: "dsl_repair" | null;
+            tuning_review?: components["schemas"]["TuningReview"] | null;
             validation_brief?: components["schemas"]["ValidationBrief"] | null;
             /**
              * Workflow
@@ -10908,6 +11709,15 @@ export interface components {
             /** Value */
             value: number;
         };
+        /** TuningComparison */
+        TuningComparison: {
+            /** After */
+            after: boolean;
+            /** Before */
+            before: boolean;
+            /** Expression */
+            expression: string;
+        };
         /**
          * TuningDemo
          * @description Only the input trace crosses from a live preview into a four-way trial.
@@ -10921,6 +11731,41 @@ export interface components {
             seed: number;
             /** Width */
             width: number;
+        };
+        /** TuningImpact */
+        TuningImpact: {
+            /** Baseline Count */
+            baseline_count: number;
+            /** Canvas Revision */
+            canvas_revision: string | null;
+            /** Checks */
+            checks: components["schemas"]["ImpactCheck"][];
+            /** Decisions */
+            decisions: components["schemas"]["ImpactDecision"][];
+            /** Design */
+            design: components["schemas"]["ImpactDesign"][];
+            parameter: components["schemas"]["TuningParameter"];
+            /** Proposed */
+            proposed: number;
+            /** Reads */
+            reads: components["schemas"]["TuningRead"][];
+            /** Revision */
+            revision: string;
+            /** Snapshot */
+            snapshot: string;
+            /** Warnings */
+            warnings: string[];
+        };
+        /** TuningImpactRequest */
+        TuningImpactRequest: {
+            /** Expected Canvas Revision */
+            expected_canvas_revision: string | null;
+            /** Expected Revision */
+            expected_revision: string;
+            /** Parameter */
+            parameter: string;
+            /** Value */
+            value: number;
         };
         /** TuningParameter */
         TuningParameter: {
@@ -10939,6 +11784,33 @@ export interface components {
              * @default
              */
             unit?: string;
+            /** Value */
+            value: number;
+        };
+        /** TuningRead */
+        TuningRead: {
+            /** Column */
+            column: number;
+            comparison: components["schemas"]["TuningComparison"] | null;
+            /** Fields */
+            fields: string[];
+            /** Line */
+            line: number;
+            /** Path */
+            path: string;
+            /** Rules */
+            rules: string[];
+        };
+        /** TuningReview */
+        TuningReview: {
+            /** Expected Canvas Revision */
+            expected_canvas_revision: string | null;
+            /** Expected Revision */
+            expected_revision: string;
+            /** Parameter */
+            parameter: string;
+            /** Snapshot */
+            snapshot: string;
             /** Value */
             value: number;
         };
@@ -11017,6 +11889,17 @@ export interface components {
             expected_revision: string;
             /** Version Id */
             version_id: string;
+        };
+        /** UpdateExperienceGoal */
+        UpdateExperienceGoal: {
+            /** Baseline Ids */
+            baseline_ids: string[];
+            /** Expected Revision */
+            expected_revision: string;
+            /** Expected Snapshot */
+            expected_snapshot: string;
+            /** Question */
+            question: string;
         };
         /** UploadIn */
         UploadIn: {
@@ -11498,6 +12381,57 @@ export interface components {
             duration_ms: number;
             /** Route */
             route: string;
+            /** Step */
+            step: number;
+        };
+        /** WorldSourceRequest */
+        WorldSourceRequest: {
+            /** Expected Revision */
+            expected_revision: string;
+            /** Field */
+            field: string;
+            /** Route Id */
+            route_id: string;
+            /** Step */
+            step: number;
+        };
+        /** WorldSourceResult */
+        WorldSourceResult: {
+            /** Action */
+            action: string;
+            /** After */
+            after: string | boolean | number;
+            /** After Frame */
+            after_frame: string | null;
+            /** Before */
+            before: string | boolean | number;
+            /** Before Frame */
+            before_frame: string | null;
+            /** Candidates */
+            candidates: components["schemas"]["SourceFunction"][];
+            /** Device */
+            device: string;
+            /** Duration Ms */
+            duration_ms: number;
+            /** Field */
+            field: string;
+            /** Idle */
+            idle: string | boolean | number;
+            /** Matched */
+            matched: number;
+            /** Revision */
+            revision: string;
+            /** Route Id */
+            route_id: string;
+            /** Seed */
+            seed: number;
+            /** Shared */
+            shared: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "matched" | "also_idle" | "no_match";
             /** Step */
             step: number;
         };

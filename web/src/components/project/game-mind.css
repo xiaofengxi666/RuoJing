@@ -21,6 +21,22 @@
 .mind-heading > small { margin-left: auto; font-variant-numeric: tabular-nums; }
 .mind-heading > .text-button { padding: 5px 6px; }
 .mind-heading, .mind-heading > .text-button { min-height: 34px; }
+.co-play-check .modal-title, .co-play-check [role=status] { display: flex; align-items: center; gap: 8px; }
+.co-play-check .modal-footer { flex-wrap: wrap; align-items: center; }
+.co-play-check .modal-footer .text-button { margin-right: auto; }
+.co-play-check .modal-body { position: relative; font-size: 13px; line-height: 1.6; color: var(--text-2); }
+.co-play-check-frame { position: absolute; inset: 0; overflow: hidden; opacity: 0; pointer-events: none; }
+.co-play-check p { margin: 0; }
+.co-play-check p + p { margin-top: 14px; }
+.co-play-check [role=alert] { color: var(--danger); }
+.co-play-check dl { margin: 12px 0; border-block: 1px solid var(--border); }
+.co-play-check dl > div { padding: 10px 0; }
+.co-play-check dl > div + div { border-top: 1px solid var(--border); }
+.co-play-check dt { display: flex; align-items: center; justify-content: space-between; font-weight: 600; color: var(--text); }
+.co-play-check dd { margin: 3px 0 0; }
+.co-play-check dt span { font-size: 12px; color: var(--text-2); background: var(--surface); border-radius: 6px; padding: 1px 7px; }
+.co-play-check [data-status=observed] span { color: var(--brand-ink); background: var(--brand-soft); }
+.co-play-check :is([data-status=missing],[data-status=uncertain]) span { color: light-dark(#924e00,#f4c687); background: light-dark(#fff2d9,#422d17); }
 .mind-stage, .mind-plans button small, .mind-plan h3 small {
   font-size: 11px; font-weight: 500; color: var(--brand-ink); background: var(--brand-soft);
   padding: 2px 7px; border-radius: 6px; white-space: nowrap;
@@ -132,7 +148,7 @@
   .mind-heading { gap: 6px; }
   .mind-heading h2 { font-size: 17px; }
   .mind-heading > small { display: none; }
-  .mind-heading button { margin-left: auto; }
+  .mind-heading button:first-of-type { margin-left: auto; }
   .mind-extra-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 6px; margin-left: 0; }
   .mind-extra-tools small { grid-column: 1/-1; margin: 3px auto 0; }
   .mind-body { grid-template-columns: minmax(0, 1fr); padding-top: 14px; gap: 14px; }
@@ -165,6 +181,16 @@
   .mind-heading h2 { gap: 4px; font-size: 16px; }
   .mind-heading h2 svg { display: none; }
   .mind-plans h3 { display: none; }
+}
+@media (max-height: 840px) and (min-width: 1000px) {
+  .game-mind { padding-top: 10px; }
+  .mind-heading { margin-bottom: 8px; }
+  .mind-main-tools button { padding-block: 9px; }
+  .mind-extra-tools { margin-top: 4px; }
+  .game-mind .experience-goal { margin-block: 6px; }
+  .game-mind .goal-line { padding-block: 3px; }
+  .mind-body { padding-top: 10px; margin-top: 8px; }
+  .mind-plan label { margin-block: 9px 8px; }
 }
 @media (max-width: 700px) {
   .game-mind { padding: 12px; }

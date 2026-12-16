@@ -8,10 +8,12 @@ from .delivery import current_delivery
 from .game_health import GameHealthReport, game_health
 from .iteration import ensure_idle
 from .library import LibraryConflict
+from .operations import OperationError
 from .runtime.rollout import RecoveryRequired
 from .storage import FileConflictError
 from .verification import assert_revision
 from .world_model import WorldModel, world_model
+from .world_source import WorldSourceRequest, WorldSourceResult, trace_world_step
 
 router = APIRouter(prefix="/api/projects/{pid}", tags=["delivery"])
 
@@ -53,6 +55,18 @@ def inspect_world(request: Request, pid: str) -> WorldModel:
         raise HTTPException(404, "项目或所需记录不存在") from None
     except (ValueError, OSError) as error:
         raise HTTPException(409, str(error)) from None
+
+
+@router.post("/world-model/source")
+async def locate_world_source(request: Request, pid: str, body: WorldSourceRequest) -> WorldSourceResult:
+    try:
+        return await trace_world_step(request.app.state.services, pid, body)
+    except KeyError:
+        raise HTTPException(404, "项目或所需记录不存在") from None
+    except (FileConflictError, LibraryConflict, RecoveryRequired, OperationError, OSError) as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
 
 
 @router.post("/verifications", status_code=201)

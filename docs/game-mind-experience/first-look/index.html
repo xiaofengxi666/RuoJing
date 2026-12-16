@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>第一次飞行 · 云邮局</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#163c43;--muted:#456566;--teal:#12645c;--paper:#fffef9;--line:#cbdad2}
+body{margin:0;color:var(--ink);background:#eef3eb;font:16px/1.65 "Microsoft YaHei UI","PingFang SC",system-ui,sans-serif}
+main{margin:auto;max-width:940px;padding:max(16px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{font-size:14px;font-weight:bold;margin:6px 0 16px}
+header svg{vertical-align:middle;margin-right:8px}
+main>section,.sheet{max-width:610px;margin:clamp(24px,7vh,88px) auto 0;padding:clamp(20px,5vw,44px);border:1px solid var(--line);border-radius:22px;background:var(--paper);box-shadow:0 8px 0 #234b4310}
+#view{max-width:none;margin:0;padding:0;border:0;background:none;box-shadow:none}
+#cover{display:grid;grid-template-columns:1fr auto;align-items:center}
+[hidden]{display:none!important}
+h1,h2{font-size:clamp(23px,3.3vw,31px);line-height:1.34;letter-spacing:-.03em;margin:0 0 12px}
+h1{font-size:clamp(28px,4vw,40px)}
+h2:focus{outline:0}
+p{margin:0 0 20px}
+small,.note,header>span{color:var(--muted);font-size:14px}
+.tag{display:inline-block;font-weight:bold;color:var(--teal);font-size:13px;letter-spacing:.08em;margin:0 0 14px}
+.stamp{width:86px;margin-left:16px;transform:rotate(9deg)}
+button{display:block;width:100%;font:inherit;line-height:1.45;font-weight:650;color:var(--ink);background:white;text-align:left;padding:13px 15px;border:1px solid #abc3bb;border-radius:12px;min-height:48px;cursor:pointer;margin-top:10px;touch-action:manipulation}
+button:hover{border-color:var(--teal);background:#eaf6f1}
+button.accent{background:var(--teal);color:white;border-color:var(--teal)}
+button.accent:hover{background:#0a4b45}
+button:focus-visible,summary:focus-visible{outline:3px solid #b43b14;outline-offset:3px}
+button:disabled{opacity:.55;cursor:wait}
+button.text{width:auto;background:none;margin:0 auto;border:0;color:var(--muted);text-decoration:underline;font-weight:500;font-size:14px}
+fieldset{padding:0;border:0;min-width:0;margin:20px 0}
+legend{padding:0;font-weight:bold;margin-bottom:2px}
+label{display:flex;align-items:center;min-height:44px;cursor:pointer;gap:10px}
+input{accent-color:var(--teal);width:19px;height:19px;flex:none;margin:0}
+.layout{display:grid;grid-template-columns:minmax(305px,415px) 1fr;align-items:center;gap:38px}
+.stage{width:100%;position:relative;margin:0 auto;overflow:hidden;isolation:isolate;border-radius:20px;box-shadow:0 5px 0 #173f4c2b;container-type:inline-size}
+.stage:focus{outline:none}
+.stage img{display:block;width:100%;height:auto;aspect-ratio:390/568}
+.signal{position:absolute;top:69.2%;height:7.7%;left:6%;right:6%;display:flex;align-items:center;justify-content:center;gap:.6em;border:2px solid #223e5c;border-radius:20px;background:#fff9dd;color:#223e5c;font-size:4cqw;font-weight:800;white-space:nowrap;line-height:1.1}
+.signal strong{border-radius:50%;background:#223e5c;color:white;display:grid;place-items:center;width:1.85em;height:1.85em}
+.stage button{position:absolute;top:83.3%;height:11.8%;min-height:0;width:45%;padding:0;margin:0;border:0;border-radius:4cqw;background:none}
+#send{left:3.7%}#skip{left:51.3%}
+.stage button:is(:hover,:focus-visible){outline:3px solid #fff;outline-offset:-5px}
+.stage button:active{background:#ffffff24}
+.tip{margin:0}
+#quit{margin-top:18px}
+#choices{margin-top:22px}
+#choices.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#choices.grid button{text-align:center;min-height:64px;margin:0}
+#choices button:last-child{color:var(--muted);font-weight:500}
+#question.pictured{width:100%;max-width:none;margin-top:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,390px);gap:32px;align-items:center;padding:22px}
+#reference{margin:0}
+#reference figcaption{margin-bottom:9px;text-align:center;font-size:14px;color:var(--muted)}
+#question.pictured h2{font-size:clamp(21px,2.4vw,27px)}
+#record{padding:16px;background:#edf5ec;border-radius:12px;margin-bottom:18px}
+#record p{margin:0 0 8px}
+#record p:last-child{margin:0}
+details{margin-top:18px}
+summary{cursor:pointer;padding:8px 0;font-weight:bold}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+footer{text-align:center;color:var(--muted);padding:24px 0;font-size:13px}
+@media(max-width:740px){
+ #question.pictured{display:block;padding:16px}
+ #reference{margin:22px auto 0;max-width:390px}
+ .layout{display:flex;flex-direction:column-reverse;gap:14px}
+ .stage,.tip{max-width:390px}
+ #view h2{font-size:21px;margin-bottom:4px}
+ .tip p{font-size:14px;margin:0}
+ .tip .wide,.tip .tag{display:none}
+ header{margin-top:0}
+ main>section{margin-top:14px}
+}
+@media(max-width:430px){.stamp{width:55px;margin-left:6px}.tag{margin-bottom:9px}main>section{padding:19px}}
+@media(max-width:740px) and (max-height:735px){
+ main[data-step=view]{padding-top:max(8px,env(safe-area-inset-top))}
+ main[data-step=view] header{margin-bottom:4px}
+ .layout{gap:6px}
+ .tip{width:100%;display:flex;align-items:center;justify-content:space-between}
+ .tip p{display:none}
+ #view h2{font-size:17px;margin:0}
+ #unsure{font-size:13px;padding:8px 3px;margin:0}
+ .stage{width:min(100%,clamp(285px,calc((100svh - 100px)*.6866),390px))}
+}
+@media(min-width:520px) and (max-height:500px){
+ main[data-step=view]{padding-block:max(5px,env(safe-area-inset-top))}
+ main[data-step=view] header{display:none}
+ .layout{display:grid;grid-template-columns:minmax(250px,1fr) 1fr;gap:20px;align-items:center}
+ .stage{width:min(100%,max(250px,calc((100svh - 12px)*.6866)))}
+ .signal{font-size:max(11.5px,4cqw);left:4%;right:4%}
+ .tip{display:block}
+ #view h2{font-size:20px;margin-bottom:8px}
+ .tip p{display:block;font-size:14px;margin-bottom:8px}
+ .tip .wide{display:none}
+ #unsure{margin:auto}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div><svg width="26" height="26" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="14" fill="#12645c"/><rect x="5" y="8" width="18" height="12" rx="2" fill="#fffef9"/><path d="m6 9 8 6 8-6" fill="none" stroke="#12645c" stroke-width="1.7"/></svg>云邮局</div>
+  <span id="progress">画面测试　/　约 1 分钟</span>
+</header>
+<noscript>请在浏览器中启用 JavaScript。所有题目都在本地运行。</noscript>
+<section id="start">
+  <div id="cover">
+    <div><div class="tag">五 岛 航 线　·　01</div><h1>第一次飞行</h1></div>
+    <svg class="stamp" viewBox="0 0 100 110" aria-hidden="true">
+      <path d="M5 5h90v100H5z" fill="#fffef9" stroke="#638b79" stroke-dasharray="4 4" stroke-width="5"/>
+      <path d="M12 12h76v86H12z" fill="#cbebf4"/><circle cx="71" cy="29" r="10" fill="#fff5bf"/>
+      <path d="M12 75Q21 57 34 71Q53 64 55 77Q78 62 88 80V98H12Z" fill="#fffce8"/>
+      <g stroke="#173f4c" stroke-width="2" stroke-linejoin="round">
+        <path d="M37 67Q8 32 45 22Q82 32 53 67Z" fill="#ee6644"/>
+        <path d="M41 67Q27 32 45 22Q63 32 49 67Z" fill="#ffe6a9"/>
+        <path d="M37 67h16l-2 14H39Z" fill="#af673e"/>
+      </g>
+    </svg>
+  </div>
+  <p>你将驾驶热气球飞过五座岛。目标是尽量多送信。只看一张开局画面，选一次操作，再回答几个小问题。全程没有倒计时。</p>
+  <p class="note">这是自愿参加的静态画面测试。答题内容只保存在本页内存中，不联网，不收集姓名。可以随时退出，刷新即清空。只有点击保存才会生成本地文件。</p>
+  <form id="enter">
+    <fieldset>
+      <legend>你以前看过这款游戏或它的设计分析吗？</legend>
+      <label><input type="radio" name="prior" value="first" required>第一次见</label>
+      <label><input type="radio" name="prior" value="practice">看过，或不确定</label>
+    </fieldset>
+    <p id="demo" class="note" hidden>指定画面的演示模式。结果只作练习。</p>
+    <button class="accent" type="submit" disabled>自愿参加，查看画面　→</button>
+  </form>
+  <p id="loadError" role="status" hidden>未加载到画面。请确认 flight.webp 与本页在同一文件夹。</p>
+</section>
+<section id="view" hidden>
+  <div class="layout">
+    <div class="stage" role="group" tabindex="-1" aria-labelledby="choice-title" aria-describedby="first-scene">
+      <img id="first-scene" src="./flight.webp" width="780" height="1136" alt="第 1 站，共 5 站。燃料 1 格，上限 2 格，已送 0 封。本站 2 封，下站 1 封。每站选一次。">
+      <div class="signal" id="signal" hidden>第 3、4 站都比末站至少多 3 封？<strong id="answer"></strong></div>
+      <button id="send" type="button" aria-label="按 1 投递 2 封，消耗 1 格燃料"></button>
+      <button id="skip" type="button" aria-label="按 2 跳过本站，补充 1 格燃料"></button>
+    </div>
+    <div class="tip">
+      <div class="tag">01　/　首步选择</div>
+      <h2 id="choice-title">第一站，你会怎么做？</h2>
+      <p>点画面下方的按钮，或按数字键 1、2。</p>
+      <p class="note wide">请按你的第一反应选择。选好后先记录你的把握程度，再对照原画面回答问题。</p>
+      <button id="unsure" type="button" class="text">暂时无法判断</button>
+    </div>
+  </div>
+</section>
+<section id="question" hidden>
+  <div>
+    <span class="tag" id="label"></span>
+    <h2 id="prompt" tabindex="-1"></h2>
+    <p id="help" class="note"></p>
+    <div id="choices"></div>
+  </div>
+  <figure id="reference" hidden>
+    <figcaption>同一张开局画面 · 仅供对照</figcaption>
+    <div class="stage" id="still"></div>
+  </figure>
+</section>
+<button class="text" id="quit" type="button" hidden>结束本次作答</button>
+<section id="done" hidden>
+  <div id="badge" class="tag"></div>
+  <h2 id="title" tabindex="-1"></h2>
+  <div id="record"></div>
+  <p class="note" id="explain"></p>
+  <button class="accent" id="save" type="button">保存本次记录（JSON）</button>
+  <details><summary>查看将要保存的内容</summary><pre id="raw"></pre></details>
+</section>
+<footer>若境　/　离线画面测试　·　不上传答案</footer>
+</main>
+<script>
+'use strict'
+const el = id => document.getElementById(id)
+const params = /^#demo-([0-3])$/.exec(location.hash)
+el('demo').hidden = !params
+const img = document.querySelector('.stage img')
+img.decode().then(() => { document.querySelector('#enter button').disabled = false })
+  .catch(() => { el('loadError').hidden = false })
+
+const answers = {}
+const unknown = ['unknown','无法判断']
+const fuel = [[0,'0 格'],[1,'1 格'],[2,'2 格'],unknown]
+const questions = [
+  ['risk','主观感受','刚才做选择时，有多大把握？','这里没有正确答案。',
+   [['certain','很有把握'],['some','有点把握'],['guess','像在碰运气'],unknown]],
+  ['deliver','燃料预期','如果投递本站的信，还剩几格燃料？','只考虑这一次操作刚完成时的油量。',fuel],
+  ['refuel','燃料预期','如果跳过本站，还剩几格燃料？','仍从刚才的开局出发。',fuel],
+  ['rule','信息辨认','从开局画面能排除哪一种情况？','下面按顺序列出第 3 站、第 4 站和末站的信量。可以对照原画面。',
+   [['X','能排除甲　4 封、5 封、1 封'],['Y','能排除乙　5 封、3 封、1 封'],['neither','两种都不能排除'],unknown]],
+]
+let trial
+let step = 0
+function show(id, progress) {
+  document.querySelector('main').dataset.step = id
+  for (const item of document.querySelectorAll('main > section')) item.hidden = item.id !== id
+  el('progress').textContent = progress
+  el('quit').hidden = id === 'done' || id === 'start'
+  const heading = el(id).querySelector(id === 'view' ? '.stage' : 'h2')
+  heading?.focus({preventScroll:true})
+  window.scrollTo(0,0)
+}
+el('enter').addEventListener('submit', e => {
+  e.preventDefault()
+  if (trial) return
+  const cell = params ? Number(params[1]) : crypto.getRandomValues(new Uint8Array(1))[0] % 4
+  trial = {version:'cloud-first-look-2', source:'local_self_report', session:crypto.randomUUID(),
+    prior:params ? 'practice' : new FormData(e.target).get('prior'), demo:!!params,
+    arm:cell < 2 ? 'base' : 'signal', route:cell % 2 ? 'B' : 'A', answers}
+  el('signal').hidden = trial.arm === 'base'
+  if (trial.arm === 'signal') el('answer').textContent = trial.route === 'B' ? '是' : '否'
+  if (trial.arm === 'signal') img.parentElement.setAttribute('aria-describedby','first-scene signal')
+  const still = img.cloneNode()
+  still.removeAttribute('id')
+  still.alt += '投递 2 封消耗 1 格燃料，跳过本站补充 1 格燃料。'
+  el('still').append(still)
+  if (trial.arm === 'signal') {
+    const cue = el('signal').cloneNode(true)
+    cue.removeAttribute('id')
+    cue.firstElementChild.removeAttribute('id')
+    el('still').append(cue)
+  }
+  show('view','第 1 题，共 5 题')
+})
+function select(action) {
+  if (!trial || el('view').hidden) return
+  answers.action = action
+  advance()
+}
+el('send').onclick = () => select('send')
+el('skip').onclick = () => select('skip')
+el('unsure').onclick = () => select('unknown')
+window.addEventListener('keydown', e => {
+  if (el('view').hidden || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return
+  if (e.key === '1' || e.key === '2') {
+    e.preventDefault()
+    select(e.key === '1' ? 'send' : 'skip')
+  }
+})
+function advance() {
+  if (step === questions.length) return finish(true)
+  const [key, label, prompt, help, options] = questions[step++]
+  el('reference').hidden = key === 'risk'
+  el('question').classList.toggle('pictured', key !== 'risk')
+  el('label').textContent = label
+  el('prompt').textContent = prompt
+  el('help').textContent = help
+  el('choices').classList.toggle('grid', key === 'deliver' || key === 'refuel')
+  el('choices').replaceChildren()
+  for (const [value, text] of options) {
+    const button = document.createElement('button')
+    button.textContent = text
+    button.type = 'button'
+    button.onclick = () => {
+      answers[key] = value
+      advance()
+    }
+    el('choices').append(button)
+  }
+  show('question','第 '+(step+1)+' 题，共 5 题')
+}
+el('quit').onclick = () => finish(false)
+function finish(completed) {
+  trial.completed = completed
+  show('done','本次作答已结束')
+  el('badge').textContent = (trial.prior === 'first' ? '自报首见' : '练习') + (completed ? '　/　已完成' : '　/　未完成')
+  el('title').textContent = completed ? '谢谢你，来核对一下' : '已停止，感谢你的时间'
+  const record = el('record')
+  function note(text) {
+    const line = document.createElement('p')
+    line.textContent = text
+    record.append(line)
+  }
+  if (completed) {
+    const a = trial.route === 'A'
+    const cue = trial.arm === 'signal'
+    note('你选择了' + ({send:'投递',skip:'跳过本站',unknown:'暂不判断'})[answers.action] + '。从 1 格油开始，投递后剩 0 格，跳过后有 2 格。')
+    note(cue ? (a ? '预告为「否」。甲的两站都达到条件，可以排除甲。' : '预告为「是」。乙的第 4 站只比末站多 2 封，可以排除乙。')
+      : '画面只给出了前两站的信量。甲与乙都有可能，不能排除任一组。')
+    note('这条模拟航线是 '+(a ? '2、1、2、4、1。知道全程后，先投最多送 7 封，先补最多送 6 封。' : '2、1、4、4、1。知道全程后，先投最多送 7 封，先补最多送 8 封。'))
+  } else note('没有补全你的答案，也不会把未作答记成错误。')
+  el('explain').textContent = (completed ? '知道整条航线后算出的最高收益只用于设计分析。这里不评个人得分，也不会用把握程度判断乐趣。' : '') + '记录由你决定是否保存，关闭页面即可清空。'
+  el('raw').textContent = JSON.stringify(trial,null,2)
+}
+el('save').onclick = () => {
+  const url = URL.createObjectURL(new Blob([el('raw').textContent], {type:'application/json'}))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'cloud-' + trial.session + '.json'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+</script>
+</body>
+</html>

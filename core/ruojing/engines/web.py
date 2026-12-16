@@ -40,7 +40,7 @@ THREE_FILES = ["build/three.module.js", "build/three.core.js", "examples/jsm/loa
                "examples/jsm/utils/SkeletonUtils.js", "examples/jsm/environments/RoomEnvironment.js", "LICENSE"]
 MEADOW_MODULES = ("ruojing-meadow.js", "ruojing-meadow-flora.js", "ruojing-spellfx.js")
 VENDOR_DIR = Path(__file__).with_name("vendor")
-PRODUCTION_KIT = ("ruojing-production.js", "ruojing-bootstrap.js", "ruojing-juice.js", "ruojing-synth.js",
+PRODUCTION_KIT = ("ruojing-production.js", "ruojing-bootstrap.js", "ruojing-coplay.js", "ruojing-juice.js", "ruojing-synth.js",
                   "ruojing-ui.js", "ruojing-ui.css")
 BROWSERS = ["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
             "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
@@ -275,6 +275,20 @@ function frame(now) {{
 }}
 requestAnimationFrame(frame);
 """
+
+
+def missing_production_modules(store, pid: str) -> list[tuple[str, bytes, None]]:
+    """Keep an existing bootstrap at the project's own version."""
+    existing = set(store.list_game_files(pid))
+    missing = [name for name in PRODUCTION_KIT if "vendor/" + name not in existing]
+    bootstrap = "vendor/ruojing-bootstrap.js"
+    if "ruojing-coplay.js" in missing and bootstrap in existing:
+        # Older bootstraps do not use this module. Adding an unused file here
+        # would change the revision before the first playtest of a repair.
+        source = store.read_game_file(pid, bootstrap)
+        if not any("./ruojing-coplay.js" in group for group in IMPORT.findall(source)):
+            missing.remove("ruojing-coplay.js")
+    return [("vendor/" + name, (VENDOR_DIR / name).read_bytes(), None) for name in missing]
 
 
 def three_runtime_paths():

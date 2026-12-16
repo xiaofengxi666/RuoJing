@@ -4,7 +4,24 @@ import re
 from .playtesting import scenario_key
 
 LATE_MS = 150
-_DISCONNECT = re.compile(r"(?:[A-Za-z]+\.[A-Za-z]+：)?试玩浏览器连接中断(?:（.*）)?", re.S)
+_BROWSER_FAULT = re.compile(
+    r"(?:[A-Za-z]+\.[A-Za-z]+：)?(?:试玩浏览器连接中断(?:（.*）)?|浏览器操作超时)"
+    r"|试玩超时|试玩浏览器启动失败（(?:退出码 -?\d+|等待调试端口超时)）；浏览器：.*", re.S)
+
+
+def engine_status(action, check):
+    """A browser/tool failure supplies no verdict on the page under test."""
+    if check.get("ok") is True:
+        return "passed"
+    if check.get("ok") is not False or check.get("error_code") in {
+        "BROWSER_MISSING", "NOT_CONFIGURED", "TIMEOUT", "PERMISSION_DENIED",
+    }:
+        return "unverified"
+    if action == "run" and check.get("error_code") not in {"RUNTIME_CHECK_FAILED", "EXECUTION_FAILED"} and not str(
+            check.get("log") or "").strip().casefold().startswith(
+            ("页面运行检查失败", "runtime crash", "runtime error")):
+        return "unverified"
+    return "failed"
 
 
 def gameplay_key(row):
@@ -32,15 +49,15 @@ def failure_kind(row):
     failures = [c for c in row.get("checks", ()) if not c.get("passed")]
     errors = row.get("errors") or []
     if errors:
-        if not failures and all(_DISCONNECT.fullmatch(e) for e in errors):
+        if not failures and all(_BROWSER_FAULT.fullmatch(e) for e in errors):
             return "browser"
         capture = row.get("capture_trial") or {}
         if (not failures and len(errors) == 1 and errors[0].startswith("定时玩法与截图复测结果不一致")
                 and not capture.get("blocked")):
             if (capture.get("matching_prefix") and capture.get("errors")
-                    and all(_DISCONNECT.fullmatch(e) for e in capture["errors"])):
+                    and all(_BROWSER_FAULT.fullmatch(e) for e in capture["errors"])):
                 return "browser"
-            if not capture.get("errors") and _late_at(capture, capture.get("first_difference")):
+            if not capture.get("errors") and (capture.get("contact_mismatch") or _late_at(capture, capture.get("first_difference"))):
                 return "capture"
         return "gameplay"
     if failures and not any(c.get("source") == "self_test" for c in failures):
@@ -48,6 +65,12 @@ def failure_kind(row):
         if _late_at(row, first):
             return "late"
     return "gameplay"
+
+
+def playtest_status(row):
+    if row.get("ok") is True:
+        return "passed"
+    return "failed" if row.get("ok") is False and failure_kind(row) == "gameplay" else "unverified"
 
 
 def _replaces(previous, current):

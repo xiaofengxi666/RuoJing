@@ -26,6 +26,7 @@ export type TemplateDraft = { draft: TemplateFields; coverage: { files_read: str
 export type TemplateSuggestion = { id: string; name: string; matched: boolean; example: boolean }
 export type CreationPlan = {
   templates: TemplateSuggestion[]
+  free_creation_eligible: boolean
   components: { id: string; name: string; family: string; version: string; reason: string }[]
 }
 export type TemplatePreview = {

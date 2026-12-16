@@ -7,9 +7,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .iteration import ensure_idle
 from .operations import OperationError
-from .play_lab_search import (LOSSES, WINS, Goal, LabResult, LabTrial, Trace, achieved, action_name, choose_goal,
-                              next_route, phase, phase_field, rank, reward, seed_route, signature)
-from .playtesting import Expectation, scenario_key
+from .play_lab_search import (LOSSES, SCORE_ENDS, WINS, Goal, LabResult, LabTrial, Trace, achieved, action_name,
+                              choose_goal, next_route, phase, phase_field, rank, reported_phase, reward, seed_route,
+                              signature, unfinished_score)
+from .playtesting import DEVICE_INPUTS, Expectation, scenario_key
 from .project_baselines import verify_project_scenario
 from .runtime.rollout import RunLease
 from .runtime.tools import ToolContext, ToolFailure
@@ -103,6 +104,16 @@ def _checked_trace(report, pid, revision, reference=None):
     return trace
 
 
+def _reordered(reference, trace):
+    """Compare input multisets with the original time slots held fixed."""
+    first, second = reference.scenario.steps, trace.scenario.steps
+    if len(first) != len(second) or any(a.duration_ms != b.duration_ms for a, b in zip(first, second)):
+        return False
+    before = [action_name(s) for s in first]
+    after = [action_name(s) for s in second]
+    return before != after and sorted(before) == sorted(after)
+
+
 def _change(reference, trace):
     before, after = reference.keys, trace.keys
     differences = [index for index in range(max(len(before), len(after))) if before[index:index + 1] != after[index:index + 1]]
@@ -114,11 +125,52 @@ def _change(reference, trace):
     if index == len(after):
         return f"缩短至 {index} 步"
     original, changed = reference.scenario.steps[index], trace.scenario.steps[index]
+    if _reordered(reference, trace):
+        if len(differences) == 2:
+            return f"交换第 {index + 1}、{differences[1] + 1} 步的输入 · {action_name(original)} 与 {action_name(changed)}"
+        slots = "、".join(str(i + 1) for i in differences)
+        return f"调整第 {slots} 步的操作顺序"
     if action_name(original) == action_name(changed):
         change = f"{action_name(changed)} {original.duration_ms} → {changed.duration_ms} ms"
     else:
         change = f"{action_name(original)} → {action_name(changed)}"
     return f"第 {index + 1} 步：{change}" + (f"，共 {len(differences)} 处不同" if len(differences) > 1 else "")
+
+
+def _late_gain(reference, trace, metric):
+    """Describe a verified reversal on aligned turns, without attributing it to a single change."""
+    a, b = reference.scenario, trace.scenario
+    if (a.device != b.device or a.seed is None or a.seed != b.seed or len(a.steps) != len(b.steps)
+            or any(reported_phase(t.final) not in SCORE_ENDS | WINS | LOSSES for t in (reference, trace))):
+        return ""
+    inputs = DEVICE_INPUTS[a.device]
+    first = next((i for i, (x, y) in enumerate(zip(reference.keys, trace.keys)) if x != y), None)
+    if (first is None or signature(reference.states[:first + 1]) != signature(trace.states[:first + 1])
+            or a.steps[first].action not in inputs or action_name(a.steps[first]) == action_name(b.steps[first])):
+        return ""
+    points = []
+    for i, (x, y) in enumerate(zip(a.steps, b.steps)):
+        if (x.action != y.action or x.duration_ms != y.duration_ms
+                or x.action not in inputs | {"wait", "inspect"}
+                or any(s.hold or s.at_ms is not None or s.end_x is not None for s in (x, y))):
+            return ""
+        if i < first:
+            continue
+        old, new = reference.states[i + 1].get(metric), trace.states[i + 1].get(metric)
+        if any(type(v) is not int or abs(v) > 10**12 for v in (old, new)):
+            return ""
+        if x.action in inputs:
+            points.append((i + 1, old, new))
+        elif (old, new) != points[-1][1:]:
+            return ""
+    _, old, new = points[0]
+    if new >= old:
+        return ""
+    for n, left, right in points[1:]:
+        if right > left:
+            return (f"第 {first + 1} 步后，新路线 {new}，原路线 {old}。到第 {n} 步后新路线首次领先，"
+                    f"{right} 比 {left}。检查玩家能否提前看见这次取舍，结算时能否找到值得再试的一步。")
+    return ""
 
 
 def _trial(reference, trace, metric, replay):
@@ -157,6 +209,11 @@ def summarize(run, traces):
         raise ValueError("探索候选操作重复。")
     best = _best(candidates, goal, metric)
     trials = [_trial(reference, trace, metric, replay and index == len(traces) - 1) for index, trace in enumerate(traces)]
+    if goal == "score":
+        for trial, trace in zip(trials[1:], traces[1:]):
+            if not trial.problem and unfinished_score(trace, reference):
+                trial.score = None
+                trial.problem = "起点已结算，这条路线尚未确认结算，局中分数不能对比。"
     if goal == "win" and phase(reference.final) in WINS:
         status, detail = "already_won", "起点已经获胜，没有把原路线当作新发现。"
         suggestion = "选择失败路线再寻路，或改为探索新状态。"
@@ -177,7 +234,16 @@ def summarize(run, traces):
             suggestion = f"{trials[best].change}。在这个分歧点之前检查方向或风险提示，保留两条路线复测。"
         elif goal == "score":
             detail = f"{metric} 终值由 {trials[0].score} 提高到 {trials[best].score}，独立复跑一致。"
-            suggestion = f"{trials[best].change}。核对额外输入与收益是否相称，再决定是否调整奖励。"
+            reversal = _late_gain(reference, traces[best], metric)
+            if _reordered(reference, traces[best]):
+                hint = reversal or "核对玩家在选择前能否看出资源和下一步收益。"
+                suggestion = f"{trials[best].change}。操作次数相同。{hint}"
+            elif reversal:
+                suggestion = f"{trials[best].change}。{reversal}"
+            elif len(reference.keys) == len(traces[best].keys):
+                suggestion = f"{trials[best].change}。核对玩家做决定之前能否看出选项差别和收益。"
+            else:
+                suggestion = f"{trials[best].change}。核对额外输入与收益是否相称，再决定是否调整奖励。"
         else:
             detail = f"相对起点路线发现 {trials[best].new_states} 个不同状态，独立复跑一致。"
             suggestion = f"{trials[best].change}。检查新局面下的操作反馈和返回路径，排除单纯计数增长。"

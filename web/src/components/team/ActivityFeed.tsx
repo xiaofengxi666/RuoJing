@@ -13,6 +13,7 @@ type Props = {
   tasks: Task[]
   taskFilter: string | null
   active: boolean
+  condensed?: boolean
   conversationProject?: string
   onClearFilter: () => void
   replay?: boolean
@@ -143,10 +144,12 @@ function ToolActivityGroup({ tools, agent, projectId }: { tools: ToolItem[]; age
   )
 }
 
-export default function ActivityFeed({ items, tasks, taskFilter, active, onClearFilter, replay = false,
+export default function ActivityFeed({ items, tasks, taskFilter, active, condensed, onClearFilter, replay = false,
   conversationProject, onLoadEarlier, earlierLoading = false, earlierError = '' }: Props) {
   const { roles } = useMeta()
-  const [open, setOpen] = useState(true)
+  const [expanded, setOpen] = useState<boolean>()
+  const open = expanded ?? !condensed
+  useEffect(() => { if (taskFilter) setOpen(true) }, [taskFilter])
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
   const previousRows = useRef<ReturnType<typeof groupConversationActivity> | null>(null)
@@ -218,6 +221,7 @@ export default function ActivityFeed({ items, tasks, taskFilter, active, onClear
         <button className="activity-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
           <span className={'activity-dot' + (active ? ' pulse' : ' idle')} />
           {replay ? '回放动态' : active ? '实时动态' : '制作记录'}
+          {condensed && !!rows.length && <small>· {rows.length} 项</small>}
           {!conversationProject && <small>{visible.length} 条</small>}
           {conversationProject && <ChevronDown aria-hidden="true" size={13} className={!open ? 'feed-tool-chevron' : undefined} />}
         </button>

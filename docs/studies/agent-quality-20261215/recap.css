@@ -1,0 +1,39 @@
+/* Feedback on the completed trip, using the original receipt palette. */
+#receipt { width:min(21em,94vw); padding:1.25em 1.15em 1.48em }
+#receipt h2 { line-height:1.5 }
+#receipt #log { gap:.18em; padding:.92em 0 1.03em }
+#receipt #log div { flex:1; min-width:0; padding:.2em 0; border-radius:.55em }
+#receipt #log div.compare { background:#ffedb4; box-shadow:0 0 0 2px #c87b18 }
+#receipt #log b { font-size:max(12px,.9em); white-space:nowrap }
+#receipt #log .skip + b { color:#34675f }
+#receipt #recap {
+  width:100%; min-width:0; font-size:.92em; height:4.3em; min-height:54px;
+  margin:0 0 1.08em; border:2px dashed #32796d; border-radius:.84em;
+  text-align:left; display:grid; grid-template-columns:1fr auto; align-content:center;
+  column-gap:.3em; row-gap:.14em; padding:0 .74em; background:#def7ed;
+  box-shadow:none; color:#114739; line-height:1.3;
+}
+#receipt #recap strong { font-weight:900; font-size:1em; white-space:nowrap }
+#receipt #recap small { font-size:max(12px,.85em); font-weight:700; white-space:nowrap }
+#receipt #recap span {
+  grid-area:1 / 2 / 3 / 3; width:1.48em; height:1.48em; display:grid; place-items:center;
+  font-size:1.15em; font-weight:900; background:#106453; color:white; border-radius:100%;
+}
+#recap:focus-visible { outline-color:#155c51; outline-offset:2px }
+#choices #k2 {
+  color:#10384a; text-shadow:none; background:linear-gradient(#85f4db,#39d1bd);
+  box-shadow:inset 0 4px #c9fff0,inset 0 -7px #139b95,0 5px var(--ink),0 10px #1458852e;
+}
+#choices #gain { font-size:max(13px,.69em); letter-spacing:0 }
+@media (pointer:fine) {
+  #recap[aria-expanded="false"] small::after { content:"　H"; opacity:.88 }
+}
+@media(max-width:365px) {
+  #receipt { padding:1em .85em 1.33em }
+  #receipt #recap { padding:0 .58em }
+}
+@media(max-height:520px) and (min-aspect-ratio:1/1) {
+  #receipt { font-size:clamp(12px,3.7vh,18px); width:min(24em,95vw); padding-block:.65em 1em }
+  #receipt #log { padding-block:.35em; gap:.1em }
+  #receipt #recap { min-height:46px; height:4em; margin-bottom:.65em }
+}

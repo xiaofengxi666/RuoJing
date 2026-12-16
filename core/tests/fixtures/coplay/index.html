@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>星灯试验场</title>
+  <style>
+    body { margin:0; display:grid; place-content:center; min-height:100vh; background:radial-gradient(#2e3864,#11172d); color:#f4f5ff; text-align:center; font:22px system-ui }
+    h1 { font-size:36px; margin:0; letter-spacing:.2em }
+    output { font-size:58px; line-height:1.7; color:#ffdf91 }
+    button { background:#cfedfa; color:#1c264f; padding:12px 24px; border-radius:30px; font:inherit; border:none }
+    button:last-child { background:#ffdf91 }
+    #phase { margin:0 0 28px }
+    canvas { width:100%; height:16px }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>星灯试验场</h1>
+    <output></output>
+    <p id="phase"></p>
+    <button id="start">开始</button>
+    <button id="light">充能</button>
+    <button id="focus">聚光</button>
+    <div><canvas width="320" height="16"></canvas></div>
+  </main>
+  <script type="module">
+    import { bootstrapGame } from './vendor/ruojing-bootstrap.js'
+    let phase = 'menu', score = 0, turn = 0
+    let best = Number(localStorage.getItem('stars.best') || 0)
+    let plays = Number(sessionStorage.getItem('stars.plays') || 0)
+    await bootstrapGame({
+      inspect: () => ({ phase, score, turn, best, plays }),
+      init({ tuning, rule }) {
+        const win = rule('light', '点亮星灯', ['能量达到目标', '未超过回合数'], 'index.html · charge')
+        const draw = () => {
+          document.querySelector('output').textContent = '✦ ' + score + ' / ' + tuning.target
+          document.querySelector('#phase').textContent = {
+            menu: '两回合内点亮星灯', playing: '剩余 ' + (tuning.rounds - turn) + ' 回合', won: '星灯已点亮', lost: '能量不足',
+          }[phase]
+          const brush = document.querySelector('canvas').getContext('2d')
+          brush.clearRect(0, 0, 320, 16)
+          brush.fillStyle = '#ffdf91'
+          brush.fillRect(0, 12, 320 * score / tuning.target, 4)
+        }
+        const charge = value => {
+          if (phase !== 'playing') return
+          score += value
+          turn++
+          best = Math.max(score, best)
+          localStorage.setItem('stars.best', best)
+          if (win(score >= tuning.target, turn <= tuning.rounds)) phase = 'won'
+          else if (turn >= tuning.rounds) phase = 'lost'
+          draw()
+        }
+        const start = () => {
+          phase = 'playing'
+          score = turn = 0
+          sessionStorage.setItem('stars.plays', ++plays)
+          draw()
+        }
+        document.querySelector('#start').onclick = start
+        document.querySelector('#light').onclick = () => charge(tuning.energy_reward)
+        document.querySelector('#focus').onclick = () => charge(tuning.focus)
+        addEventListener('keydown', event => {
+          if (event.code === 'Enter') start()
+          if (event.code === 'Digit1') charge(tuning.energy_reward)
+        })
+        draw()
+      },
+    })
+  </script>
+</body>
+</html>

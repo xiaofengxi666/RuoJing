@@ -16,6 +16,10 @@
 .run-efficiency table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
 .run-efficiency th, .run-efficiency td { padding: 8px; border-bottom: 1px solid var(--border); }
 .run-efficiency td small { display: block; color: var(--text-dim); }
+.run-efficiency label { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; }
+.run-efficiency select { flex: 1; min-width: 0; max-width: 100%; }
+.run-efficiency .run-config-table { table-layout: fixed; overflow-wrap: anywhere; }
+.run-config-table th:first-child { width: 40%; }
 @media (max-width: 640px) {
   .creation-current { font-size: 10px; }
   .creation-start { padding-inline: 12px; }

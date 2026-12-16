@@ -1,0 +1,43 @@
+.experience-goal {
+  margin: 12px 0 18px; border: 1px solid var(--border); border-radius: 10px;
+  background: color-mix(in srgb, var(--brand) 4%, var(--bg-panel)); min-width: 0; overflow-wrap: anywhere;
+}
+.goal-line, .goal-toggle, .goal-actions, .goal-locks label, .goal-check { display: flex; align-items: center; gap: 9px; }
+.goal-line { padding: 6px 12px; }
+.goal-line > .text-button { flex-shrink: 0; }
+.goal-toggle {
+  padding: 4px 0; min-height: 32px; flex: 1; background: none; color: var(--text); text-align: left;
+  border: none; min-width: 0; font-size: 13px; cursor: pointer;
+}
+.goal-toggle > :not(.goal-title) { flex-shrink: 0; }
+.goal-toggle svg { color: var(--brand-ink); }
+.goal-toggle svg:last-child { margin-left: auto; }
+.goal-toggle[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.goal-toggle span { color: var(--text-2); font-size: 12px; }
+.goal-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.goal-detail { padding: 12px 14px 14px; border-top: 1px solid var(--border); display: grid; gap: 10px; }
+.experience-goal [role=alert] { padding: 6px 14px; }
+.goal-detail fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 8px; }
+.goal-detail .goal-field { display: grid; gap: 6px; font-weight: 600; }
+.goal-detail textarea { width: 100%; resize: vertical; font-weight: 400; min-height: 64px; }
+.goal-actions { flex-wrap: wrap; gap: 6px 12px; }
+.goal-actions:empty, .goal-locks:empty { display: none; }
+.goal-actions button { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; }
+.goal-actions .text-button { padding: 4px; }
+.goal-results, .goal-locks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 20px; }
+.goal-locks label { padding: 6px 8px; border-radius: 6px; background: var(--bg-panel); }
+.goal-locks small { flex-shrink: 0; margin-left: auto; }
+.goal-locks input { width: 16px; height: 16px; flex-shrink: 0; accent-color: var(--brand); }
+.goal-check { margin-top: 8px; align-items: flex-start; }
+.goal-check svg { margin-top: 3px; flex: none; color: var(--text-dim); }
+.goal-check[data-status=passed] svg, .experience-goal [role=status] { color: var(--ok); }
+.goal-check[data-status=failed] svg { color: var(--danger); }
+.goal-results p, .goal-detail details p { color: var(--text-2); }
+.goal-full { font-size: 14px; font-weight: 600; white-space: pre-line; }
+.goal-detail summary { cursor: pointer; color: var(--text-2); }
+@container (max-width: 670px) {
+  .goal-results, .goal-locks { grid-template-columns: minmax(0, 1fr); }
+  .goal-line { padding: 6px 9px; gap: 4px; flex-wrap: wrap; }
+  .goal-toggle { gap: 6px; flex-wrap: wrap; }
+  .goal-title { display: none; }
+}

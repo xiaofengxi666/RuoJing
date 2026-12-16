@@ -157,6 +157,20 @@
       "port": 5183
     },
     {
+      "name": "aq-study",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8812",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "docs/studies/agent-quality-20261215"
+      ],
+      "port": 8812
+    },
+    {
       "name": "blockout-core",
       "runtimeExecutable": ".venv/Scripts/python.exe",
       "runtimeArgs": [

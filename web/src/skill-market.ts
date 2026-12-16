@@ -35,6 +35,7 @@ export type MarketPublish = {
 export const MARKET_EXPERTS = [['agent-template', '专家'], ['agent-group', '专家团']] as const
 export const MARKET_SKILLS = [['skill', 'Skill'], ['swarmskill', '团队技能']] as const
 export const MARKET_PLUGINS = [
+  ['app', 'Web 应用'],
   ['agent-plugin', '智能体插件'], ['system-plugin', '系统插件'],
   ['agent-mcp', 'MCP 连接器'], ['agent-connector', '连接器'],
 ] as const

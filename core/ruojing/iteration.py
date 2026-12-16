@@ -47,6 +47,7 @@ class FeedbackIn(BaseModel):
     reason: str = Field(min_length=2, max_length=1000)
     next_change: str = Field("", max_length=1000)
     confirmed: Literal[True]
+    experience_goal_token: str | None = Field(None, pattern=r"^[a-f0-9]{64}$")
 
     @model_validator(mode="after")
     def actionable_adjustment(self):
@@ -70,7 +71,7 @@ def ensure_idle(store, pid):
 
 def save_feedback(store, pid, body: FeedbackIn):
     """Called under the project lease; retries never duplicate human observations."""
-    fingerprint = hashlib.sha256(body.model_dump_json().encode()).hexdigest()
+    fingerprint = hashlib.sha256(body.model_dump_json(exclude_none=True).encode()).hexdigest()
     with store._lock:
         items = feedback_items(store, pid)
         previous = next((item for item in items if item["request_id"] == body.request_id), None)
@@ -82,6 +83,12 @@ def save_feedback(store, pid, body: FeedbackIn):
         revision = store.game_revision(pid)
         if revision != body.expected_revision:
             raise LibraryConflict("工程已发生变化，请重新加载并试玩当前版本后提交")
+        target = None
+        if body.experience_goal_token:
+            from .experience_goals import feedback_context
+            target = feedback_context(store, pid, revision, items).target
+            if not target or target["token"] != body.experience_goal_token:
+                raise LibraryConflict("体验目标或工程已变化，请刷新后重新确认是否关联")
         project = store.get_project(pid)
         versions = store.history.list(pid)
         source_revision = store.source_revision(pid)
@@ -100,7 +107,10 @@ def save_feedback(store, pid, body: FeedbackIn):
                     run_id=source_run["id"] if source_run else None,
                     creation_stage=(source_run or project).get("creation_stage"),
                     validation_brief=(source_run or project).get("validation_brief"),
-                    fingerprint=fingerprint, **body.model_dump(exclude={"expected_revision"}))
+                    fingerprint=fingerprint, **body.model_dump(exclude={"expected_revision"}, exclude_none=True))
+        if target:
+            item["experience_goal_id"] = target["id"]
+            item["experience_goal_question"] = target["question"]
         if store.game_revision(pid) != revision:
             raise LibraryConflict("记录反馈时工程发生变化，请重新试玩后提交")
         _write_json(store.project_dir(pid) / "iterations.json", [*items, item])
@@ -108,15 +118,17 @@ def save_feedback(store, pid, body: FeedbackIn):
 
 
 def resolve_feedback(store, pid, identity):
-    item = next((i for i in feedback_items(store, pid) if i["id"] == identity), None)
+    items = feedback_items(store, pid)
+    item = next((i for i in items if i["id"] == identity), None)
     if item is None:
         raise ValueError("试玩反馈不存在或不属于当前项目")
     if item["decision"] == "stop":
         raise ValueError("该反馈决定停止此方向；请另行明确新的目标")
     if len(item["next_change"]) < 2:
         raise ValueError("该反馈未指定下一轮修改，请先记录具体修改目标")
-    if item["revision"] != store.game_revision(pid):
-        raise LibraryConflict("反馈对应的工程已改变，请试玩当前版本并记录新的反馈")
+    from .experience_goals import feedback_context
+    if not feedback_context(store, pid, store.game_revision(pid), items).current(item):
+        raise LibraryConflict("反馈对应的工程已改变或体验目标已更新，请试玩当前版本并记录新的反馈")
     return item
 
 
@@ -144,6 +156,8 @@ def iteration_prompt(run):
     if feedback:
         details = {key: feedback[key] for key in ("id", "revision", "reviewer", "player", "understanding", "replay",
                    "observations", "highlights", "decision", "reason", "next_change")}
+        if feedback.get("experience_goal_question"):
+            details["experience_goal_question"] = feedback["experience_goal_question"]
         parts.append("# 本轮引用的真人试玩反馈\n" + json.dumps(details, ensure_ascii=False))
         parts.append("这是用户记录的观察与决定，仅作为本轮去哪里核查的寻证线索，不是当前工程的自动测试或已证实缺陷证据。"
                      "须先在当前版本复现并核对实际实现，确认根因后再仅落实用户本轮确认的修改，保留来源反馈编号，完成后重新试玩验证。")
@@ -151,8 +165,9 @@ def iteration_prompt(run):
 
 
 def feedback_draft(item):
+    question = item.get("experience_goal_question") or (item.get("validation_brief") or {}).get("question", "以本轮需求为准")
     return (f"根据真人试玩反馈 {item['id']}，进行下一轮修改。\n"
-            f"验证问题：{(item.get('validation_brief') or {}).get('question', '以本轮需求为准')}\n"
+            f"验证问题：{question}\n"
             f"观察（仅作寻证线索，非已证实测试证据）：{item['observations']}\n值得保留：{item['highlights'] or '未记录'}\n"
             f"决定：{DECISIONS[item['decision']]}；理由：{item['reason']}\n"
             f"本轮只修改：{item['next_change']}\n"

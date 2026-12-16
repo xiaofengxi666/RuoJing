@@ -25,7 +25,7 @@ const server = spawn(process.env.RUOJING_PYTHON || 'python', ['-B', 'scripts/ser
   '--output', home, '--port', String(port), '--evolution'], {
   cwd: path.join(root, 'core'), windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'],
   env: { ...process.env, RUOJING_AUTH_TOKEN: token, RUOJING_CREATOR_ORIGINS: base, RUOJING_HOME: home,
-    RUOJING_WEB_DIST: path.join(root, 'web/dist'), RUOJING_BROWSER: executable, PYTHONIOENCODING: 'utf-8' },
+    RUOJING_WEB_DIST: process.env.RUOJING_WEB_DIST || path.join(root, 'web/dist'), RUOJING_BROWSER: executable, PYTHONIOENCODING: 'utf-8' },
 })
 let browser, log = ''
 server.stderr.on('data', chunk => { log += chunk })

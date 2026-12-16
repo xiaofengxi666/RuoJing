@@ -1,3 +1,8 @@
+// Browsers that support credentialless frames use an ephemeral context
+// scoped to the top-level page. co-play.js keeps Web Storage per lane.
+// React DOM treats credentialless as a boolean before navigating the frame.
+export const experimentFrame = { credentialless: true, referrerPolicy: 'no-referrer' } as const
+
 export async function loadFrame(frame: HTMLIFrameElement, url: string, signal: AbortSignal) {
   signal.throwIfAborted()
   await new Promise<void>((resolve, reject) => {

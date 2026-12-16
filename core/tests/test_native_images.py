@@ -6,9 +6,10 @@ import json
 import pytest
 from conftest import call, reply, tool_results
 
+from ruojing.llm import LLMError
 from ruojing.runtime.agent import Agent
 from ruojing.runtime.rollout import SessionJournal
-from ruojing.runtime.native_images import (attach_native_images, native_image, native_vision_supported,
+from ruojing.runtime.native_images import (attach_native_images, image_input_rejected, native_image, native_vision_supported,
                                            retire_native_images, REFS_KEY)
 from ruojing.runtime.playtest_images import _contact_sheet, playtest_image, playtest_panels
 from ruojing.runtime.tools import ToolContext, registry
@@ -29,10 +30,39 @@ def _prepared(svc, pid):
     return prepared
 
 
-def test_native_vision_requires_explicit_declaration():
+def test_native_vision_uses_explicit_declarations_for_unknown_models():
     assert native_vision_supported({"model": "seer"}, "seer", VISION) is True
     assert native_vision_supported({"model": "seer"}, "seer", ()) is False  # undeclared keeps the vision model
     assert native_vision_supported({"managed_cloud": True, "model": "seer"}, "seer", VISION) is False
+
+
+@pytest.mark.parametrize("model", ["qwen-vl-max", "Qwen2.5-VL-72B-Instruct", "qwen3-vl-plus",
+                                   "gpt-4o-mini-2024-07-18", "gpt-4.1", "gpt-5", "claude-sonnet-4-20250514",
+                                   "gemini-2.5-pro"])
+def test_native_auto_detection_honors_selected_route_and_opt_out(model):
+    cfg = {"model": "qwen-plus"}
+    assert native_vision_supported(cfg, model)
+    assert not native_vision_supported({"model": model}, "qwen-plus")
+    assert not native_vision_supported({"managed_cloud": True}, model)
+    assert not native_vision_supported({"model_limits": [{"pattern": model, "vision": False}]}, model)
+    assert not native_vision_supported(cfg, "other-" + model)
+    assert not native_vision_supported(cfg, model + "-text")
+
+
+@pytest.mark.parametrize("status,message,can_retry", [
+    (400, "This model does not support image input", True),
+    (422, "Invalid content type. image_url is only supported by certain models.", True),
+    (400, "该模型不支持图片输入", True),
+    (400, "Invalid tool arguments", False),
+    (400, "invalid image_url format", False),
+    (400, "unsupported image format", False),
+    (401, "image input not supported", False),
+    (429, "image input not supported", False),
+    (500, "image input not supported", False),
+])
+def test_native_retry_only_when_the_provider_rejected_vision(status, message, can_retry):
+    assert image_input_rejected(LLMError(message, status=status)) is can_retry
+    assert not image_input_rejected(LLMError(message, status=status, code="context_limit"))
 
 
 def test_native_image_reference_is_bounded_and_hash_checked(services):

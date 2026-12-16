@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from .playtesting import DEVICE_INPUTS, KEYS, PlayScenario, PlayStep
 from .strategy_search import REWARDS
+from .turn_order import delivery_count, order_variants, turn_budget
 from .world_evidence import state_fields, world_input
 
 Goal = Literal["win", "score", "explore"]
@@ -14,6 +15,7 @@ PHASES = ("phase", "status", "result", "outcome", "screen", "mode", "state")
 PHASE_NODES = {"state:" + key for key in PHASES}
 WINS = {"won", "win", "victory", "cleared", "clear", "胜利", "通关"}
 LOSSES = {"lost", "lose", "defeat", "failed", "dead", "gameover", "game_over", "失败"}
+SCORE_ENDS = {"over", "end", "ended", "finished", "result", "complete", "结算"}
 STARTS = {"menu", "ready", "title", "start", "intro", "idle", "home"}
 DIRECTIONS = (("ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"), ("KeyD", "KeyS", "KeyA", "KeyW"))
 MAX_ROUTE_MS = 20_000
@@ -74,7 +76,7 @@ def reported_phase(fields):
 
 
 def reward(fields):
-    return next((key for key in REWARDS if type(fields.get(key)) in (int, float)), None)
+    return next((key for key in REWARDS if type(fields.get(key)) in (int, float)), None) or delivery_count(fields)
 
 
 def signature(value):
@@ -206,6 +208,13 @@ def rank(trace, goal, metric, reference):
     return novel, outcome not in LOSSES, numeric
 
 
+def unfinished_score(trace, reference):
+    """Compare a completed round only with another ending, not its running total."""
+    reference_phase = reported_phase(reference.final)
+    return (reference_phase in SCORE_ENDS | WINS | LOSSES and
+            reported_phase(trace.final) not in SCORE_ENDS | WINS | LOSSES)
+
+
 def achieved(trace, goal, metric, reference):
     if trace.problem:
         return False
@@ -213,7 +222,8 @@ def achieved(trace, goal, metric, reference):
         return phase(trace.final) in WINS and phase(reference.final) not in WINS and phase(trace.states[0]) not in WINS
     if goal == "score":
         score = trace.final.get(metric)
-        return (type(score) in (float, int) and score > reference.final[metric] and phase(trace.final) not in LOSSES
+        return (type(score) in (float, int) and score > reference.final[metric] and not unfinished_score(trace, reference)
+                and phase(trace.final) not in LOSSES
                 and (phase(reference.final) not in WINS or phase(trace.final) in WINS))
     return bool(trace.visited - reference.visited)
 
@@ -246,6 +256,10 @@ def variants(trace, model, reference, goal, metric):
     if not inputs:
         return
     terminal = next((index for index, state in enumerate(states[1:]) if phase(state) in WINS | LOSSES), None)
+    if goal == "score" and terminal is None and reported_phase(trace.final) in SCORE_ENDS:
+        # The next click would target a hidden button or restart the game.
+        # Use the last input in this round, including when a trailing wait settled the score.
+        terminal = inputs[-1]
     idle = [index for index in inputs if signature(states[index]) == signature(states[index + 1])]
     pivot = (next((index for index in reversed(inputs) if index <= terminal), inputs[0]) if terminal is not None
              else idle[0] if idle else inputs[-1])
@@ -261,8 +275,9 @@ def variants(trace, model, reference, goal, metric):
     for step in donors:
         choices.setdefault(action_name(step), step)
     ordered = list(choices.values())
-    if suggested := suggested_inputs(model, states[pivot], goal, metric):
-        ordered.sort(key=lambda step: world_input(step.model_dump())[0] not in suggested)
+    recommended = suggested_inputs(model, states[pivot], goal, metric)
+    if recommended:
+        ordered.sort(key=lambda step: world_input(step.model_dump())[0] not in recommended)
     if terminal is None and not idle:
         if suggested := suggested_inputs(model, trace.final, goal, metric):
             for step in ordered:
@@ -273,11 +288,29 @@ def variants(trace, model, reference, goal, metric):
                            if phase(state) in LOSSES and step.action in DEVICE_INPUTS[trace.scenario.device]), None)
             if failed:
                 yield [*steps, failed]
+    ending = reported_phase(trace.final)
+    finished = trace.report if ending in SCORE_ENDS | LOSSES else None
+    budget = (turn_budget(trace.scenario, states, metric)
+              if goal == "score" and ending in SCORE_ENDS | WINS | LOSSES else None)
+    exchanges = []
+    if goal == "score":
+        earlier = turn_budget(reference.scenario, reference.states, metric) if budget and trace is not reference else None
+        exchanges = list(order_variants(trace.scenario, states, metric, finished, budget=budget, earlier=earlier))
+    if exchanges:
+        for step in ordered:
+            if world_input(step.model_dump())[0] in recommended and action_name(step) != action_name(steps[pivot]):
+                change = step.model_copy(update={"duration_ms": steps[pivot].duration_ms})
+                yield [*steps[:pivot], change, *steps[pivot + 1:]]
+        yield from exchanges
+    if terminal is None and not idle:
         yield [*steps, steps[pivot]]
     for index in dict.fromkeys([pivot, *reversed(inputs)]):
         current = steps[index]
         for choice in ordered:
             if action_name(choice) != action_name(current):
+                if (budget and index in budget.refill and action_name(choice) == action_name(steps[budget.spend[0]])
+                        and not budget.affordable(index, probe=True)):
+                    continue
                 replacement = choice.model_copy(update={"duration_ms": current.duration_ms})
                 yield [*steps[:index], replacement, *steps[index + 1:]]
         if index in idle and len(inputs) > 1:

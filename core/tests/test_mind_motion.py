@@ -107,6 +107,7 @@ def test_two_device_draft_sends_the_same_action_sequence_and_wait_on_next_turn(s
     assert len(images) == 4
     labels = "".join(p["text"] for p in parts if p["type"]=="text")
     assert labels.count("连续四帧拼图") == 2 and labels.count("等待后实拍") == 2
+    assert labels.count("允许多目标") == 2 and labels.count("未拍到的变化保留待确认") == 2
     task = run["tasks"][0]
     previews = task["diagnostics"]["mind_draft"]["previews"]
     assert len(previews) == 2 and not task.get("playtests")
@@ -118,6 +119,10 @@ def test_two_device_draft_sends_the_same_action_sequence_and_wait_on_next_turn(s
         sheet = next(s for s in report["screenshots"] if s.get("sequence"))
         still = next(s for s in report["screenshots"] if s["step_index"]==2)
         assert sheet["before"]["file"] and len(sheet["sequence"])==4
+        assert info["motion_sampling"] == report["motion_sampling"]
+        assert info["motion_sampling"]["step_index"] == 1
+        assert info["motion_sampling"]["samples_ms"] == [
+            row["elapsed_ms"] - sheet["sequence"][0]["elapsed_ms"] for row in sheet["sequence"]]
         assert "已收获" in report["steps"][2]["observation"]["text"]
         assert sheet["sequence"][1]["elapsed_ms"] < still["elapsed_ms"]
         expected.extend([sheet["sha256"], still["sha256"]])

@@ -1,0 +1,124 @@
+{
+  "revisions": {
+    "snow1": {
+      "original": "abc047a68a608b2a65edb8e29d43c46721536c800d5a0d3e7a8ab6e28a3f42ac",
+      "project": "b4180174cee79838a3993b31b7fdd2c2bc122e9c70a3f486bf95ed42669327a7",
+      "copy": "8ae34850a3b7a985f81b557055f4dedbb3bc47b8d0ddfa90b9aefa8c01de2bc1",
+      "html_sha256": "5d0c893a2dfa002b61202462ce7a3ccc4486446e7b04097876311a3b2544148e",
+      "bytes": 34230
+    },
+    "cloud2": {
+      "original": "defb888d5b5843d899496d6aa45e8789bfde6b5183b67dbb7113e8e5cb333199",
+      "project": "898220cb849cf11454a560a809231003cef49cd0abfba95b143c9f66661e4169",
+      "copy": "4d219541ea561711db0524830f5a062f0ec684925fdc5826bcc53d0e95b99fed",
+      "html_sha256": "812fe52fddd51770d5f62384132a7cad8c4b06feff08a52c3f381e71d76b69cc",
+      "bytes": 34985
+    },
+    "pond1": {
+      "original": "a0f6a302138e4cf1b201a9bf1092723ca7518fd367830f82611be7cbf9787fac",
+      "project": "5e61427b0dbdd8e4739e6f33f56e6eb2b90439b0e456823d79d08e1b426bb9d0",
+      "copy": "9f99dbfef3c32ed72a7727d9660c8938219fde3136e9023bc75e804ecb59302b",
+      "html_sha256": "7099c6c3f322496684c85d5f8828cb6e7a1f3d1c5386afae334e256486cb2dd1",
+      "bytes": 31411
+    },
+    "tram1": {
+      "original": "bd6b76fb01299cf6b3e343da3c4531e9f6be190e6ca0e6a727ccda761de5fd9d",
+      "project": "fdc03eb73fb6e9a674908c266d46f5abfd12c2a151917b1fb1d2f50cbbd4af6e",
+      "copy": "e42d6893957f914e5cd5e0872b04a774ab30419484a10a6a50b4650b6586f600",
+      "html_sha256": "42a8e26aa95f41c010d0bc740cabf69f136b851c78da309507d4f47591afc8ed",
+      "bytes": 30291
+    }
+  },
+  "games": {
+    "snow1": {
+      "routes": 11,
+      "expected": {
+        "观测0次": 1,
+        "观测1次": 4,
+        "温室结冰": 6
+      },
+      "results": {
+        "standalone-1440": {
+          "sha": "d8df78763170d5fc2e2509d9256718a1657202e2daca92ce2fb194e8ecf976f1",
+          "passed": 11,
+          "failed": []
+        },
+        "standalone-390": {
+          "sha": "50c969daf99fd53e62083b060049f2c4b9ccbef904c4098276ea2e0aad4e9207",
+          "passed": 11,
+          "failed": []
+        }
+      }
+    },
+    "cloud2": {
+      "routes": 19,
+      "expected": {
+        "送达4封": 2,
+        "送达3封": 2,
+        "送达6封": 3,
+        "送达5封": 3,
+        "送达2封": 2,
+        "送达1封": 2,
+        "送达8封": 1,
+        "送达7封": 1,
+        "送达10封": 1,
+        "送达9封": 1,
+        "送达0封": 1
+      },
+      "results": {
+        "standalone-1440": {
+          "sha": "e744ae185f76258f1f9a851b1427bc41460f2554024190b0225aa5e31723ac31",
+          "passed": 19,
+          "failed": []
+        },
+        "standalone-390": {
+          "sha": "9ba4b231a6e5870c9749d2ba2a8e47b9d0e46fcab082b097fa26c2455a91be50",
+          "passed": 19,
+          "failed": []
+        }
+      }
+    },
+    "pond1": {
+      "routes": 20,
+      "expected": {
+        "跌进荷塘": 14,
+        "莲池彼岸": 6
+      },
+      "results": {
+        "standalone-1440": {
+          "sha": "be945c807d6d8cc6759799b67326d9e8a1a31abb78ff5485511de33334c197e9",
+          "passed": 20,
+          "failed": []
+        },
+        "standalone-390": {
+          "sha": "06cc09cf3485e1c366f7141f6c4127d24d38e879c8072b54c43acf3f44824f0b",
+          "passed": 20,
+          "failed": []
+        }
+      }
+    },
+    "tram1": {
+      "routes": 243,
+      "expected": {
+        "收集1片": 80,
+        "收集2片": 80,
+        "收集3片": 40,
+        "收集4片": 10,
+        "收集0片": 32,
+        "收集5片": 1
+      },
+      "results": {
+        "standalone-1440": {
+          "sha": "1926c8e8c5df42c65d310a0509831ebd4d0fed862a4940c0292ec6e350c6f15a",
+          "passed": 243,
+          "failed": []
+        },
+        "standalone-390": {
+          "sha": "ce415405cc8b8dbc890ac88e66f45397a2e4fc7be671d1e9142ca604ffb625e5",
+          "passed": 243,
+          "failed": []
+        }
+      }
+    }
+  }
+}

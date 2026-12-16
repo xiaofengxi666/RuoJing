@@ -45,7 +45,7 @@
 | [实际试玩与视觉验收](docs/visual-review.md) | 保存桌面/手机输入、玩法断言、关键截图与视觉问题；按负责人修复并复验，查看参考图和前后版本对照。 |
 | [试玩时光机与体验锁](docs/iteration-workflow.md#5-试玩时光机与体验锁) | 在 Web 或 DSL 网页试玩中按毫秒恢复，接管副本或尝试不同参数和已声明的规则条件。替换一步操作时，可把选中的结果独立复验后存为基线。 |
 | [GameMind 创作实验](docs/game-mind-studio.md) | 画轨迹反求运动参数，组合机制与反推教学关，用授权统计校准玩家分身。可为 Web 成品安装局内导演，对照版本记录设计经验，导出制作纪录片。 |
-| [游戏世界模型](docs/iteration-workflow.md#6-游戏世界模型) | 从操作、状态或画布规则查找关联的实体、参数和关卡，比较相同操作在不同局面下的结果，找出改动后该重测的体验锁。智能体可按节点查询原始试玩步骤。 |
+| [游戏世界模型](docs/iteration-workflow.md#6-游戏世界模型) | 从操作、状态或画布规则查找关联的实体、参数和关卡，比较不同局面的结果，找出该重测的体验锁。Web 项目可[从试玩定位源码](docs/iteration-workflow.md#从试玩定位源码)，对照执行操作与只等待的结果，查看截图并跳转到相关函数。 |
 | [自主探索](docs/iteration-workflow.md#7-自主探索) | 从一次失败或未完成的试玩出发，自动尝试绕路、提分或探索新状态。对比真实截图和逐步观测，独立复跑一致后可生成优化草稿或复验锁定胜局、得分。 |
 | [自进化：参数对照](docs/iteration-workflow.md#8-自进化参数对照) | 在 Web 游戏副本里换一档参数，用相同操作对照原版和候选。原版和优胜候选分别复跑，另有胜局时检查是否仍能通关。创作者确认才保存，可撤销。 |
 | [平行宇宙与参数融合](docs/iteration-workflow.md#11-平行宇宙与参数融合) | 同步试玩原版和相邻参数版本，定位首次差异，暂停后点选画面提问。用现场示范或时光机选段对照单改与合改，复验并确认后可保存、撤销或锁定结果。 |
@@ -64,7 +64,10 @@
 
 ## 制作与交付
 
+- **自由创作**默认用于内置单智能体从零制作的「高」档原创 2D Web 游戏。Agent 自行决定玩法、美术和实现方式，试玩后根据实机修改。交稿时若境自动检查当前版本的启动、桌面键鼠和手机触控操作以及对应的截图。可在「设置 → Agent 运行」关闭自由创作，恢复完整成品检查。详见[自由创作与验收](docs/agent-mind-delivery.md#自由创作与验收)。
+
 - [GameMind 快速制作](docs/agent-mind-delivery.md) 适合高质量原创二维网页游戏。开启后默认由模型决定画风与构图，按实机画面修改，使用同一条玩法路线验证桌面与手机。在「设置 → Agent 运行」可以分别切换开工和首玩后美术建议，或试用[自主起稿](docs/agent-mind-delivery.md#自主起稿)，让模型先决定画面、代码组织和试玩时机，交稿后再接入工程与验收。
+- [玩家视角预测（实验）](docs/game-mind-experience/observer.md) 默认关闭。在「设置 → Agent 运行」开启后，内置单 Agent 制作完整 Web 游戏通过验收时，可用一次额外的视觉请求，对照操作前画面、预测与实测读数。结果仅供复核，不影响验收。[离线交互示例](docs/game-mind-experience/index.html)展示如何区分信息不足和刻意保留的风险。
 
 - 18 个专家岗位可按职责和引擎选用 75 项游戏开发精选、8 项工作室流程和 27 项若境实战方法。[工作室流程](docs/game-studio-skills.md) · [在线技能市场](docs/skill-market.md)
 - 六个常驻 Skill 提供基本制作方法。「我的扩展 → 技能库 → 若境实战」可按需启用数值账本、白盒尺度、分支条件、界面状态、声画与试玩方法。可单独调用系统与数值、关卡、互动叙事、游戏交互专家，也可在「专家团队」选团队模板。任务的「本次参考」可查各岗位实际收到的方法和版本。[岗位与技能对照](docs/usage-guide.md#若境实战与专项专家)
@@ -192,6 +195,22 @@ Web 项目可点击「验证当前版本」，固定事后清单、设备和流�
 需要售卖 Web 游戏时，在「商业化」填写商品和售后信息，导出独立的 Vibe Pay 商店。无凭证演示模式可体验购买流程；真实收款还需要商户配置与联调。目前未用真实商户凭证验证交易，部署步骤见 [独立商店说明](core/ruojing/payments/DEPLOY.md)。
 
 更多项目编辑、Skill、知识来源、MCP、存储与社区操作见 [完整使用指南](docs/usage-guide.md)。
+
+## openJiuwen 生态与玩法探索
+
+在 Web 项目的 **GameMind → 探索玩法** 中，先选一条有状态记录的短路线和一个数值参数。默认只检查原版。选「本地规则」可以离线对照相邻刻度。选「SwarmFlow 双路提案」才会向单独配置的模型发出两个请求。工程需要实际读取 `tuning.json`、提供 `__ruojingInspect()`，并有本版时光机对照或回归等可重放的证据。
+
+| [openJiuwen 生态](https://atomgit.com/channels/openjiuwen) | 当前用途 | 验证范围 |
+| --- | --- | --- |
+| [agent-core](https://atomgit.com/openJiuwen/agent-core) 0.1.22 · `3da2c7dc` | 独立 Python 进程实际执行 Agent Teams 的 SwarmFlow 引擎。固定工作流调用 `parallel`、`agent`、`BudgetLedger`，若境提供无工具的模型适配器。 | 官方引擎、本机模拟模型、真实 Edge。两路使用同一个模型配置，未测试付费模型的提案质量。 |
+| [jiuwenswarm](https://atomgit.com/openJiuwen/jiuwenswarm) | 既有 [ACP 单任务运行时](docs/expert-runtime.md#jiuwenswarm-acp-单智能体运行) 可连接用户的 Gateway。本次双路提案直接调用上面的 SwarmFlow 引擎。 | 未通过 WorkSwarm Gateway 启动原生 Team 会话。 |
+| [skillhub / Agentic Hub](https://atomgit.com/openJiuwen/skillhub) · `0d1034c6` | 复用若境的市场 HTTP 客户端，新增 Web 应用 `app` 和协作流程 `swarmskill` 的本地导出与确认发布。 | 官方 CLI 校验函数、服务端包校验器和模拟市场。未向真实账号发布，未验证线上审核和安装。 |
+
+若境用同一份候选登记核对工程版本、体验目标、路线、设备、种子和参数内容。原版已经通关时，通关任务保留原版。提分任务按相同输入的得分变化判断。相同提案只试玩一次，创作者选中后还会独立复跑原版、候选和全部回归基线。只有确认采用才写入工程，可在「玩法参数」撤销。试验结果只用于选版，正式交付仍需验收。
+
+**导出游戏或团队技能** 可在 GameMind 点「导出到 Agentic Hub」。先下载 ZIP 核对内容，再选择是否上传。应用包会包含网页源码和公开素材，请检查分发权与私有信息。SwarmSkill 包只含内置协作说明、角色和填写的元数据。上传默认私有，提交前核对版本、包摘要和市场地址。
+
+**配置与已知问题** 见 [独立环境、复现命令和上游反馈](docs/openjiuwen-integration.md)。模型用量缺失或超出预算时，若境将结果标为未判定。并行请求返回前仍可能产生费用。上游不同版本对预算单位的说明有差异。Agentic Hub 对单文件 50∶1 压缩比执行硬性检查，若境会以未压缩形式保存高度重复的数据。未配置任何生态服务时，普通制作、本地对照和 ZIP 导出仍可用。
 
 ## 配置与数据
 
@@ -338,7 +357,7 @@ npm --prefix desktop run dist
 - [awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills)：技能库中的游戏开发精选技能
 - 若灵 RuoLing（若境的妹妹产品）：参数化建模契约与 Blender Worker
 - [dsh-blender-plugin](https://github.com/sixtysevenlf/dsh-blender-plugin)（BSD-3-Clause，addon 衍生部分保留 MIT 声明）：`integrations/dsh-blender-plugin/` 内置的 Blender GUI 实时通道后端与 addon（见 [dsh-blender-setup.md](docs/dsh-blender-setup.md)）
-- Codex、DeepSeek Harness、jiuwenswarm：专家运行时的工具并发、文件修改匹配与代码搜索、上下文压缩、重试、重复调用提醒、思考内容回传、缓存命中统计与完成条件设计（只参考设计，见 [expert-runtime.md](docs/expert-runtime.md)）
+- Codex、DeepSeek Harness、jiuwenswarm 的设计参考范围见 [专家运行时](docs/expert-runtime.md)。openJiuwen 运行时和市场对接另见 [生态使用说明](docs/openjiuwen-integration.md)。
 - opencode：编辑工具按行对齐保留行尾（移植，MIT，见 NOTICE）；显式提示词缓存断点策略（只参考设计，未复制代码）
 - [FreeHand](https://github.com/microsoft/FreeHand)（MIT）：原生 Anthropic 协议的滚动缓存断点、Responses 会话级缓存路由、模型窗口数值与每步运行状态行（只参考设计和数值，未复制代码，见 [expert-runtime.md](docs/expert-runtime.md)）
 - [codegraph](https://github.com/colbymchenry/codegraph)（MIT）：一次调用带回所需源码、内容一致才省略或登记的取舍，用于 DSL 检查失败时附带出错源码的实验开关（只参考设计，未复制代码，见 [expert-runtime.md](docs/expert-runtime.md)）

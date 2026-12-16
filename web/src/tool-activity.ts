@@ -110,7 +110,7 @@ const number = new Intl.NumberFormat('zh-CN')
 const position = (offset: number, unit: string) => `从第 ${number.format(offset + 1)} ${unit}起`
 
 export function toolPlaytestFailed(item: ToolItem, result = asFields(item.output)) {
-  return item.done && !!item.ok && item.tool === 'play_game' && result?.ok === false
+  return item.done && !!item.ok && item.tool === 'play_game' && (item.playtest?.ok ?? result?.ok) === false
 }
 
 function readOutputPage(output: string, result: Fields | undefined) {
@@ -188,6 +188,16 @@ export function presentToolActivity(item: ToolItem) {
     if (glob) fields.push({ label: '搜索范围', value: glob })
   }
 
+  if (item.tool === 'play_game' && item.playtest) {
+    const report = item.playtest
+    const device = report.device === 'desktop' ? '桌面' : '手机'
+    fields.push({ label: report.evidence_scope === 'choice_preview' ? '预演' : '试玩',
+      value: device + (report.ok ? ' · 通过' : ' · 未通过') },
+    { label: '工程版本', value: report.revision.slice(0, 12) }, { label: '报告编号', value: report.id })
+  }
+  if (item.outputTruncated && count(item.outputChars) !== undefined) {
+    fields.push({ label: '完整输出长度', value: number.format(item.outputChars!) + ' 字符' })
+  }
   const playtestFailed = toolPlaytestFailed(item, result)
   if (playtestFailed && Array.isArray(result?.errors)) {
     const errors = result.errors.filter((error): error is string => typeof error === 'string')
@@ -198,5 +208,5 @@ export function presentToolActivity(item: ToolItem) {
   const progress = !item.done && item.progress
     ? `${item.progress}${item.percent === undefined ? '' : ` (${item.percent}%)`}` : undefined
   const note = failed ? text?.trim().split(/\r?\n/u, 1)[0] || status : progress
-  return { title, target, fields, text, clipped: page?.clipped, status, failed, note }
+  return { title, target, fields, text, clipped: item.outputTruncated || page?.clipped, status, failed, note }
 }

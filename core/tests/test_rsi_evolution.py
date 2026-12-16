@@ -1023,6 +1023,8 @@ def test_single_agent_finalize_restores_champion_when_ending_unverified(services
         return reply("结束。")
 
     svc = services(model)
+    # This scenario requires manual checks. Autonomous delivery verifies v2 on submission.
+    svc.settings.update({"agent": {"web_free_creation": False}})
     pid = svc.storage.create_project("单智能体收尾回退测试", "web", "2d")["id"]
     team = Team(svc)
 
@@ -1035,6 +1037,7 @@ def test_single_agent_finalize_restores_champion_when_ending_unverified(services
     done = svc.storage.find_run(run["id"])
 
     assert done["status"] == "incomplete"
+    assert done["champion"]["best_id"] == done["champion"]["checkpoints"][0]["id"]
     if manual:
         assert svc.storage.read_game_file(pid, manual) == "user edit"
         if manual != "src/main.js":

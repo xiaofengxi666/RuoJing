@@ -13,6 +13,7 @@
 | 需要核对的行为 | 负责模块 | 关键约定 |
 | --- | --- | --- |
 | 哪些任务能继续 | `team.py`、`scheduler.py`、`task_worker.py` | Team 持有运行锁、预算和事件。调度器统一判断依赖，执行任务时只保护同一轮中互不依赖的任务声明的文件。 |
+| 原生 Web 主创如何按范围验收 | `maker_scope.py`、`candidate_review.py`、`review_findings.py`、`free_delivery.py` | [任务范围与验证流程](agent-mind-delivery.md#主创与候选版本验收)决定首轮上下文和必需证据，工程回归与独立评审共用同一候选版本。 |
 | 计划如何落到任务 | `plan_tasks.py` | 首次创建与按原任务重试共用同一组声明字段。按所选专家补齐试玩和最终 QA，校验依赖图后才更新验收任务编号。 |
 | 何时可以交付 | `team_delivery.py`、`agent_delivery.py` | 在总结前后分别核对有效任务、产出、项目回归、交叉复核及对应路线的验收证据。Team 在通过后执行暂存工程的发布。 |
 | 执行失败后如何继续 | `team_recovery.py` | 区分反复失败、制作预算耗尽、任务未完成和待复查的验收结果。原会话续跑、重新规划和验收修复分别计数。 |
@@ -320,7 +321,9 @@ parameters: [{"key":"visual_style","label":"美术风格"},{"key":"perspective",
   - [Ultra](https://learn.chatgpt.com/docs/agent-configuration/subagents) 使用最高强度并允许模型主动分工。若境按 [Responses 多智能体协议](https://developers.openai.com/api/docs/guides/responses-multi-agent) 发送 `OpenAI-Beta: responses_multi_agent=v1`、`multi_agent.enabled=true` 和 `reasoning.effort=max`。主智能体汇总结果，界面只显示它的答复。服务端负责子智能体调度，各智能体发起的本地函数调用仍由若境检查和执行。
   - [持续推理](https://developers.openai.com/api/docs/guides/persistent-reasoning) 仅供 GPT-6.3 Astra 使用，与 Ultra 互斥。每次请求都传 `clock` 工具和 `reasoning.experimental.persistent.deadline="24h"`，省略固定强度。工具轮次按顺序回传时钟、截止时间、加密推理和工具调用。历史压缩和输出截断保留原截止时间。服务端返回 `reasoning_deadline_exceeded` 时停止本批调用。若境不会自动延长本地任务时长或提高步数及用量预算。
   - 两种新模式都要求服务商支持对应的 OpenAI Responses 功能，具体模型和连接见 [API 配置](api.md#settings-结构)。继续使用流式请求和 `store=false`。工具返回后，服务端的时钟、推理和多智能体活动也计入首个有效事件。用户设置的等待上限仍生效。
-  - 调用记录中的 `reasoning_effort` 是所选偏好，`sent_reasoning_effort` 是实际发送的固定强度，`sent_reasoning_mode` 标记 Ultra 或持续推理。记录还包含 `finish_reason`、`reasoning_chars` 和自动降档时的 `length_retry`，不展示推理正文。
+  - 对已适配的中转服务，若首次请求收到明确拒绝高级参数的 HTTP 400 或 422，或 `api.orange30.top` 返回实测的通用参数错误，若境会按原模型、工具和输出上限改用最高强度补发一次。已进入托管会话、流中断、额度不足和上下文超限时不做这次切换。兼容请求成功后，当前客户端按地址、账号、模型和模式记住结果 10 分钟。测试连接单独检测，不修改已保存的偏好。
+  - 持续推理的兼容请求由若境在工具结果中提示步数与剩余时间，沿用本地任务预算，不启用服务端 24 小时时钟。Ultra 下如有可用的 `delegate_task`，模型也可以委派只读调查，权限与子任务预算照常生效。收到正常回复但缺少托管功能的确认信息时，界面会提示，不会为确认功能而重发请求。
+  - 调用记录中的 `reasoning_effort` 是所选偏好，`sent_reasoning_effort` 是最终请求的固定强度，`sent_reasoning_mode` 标记最终请求中的 Ultra 或持续推理，`reasoning_mode_confirmed` 记录该响应是否包含托管功能的证据。若改用最高强度，`reasoning_fallback` 记录原模式，`network_attempts` 包括被拒绝的请求。记录还包含 `finish_reason`、`reasoning_chars` 和自动降档时的 `length_retry`，不展示推理正文。
 - **有界自动续跑**：初始预算不少于 8 步时，剩余 4 步提醒收尾；阶段结束前最近 3 步内有新的成功写入/产出或成功返回的校验、运行、试玩（`engine_validate` / `engine_run` / `play_game`），最近一批无失败且没有连续重复调用时，最多续跑 `agent.max_continuations` 次（默认 1，范围 0–3，0 关闭）。每次增加初始步数，总步数受质量档位上限约束（高 100、中 20、低 12）。新参数默认 24 步可延至 48 步，不能保证完成。相同参数的重复产出、同一工程版本上的重复检查和只读操作不续期，QA 等仍须提交报告，失败依赖仍阻断。续跑计数、进展指纹和已用时间随检查点保存，重启不重置。
 - **原会话续跑（实验开关，默认关闭）**：`agent.max_session_resumes` 大于 0 时，团队协调器在进入重新规划前，先挑出以 `incomplete/max_steps` 结束、且 `diagnostics.progress_calls`（不同写入、导入与成功校验的次数）比上一段有增加的任务，把它们重新排队，并在**原会话**追加一轮初始步数。日志里步数上限总结之后的检查点覆盖结束记录：Agent 去掉“不要再调用工具”的总结要求，原历史保持不变，再追加续跑说明，因此请求开头与最后一步相同，有机会命中服务商缓存。用量、时长、续跑次数沿用原会话累计，单任务预算和整次运行预算照常生效。每一轮只接续一次，重启后重复执行同一轮直接返回已有结果。因上游未完成而跳过的下游任务一并重新排队。没有新进展、用完次数、交叉复核任务或续跑后仍未完成时，按原规则重新规划；续跑不换模型，也不升级制作路径。长会话每一步都会重发更长的历史，净收益需用对照实验确认（见 [Web 基准](web-benchmark.md#运行开关配对对照)）。
 - **原会话原地切换更强模型（实验开关，默认关闭）**：`agent.session_resume_escalate_model` 开启后，原生若境运行时中的制作任务若因步数耗尽、输出长度截断、缺少必需产出、未提交结构化报告、空响应或上下文超限而未完成，且配置了更强模型（混合模式的领导模型或 `llm.task_models.complex`）且该任务未显式固定画布模型，协调器会在**原会话**保留已读文件与工具证据、清除跨模型不兼容的 `_native_history` 与旧 `reasoning_content`，原地切换为更强模型追加一轮步数继续，避免重规划后从头读工程。混合模式仍遵守每次运行最多升级一项制作任务的上限，单任务/整轮预算不重置；重复工具错误、欠费、审核拦截和外部 CLI 运行时不触发原地切模型。切换记录写入 `task.model_switches`、`recovery.session_model_switches` 与 `agent.recovery`（`kind=model_escalation`）。Web 基准支持 `--compare-agent-setting session_resume_escalate_model=true`。

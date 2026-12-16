@@ -1,0 +1,640 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>若境研究 · 让 Agent 看懂一次选择</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#122c31;--sub:#456166;--paper:#f7f6ef;--line:#cdd8d0;--green:#126653;--pale:#d9ede0}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.68 "Microsoft YaHei UI","PingFang SC",system-ui,sans-serif}
+main,header,footer{width:min(1170px,93%);margin:auto}
+header,footer,.row,.toolbar,figcaption{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding:18px 0;border-bottom:1px solid var(--line);font-size:14px}
+header strong{letter-spacing:1px}
+header span,footer,.sub{color:var(--sub);font-size:14px}
+a{color:var(--green);text-underline-offset:4px}
+section{padding:36px 0}
+.hero,.demos{display:grid;grid-template-columns:1fr 1fr;gap:5%;align-items:start}
+.kicker{letter-spacing:1px;font-weight:bold;color:var(--green);font-size:14px;margin:0 0 12px}
+h1,h2,h3{line-height:1.3;margin:0;text-wrap:balance}
+h1{font-size:clamp(28px,3.25vw,46px);letter-spacing:-.04em}
+h2{font-size:clamp(23px,2.7vw,34px);letter-spacing:-.03em}
+h3{font-size:18px}
+p{margin:12px 0}
+.lead{color:var(--sub);font-size:17px}
+button,select{font:inherit;color:inherit;border:1px solid var(--line);background:#fff;cursor:pointer;border-radius:9px;min-height:44px;padding:8px 12px}
+button:hover,select:hover{border-color:var(--green)}
+button[aria-pressed=true],button.primary{background:var(--green);border-color:var(--green);color:#fff}
+button:focus-visible,select:focus-visible{outline:3px solid #e68727;outline-offset:3px}
+.score{display:grid;grid-template-columns:1.35fr .78fr .78fr 1fr;width:100%;align-items:center;text-align:left;font-variant-numeric:tabular-nums;gap:3px}
+.score span:last-child{text-align:right}
+.scores{display:grid;gap:6px;margin:22px 0 12px}
+.scores div{padding:0 12px;color:var(--sub);font-size:13px}
+.scores button{min-height:51px}
+.scores b{font-weight:600}
+.scores button span:last-child{font-size:14px}
+#caption{border-left:3px solid #d88a34;padding-left:14px;margin:20px 0 0}
+figure{margin:0;padding:14px 18px 18px;background:#16333a;color:#f9fcf9;border-radius:20px}
+figcaption{text-align:center;color:#e6f9ed;font-weight:bold;font-size:14px}
+figcaption span{flex:1}
+.pair{display:flex;gap:12px;margin:9px auto 12px;max-width:490px}
+.frame{width:50%;aspect-ratio:390/844;overflow:hidden;border-radius:9px;background:#2d4446}
+.frame img{display:block;width:1600%;height:100%}
+.toolbar{gap:6px;flex-wrap:wrap;justify-content:center}
+.toolbar button{font-size:14px;flex:1 0 auto;min-height:40px;padding:5px 8px;background:#29474c;border-color:#507174;color:#e3f2e9}
+.toolbar button[aria-pressed=true]{background:#ffda91;color:#20393e;border-color:#ffda91}
+[hidden]{display:none!important}
+#stamp{display:block;font-size:13px;color:#c4dad8;text-align:center;padding:7px 0 0}
+.experiment{border-top:1px solid var(--line);display:grid;grid-template-columns:0.8fr 1.2fr;gap:5%;align-items:start}
+.box{background:#fff;border-radius:16px;padding:20px;border:1px solid var(--line)}
+.row{flex-wrap:wrap}
+select{font:16px ui-monospace,monospace;min-width:119px}
+.route{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:10px 0 15px}
+.stop{background:#f1f3f0;border-radius:10px;text-align:center;padding:10px 0;font-size:14px}
+.stop.changed{background:var(--pale);box-shadow:inset 0 0 0 1px #7db59b}
+.stop b{display:block;font-size:18px;color:var(--green)}
+.stop small{font-size:13px;color:var(--sub);display:block}
+#result{border-top:1px solid var(--line);padding-top:15px}
+#gain{color:var(--green);font-weight:700}
+#reason{min-height:54px}
+#hint{margin-top:14px}
+.summary{border-top:1px solid var(--line)}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin:24px 0}
+.steps article{border-top:3px solid var(--green);padding:16px 0 0}
+.steps p{color:var(--sub)}
+.nav,.actions,.tabs{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.nav{gap:22px;font-size:14px}
+.nav a{text-decoration:none}
+.actions a,.nav a{display:inline-flex;min-height:44px;align-items:center}
+.actions a{padding:6px 12px;border:1px solid var(--line);border-radius:9px;text-decoration:none}
+.actions a:first-child{background:var(--green);color:white;border-color:var(--green)}
+.actions a:hover,.nav a:hover{text-decoration:underline}
+.demos{border-top:1px solid var(--line)}
+.demos .frame img,#enlarge .frame img{width:1000%}
+.demos .frame{border:0;padding:0}
+.demos .frame:hover{outline:2px solid #ffd68e}
+.demos .toolbar button{flex:1 1 auto}
+.demos figure small{display:block;text-align:center;color:#cae0dd;margin-top:9px}
+#observation{border-left:3px solid #dc913b;margin:24px 0 20px;padding-left:14px;min-height:130px}
+dialog{background:#16333a;border:0;border-radius:18px;color:white;padding:12px;max-width:96vw;max-height:98dvh}
+dialog::backdrop{background:#00181ee6}
+dialog .frame{width:min(390px,86vw,38dvh)}
+dialog .row{margin-bottom:8px;font-size:14px}
+dialog button{background:#26454a;min-height:40px;padding:2px 8px}
+.tabs{gap:5px}
+.tabs button{font-size:14px;padding:6px 10px}
+.stat{display:grid;grid-template-columns:1fr 1fr;margin:20px 0;gap:10px}
+.stat div{padding:12px;background:#e8ece7;border-radius:10px}
+.stat div+div{background:var(--pale)}
+.stat span,.stat small{display:block;font-size:13px}
+.stat b{display:block;font-size:30px;line-height:1.4;font-variant-numeric:tabular-nums;color:var(--green)}
+.trace{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.trace .row{font-size:15px;gap:4px}
+.trials{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:10px 0}
+.trial{padding:9px 1px;border-radius:8px;background:#f3f3f1;text-align:center;font-size:14px}
+.trial small,.trial code{display:block;color:var(--sub);font-size:13px}
+.trial code{font-family:ui-monospace,monospace}
+.trial b{display:block;font-size:18px;line-height:1.6}
+.trial.replay{background:var(--pale);color:var(--green)}
+.trial.issue{background:#fff0de;color:#84420c}
+.trial.issue b{font-size:14px;line-height:2.05}
+#path,#actual{min-width:96px}
+#pilot p:last-child{margin-bottom:0}
+#pilot .box{min-width:0}
+#optimal{padding:30px 0}
+#advice{padding:12px 14px;margin-top:12px;background:#edf6ed;border-radius:10px}
+#advice p,#ledger p{font-size:15px;margin:6px 0}
+#advice small{display:block;color:var(--sub);margin-top:8px}
+.stepscore,.ledger-row{display:grid;align-items:center;text-align:right;gap:4px;border-top:1px solid var(--line);padding:4px 0}
+.stepscore{grid-template-columns:minmax(54px,1.4fr) repeat(5,1fr);font-size:14px}
+.stepscore span:first-child,.ledger-row span:first-child{text-align:left}
+.stepscore span:not(:first-child){text-align:center;font-variant-numeric:tabular-nums}
+.stepscore .behind,.stepscore .ahead{border-radius:6px;font-weight:bold}
+.stepscore .behind{background:#ffdfab;color:#713f06}
+.stepscore .ahead{background:var(--green);color:white}
+.ledger-row{grid-template-columns:1.8fr 1fr 1fr;padding:7px 0;font-size:15px}
+#ledger{margin-top:12px;font-variant-numeric:tabular-nums}
+#ledger .ledger-row:first-child{font-weight:700}
+#ledger .ledger-row span:last-child{color:var(--green);font-weight:700}
+#builds button{flex:auto}
+#touch{border-top:1px solid var(--line);padding:8px 0}
+#touch summary{font-weight:600;font-size:16px;padding:10px 0}
+#touch table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+#touch :is(th,td){text-align:right;border-bottom:1px solid var(--line);padding:6px 2px}
+#touch tr>:first-child{text-align:left}
+#touch tfoot{background:var(--pale);color:var(--green);font-weight:700}
+#touch .box{padding:12px 16px}
+#touch .experiment{border:0;gap:18px}
+#touch p{margin:6px 0}
+#more .box a{display:inline-block;padding:8px 0}
+#more .box a+a{margin-left:12px}
+#delivery .box{padding:12px 16px;margin:12px 0}
+#delivery table{border-collapse:collapse;width:100%;font-size:15px;text-align:right;font-variant-numeric:tabular-nums}
+#delivery :is(td,th){padding:8px 0;border-bottom:1px solid var(--line)}
+#delivery tr>:first-child{text-align:left}
+#delivery tbody tr:last-child td{border:0;color:var(--green);font-weight:700}
+#delivery figure{align-self:center;min-width:0}
+#delivery .still{margin:12px 0;overflow:hidden;border-radius:9px}
+#delivery img{display:block;width:300%;max-width:none}
+#delivery figcaption{justify-content:center;min-height:48px;font-weight:400;line-height:1.6}
+#delivery button{min-height:44px;flex:1;padding:5px 3px}
+@media(max-width:520px){
+ #delivery .box{padding:6px 10px}
+ #delivery table{font-size:13px}
+ #delivery button{font-size:13px}
+}
+summary{cursor:pointer;color:var(--green);font-size:14px;padding:6px 0}
+#starts{margin-top:12px}
+footer{border-top:1px solid var(--line);padding:20px 0 35px;flex-wrap:wrap}
+@media(max-width:900px){
+ .hero,.experiment,.steps,.demos{display:grid;grid-template-columns:1fr;gap:22px}
+ header{flex-wrap:wrap;padding:12px 0 2px;row-gap:0}.nav{order:3;width:100%;justify-content:space-between;gap:6px}
+ #observation{min-height:0}
+ .pair{max-width:520px}section{padding:24px 0}
+ main,header,footer{width:min(94%,640px)}
+ .lead{font-size:16px}header span{font-size:12px}
+ .hero,.demos,#pilot,#more{grid-template-columns:minmax(0,1fr);gap:12px}
+ .hero>div:first-child,.demos>div:first-child,#pilot>div:first-child,#more>div:first-child{display:contents}
+ .hero p,.hero .scores,.demos p,.demos #observation,#caption,#pilot p,#more p{margin:0}
+ .hero .sub,.hero #caption,.demos .sub,#pilot>div:first-child>.sub,#pilot>div:first-child>a,
+ #more>div:first-child>.sub,#more>div:first-child>a{order:2}
+ .hero #caption,.demos #observation{order:1}
+ .hero .scores button{min-height:44px}
+ .hero .scores{gap:4px}
+ .hero #caption p,.demos #observation p{margin:6px 0 0}
+ .hero figure,.demos figure{display:flex;flex-direction:column}
+ figure .toolbar{order:-2;margin:0 0 10px}figure figcaption{order:-1}
+ figure .pair{width:100%}
+ #summary{margin:0}
+ .demos .actions{order:0}
+}
+@media(max-width:520px){
+ body{font-size:15px}figure,.box{padding:12px}.pair{gap:6px}
+ .toolbar button{font-size:13px;min-height:44px;flex-basis:43%}
+ .scores :is(button,div){padding-left:7px;padding-right:7px}
+ .scores button span:last-child{font-size:13px}
+ .score{grid-template-columns:1.45fr .75fr .75fr 1fr;font-size:14px}
+ .route{gap:3px}.stop b{font-size:15px}.stop small,.stop{font-size:12px}
+ .trial small,.trial code,.trial.issue b{font-size:12px}
+ .tabs button{padding:5px 7px}
+ .trial b{font-size:16px}
+ .trials{gap:3px}
+ .stat{gap:6px}
+ .stat div{padding:10px}
+ .nav{font-size:13px;gap:10px}.nav a{padding:8px 0}
+ .ledger-row,#advice p{font-size:14px}#advice{padding:9px}.stepscore{font-size:13px}
+}
+@media(max-width:420px){
+ #builds{display:grid;grid-template-columns:repeat(2,1fr)}
+}
+@media(max-width:380px){
+ .nav{display:grid;grid-template-columns:repeat(3,1fr);gap:0 6px}
+ .nav a{justify-content:center}
+}
+</style>
+</head>
+<body>
+<header><strong>若境 · 制作研究</strong>
+ <nav class="nav" aria-label="研究章节"><a href="frames.html">同局实拍</a><a href="#rules">试走路线</a><a href="#pilot">搜索实测</a><a href="#more">守灯人</a><a href="#changes">改版前后</a><a href="implementation.md">实现报告</a></nav>
+ <span>2D WEB　/　2026.12.15–16</span></header>
+<main>
+<section class="hero">
+ <div>
+  <p class="kicker">01　四款游戏的同题对照</p>
+  <h1>让 Agent 看懂一次选择</h1>
+  <p class="lead">四题匿名画面均分为若境 44.500、Codex 源码版 44.375，满分 50。两边各胜两题。去掉《荷塘踏石》，均分差就从领先 0.125 变成落后 0.5。</p>
+  <div class="scores" aria-label="选择游戏看手机实拍">
+   <div class="score"><span>点击切换</span><span>若境</span><span>Codex</span><span>原交付</span></div>
+   <button class="score" aria-pressed="true"><b>枫叶缆车</b><span>43.5</span><span>44.5</span><span>音频未过</span></button>
+   <button class="score" aria-pressed="false"><b>云邮局</b><span>44</span><span>43.5</span><span>超时</span></button>
+   <button class="score" aria-pressed="false"><b>雪山气象站</b><span>45</span><span>46</span><span>修复受限</span></button>
+   <button class="score" aria-pressed="false"><b>荷塘踏石</b><span>45.5</span><span>43.5</span><span>通过</span></button>
+  </div>
+  <p class="sub">使用同一模型的两次换序评图均值。两边工具与交付标准不同。独立双局回放均为 24/24。Codex 的会话结束没有套用若境的 11 项交付检查。</p>
+  <div id="caption" aria-live="polite"></div>
+  <p class="sub"><a href="frames.html#tram1" id="opening">对照同一开局的两种首步</a>　<a href="frames.html#snow1-1122">找一处结算错误</a>　<a href="#delivery">看自动交付复测</a></p>
+ </div>
+ <figure>
+  <figcaption><span>若境 GameMind</span><span>Codex 源码版</span></figcaption>
+  <div class="pair">
+   <div class="frame"><img src="mobile.webp" alt="若境的手机实拍"></div>
+   <div class="frame"><img src="mobile.webp" alt="Codex 的手机实拍"></div>
+  </div>
+  <div class="toolbar" id="timing" aria-label="对照取帧时机">
+   <button aria-pressed="true">原评图</button><button aria-pressed="false">接住时</button>
+   <button aria-pressed="false">错过时</button><button aria-pressed="false">接住约 1 秒后</button>
+  </div>
+  <span id="stamp"></span>
+ </figure>
+</section>
+<details id="touch" hidden>
+ <summary>触控补测 · 64 局的按钮尺寸</summary>
+ <div class="experiment">
+  <div>
+   <p>每款原作各测两种竖屏宽度。固定组全程竖屏，转屏组在首步后转横，重开走一步后转回竖屏。每次输入前测量目标按钮的可见宽高，单位为 CSS 像素。</p>
+   <p class="sub">两边各 32 局结算正确。所有目标上的 9 个抽样点都命中。自动检查无法推断真人误触率，也不改变原画面评分。</p>
+   <a href="verified-v2/rotation.json">核对逐次测量记录</a>
+  </div>
+  <div class="box">
+   <table aria-label="触控按钮的可见宽高均达到 44 CSS 像素的次数">
+    <thead><tr><th scope="col">宽度与方向</th><th scope="col">若境</th><th scope="col">Codex</th></tr></thead>
+    <tbody id="targetRows"></tbody><tfoot id="targetTotal"></tfoot>
+   </table>
+   <p class="sub" id="targetMisses"></p>
+   <p class="sub">《云邮局》转屏后的“再玩一局”高 35.1 像素，在两种初始宽度下各出现一次。</p>
+  </div>
+ </div>
+</details>
+<section class="experiment" id="rules">
+ <div>
+  <p class="kicker">02　试一次有代价的选择</p>
+  <h2>少送一封，为什么能多送四封？</h2>
+  <p>《云邮局》每站投递花一格油，补油就放弃本站。初始一格，最多两格。按原路第一站投递后，第二站有五封信却没油了。</p>
+  <p>试着把第一站和第二站对调。新路线仅把用油时机后移一站，总数从 4 封变成 8 封，最后三站的选择都没变。</p>
+  <p class="sub">本页用题面规则复算。19 条合法路线已在两款游戏中以键盘和模拟触控各走完一次。每站选择用 1 表示投递，2 表示补油。</p>
+  <p class="sub">提前知道全部规则时，只改一站，18 条非最优路线中有 14 条可以提高。允许交换相邻行动后，18 条都找到了更好的走法。实际计分的候选从 67 条减至 63 条。</p>
+  <a href="#pilot">看若境在浏览器里怎样试这一局 ↓</a>
+ </div>
+ <div class="box">
+  <div class="row"><label for="path">选择一条起始路线</label><select id="path"></select></div>
+  <div aria-live="polite">
+   <div id="base"></div>
+   <div id="result"></div>
+   <div id="reason"></div>
+  </div>
+  <div class="row" id="hint"><button id="reset">回到 12121</button><button id="try" class="primary">试这条路线</button></div>
+ </div>
+</section>
+<section class="experiment" id="pilot">
+ <div>
+  <p class="kicker">03　若境的自主探索实测</p>
+  <h2>四页内，能试出更高分吗？</h2>
+  <p>两组都从同一条路线出发，最多尝试两种改法。发现提分后，在新页面再走一次，每一步的状态都一致才算成功。</p>
+  <div class="stat" id="summary" aria-live="polite"></div>
+  <p id="pairs" class="sub"></p>
+  <p class="sub">对照组同时关闭新的顺序候选和资源过滤，保留原有探索能力。新策略根据已实测的消耗、补给与收益安排顺序。若整局都在补油，还会检查实测控件。两组都排除局中成绩。</p>
+  <p class="sub">两组都是若境。种子为 123，每对另计一个共用的起点验证页。只给状态、不给控件的模拟中，对照组和新策略分别有 8 和 17 个起点能提分。</p>
+  <p class="sub" id="method"></p>
+  <p class="sub">相比<a href="verified-v2/search-budget.json">上一版搜索</a>，两端各多两条路线达到 10 封。选择 12122 或 22122 可以查看新走法。两端合计，对照组用 125 页，新策略用 144 页。</p>
+  <p class="sub"><a href="verified-v2/full-search.json">查看每页记录</a>　<a href="verified-v2/simulation-planned.json">查看模拟</a>　<a href="verified-v2/notes-cloud.json">核对草稿建议</a></p>
+ </div>
+ <div class="box">
+  <div class="row">
+   <div id="devices" class="tabs" aria-label="试玩设备"><button aria-pressed="true">键盘</button><button aria-pressed="false">模拟触控</button></div>
+   <select aria-label="实测起始路线" id="actual"></select>
+  </div>
+  <div id="observed" aria-live="polite"></div>
+  <div id="advice" aria-live="polite" hidden></div>
+  <p class="sub">上排是计划输入，1 投递、2 补油，? 代表其他输入。若实际走法不同，会另列。橙色标出不可比页面，绿色标出成功复跑。</p>
+  <details><summary>为什么局中 7 封不能比结算 4 封高？</summary><p class="sub">原路走完送达 4 封，另一路前三站已送 7 封却还在局中。之前的判定会接受复现的 7 分。现在要求两条路线都走到结算。<a href="verified-v2/finish-before.json">原记录</a>　<a href="verified-v2/finish-final.json">修正后</a></p></details>
+  <div class="tabs" id="starts"><button>12121</button><button>12122</button><button>22122</button><button>22221</button><button>22222</button><a href="#rules">回看规则 ↑</a></div>
+ </div>
+</section>
+<section id="more" class="experiment" hidden>
+ <div>
+  <p class="kicker">04　同一套搜索，换三份作品</p>
+  <h2>改成灯塔引航，还能提分吗？</h2>
+  <p>三份《守灯人》存档中，每夜点灯要用两格油。可以不点灯来补油，船数和初始资源各有不同。每份从 18 个非最优起点出发，键盘和模拟触控分开计数。</p>
+  <p class="sub">每份有 36 组对照。三份同属五轮资源取舍游戏，键盘和触控重复了同一批起点。结果只说明若境在这些规则下的搜索表现。</p>
+  <p id="across"></p>
+  <p class="sub" id="matched"></p>
+  <p class="sub">另用 8,402 个模拟起点检查连击和变价等规则，新策略得分更高 6,990 次，持平 1,236 次，更低 176 次。退步中有 98 次来自连击加分。<a href="verified-v2/confirm.json">核对模拟反例</a></p>
+  <p class="sub"><a href="verified-v2/scorecard.json">核对总表</a>　<a href="implementation.md">实现、复测与局限</a></p>
+ </div>
+ <div class="box">
+  <div class="tabs" id="builds" aria-label="选择游戏构建">
+   <button data-id="new3">守灯人 Ⅰ</button><button data-id="new4">守灯人 Ⅱ</button><button data-id="focus14">守灯人 Ⅲ</button><button data-id="cloud">云邮局</button>
+  </div>
+  <div aria-live="polite" id="ledger"></div>
+  <p class="sub">页数由起点、实际试过的候选和提分后的复跑组成，另有 36 页共用验证。“先落后再反超”只记能对齐两条轨迹、在对应操作后读到分数差的草稿。</p>
+  <a id="build-source">各页实测</a>　<a id="build-notes">草稿建议</a>
+ </div>
+</section>
+<section class="demos" id="changes">
+ <div>
+  <p class="kicker">05　可玩副本 · 同一局的前后对照</p>
+  <h2>让一次错过变成下一局的线索</h2>
+  <p>按 1、2、1、2、1 走完《云邮局》，点“看一条线索”或按 H。试试先把油留给第二站。只提示一处取舍，也可以直接重玩。</p>
+  <div id="observation" aria-live="polite"></div>
+  <p class="sub"><a href="frames.html#cloud2-12121">同看两方原作与改进副本</a>　<a href="frames.html#snow1-22">看结冰发生在哪一更</a></p>
+  <div class="actions"><a href="../../../.validation/aq15/examples-b/public/index.html">打开本机样例</a><a href="verified-v2/examples.zip" download>下载离线样例</a></div>
+  <p class="sub">两款游戏各有原版和研究副本。19 条邮路、11 条守夜路线分别在三种窗口走完，共 180 局，495 组对应状态一致。线索按本题规则编写，游戏修改只发生在副本里。</p>
+  <p class="sub">样例请解压后打开 index.html。另有<a href="../../../.validation/aq15/rounds-c/public/index.html">匿名试玩室</a>，其中只收录两方原作。重玩偏好仍待真人试玩。</p>
+ </div>
+ <figure>
+  <figcaption><span>若境原版</span><span>研究副本</span></figcaption>
+  <div class="pair">
+   <button class="frame"><img src="verified-v2/changes.webp" alt="查看原版大图"></button>
+   <button class="frame"><img src="verified-v2/changes.webp" alt="查看研究副本大图"></button>
+  </div>
+  <div class="toolbar" id="examples" aria-label="切换副本实拍">
+   <button>补油</button><button>投递回执</button><button>展开线索</button><button>第二更</button><button>第四更</button>
+  </div>
+  <small>点击画面放大 · 390 × 844 模拟触控</small>
+ </figure>
+</section>
+<dialog id="enlarge" aria-labelledby="zoomName">
+ <div class="row"><span id="zoomName"></span><button id="closeZoom">关闭</button></div>
+ <div class="frame"><img src="verified-v2/changes.webp" alt=""></div>
+</dialog>
+<section class="experiment" id="delivery">
+ <div>
+  <p class="kicker">06　存档交付复测 · 12 月 16 日</p>
+  <h2>把失败结局也拍下来</h2>
+  <p>从四份已生成的源码开始，首次有三款通过。雪山的字幕改对了，评审却只看到了成功画面。补拍双端成败对照后，单独重跑的雪山也通过了。</p>
+  <div class="box">
+   <table aria-label="五次交付任务，双端视觉满分各十分，试玩每次最多十二页">
+    <thead><tr><th>交付任务</th><th>手机</th><th>桌面</th><th>试玩页</th></tr></thead>
+    <tbody>
+     <tr><td>枫叶缆车</td><td>9</td><td>9</td><td>9</td></tr>
+     <tr><td>云邮局</td><td>9</td><td>10</td><td>5</td></tr>
+     <tr><td>雪山首次</td><td>缺图</td><td>缺图</td><td>10</td></tr>
+     <tr><td>荷塘踏石</td><td>10</td><td>10</td><td>5</td></tr>
+     <tr><td>雪山重跑</td><td>10</td><td>10</td><td>12</td></tr>
+    </tbody>
+   </table>
+  </div>
+  <p class="sub">每端视觉满分 10，每次任务最多 12 页。共 10 次模型评审、2 次修复请求。原始从题面制作到交付的成绩仍为 1/4。<a href="implementation.md#delivery">核对方法</a> · <a href="delivery-20261216.json">查看记录</a></p>
+ </div>
+ <figure>
+  <div class="toolbar" aria-label="雪山气象站桌面结算实拍">
+   <button aria-pressed="true">改前结冰</button><button aria-pressed="false">改后结冰</button><button aria-pressed="false">改后守住</button>
+  </div>
+  <div class="still"><img src="endings.webp" alt="雪山气象站桌面结算实拍，改前显示第undefined更"></div>
+  <figcaption aria-live="polite">1122　末更观测，温度降至 0 格。原稿显示“第undefined更”。</figcaption>
+ </figure>
+</section>
+<section class="summary">
+ <p class="kicker">07　把研究用到下一款游戏</p>
+ <h2>制作 Agent 现在能看见什么</h2>
+ <div class="steps">
+  <article><h3>先保住已能玩的版本</h3><p>缆车两端的音频复测各漏了一次输入。Agent 核对主路线和静音记录后，补齐重开前的操作，保留首次失败报告。复测时静音无声，恢复后音乐和事件音都能测到。</p></article>
+  <article><h3>用四张原图看两种选择</h3><p>桌面看动作前后。手机在证据充足时对照首局和重开的首步。四份存档都在原有四张图内保留了下一局的结果。<a href="verified-v2/frame-selection.json">核对截图选择</a>。</p></article>
+  <article><h3>给玩家一次再试的理由</h3><p>在世界模型里手动选“自主探索”，目标设为“提高得分”，最多四页。复跑后点“生成优化草稿”，查看被反超的时刻。搜索提分不等于游戏更好玩。</p></article>
+ </div>
+</section>
+</main>
+<footer><span>既有制作记录与本次独立复测 · 未收集真人投票</span>
+ <span><a href="README.md">方法与局限</a>　<a href="evidence.json">原始分项与复测摘要</a></span></footer>
+<script src="verified-v2/results.js"></script>
+<script>
+const $ = id => document.getElementById(id)
+const endings = [...document.querySelectorAll('#delivery button')]
+const endingText = [
+ '1122　末更观测，温度降至 0 格。原稿显示“第undefined更”。',
+ '1122　同样的四步，温度仍为 0 格。修复后显示“第四更”。',
+ '1121　最后一步改为生火。温度剩 2 格，成功结算“观测1次”。'
+]
+endings.forEach((button, i) => button.addEventListener('click', () => {
+ endings.forEach((item, j) => item.setAttribute('aria-pressed', String(i === j)))
+ const img = document.querySelector('#delivery img')
+ img.style.transform = 'translateX(' + (-100 * i / 3) + '%)'
+ img.alt = '雪山气象站桌面结算实拍，' + button.textContent
+ document.querySelector('#delivery figcaption').textContent = endingText[i]
+}))
+const games = [...document.querySelectorAll('button.score')]
+const times = [...document.querySelectorAll('#timing button')]
+const notes = [
+ ['同一趟缆车，换个时间看','原评审两次都提到若境局部拾取提示不明显。切到“接住时”，找中轨右边的 +1 和下落的叶子。'],
+ ['本站与下一站','若境用不同地标区分岛屿，Codex 把燃料变化写在下方。若境原任务超时取消时，两端评图均已保存，热气球素材检查仍未通过。'],
+ ['生火之后还剩多少温度','若境把火焰画在屋顶附近。Codex 在下方同一行列出生火、降温与余温，上方保留每一更的行动。'],
+ ['落地时看哪里','若境在落点画出水花和波纹。两版都到达一号石，单看通关记录看不出这一步的区别。'],
+ ['两边都有 +1','若境在原目标右侧显示数字，叶子向车顶落下。Codex 把加分放在中轨上，深色底板更醒目。'],
+ ['接住后约一秒','两版的瞬时加分都已消失，顶部留下总数和第一站记录。根据这一刻判断动作是否有反馈，容易误判。'],
+ ['故意错过同一枚叶子','两版都显示“错过”。观察车厢移往左轨后，下一枚目标和上一步的结果是否容易分清。']
+]
+const stamps = {4:'接住 · 若境 132–265 ms，Codex 117–237 ms',5:'接住 · 若境 1011–1139 ms，Codex 1011–1115 ms',6:'错过 · 若境 110–244 ms，Codex 112–221 ms'}
+function show(game, time=0){
+ const frame = game || [0,4,6,5][time]
+ games.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===game)))
+ times.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===time)))
+ $('timing').hidden=game!==0
+ document.querySelectorAll('.hero .frame img').forEach((img,i)=>{
+   img.style.transform='translateX(-'+(2*frame+i)*6.25+'%)'
+   img.alt=(i?'Codex':'若境')+' · '+games[game].firstElementChild.textContent+' · '+notes[frame][0]
+ })
+ $('opening').href='frames.html#'+['tram1','cloud2','snow1','pond1'][game]
+ $('stamp').textContent=stamps[frame] ? stamps[frame]+' · 截图请求区间' : '原匿名评图的首步画面 · 390 × 844 · 具体输入时刻未记录'
+ $('caption').innerHTML='<h3>'+notes[frame][0]+'</h3><p>'+notes[frame][1]+'</p>'
+}
+games.forEach((b,i)=>b.onclick=()=>show(i))
+times.forEach((b,i)=>b.onclick=()=>show(0,i))
+show(0)
+
+const loads=[1,5,2,4,1], paths=new Map()
+function enumerate(path,fuel,total,steps){
+ const i=path.length
+ if(i===5){ paths.set(path,{total,steps});return }
+ if(fuel) enumerate(path+'1',fuel-1,total+loads[i],[...steps,fuel-1])
+ enumerate(path+'2',Math.min(2,fuel+1),total,[...steps,Math.min(2,fuel+1)])
+}
+enumerate('',1,0,[])
+for (const [path] of paths) for (const select of [$('path'),$('actual')])select.add(new Option(path,path))
+let device='desktop'
+const deviceButtons=[...document.querySelectorAll('#devices button')]
+function line(tag,content,style=''){
+ const el=document.createElement(tag)
+ el.textContent=content
+ el.className=style
+ return el
+}
+function showTargets(study){
+ if(!study?.touch)return
+ const totals={mind:{passed:0,targets:0},codex:{passed:0,targets:0}}, misses={}
+ function addRow(parent,label,values){
+   const tr=document.createElement('tr'), title=line('th',label)
+   title.scope='row'
+   tr.append(title)
+   for(const arm of ['mind','codex']){
+     const row=values[arm]
+     tr.append(line('td',row.passed+' / '+row.targets))
+   }
+   $(parent).append(tr)
+ }
+ for(const [key,label] of [['390-fixed','390 竖屏'],['390-turn','390 转屏'],['320-fixed','320 竖屏'],['320-turn','320 转屏']]){
+   const values=study.touch.rows[key]
+   addRow('targetRows',label,values)
+   for(const arm of ['mind','codex']){
+     totals[arm].passed+=values[arm].passed
+     totals[arm].targets+=values[arm].targets
+   }
+   for(const [name,n] of Object.entries(values.codex.misses))misses[name]=(misses[name]||0)+n
+ }
+ addRow('targetTotal','合计',totals)
+ $('targetMisses').textContent='Codex 有 '+(totals.codex.targets-totals.codex.passed)+' 次尺寸不足，选项键占 '+misses.option+' 次，再玩占 '+misses.replay+' 次，开始占 '+misses.start+' 次，撤销占 '+misses.undo+' 次。'
+ $('touch').hidden=false
+ $('method').textContent='本页实测采用同一版搜索代码（turn_order.py '+study.source['turn_order.py'].slice(0,8)+'）。未完成的页面记为不可比。'
+}
+showTargets(window.playStudy)
+function historyFor(start){
+ const data=window.playStudy, here=$('observed')
+ $('actual').value=start
+ here.replaceChildren()
+ $('advice').hidden=true
+ $('advice').replaceChildren()
+ if(!data){
+   here.append(line('p','未读到搜索记录，请保留 verified-v2/results.js 与本页的相对位置。'))
+   return
+ }
+ const totals=data.totals[device], pair=totals.pair
+ $('summary').replaceChildren()
+ for(const [key,label] of [['control','对照组'],['search','新策略']]){
+   const record=totals[key], block=document.createElement('div')
+   block.append(line('span',label+'提分起点'),line('b',record.improved+' / '+record.starts),
+    line('small',record.optimum+' 条到最高分 · '+record.pages+' 页'))
+   $('summary').append(block)
+   const current=data.routes[start]?.[device]?.[key]
+   if(!current)continue
+   const section=line('div','','trace'), heading=line('div','','row')
+   const outcome=current.status==='confirmed'?'复跑确认 '+current.best+' 封':
+     current.status==='unstable'?'未能确认':'未发现提分'
+   heading.append(line('b',label),line('span',outcome))
+   const trials=line('div','','trials')
+   current.trials.forEach(([keys,played,score,issue],i)=>{
+     const replay=i===current.trials.length-1 && current.status==='confirmed'
+     const box=line('div','','trial'+(issue?' issue':replay?' replay':''))
+     const problem={unfinished:'局中',unavailable:'不可用',other:'不可比'}
+     box.append(line('code',keys),line('b',issue?problem[issue]:score+' 封'),
+       line('small',i===0?'起点':replay?'复跑':'试法 '+i))
+     if(played && played!==keys)box.append(line('small','实走 '+played))
+     trials.append(box)
+   })
+   section.append(heading,trials)
+   here.append(section)
+   if(key==='search'&&current.advice){
+     const target=$('advice'), swing=current.changes
+     target.hidden=false
+     target.append(line('b','给制作 Agent 的优化草稿'),line('p',current.advice))
+     if(swing){
+       for(const [name,values] of [['站点',[1,2,3,4,5]],['原路线',swing.start],['新路线',swing.candidate]]){
+         const row=line('div','','stepscore')
+         row.append(line('span',name))
+         values.forEach((v,i)=>{
+           const cls=name==='新路线'?(i+1===swing.first_change?'behind':i+1===swing.first_lead?'ahead':''):''
+           row.append(line('span',name==='站点'?v+' 站':v,cls))
+         })
+         target.append(row)
+       }
+       target.append(line('small','表内是累计送达封数。草稿的步骤还计入开始键和等待，第 2、4、6、8、10 步分别是五次选择。'))
+     }
+   }
+ }
+ if(!data.routes[start]){
+   const note=line('p',start+' 已送达 10 封，达到了最高分。搜索实验只从其余 18 条路线出发。')
+   note.id='optimal'
+   here.append(note)
+ }
+ $('pairs').textContent=(device==='desktop'?'桌面键盘':'模拟触控')+'下，按复跑确认的最佳成绩逐条配对，新策略在 '+pair.better+' 条上更高，'+pair.tied+' 条持平，'+pair.worse+' 条更低。没有确认提分时保留起点分数。'
+}
+deviceButtons.forEach((b,i)=>b.onclick=()=>{
+ device=i?'mobile':'desktop'
+ deviceButtons.forEach((other,n)=>other.setAttribute('aria-pressed',String(i===n)))
+ historyFor($('path').value)
+})
+function selectPath(path){ $('path').value=path; compare() }
+$('actual').onchange=()=>selectPath($('actual').value)
+for(const b of document.querySelectorAll('#starts button'))b.onclick=()=>selectPath(b.textContent)
+function renderRoute(path,original){
+ const {total,steps}=paths.get(path)
+ return '<div class="row"><b>'+path+'</b><b>送达 '+total+' 封</b></div><div class="route">'+
+ steps.map((f,i)=>'<div class="stop '+(path[i]===original[i]?'':'changed')+'">'+(i+1)+' 站<small>'+loads[i]+' 封</small><b>'+
+ (path[i]==='1'?'投递':'补油')+'</b><small>余油 '+f+'</small></div>').join('')+'</div>'
+}
+function compare(){
+ const path=$('path').value, score=p=>paths.get(p).total
+ historyFor(path)
+ const single=[], paired=[]
+ for(let i=0;i<5;i++){
+   const p=path.slice(0,i)+(path[i]==='1'?'2':'1')+path.slice(i+1)
+   if(paths.has(p)){ single.push(p); if(path[i]==='2')paired.push(p) }
+ }
+ for(let i=0;i<4;i++){
+   const p=path.slice(0,i)+path[i+1]+path[i]+path.slice(i+2)
+   if(p!==path && paths.has(p))paired.push(p)
+ }
+ const best=paired.slice(0,single.length).sort((a,b)=>score(b)-score(a))[0]
+ const gain=best ? score(best)-score(path) : 0
+ $('base').innerHTML=renderRoute(path,path)
+ $('result').innerHTML=gain>0 ? renderRoute(best,path) : '<b>已达到最高分 10 封。</b>'
+ $('try').disabled=gain<=0
+ $('try').hidden=gain<=0
+ $('try').onclick=()=>{ $('path').value=best; compare() }
+ const changes=gain>0?[...path].flatMap((s,i)=>best[i]===s?[]:[i+1]):[]
+ $('reason').innerHTML=gain>0?'<b id="gain">'+(changes.length===1?'调整第 '+changes[0]+' 站':'交换第 '+changes.join('、')+' 站的行动')+'，多送 '+gain+' 封。</b><br>'+
+ (single.some(p=>score(p)>score(path))?'这条起始路线也能通过单改一站提分。':'只改一站，找不到更高分。'):'这五次选择用尽了可用的燃料，且没有错过两座信件最多的岛。'
+}
+$('reset').onclick=()=>{ $('path').value='12121';compare() }
+$('path').onchange=compare
+compare()
+
+const builds=[...document.querySelectorAll('#builds button')]
+if(window.playStudy?.builds){
+ const entries=Object.values(window.playStudy.builds)
+ const sum=(arm,key)=>entries.reduce((n,b)=>n+b.totals[arm][key],0)
+ const before=sum('control','improved'), after=sum('search','improved')
+ const cost=sum('search','pages')-sum('control','pages')
+ $('across').textContent='计入《云邮局》共 '+sum('control','starts')+' 组。对照组确认提分 '+before+' 组，新策略 '+after+' 组。多用的 '+cost+' 页中，'+(after-before)+' 页用来复跑，另外 '+(cost-after+before)+' 页用来尝试候选。'
+}
+function ledger(id){
+ const data=window.playStudy, entry=data?.builds?.[id]
+ if(!entry)return
+ $('more').hidden=false
+ builds.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===id)))
+ const table=$('ledger')
+ table.replaceChildren()
+ for(const [key,label] of [['','36 组对照'],['improved','确认提分'],['optimum','达到最高分 '+entry.maximum],['candidates','候选页'],['issues','其中不可比'],['pages','实际总页数'],['reversals','先落后再反超']]){
+   const row=line('div','','ledger-row')
+   row.append(line('span',label))
+   for(const [arm,name] of [['control','对照组'],['search','新策略']])
+     row.append(line('span',key?entry.totals[arm][key]:name))
+   table.append(row)
+ }
+ for(const [device,label] of [['desktop','键盘'],['mobile','模拟触控']]){
+   const row=line('div','','ledger-row by-device')
+   row.append(line('span',label+'提分'))
+   for(const arm of ['control','search']){
+     const result=entry.devices[device][arm]
+     row.append(line('span',result.improved+' / '+result.starts))
+   }
+   table.append(row)
+ }
+ const p=entry.pairs
+ table.append(line('p','逐起点比较两边确认的最好成绩，新策略更高 '+p.better+' 组，持平 '+p.tied+' 组，更低 '+p.worse+' 组。'))
+ $('build-source').href='verified-v2/'+(id==='cloud'?'full-search':'transfer-'+id)+'.json'
+ $('build-notes').href='verified-v2/notes-'+id+'.json'
+ const both=data.both
+ $('matched').textContent='合计四份构建，双方都试满两条候选的有 '+both.control.starts+' 组。只看这部分，对照组确认提分 '+both.control.improved+' 组，新策略 '+both.search.improved+' 组。这是按实际试过的次数事后筛选的子集。'
+}
+builds.forEach(b=>b.onclick=()=>ledger(b.dataset.id))
+ledger('new3')
+
+const photos=[...document.querySelectorAll('#examples button')]
+const photoNotes=[
+ ['没油时也能看清这一站的代价','第一站送出 1 封，第二站只好补油。原版告诉玩家能补多少油。副本同时写出会放弃 5 封，油箱已满时也会说明。'],
+ ['回执保留错过的数量','原版记下了哪些站跳过。副本把“跳过”换成“未送 5 封”等字样，玩家能从回执找出值得重新考虑的那一站。'],
+ ['一条提示，保留后面的选择','提示只在主动展开后给出。高亮第一、二站，说明交换这两次选择能多送 4 封。其余三站仍留给玩家自己试。'],
+ ['第二更结冰，却写成了第三更','按 2、2，连续观测两次。原作的结算比实际多写一更。副本让更次和暴雪造成的降温对得上。'],
+ ['最后一更不再显示未定义的值','按 1、1、2、2，第四更结冰。修正结算的数组下标后，三种窗口的正确字幕由 15/33 提高到 33/33。天气、温度和胜负都没变。']
+]
+function viewChange(index){
+ photos.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)))
+ $('observation').replaceChildren(line('h3',photoNotes[index][0]),line('p',photoNotes[index][1]))
+ document.querySelectorAll('.demos .frame img').forEach((img,i)=>{
+   img.style.transform='translateX(-'+(index*2+i)*10+'%)'
+   const title=(i?'研究副本':'若境原版')+' · '+photos[index].textContent
+   img.alt='放大'+title
+   img.parentNode.onclick=()=>{
+     const zoom=$('enlarge').querySelector('img')
+     zoom.style.transform=img.style.transform
+     zoom.alt=$('zoomName').textContent=title
+     $('enlarge').showModal()
+   }
+ })
+}
+$('closeZoom').onclick=()=>$('enlarge').close()
+photos.forEach((b,i)=>b.onclick=()=>viewChange(i))
+viewChange(2)
+</script>
+</body>
+</html>

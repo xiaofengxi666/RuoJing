@@ -56,7 +56,8 @@ export function modelDetails(model: string, config: Settings['llm']) {
     reasoningHint = `将模型协议切换到 OpenAI Responses 即可选择 Ultra${astra63 ? ' 或持续推理' : ''}。`
   } else if (advanced && responses) {
     reasoningHint = 'Ultra 使用最高推理强度，模型可按需并行调用子智能体，可能增加用量。'
-    if (astra63) reasoningHint += '持续推理可跨工具调用反复验证，服务时限为 24 小时。若境仍按任务预算执行，时长可在「Agent 运行」调整。'
+    if (astra63) reasoningHint += '持续推理与 Ultra 二选一。托管时钟上限为 24 小时，实际时长受「Agent 运行」的单任务预算限制。'
+    if (relay) reasoningHint += '中转服务可能不支持托管功能。拒绝模式参数时，若境会尝试最高强度并提示。可在设置中测试当前档位。'
   } else if (deepseek && reasoning) {
     reasoningHint = 'DeepSeek Flash 支持低、高、最高三档，全局选择「中」时按高档发送。'
   }

@@ -726,8 +726,13 @@ def test_worker_does_not_resume_blocked_or_cancelled_streams(monkeypatch, stop):
     asyncio.run(execute())
 
 
-@pytest.mark.parametrize("fault", ["recover", "twice", "disabled", "request_limit", "deadline", "malformed"])
-def test_worker_resumes_only_one_truncated_main_response(tmp_path, monkeypatch, fault):
+@pytest.mark.parametrize("fault,free_creation", [
+    *(pytest.param(fault, True, id=fault) for fault in
+      ("recover", "twice", "disabled", "request_limit", "deadline", "malformed")),
+    pytest.param("recover", False, id="recover-guided"),
+    pytest.param("twice", False, id="twice-guided"),
+])
+def test_worker_resumes_only_one_truncated_main_response(tmp_path, monkeypatch, fault, free_creation):
     import httpx
     from ruojing.llm import OpenAICompatible
     from scripts import benchmark_web_quality as worker
@@ -739,7 +744,7 @@ def test_worker_resumes_only_one_truncated_main_response(tmp_path, monkeypatch, 
     enabled = fault != "disabled"
     limit = 3 if fault == "request_limit" else 12
     save(tmp_path / "job.json", dict(case="stream-control", prompt="把屋顶送信的创意做成一款完整的平台跳跃游戏",
-        dimension="2d", browser="", max_requests=limit, max_run_tokens=1700000, timeout=60,
+        dimension="2d", browser="", max_requests=limit, max_run_tokens=1700000, timeout=60, free_creation=free_creation,
         resume_incomplete_stream=enabled, compare_stream_resume=fault in {"disabled", "recover", "twice"}))
     requests = []
 
@@ -774,6 +779,7 @@ def test_worker_resumes_only_one_truncated_main_response(tmp_path, monkeypatch, 
     asyncio.run(execute())
     result = read_json(tmp_path / "generation.json")
     recovery = result["stream_recovery"]
+    assert result["free_creation"]["enabled"] is free_creation
     run = read_json(tmp_path / result["run_file"])
     game = tmp_path / result["game"]
     assert (game / "index.html").read_text("utf-8") == "<html>once</html>"
@@ -804,7 +810,10 @@ def test_worker_resumes_only_one_truncated_main_response(tmp_path, monkeypatch, 
             return [item["tool_call_id"] for item in request["messages"] if item["role"] == "tool"]
 
         opening = tool_ids(requests[0])
-        assert opening == ["rj_starter_project", "rj_starter_0", "rj_starter_1", "rj_starter_2", "rj_starter_3"]
+        expected = ["rj_starter_project", "rj_starter_0", "rj_starter_1", "rj_starter_2"]
+        if not free_creation:
+            expected.append("rj_starter_3")  # Guided creation also preloads the bootstrap module.
+        assert opening == expected
         assert tool_ids(requests[2]) == tool_ids(requests[3]) == [*opening, "read", "once"]
     if fault == "recover":
         assert result["status"] == "incomplete" and result["pause_reason"] is None

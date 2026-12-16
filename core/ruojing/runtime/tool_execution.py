@@ -10,6 +10,12 @@ from .rollout import JournalError, RecoveryRequired, RunPaused, SessionJournal, 
 from .tools import ToolContext, ToolOutput, ToolRegistry
 
 
+def _event_preview(output: ToolOutput) -> dict:
+    """The full result stays in the journal. Never require parsing a partial JSON preview."""
+    return {"output": output.text[:4000], "output_chars": len(output.text),
+            "output_truncated": len(output.text) > 4000}
+
+
 def publish_execution_plan(ctx: ToolContext) -> None:
     if ctx.publish_execution_plan is not None and (plan := ctx.state.get("execution_plan")):
         ctx.publish_execution_plan(plan)
@@ -218,7 +224,7 @@ class ToolExecutor:
                             images=list(data.get("images") or []), observation_digest=data.get("observation_digest"),
                             model_text=data.get("model_output"), user_answer=data.get("user_answer") is True)
         self.ctx.emit("tool.completed", {"call_id": call.id, "tool": call.name, "ok": data["ok"],
-                                        "output": output.text[:4000], "artifacts": output.artifacts, "replayed": True,
+                                        **_event_preview(output), "artifacts": output.artifacts, "replayed": True,
                                         "timed_out": output.timed_out, "error_code": output.error_code,
                                         "error_category": output.error_category, "elapsed_ms": output.elapsed_ms,
                                         "usage": output.usage, **({"receipt": output.receipt} if output.receipt is not None else {})})
@@ -230,7 +236,7 @@ class ToolExecutor:
                                                "artifacts": [], "usage": {}, "timed_out": False, "user_answer": True,
                                                "state": saved_state(self.ctx)})
         self.ctx.emit("tool.completed", {"call_id": call.id, "tool": call.name, "ok": True,
-                                         "output": output.text[:4000], "artifacts": [], "replayed": True})
+                                         **_event_preview(output), "artifacts": [], "replayed": True})
         return True, output
 
     @staticmethod
@@ -260,7 +266,7 @@ class ToolExecutor:
                            delegation_snapshot=(self.execution.get("background_jobs", {}).get(key, {}).get("delegation_snapshot")
                                                 if call.name == "delegate_task" else None),
                            deadline=self.deadline(), approval_target=approval_target, active_call_key=key)
-        if call.name == "review_playtest" and key.startswith(("routes:", "delivery-visual:")):
+        if call.name == "review_playtest" and key.startswith(("routes:", "delivery-visual:", "free:")):
             call_ctx.budget_phase = "verify"
         try:
             return await self.registry.call(call_ctx, call.name, call.arguments, self.scope())
@@ -298,7 +304,7 @@ class ToolExecutor:
                                                    **({"model_output": output.model_text} if output.model_text is not None else {})})
         if ok and call.name == "update_execution_plan":
             publish_execution_plan(self.ctx)
-        self.ctx.emit("tool.completed", {"call_id": call.id, "tool": call.name, "ok": ok, "output": output.text[:4000],
+        self.ctx.emit("tool.completed", {"call_id": call.id, "tool": call.name, "ok": ok, **_event_preview(output),
                                          **({"model_output_chars": len(output.model_text if output.model_text is not None else output.text)}
                                             if call.name == "mcp_list_tools" else {}),
                                          "artifacts": output.artifacts, "timed_out": output.timed_out,

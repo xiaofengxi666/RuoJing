@@ -1,5 +1,6 @@
 import { TERMINAL_RUN_STATUSES, TERMINAL_TASK_STATUSES, type KnowledgeRead, type Run, type RunStatus, type RuoEvent, type SteeringInput, type TaskStatus, type TeamNote } from './types.ts'
 import { applyExecutionPlan } from './execution-plan.ts'
+import type { PlaytestReceipt } from './ruo-events.ts'
 
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   pending: '等待',
@@ -41,6 +42,9 @@ export type FeedItem =
       done: boolean
       ok?: boolean
       output?: string
+      outputChars?: number
+      outputTruncated?: boolean
+      playtest?: PlaytestReceipt
       artifacts?: string[]
       progress?: string
       percent?: number
@@ -146,7 +150,11 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
     }
     case 'tool.completed': {
       const artifacts = Array.isArray(d.artifacts) ? d.artifacts.filter((value: unknown): value is string => typeof value === 'string') : []
-      const result = { done: true, ok: !!d.ok, output: d.output ?? '', ...(artifacts.length ? { artifacts } : {}) }
+      const report = d.tool === 'play_game' && d.ok && d.receipt?.playtest
+      const result = { done: true, ok: !!d.ok, output: d.output ?? '', ...(artifacts.length ? { artifacts } : {}),
+        ...(d.output_truncated === true && { outputTruncated: true, outputChars: d.output_chars }),
+        ...(report && typeof report.id === 'string' && typeof report.revision === 'string'
+          && typeof report.ok === 'boolean' && ['desktop', 'mobile'].includes(report.device) && { playtest: report }) }
       const i = findLastIndex(feed, (x) => x.kind === 'tool' && !x.done && sameSession(x) && x.call_id === String(d.call_id))
       if (i >= 0) {
         const it = feed[i] as Extract<FeedItem, { kind: 'tool' }>
@@ -382,6 +390,8 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
       return {
         ...run,
         plan_proposal: null,
+        tuning_contract: d.tuning_contract ?? run.tuning_contract,
+        tuning_gate_id: d.tuning_gate_id ?? run.tuning_gate_id,
         final_qa_id: d.final_qa_id ?? run.final_qa_id,
         team_fusion: d.team_fusion ?? run.team_fusion,
         fusion_escalations: d.fusion_escalations ?? run.fusion_escalations,
@@ -420,6 +430,7 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
       return {
         ...run,
         tasks,
+        tuning_checks: d.tuning_checks ?? run.tuning_checks,
         pending_calls: d.pending_calls ?? run.pending_calls,
         review_results: tasks.flatMap(task => task.review_results ?? []),
         cost_summary: d.cost_summary ?? run.cost_summary,

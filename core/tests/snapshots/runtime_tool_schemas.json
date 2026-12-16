@@ -2248,10 +2248,24 @@
   },
   {
     "function": {
-      "description": "在工程增量符号图中定位符号定义位置（路径、起止行号与前置注释），只读且不登记文件版本。",
+      "description": "按名称定位定义。Web JS/TS 同名符号可用文件、行、列精确定位。只读且不登记文件版本。",
       "name": "goto_definition",
       "parameters": {
         "properties": {
+          "column": {
+            "anyOf": [
+              {
+                "maximum": 2147483647,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "指向标识符的 UTF-16 列号，从 1 开始"
+          },
           "limit": {
             "default": 20,
             "description": "最多返回的定义条数",
@@ -2259,16 +2273,49 @@
             "minimum": 1,
             "type": "integer"
           },
+          "line": {
+            "anyOf": [
+              {
+                "maximum": 2147483647,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "标识符所在行，从 1 开始"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Web JS/TS 工程相对路径，须和 line、column 一起提供"
+          },
           "symbol": {
-            "description": "要定位定义的符号名（函数、类、方法、规则等）",
-            "maxLength": 200,
-            "minLength": 1,
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "按名称检索时必填。按位置查询时可填，用来核对标识符"
           }
         },
-        "required": [
-          "symbol"
-        ],
         "type": "object"
       }
     },
@@ -2276,10 +2323,24 @@
   },
   {
     "function": {
-      "description": "在工程增量符号图中查找符号的跨文件引用位置（路径:行号: 内容），只读且不登记文件版本。",
+      "description": "按名称查找跨文件引用。Web JS/TS 同名符号可用文件、行、列区分作用域。只读且不登记文件版本。",
       "name": "goto_references",
       "parameters": {
         "properties": {
+          "column": {
+            "anyOf": [
+              {
+                "maximum": 2147483647,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "指向标识符的 UTF-16 列号，从 1 开始"
+          },
           "include_definitions": {
             "default": false,
             "description": "是否在引用结果中包含定义行本身",
@@ -2292,16 +2353,49 @@
             "minimum": 1,
             "type": "integer"
           },
+          "line": {
+            "anyOf": [
+              {
+                "maximum": 2147483647,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "标识符所在行，从 1 开始"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Web JS/TS 工程相对路径，须和 line、column 一起提供"
+          },
           "symbol": {
-            "description": "要查找引用的精确标识符名称",
-            "maxLength": 200,
-            "minLength": 1,
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "按名称检索时必填。按位置查询时可填，用来核对标识符"
           }
         },
-        "required": [
-          "symbol"
-        ],
         "type": "object"
       }
     },

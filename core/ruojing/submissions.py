@@ -10,6 +10,7 @@ from .library import MAX_SELECTED_SKILLS, LibraryConflict
 from .skill_parameters import SkillFormInput
 from .quality import Quality
 from .iteration import CreationStage, ValidationBrief
+from .tuning_impact import Revision, TuningReview
 from .runtime.adapters import RuntimeId
 from .runtime.computer_use import computer_use_request, computer_use_route
 from .runtime.production_routes import ProductionRoute
@@ -79,6 +80,7 @@ class RunInput(BaseModel):
 
 
 class Submission(RunInput):
+    tuning_review: TuningReview | None = None
     expected_game_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     expected_canvas_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     request_id: str | None = Field(None, min_length=1, max_length=120, pattern=r"^[A-Za-z0-9_.:-]+$")
@@ -102,6 +104,7 @@ class ResumeIn(BaseModel):
 class PlanDecisionIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     action: Literal["approve", "revise"]
+    review_hash: Revision | None = None
     feedback: str = Field("", max_length=2000)
     answers: dict[str, int] = Field(default_factory=dict, max_length=3)
 
@@ -117,6 +120,8 @@ class TaskGateway:
     def submit(self, pid, body: RunInput, *, channel="web", request_id=None, before_start=None):
         self.services.storage.get_project(pid)
         payload = RunInput.model_validate(body.model_dump(include=set(RunInput.model_fields))).model_dump()
+        if isinstance(body, Submission) and body.tuning_review is not None:
+            payload["tuning_review"] = body.tuning_review.model_dump()
         if payload.get("generation_options") is not None:
             payload["generation_options"] = {k: v for k, v in payload["generation_options"].items() if v is not None}
         # Preserve idempotency for requests saved before harness selection existed.

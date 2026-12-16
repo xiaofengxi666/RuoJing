@@ -100,7 +100,7 @@ def test_source_download_contains_deliverables_without_caches_or_external_links(
         assert set(archive.namelist()) == {
             "index.html", "style.css", "src/main.js", "vendor/ruojing-movement.js", "assets/readme.txt",
             "vendor/ruojing-production.js", "vendor/ruojing-bootstrap.js", "vendor/ruojing-juice.js",
-            "vendor/ruojing-synth.js", "vendor/ruojing-ui.js", "vendor/ruojing-ui.css",
+            "vendor/ruojing-synth.js", "vendor/ruojing-ui.js", "vendor/ruojing-ui.css", "vendor/ruojing-coplay.js",
         }
         assert archive.read("assets/readme.txt") == b"asset included"
     assert "linked" not in [node["path"] for node in http.get(f"/api/projects/{pid}/files").json()]

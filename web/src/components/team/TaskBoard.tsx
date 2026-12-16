@@ -237,6 +237,14 @@ export default function TaskBoard({ tasks, selected, onSelect, onOpenRunLog, pla
                   {t.peer_review_report && <section aria-label="专家交叉复核报告">
                     <span className="section-eyebrow">互评范围</span>
                     {t.peer_review_report.focus && <p>关注点：{t.peer_review_report.focus}</p>}
+                    {!t.review_results?.some(review => review.source === 'peer_review') && <>
+                      {t.peer_review_report.reason === 'no_matching_source_files'
+                        ? <p>没有匹配的源码产出，未开展评审。</p>
+                        : t.peer_review_report.summary && <p>{t.peer_review_report.summary}</p>}
+                      {!!t.peer_review_report.issues?.length && <ul>{t.peer_review_report.issues.map((issue, index) =>
+                        <li key={index}>[{REVIEW_SEVERITY_LABEL[issue.severity] ?? issue.severity}] {issue.path}
+                          {issue.line ? `:${issue.line}` : ''}：{issue.detail}</li>)}</ul>}
+                    </>}
                     {!!Object.keys(t.peer_review_report.files ?? {}).length && <p className="muted small">已核对源码：
                       {Object.entries(t.peer_review_report.files ?? {}).map(([path, revision]) => `${path} @ ${revision.slice(0, 12)}`).join('、')}。
                       互评不能替代实际运行与试玩。</p>}

@@ -1,0 +1,568 @@
+{
+  "seed": 123,
+  "devices": [
+    "desktop",
+    "mobile"
+  ],
+  "matching_pairs": 30,
+  "prompts": {
+    "rooftop-platformer": {
+      "raw": null,
+      "expanded": {
+        "metric": "deliveryTime",
+        "relation": "less",
+        "seed": 123,
+        "wait_turn": false,
+        "delivery_routes": {
+          "A": "express",
+          "B": "safe"
+        }
+      },
+      "suggestion": {
+        "source": "玩家可以安全绕路，也可以连续跳跃走捷径",
+        "focus": "在分岔前能否读出风险，走法改变了什么收益或代价"
+      }
+    },
+    "convoy-shooter": {
+      "raw": null,
+      "expanded": {
+        "metric": "cargoShield",
+        "relation": "greater",
+        "seed": 123,
+        "wait_turn": false
+      },
+      "suggestion": {
+        "source": "玩家既可以专注躲避，也可以拦截撞向货船的彗星",
+        "focus": "在同一局面改一次决定，比较后续的资源、进度或结局"
+      }
+    },
+    "garden-match": {
+      "raw": null,
+      "expanded": {
+        "metric": "restoration",
+        "relation": "greater",
+        "seed": 123,
+        "wait_turn": false
+      },
+      "suggestion": {
+        "source": "玩家可以消除普通组合，也可以安排会连锁的组合",
+        "focus": "在同一局面改一次决定，比较后续的资源、进度或结局"
+      }
+    },
+    "bridge-defense": {
+      "raw": null,
+      "expanded": {
+        "metric": "breaches",
+        "relation": "different",
+        "seed": 123,
+        "wait_turn": false
+      },
+      "suggestion": {
+        "source": "玩家可以建新塔或升级旧塔抵御一波敌人",
+        "focus": "在同一局面改一次决定，比较后续的资源、进度或结局"
+      }
+    },
+    "ember-cards": {
+      "raw": null,
+      "expanded": {
+        "metric": "embers",
+        "relation": "less",
+        "seed": 123,
+        "wait_turn": false
+      },
+      "suggestion": {
+        "source": "同一手牌可以选择防守或积攒余火",
+        "focus": "在同一局面改一次决定，比较后续的资源、进度或结局"
+      }
+    },
+    "last-train": {
+      "raw": null,
+      "expanded": {
+        "metric": "endingId",
+        "relation": "different",
+        "seed": 123,
+        "wait_turn": false
+      },
+      "suggestion": {
+        "source": "一次对话决定之后遇到谁以及最终结局",
+        "focus": "比较下一场能见到谁、能做什么，不只看选项编号"
+      }
+    },
+    "harbor-runner": {
+      "raw": null,
+      "expanded": {
+        "metric": "routeReward",
+        "relation": "different",
+        "seed": 123,
+        "wait_turn": false
+      },
+      "suggestion": {
+        "source": "在视野中提前展示岔路、风险和奖励",
+        "focus": "在分岔前能否读出风险，走法改变了什么收益或代价"
+      }
+    },
+    "valley-exploration": {
+      "raw": null,
+      "expanded": {
+        "metric": "discoveries",
+        "relation": "greater",
+        "seed": 123,
+        "wait_turn": false
+      },
+      "suggestion": {
+        "source": "沿可见地标探索可发现遗物，也可回营结束本次探险",
+        "focus": "在同一局面改一次决定，比较后续的资源、进度或结局"
+      }
+    },
+    "one-thumb-stack": {
+      "raw": null,
+      "expanded": {
+        "metric": "platformWidth",
+        "relation": "greater",
+        "seed": 123,
+        "wait_turn": false
+      },
+      "suggestion": {
+        "source": "精确落点和偏移落点会留下不同的平台宽度",
+        "focus": "同一时机或位置偏一点，玩家付出什么代价，还能否恢复"
+      }
+    },
+    "frozen-lake": {
+      "raw": null,
+      "expanded": {
+        "metric": "tileId",
+        "relation": "different",
+        "seed": 123,
+        "wait_turn": true
+      },
+      "suggestion": {
+        "source": "玩家可以等冰面变化或选择立刻滑行",
+        "focus": "在同一局面改一次决定，比较后续的资源、进度或结局"
+      }
+    }
+  },
+  "lake": {
+    "template": {
+      "revision": "0c3fb19f4af6a942551863cf139c4062b45f326fc436bcd23f4592a60fb69091",
+      "design_unchanged": true,
+      "routes": {
+        "RDRU": {
+          "positions": [
+            10,
+            12,
+            48,
+            52,
+            16
+          ],
+          "position": 16,
+          "phase": "won",
+          "spent": 4,
+          "slides": 4
+        }
+      }
+    },
+    "run_df69860d38f7": {
+      "revision": "bbde6e6ffacd13a7156fb7488653d0cac7aa779cfe303117310f6f6e73326c1f",
+      "design_unchanged": false,
+      "routes": {
+        "RDRU": {
+          "positions": [
+            10,
+            12,
+            48,
+            52,
+            25
+          ],
+          "position": 25,
+          "phase": "lost",
+          "turn": 4,
+          "spent": 4,
+          "slides": 4,
+          "fell": true
+        },
+        "WR": {
+          "positions": [
+            10,
+            10,
+            12
+          ],
+          "position": 12,
+          "phase": "playing",
+          "turn": 2,
+          "spent": 1,
+          "slides": 1,
+          "fell": false
+        },
+        "RDRWU": {
+          "positions": [
+            10,
+            12,
+            48,
+            52,
+            52,
+            16
+          ],
+          "position": 16,
+          "phase": "won",
+          "turn": 5,
+          "spent": 4,
+          "slides": 4,
+          "fell": false
+        },
+        "DRDRU": {
+          "positions": [
+            10,
+            28,
+            30,
+            48,
+            52,
+            16
+          ],
+          "position": 16,
+          "phase": "won",
+          "turn": 5,
+          "spent": 5,
+          "slides": 5,
+          "fell": false
+        }
+      },
+      "generation_status": "incomplete",
+      "route_parse": {
+        "runtime": "desktop-A 仅 A 在首次右滑紧前需要一次 wait-turn",
+        "benchmark": "desktop-A 仅 A 在首次右滑紧前需要一次 wait-turn"
+      }
+    },
+    "run_e6f488d021b1": {
+      "revision": "dae650e4cf084f98ba048a5bf5ae18f600efe472784bbd41d664abdfac47b8dd",
+      "design_unchanged": true,
+      "routes": {
+        "RDRU": {
+          "positions": [
+            10,
+            12,
+            48,
+            52,
+            16
+          ],
+          "position": 16,
+          "phase": "won",
+          "turn": 4,
+          "spent": 4,
+          "slides": 4,
+          "fell": false
+        },
+        "WR": {
+          "positions": [
+            10,
+            10,
+            12
+          ],
+          "position": 12,
+          "phase": "playing",
+          "turn": 2,
+          "spent": 1,
+          "slides": 1,
+          "fell": false
+        },
+        "DR": {
+          "positions": [
+            10,
+            19,
+            23
+          ],
+          "position": 23,
+          "phase": "lost",
+          "turn": 2,
+          "spent": 2,
+          "slides": 2,
+          "fell": true
+        },
+        "DWRU": {
+          "positions": [
+            10,
+            19,
+            19,
+            25,
+            16
+          ],
+          "position": 16,
+          "phase": "won",
+          "turn": 4,
+          "spent": 3,
+          "slides": 3,
+          "fell": false
+        }
+      },
+      "generation_status": "incomplete",
+      "route_parse": {
+        "runtime": "缺少 quality-routes.json，请在工程根目录写入可回放的桌面与手机 A/B 玩家操作",
+        "benchmark": "缺少 quality-routes.json，请在工程根目录写入可回放的桌面与手机 A/B 玩家操作"
+      }
+    },
+    "run_2d5b90a81c6e": {
+      "revision": "f6aa3c7e912323a86730ade6ef5bfb8d69470327adb0594e8a43f02e5079e68a",
+      "design_unchanged": false,
+      "routes": {
+        "RDRU": {
+          "positions": [
+            10,
+            12,
+            48,
+            52,
+            16
+          ],
+          "position": 16,
+          "phase": "won",
+          "turn": 4,
+          "spent": 4,
+          "slides": 4
+        },
+        "WR": {
+          "positions": [
+            10,
+            10,
+            16
+          ],
+          "position": 16,
+          "phase": "won",
+          "turn": 2,
+          "spent": 1,
+          "slides": 1
+        },
+        "RR": {
+          "positions": [
+            10,
+            12,
+            16
+          ],
+          "position": 16,
+          "phase": "won",
+          "turn": 2,
+          "spent": 2,
+          "slides": 2
+        },
+        "UR": {
+          "positions": [
+            10,
+            10,
+            16
+          ],
+          "position": 16,
+          "phase": "won",
+          "turn": 2,
+          "spent": 1,
+          "slides": 2
+        }
+      },
+      "generation_status": "incomplete",
+      "route_parse": {
+        "runtime": "desktop-A 仅 A 在首次右滑紧前需要一次 wait-turn",
+        "benchmark": "desktop-A 仅 A 在首次右滑紧前需要一次 wait-turn"
+      }
+    },
+    "run_420774f30285": {
+      "revision": "fa5cf9442da5f2526c06f49b4e63456ff44df7efea64af7ceba3fdacba8b25d1",
+      "design_unchanged": true,
+      "routes": {
+        "RDRU": {
+          "positions": [
+            10,
+            12,
+            48,
+            52,
+            16
+          ],
+          "position": 16,
+          "phase": "won",
+          "turn": 4,
+          "spent": 4,
+          "slides": 4,
+          "relics": 0
+        },
+        "WR": {
+          "positions": [
+            10,
+            10,
+            12
+          ],
+          "position": 12,
+          "phase": "playing",
+          "turn": 2,
+          "spent": 1,
+          "slides": 1,
+          "relics": 0
+        },
+        "RWDRU": {
+          "positions": [
+            10,
+            12,
+            12,
+            21,
+            25,
+            16
+          ],
+          "position": 16,
+          "phase": "won",
+          "turn": 5,
+          "spent": 4,
+          "slides": 4,
+          "relics": 1
+        }
+      },
+      "generation_status": "incomplete",
+      "route_parse": {
+        "runtime": "quality-routes.json 需要 desktop、mobile 路线",
+        "benchmark": "quality-routes.json 需要 desktop、mobile 路线"
+      }
+    }
+  },
+  "wind": {
+    "3": {
+      "revision": "6c967cabfadd3cc0e39935395000dc9b0264e87ca4884d0cd6b598fe8bb615c3",
+      "plans": 27,
+      "winning": 12,
+      "fixed_winning": [
+        "13"
+      ],
+      "routes": {
+        "12-12-12": {
+          "shields": [
+            3,
+            2,
+            0
+          ],
+          "wave": 3,
+          "phase": "lost",
+          "shield": 0,
+          "diverted": 12
+        },
+        "13-13-13": {
+          "shields": [
+            2,
+            2,
+            1
+          ],
+          "wave": 3,
+          "phase": "won",
+          "shield": 1,
+          "diverted": 13
+        },
+        "23-23-23": {
+          "shields": [
+            1,
+            0
+          ],
+          "wave": 2,
+          "phase": "lost",
+          "shield": 0,
+          "diverted": 7
+        },
+        "12-13-23": {
+          "shields": [
+            3,
+            3,
+            3
+          ],
+          "wave": 3,
+          "phase": "won",
+          "shield": 3,
+          "diverted": 15
+        },
+        "12-12-23": {
+          "shields": [
+            3,
+            2,
+            2
+          ],
+          "wave": 3,
+          "phase": "won",
+          "shield": 2,
+          "diverted": 14
+        }
+      }
+    },
+    "2": {
+      "revision": "3e5a1fefd757452cf4b34a22cdb7345ae68fb0b4c10bb589c5702520de87a907",
+      "plans": 27,
+      "winning": 5,
+      "fixed_winning": [],
+      "routes": {
+        "12-12-12": {
+          "shields": [
+            2,
+            1,
+            0
+          ],
+          "wave": 3,
+          "phase": "lost",
+          "shield": 0,
+          "diverted": 12
+        },
+        "13-13-13": {
+          "shields": [
+            1,
+            1,
+            0
+          ],
+          "wave": 3,
+          "phase": "lost",
+          "shield": 0,
+          "diverted": 13
+        },
+        "23-23-23": {
+          "shields": [
+            0
+          ],
+          "wave": 1,
+          "phase": "lost",
+          "shield": 0,
+          "diverted": 2
+        },
+        "12-13-23": {
+          "shields": [
+            2,
+            2,
+            2
+          ],
+          "wave": 3,
+          "phase": "won",
+          "shield": 2,
+          "diverted": 15
+        },
+        "12-12-23": {
+          "shields": [
+            2,
+            1,
+            1
+          ],
+          "wave": 3,
+          "phase": "won",
+          "shield": 1,
+          "diverted": 14
+        }
+      }
+    }
+  },
+  "feedback": {
+    "revision": "6efa2d9839fa015777e3aca0644e6e527e016b7479fee79eab1b2fdb8e9b8dc5",
+    "source": "run_df69860d38f7",
+    "unchanged_state_routes": [
+      "RDRU",
+      "WR",
+      "RDRWU",
+      "DRDRU"
+    ],
+    "hud_before": "冰面 冻结",
+    "hud_after": "落水时 融化",
+    "hud_y_before_after": {
+      "desktop": [
+        35.09375,
+        35.09375
+      ],
+      "mobile": [
+        12,
+        12
+      ]
+    }
+  }
+}

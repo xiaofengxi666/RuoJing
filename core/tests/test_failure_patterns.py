@@ -181,7 +181,8 @@ def test_mobile_failure_opens_old_tie_and_new_regression_in_the_same_project(ser
             records.append(dict(case=case, arm=arm, repetition=rep, mode="live", engine="web", before_revision="seed",
                 run_status="completed", model_requests=2, model_responses=2, usage_complete=True,
                 usage=dict(prompt_tokens=100, completion_tokens=20), success=all(checks.values()), skill_used=True,
-                suite_sha=identity["suite"], **{k: identity[k] for k in ("runtime_sha", "tool_schema_sha", "harness_sha")},
+                suite_sha=identity["suite"], web_runtime_sha=identity["web_runtime_sha"],
+                **{k: identity[k] for k in ("runtime_sha", "tool_schema_sha", "harness_sha")},
                 after=dict(evaluated=True, checks=checks)))
         decision = gate(records, expected, spec=spec, identity=identity, limits=limits)
         report = dict(id=eid, records=records, expected=expected, harness=identity, limits=limits,

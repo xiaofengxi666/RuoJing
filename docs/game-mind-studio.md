@@ -16,6 +16,54 @@
 
 在相同的 1.2 秒目标弧线下，示例实测跳跃的均方根误差从 26.3 px 降到 0.2 px。可以对照[跳跃实测](screenshots/game-mind/orbit-fit.png)、[镜头跟随实测](screenshots/game-mind/orbit-camera.png)和[单跳投递成功](screenshots/game-mind/orbit-win.png)。单独修改速度不会放宽穿环条件。
 
+## 检查共创接入
+
+打开有网页入口的 Web 项目，在 **GameMind** 页点「检查共创接入」。检查按需启动同一版本的本机副本，依次读取状态、核对参数表和调参接口、尝试暂停与恢复，再从同一种子启动两次，核对可编辑规则和早期状态。可以随时关掉窗口。检查不按游戏按钮、不改变参数，不写入工程或正式验收记录。工程版本变化后请刷新概览重试。
+
+![共创接入的五项检查](screenshots/game-mind/coplay-check.png)
+
+检查、平行试玩和时光机从头录制与回放时，每份网页副本使用独立的临时 `localStorage`、`sessionStorage`，从空存档开始，重载后清空。支持 `credentialless` 的浏览器还会为这些副本提供临时浏览环境。普通预览和发布版沿用游戏原来的存档方式。若游戏依赖 IndexedDB 或 Cookie，请另行核对各版是否互相影响。
+
+- **已观测**只描述本次读数。例如暂停后相隔 180 毫秒的两次读数相同，或种子 123 的两份副本在头 250 毫秒取得相同采样。静止的开始菜单也可能通过。请进入游戏后验证计时、操作和结局。
+- **已声明**说明找到了参数表加载记录和接口，或两份副本提供了一致的规则声明。要知道调参是否改变选择、规则是否参与结算，需要实际操作。
+- **未发现、待核对**请先查看说明。入口无响应可重试。发现缺项时可选「生成接入草稿」，核对后自行决定是否在「创作」发送。旧工程不会自动替换运行库。
+
+如果问题和按键时机有关，选「录制推演 → 从头录制」。例如在《荷塘踏石》按 Enter 开始，再按 2 跳到裂石。等落水提示出现后停止录制，打开「恢复现场与规则推演」，把时间滑到最右端并恢复。点「回到判定前 · 试改『石面完整』」，再点「同输入推演」。对照[录制状态、定时采样和两版实际结果](screenshots/game-mind/coplay-recording.png)。如果想给多版发送同一操作，选「平行试玩」。
+
+### 从平行试玩追查一次失败
+
+1. 选择「平行试玩」，使用同步模式，操作到出现想研究的结果。点「全部暂停」，确认正在看当前步骤。需要各版都能暂停。
+2. 点「推演 A 版规则」。时光机按原种子和 800×640 视口，重放 A 版从开局到最后一次同步操作的输入。操作间隔经过整理，屏幕会标明近似回放。先核对重建终点与暂停时的字段差异。没有可比字段时无法确认现场一致。
+3. 找到未满足的条件，点「回到判定前」，再点「同输入推演」。这里的 B 是新的规则实验副本，第三份副本按原规则独立复跑。即使两次原规则复跑一致，若与暂停时不同，结论也只适用于重建副本。
+4. 「返回平行试玩」会重新加载原来的参数对照，重放操作并暂停。推演中的改判只在实验副本生效。要保留原版结果，可选「A · 锁定原版」，核对步骤和字段，复验后保存。回到 GameMind 的「体验锁与回归」可[独立运行回归](screenshots/game-mind/coplay-regression.png)。需要永久改规则时，先核对排查草稿，再交给制作者修改并复跑路线。
+
+示例中，角色跳上破损石面后失败。[暂停时的三版](screenshots/game-mind/coplay-pause.png)和[只反转「石面完整」后的结果](screenshots/game-mind/coplay-rule.png)可以对照。另一个例子展示了[暂停现场与重建终点的页面溢出差异](screenshots/game-mind/coplay-drift.png)。
+
+### Web 项目的规则接入
+
+先看工程自己的 `vendor/ruojing-bootstrap.js`。如果它没有导入 `./ruojing-coplay.js`，请保留原有启动代码，按下文的[独立判定接口](#给自己的-web-游戏接入判定)接入。启动制作时不会为旧启动脚本补入用不到的共创文件，已有试玩的工程版本不会因此改变。使用新版启动脚本的工程若缺少它依赖的共创文件，制作时会补齐。
+
+使用新版 `vendor/ruojing-bootstrap.js` 时，在 `init` 中声明判定，在原判断位置传入实际条件。下例适用于原本就要求石面完整且体力大于零的游戏。`inspect`、`land` 和 `phase` 请对应到本作的真实状态与操作。
+
+```js
+import { bootstrapGame } from '../vendor/ruojing-bootstrap.js'
+
+const game = await bootstrapGame({
+  inspect: () => ({ phase, energy }),
+  init({ tuning, audio, rule }) {
+    const safe = rule('safe', '落点安全', ['石面完整', '有体力'], 'src/main.js · land')
+    function land(tile) {
+      phase = safe(!tile.broken, energy > 0) ? 'playing' : 'lost'
+    }
+    // 在现有移动逻辑到达落点时调用 land(tile)。
+  },
+})
+```
+
+每个判定要有唯一的小写标识符。最多 16 项，每项 1 至 12 个不重名条件。传入同样数量的布尔值，全部为真才通过。只替换等价、无副作用的判断。原逻辑有短路求值或条件之间存在依赖时，先保留原逻辑。时光机可在副本改变已声明条件。已有 `__ruojingPredicates` 注册表的项目继续使用下文的接法。
+
+编辑预览会暂停由 `init` 启动的动画帧、标准函数计时器、正在播放的网页动画和启动模块的音频。使用 `performance.now()` 计时。发布游戏保持浏览器原生时钟。若使用 `Date.now()`、Worker 或自定义音频，请传入 `onPauseForEdit` 接管暂停，冻结输入、时钟和音频，并同步返回恢复函数。已有的 `window.__ruojingPauseForEdit` 优先。销毁游戏时调用 `game.dispose()` 清理注册。
+
 ## 恢复现场与规则推演
 
 「试玩时光机 → 从头录制」会重新载入冻结的网页。选好随机种子，录入按键和点击，停止后选「恢复现场与规则推演」。没有操作的片段也可以按时间恢复。拖动刻度、直接输入毫秒，或从操作列表定位。点击「恢复到」后，副本已停在该时刻的输入之前，可以停在按键按住期间或两次输入之间。选择接管后会释放录入的按键和鼠标，后面的录制输入不会再自动发生。
@@ -228,7 +276,7 @@ $env:RUOJING_PYTHON = (Resolve-Path .venv\Scripts\python.exe).Path
 Push-Location core
 try {
     $testRoot = "E:\rj" + [guid]::NewGuid().ToString('N').Substring(0, 6)
-    & $env:RUOJING_PYTHON -B -X utf8 -m pytest --basetemp $testRoot -p no:cacheprovider -q tests/test_timeline.py tests/test_mechanics.py tests/test_player_twins.py tests/test_adaptive_director.py tests/test_design_experiments.py tests/test_documentary.py
+    & $env:RUOJING_PYTHON -B -X utf8 -m pytest --basetemp $testRoot -p no:cacheprovider -q tests/test_coplay_kit.py tests/test_mind_opening_context.py tests/test_timeline.py tests/test_mechanics.py tests/test_player_twins.py tests/test_adaptive_director.py tests/test_design_experiments.py tests/test_documentary.py
 } finally { Pop-Location }
 Push-Location web
 try {
@@ -239,4 +287,5 @@ try {
 node core/scripts/verify_studio.mjs
 node core/scripts/verify_play_time_machine.mjs
 node core/scripts/verify_parallel_studio.mjs
+node core/scripts/verify_coplay_kit.mjs
 ```

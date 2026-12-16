@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>若境 GameMind · 从玩家的判断反推游戏设计</title>
+<style>
+:root{--ink:#112e32;--paper:#f4f3ed;--sea:#075d55;--line:#cdd7d1;--lime:#d3f592;--rust:#a33a19}
+*{box-sizing:border-box}
+html{scroll-padding-top:24px}
+body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.7 "Microsoft YaHei","PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+main,nav{width:min(1100px,91%);margin:auto}
+nav,.row,header,.group,.labels{display:flex;align-items:center;justify-content:space-between;gap:16px}
+nav{height:68px;border-bottom:1px solid var(--line)}
+nav a{color:inherit;text-decoration:none;font-size:14px}
+.brand{display:flex;align-items:center;gap:10px;font-size:17px;letter-spacing:.02em}
+nav svg{width:36px;height:36px}
+.tag,.num{font:600 12px/1.5 Consolas,monospace;letter-spacing:.12em}
+.tag{color:var(--sea);display:block}
+header{margin:40px 0 26px;align-items:flex-end}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(28px,4vw,46px);letter-spacing:-.04em;line-height:1.24;margin:10px 0 14px}
+h2{font-size:clamp(23px,3vw,31px);line-height:1.35;margin:6px 0 12px;letter-spacing:-.02em}
+h3{font-size:20px;line-height:1.5}
+p,small{color:#496062}
+button,input,label{cursor:pointer}
+button{color:inherit;font:inherit;background:none;border:0;min-height:44px}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #f28b43;outline-offset:3px}
+.diagram{padding:30px 42px 20px;border-radius:24px;background-color:#0d3539;background-image:radial-gradient(#365154 1px,transparent 1px);background-size:16px 16px;color:white}
+#flow{position:relative;display:grid;grid-template-columns:repeat(4,20%);justify-content:space-between;gap:12px 0;align-items:center}
+#flow>svg{position:absolute;width:100%;height:100%;inset:0;pointer-events:none}
+#flow button{position:relative;display:flex;align-items:center;text-align:left;font-size:18px;gap:12px;border:1px solid #598284;background:#16464a;padding:16px;border-radius:12px;transition:background .15s}
+#flow button:hover{border-color:var(--lime)}
+#flow button[aria-pressed=true]{background:var(--lime);color:#0e3739;border-color:var(--lime)}
+#flow button:nth-of-type(1),#flow button:nth-of-type(4),#flow button:nth-of-type(5){grid-row:1/3}
+#flow button:nth-of-type(3){grid-area:2/2}
+#flow button:nth-of-type(4){grid-column:3}
+#flow button:nth-of-type(5){grid-column:4}
+#flow button svg{width:30px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#flow .num{display:block;opacity:.8}
+#detail{background:#0d3539;display:grid;grid-template-columns:20% 1fr;align-items:start;margin:22px -10px 0;padding:16px 10px 2px;gap:6.6%;border-top:1px solid #476568;min-height:79px}
+#detail b{color:var(--lime)}
+#detail p{color:#e1f1e8;font-size:15px}
+#lab{margin:44px 0}
+#lab>.row{align-items:flex-end;flex-wrap:wrap}
+#modes{background:#e0e6df;border-radius:12px;padding:4px;display:flex;margin-bottom:10px}
+#modes button{font-size:15px;padding:8px 16px;white-space:nowrap;border-radius:9px}
+#modes button[aria-pressed=true]{background:var(--sea);color:#fff;font-weight:bold}
+.fine{font-size:14px;line-height:1.7}
+.guard{margin:18px 0 12px;padding:18px 22px;border:1px solid var(--line);border-radius:16px;background:#fff}
+.guard .row{flex-wrap:wrap;gap:8px}
+.guard select{max-width:100%;min-height:44px}
+#decision{margin-top:10px;font-weight:600;color:var(--sea)}
+#decision[data-blocked=true]{color:#98400b}
+#guardReasons{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px;margin-top:10px}
+#guardReasons p{border-top:1px solid var(--line);padding-top:8px;font-size:14px}
+#guardReasons b{display:block;color:var(--ink);font-size:15px}
+.board{background:#fff;border-radius:20px;border:1px solid var(--line);margin:20px 0;overflow:hidden}
+.journey{display:grid;grid-template-columns:108px 1fr 160px 220px;align-items:center;gap:20px;padding:20px 32px}
+.journey+.journey{border-top:1px solid #e1e9e3}
+.journey strong{font-size:18px}
+.journey small{display:block;font-size:13px}
+.track{display:flex;justify-content:space-between;align-items:center;isolation:isolate;position:relative}
+.track:before{content:"";position:absolute;z-index:-1;left:12px;right:12px;border-top:2px dashed #bdcbc5}
+.stop{display:grid;place-items:center;border:2px solid #b5c9c3;border-radius:50%;width:50px;aspect-ratio:1;background:#f2f6f3;font:600 23px/1 Consolas,monospace;color:#637d76}
+.stop.shown{background:#e2f5e6;color:#075549;border-color:#388870}
+.signal{border-left:1px solid var(--line);padding-left:20px;font-weight:bold;font-size:15px}
+.signal.on{color:var(--rust)}
+.scores{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.scores span{padding:8px 0;border-radius:10px;background:#f2f4f1;font-size:14px;text-align:center}
+.scores b{font-size:22px;margin-left:6px}
+.scores .wins{color:#075549;background:#dbf3df;font-weight:600}
+#verdict{padding:18px 32px;background:#e5eee8}
+#verdict strong{margin-right:12px;color:#09564b}
+.note{background:#fbf4df;padding:15px 20px;border-left:3px solid #efa46c;font-size:15px;color:#634327}
+.metric{border-top:1px solid var(--line);padding-top:32px;margin:38px 0}
+.metric>.row{flex-wrap:wrap;margin-bottom:12px}
+select{font:inherit;color:var(--ink);background:white;padding:10px;border:1px solid #8ea69d;border-radius:9px;max-width:100%}
+.metric .finding{padding:16px 20px}
+.metric .columns{grid-template-columns:1.2fr 1fr;gap:24px}
+.metric .scope{margin:12px 0}
+.metric summary{line-height:1.6}
+table+p,details p{margin-top:12px}
+#cost td strong{color:var(--sea)}
+label{display:flex;align-items:center;gap:8px;font-size:15px;min-height:44px}
+input{accent-color:var(--sea);height:19px;width:19px}
+.columns{display:grid;grid-template-columns:1fr 1fr;gap:36px;margin:22px 0;align-items:start}
+table{width:100%;border-collapse:collapse;text-align:right;font-size:15px}
+th,td{padding:10px 8px;border-bottom:1px solid var(--line)}
+th{font-weight:500;color:#496062;font-size:14px}
+th:first-child,td:first-child{text-align:left}
+tr.best{background:#dcefe1;color:#075549;font-weight:bold}
+tr.active td:first-child{box-shadow:inset 3px 0 var(--sea);padding-left:10px}
+.finding{padding:22px 24px;border:1px solid var(--line);background:white;border-radius:18px}
+.finding h3{margin:8px 0}
+.finding p+p{margin-top:10px}
+details{padding:16px 0}
+summary{cursor:pointer;color:var(--sea);font-weight:600}
+footer{margin:40px 0 24px;border-top:1px solid var(--line);padding-top:20px;font-size:13px;color:#536b67}
+@media(max-width:990px){
+ .diagram{padding:24px}
+ #flow button{font-size:16px;gap:6px;padding:12px}
+ #flow button svg{width:24px}
+ .journey{grid-template-columns:85px 1fr 120px 180px;gap:16px;padding:18px}
+ .stop{width:42px}
+ .signal{padding-left:10px}
+}
+@media(max-width:780px){
+ header{margin:26px 0 20px}
+ .diagram{padding:18px}
+ #flow{grid-template-columns:1fr 1fr;gap:10px}
+ #flow>svg{display:none}
+ #flow button:nth-of-type(n){grid-area:auto;justify-content:center;padding:10px}
+ #flow button:nth-of-type(1){grid-column:1/3}
+ #detail{display:block;margin-top:12px;padding-top:12px;min-height:120px}
+ #detail b{display:block;margin-bottom:4px}
+ #lab{margin:30px 0}
+ #lab>.row{display:block}
+ #modes button{flex:1;padding:6px 4px;font-size:14px}
+ .journey{grid-template-columns:1fr 1fr;gap:14px}
+ .signal{grid-area:1/2;text-align:right;border:0;padding:0}
+ .track,.scores{grid-column:1/3}
+ .stop{width:clamp(33px,10vw,46px);font-size:20px}
+ #verdict{padding:14px 18px}
+ #verdict strong{display:block}
+ .metric>.row{display:block}
+ .metric .columns{grid-template-columns:1fr;gap:18px;margin:16px 0}
+}
+@media(max-width:480px){
+ nav{height:58px}nav a{font-size:13px}.brand{font-size:15px;gap:6px}.brand svg{width:28px}
+ body{font-size:15px}
+ #flow button:nth-of-type(n){font-size:15px;padding:9px 4px}
+ #flow button svg{width:20px}
+ #detail{min-height:152px}
+ .metric{margin-top:24px}
+ th,td{padding:8px 4px;font-size:13px}
+ .finding{padding:16px}
+}
+@media(max-width:360px){#flow button svg{display:none}.group{gap:9px}#modes button{font-size:13px}}
+</style>
+</head>
+<body>
+<nav>
+  <b class="brand"><svg aria-hidden="true" viewBox="0 0 40 40"><rect width="40" height="40" rx="12" fill="#075d55"/><path d="M6 28 16 10l6 10 5-8 8 16H6Z" fill="#d3f592"/><path d="M9 28 17 19l6 9" fill="#7bc4a5"/></svg>若境 GameMind</b>
+  <div class="group"><a href="#flow">架构</a><a href="#lab">案例</a><a href="#test">验证</a></div>
+</nav>
+<main>
+<header><div>
+  <span class="tag">01　/　架构提案</span>
+  <h1>从玩家的判断反推游戏设计</h1>
+  <p>若境已可选用单帧观察者核对动作后果，自动改版仍在设计中。本页只运行五站规则模拟，不调用模型。</p>
+</div></header>
+<section class="diagram" aria-label="设计流程，点选各环节查看职责">
+  <div id="flow">
+    <svg viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true">
+      <g fill="none" stroke="#94bbae" stroke-width="1.7">
+        <path d="M190 100H215Q232 100 232 83V62Q232 47 248 47H266 M213 100Q232 100 232 117V138Q232 153 248 153H266"/>
+        <path d="M460 47H480Q500 47 500 67V80Q500 100 518 100H535 M460 153H480Q500 153 500 133V120Q500 100 518 100"/>
+        <path d="M726 100H801 M255 40l9 7-9 7 M255 146l9 7-9 7 M522 93l9 7-9 7 M789 93l9 7-9 7"/>
+      </g>
+    </svg>
+    <button type="button"><svg aria-hidden="true" viewBox="0 0 32 32"><circle cx="16" cy="16" r="12"/><circle cx="16" cy="16" r="6"/><path d="m16 16 12-12"/></svg><b><span class="num">01</span>体验目标</b></button>
+    <button type="button"><svg aria-hidden="true" viewBox="0 0 32 32"><path d="m16 3 12 7v13l-12 7-12-7V10Zm0 27V17L4 10m12 7 12-7M10 6l12 7"/></svg><b><span class="num">02 A</span>规则推演</b></button>
+    <button type="button"><svg aria-hidden="true" viewBox="0 0 32 32"><path d="M2 16Q16-5 30 16 16 37 2 16Z"/><circle cx="16" cy="16" r="5"/></svg><b><span class="num">02 B</span>玩家预测</b></button>
+    <button type="button"><svg aria-hidden="true" viewBox="0 0 32 32"><path d="M11 4h10m-8 1v9L5 26q0 2 3 2h16q3 0 3-2l-8-12V5M9 20h14"/></svg><b><span class="num">03</span>改版实验</b></button>
+    <button type="button"><svg aria-hidden="true" viewBox="0 0 32 32"><path d="M27 12a12 12 0 1 0 0 8m0-15v7h-7M10 16l4 5 8-9"/></svg><b><span class="num">04</span>复验与记忆</b></button>
+  </div>
+  <div id="detail" aria-live="polite"></div>
+</section>
+<section id="lab">
+  <div class="row">
+    <div><span class="tag">02　/　云邮局 · 规则模拟</span><h2>同样的开局，最优首步为何相反？</h2></div>
+    <div id="modes" role="group" aria-label="玩家能看到的信息">
+      <button type="button">看两站</button><button type="button">看三站</button><button type="button">两站＋预告</button>
+    </div>
+  </div>
+  <p>一共五站，开局 1 格油，上限 2 格。投递花 1 格油，送完本站的信。跳过本站可补 1 格油。目标是让送达总数尽可能高。</p>
+  <label><input type="checkbox" id="counter">换成新复验集里的反例</label>
+  <div class="board">
+    <div id="routes"></div>
+    <div id="verdict" aria-live="polite"></div>
+  </div>
+  <p class="fine">绿圈表示假设公开的信量。先投、先补的数字是分别固定首步、后四站知道完整航线并最优行动的送达上限。两条航线均为合成样例。原作只有 1、5、2、4、1 这条固定航线。</p>
+  <div class="guard">
+    <div class="row">
+      <h3><label for="intent">这对关卡想让玩家做什么？</label></h3>
+      <select id="intent">
+        <option value="plan">规划 · 应能区分两局</option>
+        <option value="bet">下注 · 保留首步未知</option>
+      </select>
+    </div>
+    <div aria-live="polite">
+      <p id="decision"></p>
+      <div id="guardReasons"></div>
+    </div>
+    <p class="fine">这里只检查这对合成局面。切换目标相当于另起一个实验。实际制作要事先锁定目标，不能看完结果再改判据。</p>
+  </div>
+  <details><summary>查看完整航线和计算依据</summary><div id="proof"></div></details>
+  <p class="fine">想看看预告放进游戏画面是什么样子？打开<a href="first-look/index.html">首见测试小样</a>。已看过上面案例的人请选择练习。小样使用同一张底图，尚无真人结果。</p>
+</section>
+<section id="test" class="metric">
+  <div class="row">
+    <div><span class="tag">03　/　冻结线索和首步策略</span><h2>换一批航线，首步选错会少送几封？</h2></div>
+    <select id="batch" aria-label="选择航线集合">
+      <option value="test">新复验 · 3,175 条</option>
+      <option value="train">原选型 · 3,125 条</option>
+      <option value="legacy">旧数据复盘 · 4,651 条</option>
+    </select>
+  </div>
+  <p>固定预告为「第三、四站都比末站至少多 3 封」。两种策略都只用原选型集确定每种公开信息下的首步。换数据后不再调整。</p>
+  <p id="sample" class="scope fine" aria-live="polite"></p>
+  <div class="columns">
+    <div>
+      <table aria-label="冻结策略在所选航线上的少送量">
+        <thead><tr><th>首步代价</th><th>只看两站</th><th>两站＋预告</th></tr></thead>
+        <tbody id="cost"></tbody>
+      </table>
+      <p class="fine">每条少送量等于全知最高总数减去固定首步后的最高总数。后四站都按全知最优行动，所有组合等权。</p>
+    </div>
+    <div class="finding" id="finding" aria-live="polite"></div>
+  </div>
+  <p class="note"><b>原作尚无改版依据。</b> 在固定航线上两种策略都先补油，均可送达 10 封。原画面只有本站与下站的位置，预告需要表达三个未来站点的相对信量。玩家能否读懂、额外标识是否削弱挑战，都还没有实测。</p>
+  <details><summary>如何固定首步策略，为什么保留未知？</summary>
+    <p>训练时按前两站信量分组，预告组还按亮灭细分。每组选累计少送封数较小的首步，平手先投。未见过的组合用同一回退规则，本站信量不小于下站时先投，否则补油。</p>
+    <p>若创作者希望保留下注风险，需在实验前锁定必须保密的信息、应保留的抉择和玩家可见的即时代价。泄露答案或消除指定风险的版本应被淘汰，即使少送量变成零。</p>
+  </details>
+  <details id="history"><summary>回看原实验 · 错选数与 12 条候选线索</summary>
+    <p>旧算法在每个范围内按真实结果为每组重新选择错选条数最少的动作。它只计算该范围内的理论下限，和上面的冻结策略不同。</p>
+    <label><input type="checkbox" id="expand">查看含原选型集的 1 至 6 封旧范围</label>
+    <p id="scope" class="fine" aria-live="polite"></p>
+    <table aria-label="旧实验的首步理论下限">
+      <thead><tr><th>可见信息</th><th>总组数</th><th>冲突组</th><th>最少错选</th></tr></thead>
+      <tbody id="numbers"></tbody>
+    </table>
+    <p class="fine">同一组内出现严格相反的最优首步就算一个冲突组。每组较少的一方计入错选数，平局不计。以下 12 条线索仅在 3,125 条选型航线上搜索，零错选是样本内结果。</p>
+    <table><thead><tr><th>判定条件</th><th>阈值</th><th>选型集最少错选</th></tr></thead><tbody id="search"></tbody></table>
+  </details>
+</section>
+<footer>若境 GameMind 架构提案　/　离线计算 · 无模型调用 · 无数据收集<br>本页演示规则求解与线索搜索。玩家能否理解、喜欢并愿意重玩，仍需独立试玩验证。</footer>
+</main>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const fmt = n => n.toLocaleString("en-US");
+const stages = [
+  ["这一关要学会什么？","现有 GameMind 按条件选择计划模板。建议新增体验规划器，提前锁定操作代价必须看得懂、哪些挑战必须保留、哪些风险必须未知。"],
+  ["换一步会怎样？","世界模型记录已观察的关系。随包求解仅覆盖四类机制。建议按玩法接入规则或实机分支，无法验证的后果保留未知。"],
+  ["玩家能预见什么？","在「Agent 运行」中可开启「玩家视角预测」。观察者只收一张操作前截图和固定问题。实测数值由本地核对，同源模型的判断仍需独立复核。"],
+  ["只改一个因素","建议新增调度器，控制副本中的单项改动，保留现有交付检查。任何读得更清楚却破坏约定挑战或风险的改版都应淘汰。"],
+  ["换一关还能用吗？","现有跨关检查测试照搬输入能否成功。建议加测新局面的事前预测，扩展已有跨项目设计经验，保留作者判断、反例和独立项目统计。"]
+];
+function setActive(id,index) {
+  document.querySelectorAll("#"+id+" button").forEach((b,i)=>b.setAttribute("aria-pressed", String(i===index)));
+}
+function showStage(i) {
+  setActive("flow",i);
+  byId("detail").innerHTML = "<b>"+stages[i][0]+"</b><p>"+stages[i][1]+"</p>";
+}
+// Information about later stops is used only to bound the outcome after each first action.
+function totals(letters) {
+  let future=[0,0,0];
+  for(let i=letters.length-1;i>0;i--){
+    const [empty,one,two]=future;
+    future=[one,Math.max(letters[i]+empty,two),Math.max(letters[i]+one,two)];
+  }
+  return [letters[0]+future[0],future[2]];
+}
+const signals = [
+  {name:"第三站", value:x=>x[2], start:2},
+  {name:"三、四站较小值", value:x=>Math.min(x[2],x[3]), start:2},
+  {name:"较小值减末站", value:x=>Math.min(x[2],x[3])-x[4], start:1}
+].flatMap(rule=>Array.from({length:4},(_,i)=>({
+  name:rule.name, threshold:rule.start+i, on:x=>rule.value(x)>=rule.start+i
+})));
+function summarize(data, key) {
+  const groups=new Map();
+  for(const {x,dir} of data){
+    const k=key(x);
+    if(!groups.has(k)) groups.set(k,[0,0,0]);
+    groups.get(k)[dir+1]++;
+  }
+  let conflicts=0,misses=0;
+  for(const [skip,,send] of groups.values()){
+    if(skip && send) conflicts++;
+    misses+=Math.min(skip,send);
+  }
+  return {groups:groups.size,conflicts,misses};
+}
+// Historical selection used error counts. Never select a predicate on a new batch.
+const frozenSignal = x=>Math.min(x[2],x[3])-x[4]>=3;
+function samples(limit,keep){
+  const data=[];
+  for(let i=0;i<limit**5;i++){
+    const x=Array.from({length:5},(_,k)=>1+Math.floor(i/limit**k)%limit);
+    if(!keep(x))continue;
+    const [send,skip]=totals(x);
+    const best=Math.max(send,skip);
+    data.push({x,dir:Math.sign(send-skip),cost:[best-send,best-skip]});
+  }
+  return data;
+}
+const train=samples(5,()=>true);
+const priorSearch=signals.map(rule=>summarize(train,x=>[x[0],x[1],rule.on(x)].join(",")));
+const legacy=samples(6,x=>x.includes(6));
+const test=samples(7,x=>x[0]<=5 && x[1]<=5 && x.includes(7));
+function study(n){
+  if(n!==5 && n!==6)throw new RangeError("旧数据仅含上限 5、6");
+  const data=n===5?train:train.concat(legacy);
+  const rows=Array.from({length:5},(_,k)=>summarize(data,x=>x.slice(0,k+1).join(",")));
+  return {count:data.length,rows,signal:summarize(data,signalled)};
+}
+const plain = x=>x[0]+","+x[1];
+const signalled = x=>plain(x)+","+frozenSignal(x);
+function fitPolicy(observe){
+  const costs=new Map();
+  for(const {x,cost} of train){
+    const key=observe(x);
+    if(!costs.has(key))costs.set(key,[0,0]);
+    const sums=costs.get(key);
+    sums[0]+=cost[0];
+    sums[1]+=cost[1];
+  }
+  const table=new Map([...costs].map(([k,[a,b]])=>[k,a<=b?0:1]));
+  return x=>table.get(observe(x));
+}
+const policies=[fitPolicy(plain),fitPolicy(signalled)];
+function evaluateSet(data){
+  const result=policies.map(()=>({loss:0,wrong:0,worst:0,fallback:0}));
+  let better=0,equal=0,worse=0;
+  for(const {x,cost} of data){
+    const [without,withCue]=policies.map((act,i)=>{
+      const action=act(x), arm=result[i];
+      if(action===undefined)arm.fallback++;
+      const missed=cost[action??(x[0]>=x[1]?0:1)];
+      arm.loss+=missed;
+      if(missed>0)arm.wrong++;
+      arm.worst=Math.max(arm.worst,missed);
+      return missed;
+    });
+    if(withCue<without)better++;
+    else if(withCue>without)worse++;
+    else equal++;
+  }
+  for(const arm of result)arm.mean_loss=arm.loss/data.length;
+  const mean_saved=(result[0].loss-result[1].loss)/data.length;
+  return {count:data.length,baseline:result[0],signal:result[1],mean_saved,better,equal,worse};
+}
+const report={train:evaluateSet(train),legacy:evaluateSet(legacy),test:evaluateSet(test)};
+function recheck(){return report}
+function renderCosts(){
+  const id=byId("batch").value, r=report[id];
+  const info={
+    train:["原选型集","每站 1 至 5 封。线索与动作均在这批上选定，零损失是样本内结果。"],
+    legacy:["旧数据复盘","每站 1 至 6 封且至少一站为 6。此前已查看过这批数据，不作为新复验。"],
+    test:["新复验集","前两站 1 至 5 封，后三站 1 至 7 封且至少一站为 7。与旧 7,776 条无交集，刻意改变隐藏需求。"]
+  }[id];
+  byId("sample").textContent=info[0]+"共 "+fmt(r.count)+" 条。"+info[1];
+  const metrics=[
+    ["平均少送（封／条）",a=>a.mean_loss.toFixed(5)],
+    ["合计少送（封）",a=>fmt(a.loss)],
+    ["单条最多少送（封）",a=>fmt(a.worst)],
+    ["有损失的航线",a=>fmt(a.wrong)],
+    ["未见组合回退（条）",a=>fmt(a.fallback)]
+  ];
+  byId("cost").innerHTML=metrics.map(([label,f],i)=>"<tr><td>"+label+"</td>"+
+    [r.baseline,r.signal].map(a=>"<td>"+(i?f(a):"<strong>"+f(a)+"</strong>")+"</td>").join("")+"</tr>").join("");
+  byId("finding").innerHTML='<span class="tag">'+info[0]+' · 逐条对照</span><h3>'+
+    fmt(r.better)+" 条改善，"+fmt(r.equal)+" 条持平，"+fmt(r.worse)+" 条退步</h3><p>加预告后，平均每条少损失 "+
+    r.mean_saved.toFixed(5)+" 封。</p><p class='fine'>"+
+    (id==="test"?"新航线的公开信息组合都在选型集出现过。勾选上方反例，可查看预告相同、最优首步却相反的两条新航线。":
+    id==="train"?"同一批航线用来选择线索和计分。这个结果无法回答新航线上的问题。":
+    "回退只用于选型时没见过的公开组合。与原实验按新范围重新选动作的理论下限分开报告。")+"</p>";
+}
+let mode=0;
+const verdicts=[
+  ["公开信息相同","两条航线都只显示 2 封和 1 封。玩家无法保证选中全知视角下的最佳首步。此时应该先检查可见信息。"],
+  ["这两局可以区分了","第三站从 2 封变成 4 封。换到新复验集的反例，两条航线的前三站会完全相同。"],
+  ["保留两站，增加一条预告","若第三站和第四站各比末站至少多 3 封，就亮起「连续繁忙」。这里假设能准确读取这一位信息，画面可读性尚未测试。"]
+];
+const exceptions=[
+  ["两站完全相同","两局都显示 4 封和 1 封，最优首步却不同。"],
+  ["再看一站依然相同","第三站都是 7 封，差异要到第四站才显现。"],
+  ["预告都亮，最优首步仍相反","航线 A 首投最多 12 封，航线 B 首补最多 14 封。只知道前两站和预告，无法保证在两局都做出全知最优选择。"]
+];
+function pairCheck(letters, mode, intent){
+  const publicView=x=>mode===2?[...x.slice(0,2),frozenSignal(x)]:x.slice(0,mode===1?3:2);
+  const same=JSON.stringify(publicView(letters[0]))===JSON.stringify(publicView(letters[1]));
+  const [a,b]=letters.map(x=>{const [send,skip]=totals(x);return send-skip});
+  const opposed=a*b<0, plan=intent==="plan";
+  const boundary=plan?!same:same && opposed;
+  const reason=plan
+    ? same?"公开线索相同，无法靠它们区分这两局。":"公开线索不同。能区分局面，仍需验证能否推断后果。"
+    : boundary?"相同线索下仍有两种相反的最优首步。真人是否感到风险仍待验证。":"这对关卡已无法保留约定的未知，不能用少送量改善抵消。";
+  return {opposed,boundary,reason};
+}
+function renderGuards(letters){
+  const intent=byId("intent").value;
+  const {opposed,boundary,reason}=pairCheck(letters,mode,intent);
+  const blocked=!opposed||!boundary;
+  byId("decision").dataset.blocked=String(blocked);
+  byId("decision").textContent=blocked?"淘汰这个候选，保留原版。":"保留原版，候选仍待首见试玩。";
+  byId("guardReasons").innerHTML=[
+    ["代价可读 · 缺证据","这里只算规则。玩家能否看清油耗、补给和不可撤回的代价还没有实测。"],
+    ["挑战"+(opposed?" · 保留":" · 不满足"),opposed?"两局的最佳首步相反。固定只按一个键，至少有一局会少送信。":"没有证据表明两局要求不同判断。"],
+    [(intent==="plan"?"规划":"风险")+(boundary?" · 结构满足":" · 不满足"),reason],
+  ].map(([label,text])=>"<p><b>"+label+"</b>"+text+"</p>").join("");
+}
+function renderRoutes(){
+  setActive("modes",mode);
+  const counter=byId("counter").checked;
+  const letters=counter?[[4,1,7,4,1],[4,1,7,7,1]]:[[2,1,2,4,1],[2,1,4,4,1]];
+  renderGuards(letters);
+  byId("routes").innerHTML=letters.map((x,i)=>{
+    const scores=totals(x), on=mode===2 && frozenSignal(x);
+    const track=x.map((n,j)=>j<(mode===1?3:2)?
+      '<span class="stop shown">'+n+'</span>':'<span class="stop" aria-label="未知">?</span>').join("");
+    const status=mode===2?(on?"连续繁忙":"未亮起"):"无额外预告";
+    const choices=scores.map((score,j)=>'<span class="'+(score>scores[1-j]?"wins":"")+'">'+
+      (j?"先补":"先投")+'<b>'+score+'</b></span>').join("");
+    return '<div class="journey"><div><strong>航线 '+(i?"B":"A")+'</strong><small>燃料 1 / 2</small></div>'+
+      '<div class="track">'+track+'</div><div class="signal '+(on?"on":"")+'">'+status+
+      '<small>模拟线索</small></div><div class="scores" aria-label="送达上限，单位为封">'+choices+'</div></div>';
+  }).join("");
+  const [title,note]=(counter?exceptions:verdicts)[mode];
+  byId("verdict").innerHTML="<strong>"+title+"</strong>"+note;
+  byId("proof").innerHTML=letters.concat([[1,5,2,4,1]]).map((x,i)=>{
+    const [send,skip]=totals(x);
+    const [a,b,c,d,e]=x, extra=Math.min(c,d)-e;
+    return "<p><b>"+["航线 A","航线 B","原航线"][i]+"</b>　"+x.join(" → ")+"　先投最多 "+send+" 封，先补最多 "+skip+" 封。</p>"+
+      '<p class="fine">本站 '+a+" 封。放弃本站可换回第二站的 "+b+" 封，或连投第三、四站带来的额外 "+extra+
+      " 封。取较大值 "+Math.max(b,extra)+" 封与本站比较，先"+(send>skip?"投":"补")+"多送 "+Math.abs(send-skip)+" 封。</p>";
+  }).join("")+'<p class="fine">两种首步都能拿到第三、四站中较大的一单和末站。若先补再跳过第二站，就能连投第三、四站，额外收益等于较小的一单减去末站。预告亮只表明这笔收益至少为 3 封。以上是看过完整航线的规则推算，玩家在选择时未必知道。</p>';
+}
+function renderTable() {
+  const n=byId("expand").checked?6:5;
+  const {count,rows,signal}=study(n);
+  byId("scope").textContent=fmt(count)+" 条航线。"+(n===5?"在原选型集内计算。":"包含原来的 3,125 条，不能充当留出集。");
+  byId("numbers").innerHTML=rows.concat([signal]).map((r,i)=>
+    '<tr class="'+(i===5?"best ":"")+(i===[1,2,5][mode]?"active":"")+'"><td>'+
+    (i===5?"两站＋预告":"看前 "+(i+1)+" 站")+'</td><td>'+fmt(r.groups)+'</td><td>'+
+    fmt(r.conflicts)+'</td><td>'+fmt(r.misses)+'</td></tr>').join("");
+  byId("search").innerHTML=signals.map((s,i)=>'<tr class="'+(priorSearch[i].misses===0?"best":"")+'"><td>'+s.name+
+    '</td><td>≥ '+s.threshold+'</td><td>'+priorSearch[i].misses+'</td></tr>').join("");
+}
+document.querySelectorAll("#flow button").forEach((b,i)=>b.addEventListener("click",()=>showStage(i)));
+document.querySelectorAll("#modes button").forEach((b,i)=>b.addEventListener("click",()=>{
+  mode=i;renderRoutes();renderTable();
+}));
+byId("expand").addEventListener("change",renderTable);
+byId("batch").addEventListener("change",renderCosts);
+byId("intent").addEventListener("change",renderRoutes);
+byId("counter").addEventListener("change",()=>{mode=2;renderRoutes();renderTable()});
+showStage(0);
+renderRoutes();
+renderCosts();
+renderTable();
+</script>
+</body>
+</html>

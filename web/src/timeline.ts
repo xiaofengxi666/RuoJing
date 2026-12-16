@@ -1,4 +1,4 @@
-import { displayValue, orderedPaths, readSample, type Reading } from './parallel-play.ts'
+import { displayValue, hasGameState, orderedPaths, readSample, type Reading } from './parallel-play.ts'
 import { formatRecordedEvent, MAX_TIMELINE_EVENTS, playtestDraft } from './playtest-recorder-utils.ts'
 import type { GameTuningParameter, RecordedPlayEvent } from './types'
 
@@ -57,11 +57,11 @@ export function checkpoint(raw: Raw & Details & { samples: Raw[]; held: string[]
 function compare(a: Moment, b: Moment) {
   if (!a || !b || a.at !== b.at || a.index !== b.index || a.up !== b.up || a.clock !== b.clock) return undefined
   if (a.text || b.text) return a.text && b.text ? a.text !== b.text : undefined
-  if (!Object.keys(a.fields).length || !Object.keys(b.fields).length) return undefined
+  if (!hasGameState(a.fields) || !hasGameState(b.fields)) return undefined
   return orderedPaths([a.fields, b.fields]).some(key => a.fields[key] !== b.fields[key])
 }
 
-function replicated(reference: Checkpoint, other: Checkpoint) {
+export function replicated(reference: Checkpoint, other: Checkpoint) {
   return reference.at === other.at && reference.samples.length === other.samples.length
     && reference.samples.every((item, i) => compare(item, other.samples[i]) === false)
     && JSON.stringify([reference.rules, reference.held, reference.editable]) === JSON.stringify([other.rules, other.held, other.editable])
@@ -111,11 +111,20 @@ export function diagnose({ before, after }: TimelinePair, field?: string) {
     : '在所测时刻未见' + (field || '状态或文字') + '差异。') }
 }
 
-function compareReadings(a: Moment, b: Moment, field?: string) {
+function compareReadings(a: Reading, b: Reading, field?: string) {
   if (a.text || b.text) return [{ key: '画面文字', original: a.text, candidate: b.text }]
   return (field ? [field] : orderedPaths([a.fields, b.fields]))
     .filter(key => a.fields[key] !== b.fields[key])
     .map(key => ({ key, original: displayValue(a.fields, key), candidate: displayValue(b.fields, key) }))
+}
+
+export function comparePaused(paused: Reading, rebuilt: Reading) {
+  if (paused.text || rebuilt.text) {
+    if (!paused.text || !rebuilt.text) return
+    return paused.text === rebuilt.text ? [] : compareReadings(paused, rebuilt)
+  }
+  if (!hasGameState(paused.fields) || !hasGameState(rebuilt.fields)) return
+  return compareReadings(paused, rebuilt)
 }
 
 export function timelineDraft(pair: TimelinePair, diagnosis: ReturnType<typeof diagnose>, events: RecordedPlayEvent[],
@@ -146,7 +155,7 @@ export function clockMatch(marks: ClockMark[], result: TimelinePair) {
   for (const mark of marks) {
     if (mark.at > until) break
     const reading = readSample(mark)
-    if (!Object.keys(reading.fields).length) continue
+    if (!hasGameState(reading.fields)) continue
     seen++
     const sample = played.get(mark.at)
     if (sample && compare(sample, { ...sample, ...reading }) === false) matches++
@@ -162,8 +171,9 @@ export function recordingMatch(events: RecordedPlayEvent[], result: TimelinePair
     if (item.index === undefined || !events[item.index]?.state) continue
     const event = events[item.index]
     if ((event.kind === 'key' || event.kind === 'click') && !item.up) continue
-    seen++
     const ref = readSample({ state: event.state })
+    if (!hasGameState(ref.fields)) continue
+    seen++
     if (compare(item, { ...item, ...ref }) === false) matches++
   }
   return { seen, matches }

@@ -51,6 +51,8 @@ def summary(run: dict) -> dict:
               "production_route", "computer_use", "computer_use_app", "expert_roles", "generation_options", "creation_stage", "validation_brief", "feedback_id", "runtime_version", "pause_reason",
               "conversation_id", "conversation_sequence", "queue_after_run_id", "purpose", "verification", "delivery_revision", "version_id", "admission_sequence")
     result = {key: run[key] for key in fields if key in run}
+    if run.get("tuning_review") and not run.get("tuning_publication"):
+        result["private_candidate"] = True
     for key in ("prompt", "plan_summary", "summary", "error", "recovery_error"):
         result[key] = str(run.get(key) or "")[:1000]
     result["tasks"] = [{key: task[key] for key in ("id", "title", "status", "role", "superseded") if key in task}
@@ -302,7 +304,9 @@ class RunIndex:
             f"SELECT summary FROM runs WHERE {where} ORDER BY created DESC, rid DESC", args)]
 
     def latest_delivery(self, pid):
-        rows = self.query("SELECT summary FROM runs WHERE pid=? ORDER BY "
+        # A rejected private tuning attempt must not displace the live version's verdict.
+        rows = self.query("SELECT summary FROM runs WHERE pid=? AND "
+            "COALESCE(json_extract(summary, '$.private_candidate'), 0)=0 ORDER BY "
             "COALESCE(json_extract(summary, '$.admission_sequence'), 0) DESC, created DESC, rid DESC LIMIT 1", (pid,))
         return json.loads(rows[0][0]) if rows else None
 

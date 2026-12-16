@@ -17,7 +17,7 @@ from .storage import safe_join
 
 EDIT_ASSETS = Path(__file__).with_name("preview_assets")
 EDIT_FILES = {".ruojing-preview/" + name: EDIT_ASSETS / name for name in (
-    "annotation.js", "modern-screenshot.mjs", "co-play.js", "timeline.js")}
+    "annotation.js", "modern-screenshot.mjs", "co-play.js", "timeline.js", "edit-clock.js")}
 
 
 def game_content_type(path: Path) -> str:
@@ -309,8 +309,12 @@ class PreviewServer:
                         hook = CONSOLE_HOOK.replace("PARENT_ORIGIN", json.dumps(parent_origin).replace("<", "\\u003c"))
                         query = parse_qs(urlsplit(self.path).query)
                         seed = query.get("__ruojing_coplay", [""])[0]
-                        if frozen and re.fullmatch(r"[0-9]{1,10}", seed) and int(seed) <= 4294967295:
-                            if query.get("__ruojing_timeline") in (["1"], ["record"]):
+                        coplay = frozen and re.fullmatch(r"[0-9]{1,10}", seed) and int(seed) <= 4294967295
+                        timeline = coplay and query.get("__ruojing_timeline") in (["1"], ["record"])
+                        if not timeline and (coplay or query.get("__ruojing_edit") == ["1"]):
+                            hook += f'<script src="/p/{parts[2]}/.ruojing-preview/edit-clock.js"></script>'
+                        if coplay:
+                            if timeline:
                                 hook += f'<script src="/p/{parts[2]}/.ruojing-preview/timeline.js"></script>'
                             hook += (f'<script src="/p/{parts[2]}/.ruojing-preview/co-play.js" data-seed="{seed}" '
                                      f'data-parent="{html.escape(parent_origin, quote=True)}"></script>')

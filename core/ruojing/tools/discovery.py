@@ -72,6 +72,12 @@ async def discover_tools(ctx, args):
     # the optional catalog. Only accept explicit lists of authorized names.
     presented = ctx.presented_tools
     names = list(dict.fromkeys(re.split(r"[\s,:;，、；]+", args.query.strip())))
+    if ("play_game" in presented and "play_game" in catalog
+            and args.query in {"play_game", "audio_check", "record", "visual_setup", "standalone"}):
+        loaded = ctx.state.setdefault("loaded_tools", [])
+        if "play_game" not in loaded:
+            loaded.append("play_game")
+        return "下一轮将展开 play_game 的完整参数，包括音频检测、录制、预设和单文件。"
     existing = []
     if all(name in catalog or name in presented for name in names):
         existing = [name for name in names if name in presented]

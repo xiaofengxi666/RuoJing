@@ -267,16 +267,19 @@ class SkillMarket:
         return await asyncio.gather(*(one(skill) for skill in installed))
 
     async def publish(self, spec: SkillHubExport, *, asset_id="", visibility="public", version_desc=""):
+        return await self.publish_package(spec.filename, spec.version, publication_package(spec),
+                                          asset_id=asset_id, visibility=visibility, version_desc=version_desc)
+
+    async def publish_package(self, filename, version, raw, *, asset_id="", visibility="private", version_desc=""):
         if not self.config.api_key:
             raise MarketError("发布前请先配置市场用户令牌", 422)
-        raw = publication_package(spec)
-        form = {"plugin_version": spec.version, "version_desc": version_desc,
+        form = {"plugin_version": version, "version_desc": version_desc,
                 "force": "false", "visibility": visibility}
         if asset_id:
             form["plugin_id"] = asset_id
         data = await self.request("POST", "/plugins", data=form,
                                   headers={"X-Checksum-SHA256": hashlib.sha256(raw).hexdigest()},
-                                  files={"file": (spec.filename, raw, "application/zip")})
+                                  files={"file": (filename, raw, "application/zip")})
         return {key: data.get(key) for key in ("asset_id", "plugin_id", "name", "version", "status",
                                               "publish_result", "visibility", "deduplicated")}
 

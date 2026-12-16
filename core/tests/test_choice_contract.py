@@ -385,7 +385,7 @@ def test_automatic_review_reuses_other_route_rubric_and_charges_only_verificatio
 
 
 @pytest.mark.parametrize("outcome", ["better", "tie", "regression", "failed_engine", "drift", "no_pages", "tokens",
-                                    "permission", "invalid", "perfect", "unchanged", "baseline", "failed_baseline", "burst",
+                                    "permission", "invalid", "perfect", "unchanged", "outside", "baseline", "failed_baseline", "burst",
                                     "plain", "concurrent", "model_error", "clipped", "small_touch"])
 def test_polish_after_delivery_uses_only_verified_isolated_improvements(maker, monkeypatch, tmp_path, outcome):
     from PIL import Image
@@ -418,7 +418,12 @@ def test_polish_after_delivery_uses_only_verified_isolated_improvements(maker, m
         trial = game != maker.game
         browser_calls.append((scenario.name, trial))
         record = await original_browser(engine, game, folder, scenario, **options)
-        if trial and outcome != "unchanged":
+        if outcome == "outside":
+            image = Image.new("RGB", (100, 100), "navy")
+            if trial:
+                image.putpixel((90, 90), (255, 255, 255))
+            image.save(folder / "frame.png")
+        elif trial and outcome != "unchanged":
             Image.new("RGB", (1, 1), "blue").save(folder / "frame.png")
         if outcome == "burst" and scenario.name.endswith("-A"):
             for index in range(8):
@@ -516,8 +521,10 @@ def test_polish_after_delivery_uses_only_verified_isolated_improvements(maker, m
     if outcome in {"better", "tie", "regression"}:
         assert len(reviews) == 4 and len(browser_calls) == 8, diag
         assert diag["pages_used"] == 4 and playtest.used_playtest_pages(ctx.state) == 8
-    if outcome == "unchanged":
+    if outcome in {"unchanged", "outside"}:
         assert diag["reason"] == "unverified_change"
+        assert diag["skipped_reviews"] == 2 and len(reviews) == 2
+        assert not any(trial for _, trial in reviews) and diag["pages_used"] == 4
     if outcome == "model_error":
         assert diag["reason"] == "RuntimeError" and diag["pages_used"] == 0
     if outcome in {"clipped", "small_touch"}:

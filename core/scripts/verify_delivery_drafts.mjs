@@ -94,7 +94,7 @@ try {
     await evaluate(`(()=>{const transfer=new DataTransfer();transfer.items.add(new File([${JSON.stringify(fileBody)}],${JSON.stringify(fileName)},{type:'text/plain',lastModified:123456}));const input=document.querySelector('.revise-composer input[type=file]');if(!input)throw Error('Missing file picker');input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));})()`)
     await waitFor(`document.querySelector('.composer-attachments')?.textContent.includes(${JSON.stringify(fileName)})`)
     await waitFor(`${readDraftExpression(chatKey)}.then(value=>value?.prompt===${JSON.stringify(marker)} && value.attachments?.length===1 && value.attachments[0].file instanceof File)`, 'chat File draft reached IndexedDB')
-    await click('#project-tab-play'); await readyPlaytest()
+    await click('.chat-play'); await readyPlaytest()
     await click('#project-tab-team'); await readyChat()
     assert.equal(await evaluate(`document.querySelector(${JSON.stringify(composer)}).value`), marker)
     assert.ok(await evaluate(`document.querySelector('.composer-attachments')?.textContent.includes(${JSON.stringify(fileName)})`))
@@ -109,7 +109,7 @@ try {
     await assertViewport(); await screenshot('chat-restored')
     mark('chat refresh restores the original File bytes and keeps full access unconfirmed', device.name)
 
-    await click('#project-tab-play'); await readyPlaytest()
+    await click('.chat-play'); await readyPlaytest()
     const fields = { reviewer: '草稿验收记录员-' + device.name, observations: device.name + '：触屏操作后先记录观察，尚未提交。',
       highlights: '希望保留操作反馈', reason: '需要先核对当前版本', next_change: '验证按钮位置' }
     for (const [name, value] of Object.entries(fields)) await fill(`.iteration-panel [name=${name}]`, value)

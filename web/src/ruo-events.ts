@@ -2,16 +2,21 @@ import type { components } from './generated/creator-api'
 import type { Asset, ExecutionPlan, GameWikiSearch, KnowledgeRead, Project, Run, RunStatus, SkillLoad, SteeringInput,
   Subagent, Task, TaskStatus, TeamNote, TokenBudget } from './types'
 
-type TaskUpdate = Partial<Pick<Run, 'pending_calls' | 'cost_summary'>> & Partial<Pick<Task, 'result' | 'error' | 'artifacts' | 'waiting_calls' | 'changes'
+type TaskUpdate = Partial<Pick<Run, 'pending_calls' | 'cost_summary' | 'tuning_checks'>> & Partial<Pick<Task, 'result' | 'error' | 'artifacts' | 'waiting_calls' | 'changes'
   | 'termination_reason' | 'steps' | 'diagnostics' | 'model_switches' | 'engine_checks' | 'qa'
   | 'peer_review_report' | 'review_results' | 'experience' | 'strategy_comparisons' | 'playtests'>> & {
   status: TaskStatus
   canvas_node_ids?: string[]
 }
 type RunUpdate = Partial<Pick<Run, 'phase' | 'error' | 'pause_reason'>> & { status: RunStatus }
-type Plan = Pick<Run, 'final_qa_id' | 'team_fusion' | 'fusion_escalations' | 'acceptance'> & {
+type Plan = Pick<Run, 'final_qa_id' | 'team_fusion' | 'fusion_escalations' | 'acceptance' | 'tuning_contract' | 'tuning_gate_id'> & {
   tasks?: Task[]
   summary?: string
+}
+
+export type PlaytestReceipt = {
+  id: string; revision: string; device: 'desktop' | 'mobile'; ok: boolean
+  report_sha?: string; contract_hash?: string | null; evidence_scope?: string
 }
 
 type Payloads = {
@@ -62,7 +67,8 @@ type Payloads = {
   'task.status': TaskUpdate
   'team.note': TeamNote
   'tool.completed': { call_id?: string; tool?: string; ok?: boolean; output?: string; artifacts?: string[];
-    receipt?: { game_wiki_search?: GameWikiSearch } }
+    output_chars?: number; output_truncated?: boolean
+    receipt?: { game_wiki_search?: GameWikiSearch; playtest?: PlaytestReceipt } }
   'tool.progress': { call_id?: string; message?: string; percent?: number }
   'tool.started': { call_id?: string; tool?: string; arguments?: string }
 }

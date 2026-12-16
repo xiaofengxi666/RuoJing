@@ -52,7 +52,13 @@ try {
   await waitFor('document.readyState === "complete"')
   await evaluate(`sessionStorage.setItem(${JSON.stringify('ruojing.session:' + base)},${JSON.stringify(token)}); localStorage.setItem('ruojing.view','home')`)
   await send('Page.reload')
-  await waitFor('document.querySelectorAll(".example-card").length === 3')
+  // Use the 2D example whose play state and start button are checked in the exported package.
+  const examples = (await json('/api/examples')).sort((a, b) => Number(b.id === 'merge-drop') - Number(a.id === 'merge-drop'))
+  assert.equal(examples[0]?.id, 'merge-drop')
+  // The shelf can also feature game templates alongside the examples.
+  const shelfReady = `${JSON.stringify(examples.map(item => item.name))}.every(name =>
+    [...document.querySelectorAll(".example-card h3")].some(el => el.textContent === name))`
+  await waitFor(shelfReady, 'all example games are available')
   assert.equal(await evaluate('document.querySelector("#home-advanced-options").getClientRects().length'), 0)
   await click('.creation-options-toggle')
   assert.equal(await evaluate('document.querySelector(".creation-options-toggle").getAttribute("aria-expanded")'), 'true')
@@ -60,7 +66,6 @@ try {
   await browser.screenshot(path.join(output, 'home-desktop.png'))
   mark('首页默认简洁，高级选项可展开收起，可玩模板直接可见')
 
-  const examples = await json('/api/examples')
   const count = (await json('/api/projects')).length
   await click(`button[aria-label=${JSON.stringify(`立即试玩「${examples[0].name}」`)}]`)
   await waitFor('!!document.querySelector(".example-preview iframe")?.src')
@@ -87,7 +92,7 @@ try {
 
   await click('button[aria-label="发送给专家团"]')
   await waitFor('!!document.querySelector(".run-card")')
-  await click('#project-tab-play')
+  await click('.chat-play')
   await waitFor('document.body.textContent.includes("正在制作新版本")')
   const runs = await json(`/api/projects/${project.id}/runs`)
   assert.ok(runs.length)
@@ -127,20 +132,22 @@ try {
   assert.equal(await evaluate('document.querySelector(".play-panel")'), null)
   assert.equal(await evaluate('document.documentElement.scrollWidth <= 390'), true)
   await browser.screenshot(path.join(output, 'creation-mobile.png'))
-  await click('#project-tab-play')
+  await click('.chat-play')
   await send('Page.reload')
   await waitFor('!!document.querySelector(".play-frame")?.src')
   assert.equal(await evaluate('document.querySelector("#project-tab-play").getAttribute("aria-selected")'), 'true')
   mark('390px 创作与试玩各自显示，均无横向溢出，刷新保留选中的试玩标签页')
 
   await send('Page.navigate', { url: base + '/#/' })
-  await waitFor('document.querySelectorAll(".example-card").length===3')
+  await waitFor(shelfReady, 'all example games are available on mobile')
   assert.equal(await evaluate('document.documentElement.scrollWidth <= 390'), true)
   await browser.screenshot(path.join(output, 'home-mobile.png'))
   mark('390px 首页与模板无横向溢出')
 
   const dsl = await json('/api/projects', 'POST', { name: 'DSL 网页交付样例', engine: 'dsl', dimension: '2d' })
-  await send('Page.navigate', { url: `${base}/#/projects/${dsl.id}/play` })
+  // This fixture was created outside the page. Reload the project list with the new route.
+  await evaluate(`history.replaceState(null, '', '#/projects/${dsl.id}/play')`)
+  await browser.reload()
   await waitFor("document.querySelector('.verification-panel')?.innerText.includes('生成网页版本')")
   await clickText('生成网页版本')
   await waitFor("document.querySelector('.verification-panel')?.innerText.includes('验证当前版本') && !!document.querySelector('.play-frame')?.src", 'DSL 网页快照', 30000)
@@ -202,6 +209,7 @@ try {
   mark('DSL 网页可加入画廊，默认且仅可选择完整版')
   for (const item of collection) await click(`input[aria-label=${JSON.stringify('收录：' + item.name)}]`)
   await waitFor('document.querySelectorAll(".gallery-entry select").length === 3')
+  await waitFor('document.querySelectorAll(".gallery-entry input[type=radio]:checked").length === 3', 'all cover previews have settled')
   assert.deepEqual(await evaluate('[...document.querySelectorAll(".gallery-entry select")].map(el=>el.value)'), ['trial', 'trial', 'trial'])
   assert.equal(await evaluate('[...document.querySelectorAll(".gallery-entry textarea")].every(el=>el.value === "")'), true)
   const fill = async (selector, value) => {
@@ -211,10 +219,12 @@ try {
   await fill('textarea[aria-label="画廊介绍"]', '三个小世界，随时开玩。挑一个感兴趣的游戏，在浏览器里开始你的挑战。')
   await evaluate(`(() => {const select=document.querySelector('[data-gallery-project="${collection[1].id}"] select');select.value='full';select.dispatchEvent(new Event('change',{bubbles:true}));})()`)
   for (const item of collection) await fill(`[data-gallery-project="${item.id}"] textarea`, `打开「${item.name}」，从一局小游戏开始今天的灵感。`)
-  await click('.publish-confirm input')
+  await click('.publish-confirm input:enabled')
+  await waitFor('document.querySelector(".publish-confirm input").checked')
   await fill('input[aria-label="画廊名称"]', '若境 · 周末游乐场精选')
   await waitFor('document.querySelector(".publish-confirm input").checked === false')
-  await click('.publish-confirm input')
+  await click('.publish-confirm input:enabled')
+  await waitFor('!!document.querySelector(".modal-footer .primary:enabled")')
   await evaluate('document.querySelector(".modal-body").scrollTop=0')
   await browser.screenshot(path.join(output, 'gallery-export-desktop.png'))
   await clickText('下载画廊部署包')

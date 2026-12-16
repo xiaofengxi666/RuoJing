@@ -106,6 +106,7 @@ def test_duplicate_endpoint_model_prices_are_rejected(tmp_path):
 
 def test_budget_response_replay_keeps_original_price_and_request_id(tmp_path):
     requests = []
+    replayed = []
 
     async def chat(*args, **kwargs):
         requests.append(kwargs)
@@ -115,10 +116,12 @@ def test_budget_response_replay_keeps_original_price_and_request_id(tmp_path):
         first, second = {}, {}
         budget = RunTokenBudget(tmp_path, 10000)
         await budget.chat(SimpleNamespace(chat=chat), [], identity="request", max_tokens=1024,
-                          accounting=PRICE, on_accounting=first.update)
+                          accounting=PRICE, on_accounting=first.update, on_replay=lambda: replayed.append("first"))
         recovered = RunTokenBudget(tmp_path, 10000)
         await recovered.chat(SimpleNamespace(chat=chat), [], identity="request", max_tokens=1024,
-                             accounting={**PRICE, "input": 999}, on_accounting=second.update)
+                             accounting={**PRICE, "input": 999}, on_accounting=second.update,
+                             on_replay=lambda: replayed.append("second"))
+        assert replayed == ["second"] and "on_replay" not in requests[0]
         assert len(requests) == 1 and first == second and first["pricing"] == PRICE
         assert "accounting" not in requests[0]
 

@@ -14,11 +14,12 @@ const fromScratch = '从零制作游戏，不使用现成模板。\n'
 const noComponents = '\n不使用内置组件。'
 const selectedStart = /^以内置(?:示例|模板)《[^》\n]+》（[a-z0-9_-]+）为起点制作游戏。\n/
 
-export default function TemplateSuggestions({ prompt, dimension, busy, autoComponents, onChoose, onCreated }: {
+export default function TemplateSuggestions({ prompt, dimension, busy, autoComponents, freeCreation, onChoose, onCreated }: {
   prompt: string
   dimension: Dimension
   busy: boolean
   autoComponents: boolean
+  freeCreation: boolean
   onChoose: (next: string) => void
   onCreated: (project: Project, prompt?: string) => void
 }) {
@@ -47,7 +48,7 @@ export default function TemplateSuggestions({ prompt, dimension, busy, autoCompo
 
   const plan = result?.prompt === prompt && result.dimension === dimension ? result.plan : undefined
   const items = plan?.templates ?? []
-  const kits = autoComponents ? plan?.components ?? [] : []
+  const kits = autoComponents && !(freeCreation && plan?.free_creation_eligible) ? plan?.components ?? [] : []
   const skipped = prompt.endsWith(noComponents)
   if (!items.length && !kits.length && !skipped && !original && !selected && !preview && !example && !remix) return null
 

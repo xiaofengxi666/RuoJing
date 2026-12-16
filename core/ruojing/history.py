@@ -138,6 +138,16 @@ class ProjectHistory:
                                                           qa.get("checks", {}), revision)
         accepted = accepted and not acceptance_error(run.get("acceptance"), qa, revision)
         accepted = accepted and not baseline_problems(run, revision)
+        if run.get("tuning_review"):
+            receipt = run.get("tuning_publication") or {}
+            accepted = (accepted and receipt.get("revision") == revision and receipt.get("run_id") == run["id"]
+                        and receipt.get("contract_hash") == (run.get("tuning_contract") or {}).get("digest")
+                        and receipt.get("acceptance_hash") == contract_hash(run["acceptance"]))
+        if accepted and run.get("maker_plan") and (
+                not run.get("agent_game_gate") or (run.get("game_production") or {}).get("autonomous")):
+            from .runtime.candidate_review import completed_candidate
+            accepted = (tasks[-1]["id"] == run.get("final_qa_id") == run.get("final_playtest_id")
+                        and completed_candidate(self.storage, run, tasks[-1], revision, (experience or {}).get("evidence")))
         needs_play = run.get("playtest_version") if run.get("acceptance_version") else self.storage.get_project(run["project_id"])["engine"] == "web"
         if needs_play:
             accepted = accepted and bool(experience and experience.get("passed") and experience.get("revision") == revision)
@@ -147,6 +157,8 @@ class ProjectHistory:
             acceptance=run.get("acceptance"), acceptance_history=run.get("acceptance_history", []),
             steering=run.get("steering", []),
             project_baselines=run.get("project_baselines", []), baseline_results=run.get("baseline_results", {}),
+            **({"tuning_publication": {k: v for k, v in run["tuning_publication"].items() if k != "sync"}}
+               if run.get("tuning_publication") else {}),
             creation_stage=run.get("creation_stage"), validation_brief=run.get("validation_brief"),
             feedback_id=run.get("feedback_id"),
             tasks=[{k: t[k] for k in ("id", "title", "role", "qa", "experience", "playtests", "engine_checks", "strategy_comparisons") if k in t}

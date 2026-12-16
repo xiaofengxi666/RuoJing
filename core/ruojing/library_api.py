@@ -11,7 +11,8 @@ from .config import DEFAULTS, SECRET_KEYS
 from .capabilities import ENGINE_IDS
 from .library import KnowledgeInput, LibraryConflict, SkillInput
 from .knowledge_sources import SourceInput, SourcePatch, SyncInput, ResolveInput
-from .llm import OpenAICompatible
+from .llm import OpenAICompatible, reasoning_notice, tracked_chat
+from .model_policy import RESPONSES_MODES, ReasoningEffort, supports_responses_mode
 from .model_protocols import ModelProtocol
 from .skillhub import SkillHubExport, export_skill_package
 from .skillpacks import preset_options
@@ -279,6 +280,7 @@ class ModelTest(BaseModel):
     api_key: str = Field(max_length=2000)
     model: str = Field(min_length=1, max_length=200)
     protocol: ModelProtocol = "openai"
+    reasoning_effort: ReasoningEffort = "auto"
     role: str | None = Field(None, pattern=r"^[a-z][a-z0-9_]{0,79}$")
 
 
@@ -289,6 +291,8 @@ async def test_model(request: Request, body: ModelTest):
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         raise HTTPException(422, "请填写完整的 HTTP 服务地址")
     cfg = body.model_dump(exclude={"role"})
+    if body.reasoning_effort in RESPONSES_MODES and not supports_responses_mode(cfg, body.model, body.reasoning_effort):
+        raise HTTPException(422, "当前连接或模型不支持所选推理模式，请检查 OpenAI Responses 协议和模型名称。")
     svc = request.app.state.services
     saved = svc.settings.section("llm", custom=True)
     if cfg["api_key"] == "***":
@@ -306,12 +310,15 @@ async def test_model(request: Request, body: ModelTest):
     started = time.perf_counter()
     cfg["use_environment_proxy"] = saved.get("use_environment_proxy", True)
     # Unsaved form tests must never validate the currently saved endpoint/model.
-    observed_config = saved if all(cfg[key] == saved[key] for key in ("protocol", "base_url", "api_key", "model")) else cfg
+    observed_config = saved if all(cfg[key] == saved[key] for key in (
+        "protocol", "base_url", "api_key", "model", "reasoning_effort")) else cfg
     model = OpenAICompatible(lambda: cfg, retries=0, stream_retries=0, rate_retries=0, timeout=20)
+    record = {}
     try:
         with svc.operations.track("llm", "connection_test", observed_config, remote=True, target=body.model) as observation:
             observation["invoked"] = True
-            response = await asyncio.wait_for(model.chat([{"role": "user", "content": "Reply with OK."}]), timeout=25)
+            response = await asyncio.wait_for(tracked_chat(
+                record, model, [{"role": "user", "content": "Reply with OK."}]), timeout=25)
             observation["connected"] = True
             observation["usage"] = {key: value for key, value in response.usage.items()
                                     if key in {"prompt_tokens", "completion_tokens", "total_tokens"}
@@ -325,4 +332,7 @@ async def test_model(request: Request, body: ModelTest):
         raise HTTPException(400, "连接测试失败，请检查服务地址、API Key、模型名称和网络（超时上限 25 秒）") from None
     finally:
         await model.aclose()
-    return {"ok": True, "latency_ms": round((time.perf_counter() - started) * 1000), "model": body.model}
+    result = {"ok": True, "latency_ms": round((time.perf_counter() - started) * 1000), "model": body.model}
+    if notice := reasoning_notice(record):
+        result["notice"] = notice
+    return result

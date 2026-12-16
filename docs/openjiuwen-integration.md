@@ -1,5 +1,74 @@
 # openJiuwen 生态使用说明与组件评估
 
+## 2026-12-16 玩法探索和游戏分发
+
+本节记录源码版当前行为。下文保留早期接入记录。若境原有的制作人、专家团、单任务 [JiuwenSwarm ACP](expert-runtime.md#jiuwenswarm-acp-单智能体运行) 和交付验收独立工作。未选择探索时，不加载 SwarmFlow 或请求提案模型。
+
+### 在 GameMind 使用
+
+1. 选择 Web 工程。游戏需读取根目录的 `tuning.json`，并通过 `__ruojingInspect()` 提供连续状态。用时光机对照一次，或复跑一条短路线。支持普通桌面和触屏输入，最多 40 步和 20 秒操作预算。
+2. 在「体验目标」上方打开「探索玩法」，指定路线、一个数值参数和通关或提分目标。默认只检查原版。已由创作者确认达成或停止的体验目标会阻止继续探索。通关路线若原版已胜，不向模型发送数据。问句、画面和手感仍由人判断。
+3. 「本地规则」使用既有相邻刻度算法。「SwarmFlow 双路提案」按小幅调整和对照探索两种分工并行请求同一配置的模型。若境只接收指定参数的单个数值，检查类型、范围、步长以及适用的模板规则。两路给出同一份参数内容时，共享一次试玩，保留两个来源。
+4. 选择有改善的候选。复验会重新跑原版、所选候选和当前所有回归基线。逐步状态不一致、加载失败、原有胜局丢失、任一基线不通过或证据变化都会阻止采用。没有基线时只检查目标路线的两次重跑。采用走原有调参历史和撤销机制，所有试验报告标为 `choice_preview`。
+
+记录保存在工程的 `runtime/play-exploration/<运行编号>.json` 和 `latest.json`，原始回执在 `runtime/playtests/`。两种提案方式共用登记，未迁移其他搜索模块。只有最近一次试验的版本、体验快照、参数、路线、设备、种子、规则和基线匹配，且回执、截图及原版逐步状态核对一致时，才能向模型提供上一轮未改善的数值。它们只是观察记录，不能跳过本轮验证。用量未知、超额或两路提案不完整时保留原版。
+
+### 配置可选的 SwarmFlow
+
+验证基于 [agent-core](https://atomgit.com/openJiuwen/agent-core) 0.1.22 的提交 `3da2c7dcc9c2e859a781ac240436e9ff3f5b6351`。若境以短生命周期 Python 进程加载 `openjiuwen/agent_teams/workflow/engine`，调用官方 `run_workflow`、`parallel`、`agent`、`BudgetLedger` 和 `AgentBackend`。该引擎子包属于上游内部接口，升级前请复跑下方测试。未启用原生 WorkSwarm Team Gateway、任意工具调用或模型生成的工作流。
+
+在仓库根目录执行。以下示例使用 PowerShell、Git、uv 和 Python 3.12。已有可信源码和独立环境时，可直接设置路径。模型地址需支持 OpenAI 兼容的非流式 Chat Completions、JSON 对象输出和用量回传。示例使用本机地址，请换成可用服务。
+
+```powershell
+git clone https://atomgit.com/openJiuwen/agent-core.git .validation/oj-core
+git -C .validation/oj-core checkout --detach 3da2c7dcc9c2e859a781ac240436e9ff3f5b6351
+uv venv --python 3.12 .validation/oj-python
+uv pip install --python .validation/oj-python/Scripts/python.exe aiofiles==25.1.0 httpx==0.28.1
+$env:RUOJING_AGENT_CORE = (Resolve-Path .validation/oj-core).Path
+$env:RUOJING_SWARM_PYTHON = (Resolve-Path .validation/oj-python/Scripts/python.exe).Path
+$env:RUOJING_SWARM_BASE_URL = "http://127.0.0.1:8000/v1"
+$env:RUOJING_SWARM_MODEL = "your-model"
+```
+
+需要鉴权时，通过启动进程的环境提供 `RUOJING_SWARM_API_KEY`。从同一终端按 [源码启动流程](../README.md#安装与启动) 启动后端。开发者配置的解释器和源码必须可信。远端服务要求 HTTPS。接口不接受来自浏览器的模型地址或脚本。工作流与模型密钥经本地进程传递，项目路径、源码、聊天、目标问句、截图和市场令牌不进入模型请求。
+
+模型看到参数 ID、上下限、步长、原值、路线目标、胜负与得分，以及符合条件的上轮失败数值。每个分工最多发一次请求，单次输出限制为 160 Token。团队预算默认为 4096 Token，可在界面切换。若境核对两笔用量及官方账本总数，缺失或不一致时显示用量未知。并发请求可能在首笔回执返回前已经发出，预算无法保证服务商的最终扣费上限。停止或超时会结束本地执行，不保证远端撤单。服务异常不会触发重试或自动换用其他模型。
+
+实现见 [适配器](../core/ruojing/runtime/jiuwenswarm_team.py)、[执行进程](../core/ruojing/runtime/swarmflow_worker.py)、[固定工作流](../core/ruojing/runtime/swarmflow_recipe.py)、[候选与回执](../core/ruojing/play_exploration.py) 和 [项目接口](../core/ruojing/play_exploration_api.py)。
+
+### Agentic Hub 包和上传
+
+在 Web 项目选择「导出到 Agentic Hub」。打包不需要市场账号，也无需先运行探索。打开 ZIP 检查源码、素材权利、配置和可能含私有信息的静态文件。上传另需登录市场或配置用户令牌。客户端请求确认目标地址、包名、版本、可见性与 SHA-256。后端再次生成同一份包并比对摘要，通过后才使用现有 `POST /api/v1/plugins` 客户端。默认私有，不会自动发布。
+
+- `app` 包采用外层 `plugin.yaml` 和内层 `<包名>/index.html`，无项目依赖，不申请应用权限。使用若境已有公开静态文件列表，排除隐藏目录、测试、服务端目录和已知私有配置。依赖服务端、保留路径 `data/` 或不在公开列表内的资源需要另行调整。文件数上限含清单 1000 项，单个静态文件最多 64 MiB，总量 512 MiB。若 HTML 声明了 application-version，必须与包版本一致。
+- `swarmskill` 包按官方发布规范使用外层 `runtime.type: skill`，内层 `SKILL.md` 以 `kind: swarm-skill` 和两个角色声明团队技能。内容是可复用的数值提案和复核步骤，不含工程、模型配置、试玩记录或可执行代码。它不等同于专家团资产 `agent-group`。
+
+实现见 [资产打包](../core/ruojing/project_hub.py) 和 [市场客户端](../core/ruojing/skill_market.py)。对照 [skillhub](https://atomgit.com/openJiuwen/skillhub) 提交 `0d1034c6b5bc9cd61cbd613848a646223d54f802` 的 CLI 校验函数和服务端 `extract_plugin_metadata`。两种包都通过了离线识别。实际上传只用模拟市场测试，尚未验证线上审核或在 WorkSwarm 中安装运行。
+
+### 上游反馈记录
+
+| 核对点 | 观测和改进建议 |
+| --- | --- |
+| JiuwenSwarm 0.2.9.beta5 · `296b791c4` | `jiuwenswarm/common/schema/chat_send.py` 的 `swarmflow_budget` 注释写最大编排轮数。上述 agent-core 的 `agent_teams/schema/blueprint.py` 写 Token 上限，`workflow/backends/budget_rail.py` 按模型用量记账。建议固定版本对照并统一字段单位。此处记录跨版本说明差异。 |
+| agent-core 0.1.22 | `_usage_tokens` 在没有用量时返回 0，属于上游明确实现的策略。建议区分未知用量和零消耗，并向调用方公开并发在途消耗。建议提供单独发布、版本稳定的轻量 SwarmFlow 引擎入口。 |
+| skillhub 压缩比校验 | `marketplace/plugins_market/validation/zip_utils.py` 第 164、191 行标记 advisory，第 194 行开始直接拒收超过 50∶1 的条目。以 10,001 个零的紧凑 JSON 数组复现，20,003 字节压至 43 字节，上游报 `zip_too_large`。建议将强制阈值写入打包规范，CLI 在打包时提前检查，并对高重复数据使用 ZIP 的存储模式。若境已在本地处理该情况，保留原始内容和大小限制。 |
+| skillhub 文档 | 同一快照的 README 仍列六类资产，CLI 和服务端已实现 app。建议补充 app 布局、限制及支持版本，说明团队技能发布时的类型归一化。 |
+
+### 离线复验
+
+在配置好独立解释器与 agent-core 源码后，可选设置 `RUOJING_TEST_SKILLHUB` 指向上述 skillhub 源码根目录。未提供上游目录时，专项兼容检查会跳过。模拟模型绑定本机随机端口，两次请求必须同时到达才响应。测试覆盖重复提案去重、原版达标、证据变化、体验目标变化、复验和撤销。尚无同预算真实模型或真人盲玩数据证明团队优于单次生成。
+
+```powershell
+$env:RUOJING_PYTHON = (Resolve-Path .venv/Scripts/python.exe).Path
+Set-Location core
+& $env:RUOJING_PYTHON -B -X utf8 -m pytest -q tests/test_play_exploration.py tests/test_project_hub.py --basetemp=../.pt-ojlab -p no:cacheprovider
+Set-Location ..
+npm --prefix web run build
+node core/scripts/verify_play_exploration.mjs
+```
+
+浏览器验收使用临时项目和真实 Edge，验证桌面与窄屏的对照、确认采用和两种 ZIP 下载，不发布资产。agent_evolving 离线提示词优化和 agent-memory 经验提炼尚未接入。
+
 ## 2026-11-03：远端市场客户端
 
 在早期 ZIP 格式对接基础上，新增 Agentic Hub HTTP 客户端，支持市场连接、浏览器登录/用户令牌、搜索、详情、原包下载、普通 Skill 安装更新和发布、本人资产审核状态与版本删除。上游市场服务仍独立部署，若境不安装其服务器、数据库或 CLI。其他资产的运行协议尚未适配为若境扩展。

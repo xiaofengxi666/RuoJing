@@ -37,9 +37,15 @@ def delivery_state(services, run: dict) -> tuple[str, str]:
     storage = services.storage
     active = active_tasks(run)
     unfinished = [t for t in active if t["status"] != "completed"]
+    increment = (run.get("maker_plan") and not run.get("agent_game_gate") and active
+                 and any(t.get("changes") or t.get("playtests") or t.get("diagnostics", {}).get("candidates")
+                         or t.get("termination_reason") == "verified_delivery" for t in active))
+    if increment:
+        from .candidate_review import verify_increment
+        checked = verify_increment(storage, run, active[-1])
     if unfinished:
         reason = active[-1].get("termination_reason") or ""
-        if run.get("agent_game_gate") and (reason == "route_delivery" or reason.startswith("goal_")):
+        if run.get("agent_game_gate") and (reason in {"route_delivery", "candidate_limit"} or reason.startswith("goal_")):
             # Keep the failed route and production rows available in the delivery view.
             verify_agent_delivery(storage, run, active)
         status = "failed" if any(t["status"] == "failed" for t in unfinished) else "incomplete"
@@ -51,7 +57,13 @@ def delivery_state(services, run: dict) -> tuple[str, str]:
     if run.get("project_baselines"):
         problems = baseline_problems(run, storage.game_revision(run["project_id"]))
         if problems:
-            return "incomplete", "项目回归基线未通过：" + "；".join(problems)
+            return "incomplete", "项目回归基线未通过：" + "；".join(problems) + run.get("tuning_conflict", "")
+    if run.get("tuning_review"):
+        from .tuning_integration import validated
+        try:
+            validated(services, run)
+        except (OSError, ValueError) as error:
+            return "incomplete", str(error)
     if findings := open_findings(run, storage):
         return "incomplete", "交叉复核尚有未闭环问题：" + "；".join(item["detail"] for item in findings)
     if run.get("production_route") == "blender" and run.get("blender_required"):
@@ -59,6 +71,8 @@ def delivery_state(services, run: dict) -> tuple[str, str]:
             return "incomplete", "所选 Blender 路线缺少成功的实际建模或导出记录"
     if run.get("agent_game_gate"):
         return verify_agent_delivery(storage, run, active)
+    if increment:
+        return checked
     experiences = [t for t in active if t["role"] == "playtester"]
     if run.get("playtest_version"):
         experiences = [t for t in experiences if t["id"] == run.get("final_playtest_id")]

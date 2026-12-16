@@ -1,4 +1,6 @@
 """Image observations made from the browser's actual composited output."""
+import math
+
 from PIL import Image, ImageChops, ImageDraw
 
 
@@ -17,39 +19,70 @@ def blank_canvas(path, canvases):
     return False
 
 
+def _sprite_match(image, points, transforms):
+    pixels = {}
+    for point in points[:256]:
+        if not isinstance(point, list) or len(point) != 5 or not all(type(n) is int for n in point):
+            continue
+        x, y, *rgb = point
+        if 0 <= x < image.width and 0 <= y < image.height and all(0 <= n <= 255 for n in rgb):
+            pixels.setdefault((x, y), rgb)
+    if len(pixels) < 12:
+        return
+    # A screenshot can land one or more paints after the initial projection.
+    # Only use measured transforms of this sprite, never search the image for
+    # matching colors. All points must agree on one pose, including the misses.
+    poses = [(1, 0, 0, 1, 0, 0)]
+    if isinstance(transforms, list):
+        for pose in transforms[:8]:
+            if (isinstance(pose, list) and len(pose) == 6
+                    and all(type(n) in (float, int) and abs(n) <= 4096 for n in pose)
+                    and max(abs(pose[0] - 1), abs(pose[3] - 1), abs(pose[1]), abs(pose[2])) <= .2
+                    and tuple(pose) not in poses):
+                poses.append(tuple(pose))
+    for pose in poses:
+        a, b, c, d, e, f = pose
+        colors, seen = [], set()
+        for (x, y), rgb in pixels.items():
+            u = math.floor(a * (x + .5) + c * (y + .5) + e)
+            v = math.floor(b * (x + .5) + d * (y + .5) + f)
+            if ((u, v) in seen or not (0 <= u < image.width and 0 <= v < image.height)
+                    or max(abs(u - x), abs(v - y)) > 32):
+                continue
+            seen.add((u, v))
+            pixel = image.getpixel((u, v))
+            if max(abs(src - dst) for src, dst in zip(rgb, pixel)) <= 24:
+                colors.append((*rgb, *pixel))
+        if len(colors) < 12 or len(colors) < .7 * len(pixels):
+            continue
+        # Neither a flat background nor a single contrasting outlier identifies a sprite.
+        spread = [ordered[-2] - ordered[1] for ordered in map(sorted, zip(*colors))]
+        if any(min(a, b) >= 48 for a, b in zip(spread[:3], spread[3:])):
+            match = dict(matched=len(colors), sampled=len(pixels))
+            if pose != poses[0]:
+                match["paint_transform"] = list(pose)
+            return match
+
+
 def confirm_layered_assets(path, runtime):
     """Require distributed, contrasting source colors in the actual composited screenshot."""
     pending = runtime.pop("pending", ())
+    transforms = runtime.pop("paint_transforms", None)
     if not isinstance(pending, list) or not pending:
         return
     assets = runtime["assets"]
     with Image.open(path) as frame:
         image = frame.convert("RGB")
-        for sample in pending[:6]:
+        for index, sample in enumerate(pending[:6]):
             if not isinstance(sample, dict):
                 continue
             name, points = sample.get("path"), sample.get("points")
             if not isinstance(name, str) or name in assets or len(assets) >= 64 or not isinstance(points, list):
                 continue
-            seen, colors = set(), []
-            for point in points[:256]:
-                if not isinstance(point, list) or len(point) != 5 or not all(type(n) is int for n in point):
-                    continue
-                x, y, *rgb = point
-                if (not (0 <= x < image.width and 0 <= y < image.height) or (x, y) in seen
-                        or not all(0 <= n <= 255 for n in rgb)):
-                    continue
-                seen.add((x, y))
-                pixel = image.getpixel((x, y))
-                if max(abs(a - b) for a, b in zip(rgb, pixel)) <= 24:
-                    colors.append((*rgb, *pixel))
-            if len(colors) < 12 or len(colors) < .7 * len(seen):
-                continue
-            # Neither a flat background nor a single contrasting outlier identifies a sprite.
-            spread = [ordered[-2] - ordered[1] for ordered in map(sorted, zip(*colors))]
-            if any(min(a, b) >= 48 for a, b in zip(spread[:3], spread[3:])):
+            poses = transforms[index] if isinstance(transforms, list) and index < len(transforms) else None
+            if match := _sprite_match(image, points, poses):
                 assets.append(name)
-                runtime.setdefault("asset_pixels", {})[name] = dict(matched=len(colors), sampled=len(seen))
+                runtime.setdefault("asset_pixels", {})[name] = match
 
 
 def compose_burst(folder, frames, label, *, before=None):

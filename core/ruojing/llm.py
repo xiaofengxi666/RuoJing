@@ -29,9 +29,9 @@ import httpx
 from .circuit_breaker import BreakerOpenError, CircuitBreakerRegistry
 from .paths import filesystem_path
 from .http_sse import sse_payloads
-from .model_policy import REASONING_EFFORTS, RESPONSES_MODES, openai_effort, reasoning_protocol
+from .model_policy import REASONING_EFFORTS, RESPONSES_MODES, openai_effort, reasoning_protocol, relay_rejected_mode
 from .model_protocols import (MODEL_PROTOCOLS, AnthropicStream, GeminiStream, ResponsesStream, chat_url,
-                              model_headers, native_request, persistent_deadline)
+                              hosted_mode_active, model_headers, native_request, persistent_deadline)
 
 
 DeltaCallback = Callable[[str], Awaitable[None] | None]
@@ -106,6 +106,29 @@ def _observe_request(body):
                 record["sent_reasoning_effort"] = body["reasoning_effort"]
             if "reasoning_mode" in body:
                 record["sent_reasoning_mode"] = body["reasoning_mode"]
+            if "reasoning_fallback" in body:
+                record.pop("sent_reasoning_mode", None)
+                record["reasoning_fallback"] = body["reasoning_fallback"]
+
+
+def reasoning_notice(record):
+    """User-facing diagnostics must not include the relay's error body."""
+    if mode := record.get("reasoning_fallback"):
+        if mode == "persistent":
+            return "网关拒绝了持续推理参数，已改用最高强度。若境按本地任务预算继续，不使用托管时钟。"
+        return "网关拒绝了 Ultra 参数，已改用最高强度，不使用托管子智能体。"
+    if record.get("reasoning_mode_confirmed") is False:
+        if record.get("sent_reasoning_mode") == "ultra":
+            return "已请求 Ultra 和最高强度，网关未确认启用托管多智能体。"
+        return "已请求持续推理，网关未返回托管时钟或截止时间，无法确认已启用。"
+    return ""
+
+
+def _use_max_reasoning(body, headers):
+    """Rebuild a rejected Responses request from the same local messages and tool results."""
+    body["reasoning_fallback"] = body.pop("reasoning_mode")
+    body["reasoning_effort"] = "max"
+    headers.pop("OpenAI-Beta", None)
 
 
 def is_local_model_host(host: str) -> bool:
@@ -342,15 +365,24 @@ def supports_reasoning_control(base_url: str, model: str, protocol: str = "opena
 class OpenAICompatible:
     def __init__(self, config: Callable[[], dict], retries: int | None = None, timeout: float = 300,
                  stream_retries: int | None = None, rate_retries: int | None = None,
-                 circuit_breaker: CircuitBreakerRegistry | None = None):
+                 circuit_breaker: CircuitBreakerRegistry | None = None, *, allow_mode_fallback: bool = True):
         self._config = config
+        self._allow_mode_fallback = allow_mode_fallback
         self._retries = retries
         self._stream_retries = stream_retries
         self._rate_retries = rate_retries
         self._timeout = timeout
         # 同一事件循环内复用连接池，避免每一步都重新建立 TCP/TLS 连接。
         self._clients: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+        # Shared by for_connection copies. Only a successful compatibility request
+        # can suppress another probe, scoped to this client, endpoint, account and mode.
+        self._relay_fallbacks = {}
         self._breakers = circuit_breaker if circuit_breaker is not None else CircuitBreakerRegistry()
+
+    @classmethod
+    def single_attempt(cls, config, *, timeout=120):
+        """Evaluators meter each HTTP attempt and must preserve the requested mode."""
+        return cls(config, retries=0, stream_retries=0, rate_retries=0, timeout=timeout, allow_mode_fallback=False)
 
     def for_connection(self, config):
         """Share connection pools, keeping endpoint credentials local to one request."""
@@ -429,8 +461,6 @@ class OpenAICompatible:
             body["tools"] = cached_tools
             body["tool_choice"] = "auto"
         headers = model_headers(wire_protocol, cfg.get("api_key"))
-        if body.get("reasoning_mode") == "ultra":
-            headers["OpenAI-Beta"] = "responses_multi_agent=v1"
         if managed:
             headers["Idempotency-Key"] = uuid.uuid4().hex
             if run := cloud_run_id.get():
@@ -439,6 +469,14 @@ class OpenAICompatible:
             body["prompt_cache_key"] = session
             headers["session_id"] = session
         url = chat_url(base_url, wire_protocol, name)
+        mode = body.get("reasoning_mode")
+        if mode == "ultra":
+            headers["OpenAI-Beta"] = "responses_multi_agent=v1"
+        fallback_key = None
+        if mode and self._allow_mode_fallback and not hosted_mode_active(cached_messages, mode):
+            fallback_key = (url, name, hash(cfg.get("api_key")), mode)
+            if self._relay_fallbacks.get(fallback_key, 0) > time.monotonic():
+                _use_max_reasoning(body, headers)
         stream_options = {"protocol": wire_protocol} if wire_protocol != "openai" else {}
         if on_tool_call is not None:
             stream_options["on_tool_call"] = on_tool_call
@@ -459,6 +497,7 @@ class OpenAICompatible:
             first_wait, wait_source = self._timeout, body["reasoning_mode"]
         breaker = self._breakers.get(f"{url}|{name}")
         stalls = 0
+        negotiated = False
         while True:
             try:
                 breaker.check()
@@ -474,10 +513,23 @@ class OpenAICompatible:
                 token = _first_event_wait.set((limit_seconds, wait_source if not stalls else wait_source + "+backoff"))
                 try:
                     result = await self._stream(url, headers, body, on_delta, **stream_options)
+                except LLMError as error:
+                    if (error.code != "unsupported_reasoning_mode" or not fallback_key
+                            or "reasoning_mode" not in body or any(used.values())):
+                        raise
+                    # This is one rejected parameter set, not an interrupted generation.
+                    # Keep the same circuit-breaker probe, session and budget reservation.
+                    negotiated = True
+                    _use_max_reasoning(body, headers)
+                    result = await self._stream(url, headers, body, on_delta, **stream_options)
                 finally:
                     _first_event_wait.reset(token)
                 breaker.record(success=True)
-                result.retries = sum(used.values())
+                if negotiated:
+                    if len(self._relay_fallbacks) >= 32:
+                        self._relay_fallbacks.pop(next(iter(self._relay_fallbacks)))
+                    self._relay_fallbacks[fallback_key] = time.monotonic() + 600
+                result.retries = sum(used.values()) + int(negotiated)
                 return result
             except _Retryable as error:
                 if error.code != "empty_response":
@@ -585,6 +637,9 @@ class OpenAICompatible:
                     text = (await response.aread()).decode("utf-8", "replace")
                     code = ("context_limit" if response.status_code in {400, 413} and _context_error(text)
                             else "quota_exceeded" if _quota_error(text) else "model_error")
+                    if code == "model_error" and relay_rejected_mode(url, body.get("reasoning_mode"), response.status_code, text):
+                        raise LLMError("网关拒绝高级推理参数，请检查模型服务对该模式的支持。", code="unsupported_reasoning_mode",
+                                       status=response.status_code)
                     raise LLMError(f"LLM 请求失败 HTTP {response.status_code}: {text[:500]}", code=code,
                                    status=response.status_code, context_window=_reported_window(text) if code == "context_limit" else None)
                 async for payload in sse_payloads(response):
@@ -699,6 +754,9 @@ class OpenAICompatible:
                              for i, c in sorted(calls.items())]
         if adapter and result.tool_calls:
             result.native_history = adapter.history()
+        if "reasoning_mode" in body:
+            for record in _request_records.get():
+                record["reasoning_mode_confirmed"] = adapter.mode_confirmed
         if body.get("reasoning_mode") == "persistent" and result.finish_reason == "length":
             if cutoff := persistent_deadline(adapter.history()):
                 result.native_history = {"reasoning_deadline": cutoff}

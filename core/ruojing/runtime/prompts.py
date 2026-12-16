@@ -21,10 +21,11 @@ from .failures import brief as failure_brief
 from .handoff import task_handoff
 from .handoff_review import handoff_advice
 from .inbox import note_targets_task, steering_text
+from . import maker_scope
 from .harness import ENGINE_ROLES, role_guide
 from .production_routes import route_allows_tool, route_prompt
 from .computer_use import BLENDER_INSTRUCTIONS, COMPUTER_INSTRUCTIONS, computer_use_instructions
-from .creation_policy import assignable_experts, generation_allows_tool, generation_prompt, selected_roles
+from .creation_policy import AGENT_PROMPT, assignable_experts, generation_allows_tool, generation_prompt, selected_roles
 from .roles import shared_prompt
 from .routing import AUTO_PLANNING
 from .scheduler import optional_skip
@@ -74,11 +75,16 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
     # 稳定前缀：通用规范、角色定义与引擎指南放最前，便于跨任务/跨步命中 Prompt Cache。
     harness = team._harness(run)
     free = role.id == "agent" and ((run or {}).get("game_production") or {}).get("free_creation")
+    plan = (run or {}).get("maker_plan") if role.id == "agent" else None
+    scoped = plan and plan["scope"] != "game"
     bundled_focus = False
     if harness is not None and role.id != "agent":
         role = harness.roles[role.id]
     stable = ([role.prompt] if role.id == "agent" else
               [harness.shared_md if harness is not None else shared_prompt(), f"# 你的角色：{role.title}\n{role.prompt}"])
+    if (scoped or free and run["game_production"].get("autonomous")) and role.prompt == AGENT_PROMPT:
+        from .web_creation import AUTONOMOUS_ROLE
+        stable = [AUTONOMOUS_ROLE]
     if (run or {}).get("computer_use") == "computer" and role.id == "agent":
         stable = [COMPUTER_INSTRUCTIONS]
     elif role.id in ENGINE_ROLES or role.id == "agent":
@@ -90,6 +96,9 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
         if bundled_focus and not free:
             from .web_creation import creation_guide
             guide = creation_guide(guide)
+        if (scoped and (harness is None or harness.id == "default"
+                        and guide == team.services.engine_for(project).guide(project["dimension"]))):
+            guide = maker_scope.engine_guide(guide, plan["scope"])
         if not (bundled_focus and free):
             stable.append(role_guide(guide, project["engine"], project["dimension"], role.id))
     dynamic = [f"# 当前项目\n名称：{project['name']}\n引擎：{project['engine']}\n维度：{project['dimension'].upper()}\n"
@@ -151,7 +160,7 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
         if run.get("goal_mode"):
             dynamic.append("# 目标模式（Goal Mode）\n本次运行以最终目标为导向持续推进。请严格对照目标与验收标准自检、修复，直到所有目标条件全部达成。")
         dynamic.append(attachments_prompt(run.get("attachments") or []))
-        if not (free and run["game_production"].get("game_mind_draft")):
+        if not scoped and not (free and (run["game_production"].get("game_mind_draft") or run["game_production"].get("autonomous"))):
             dynamic.append(contract_prompt(run.get("acceptance")))
         if baselines := run.get("project_baselines"):
             dynamic.append("# 项目回归基线\n本轮交付前由系统重放，创作者可在版本历史中更换。\n" + "\n".join(
@@ -168,7 +177,16 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
                              or game_contract(project, {**run, "mode": "agent"}) is not None)
             full_game = (full_game and run.get("creation_stage") not in {"prototype", "refine"}
                          and not (run.get("validation_brief") or run.get("iteration_feedback")))
-            if free and run["game_production"].get("game_mind_draft"):
+            if scoped:
+                dynamic.append(maker_scope.brief(plan))
+            elif free and run["game_production"].get("autonomous"):
+                from .web_creation import AUTONOMOUS_BRIEF
+                dynamic.append(AUTONOMOUS_BRIEF)
+                if decision := run["game_production"].get("free_decision"):
+                    dynamic.append("试玩时留意" + decision["focus"] + "。若为逐回合游戏，双端可用相同 seed，"
+                                   "桌面从开始到重开走一条完整按键路线，结算步截图，保留实际回合计数和胜负状态。"
+                                   "有余量时系统试走简化路线，仅供设计参考。")
+            elif free and run["game_production"].get("game_mind_draft"):
                 from .mind_draft import draft_brief
                 dynamic.append(draft_brief(run["game_production"]))
             elif free and run["game_production"].get("game_mind"):
@@ -181,6 +199,14 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
                 dynamic.append(free_brief(silent=run["game_production"]["silent"]))
             else:
                 dynamic.append(quality_prompt(production, full_game=full_game and not bundled_focus))
+            # GameMind gets these aggregates in its own project preload.
+            # Free creation skips the full production prompt and that preload.
+            if (free and not run["game_production"].get("game_mind")
+                    and (lessons := run["game_production"].get("player_lessons"))
+                    and team.services.settings.get("memory.enabled", True)
+                    and team.services.workspaces.get(project["id"])["policy"].get("shared_memory")):
+                from ..game_production import player_lessons_prompt
+                dynamic.append(player_lessons_prompt(lessons))
             if not free and full_game and (policy := run.get("game_production")):
                 from ..game_production import production_prompt
                 if policy.get("creation_focus") and role.id == "agent":
@@ -191,9 +217,13 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
             dynamic.append(iteration_prompt(run))
         deferred_mcp = (run.get("runtime_settings") or {}).get("deferred_mcp_tools") is True
         reference = task_context(run, (task or {}).get("id"))
-        if free and run["game_production"].get("game_mind"):
+        if free:
             from .web_creation import mind_prompt_context
             reference = mind_prompt_context(reference, run, task)
+        elif scoped:
+            from .web_creation import filter_auto_skills
+            reference = filter_auto_skills(reference, run, task,
+                                           omit={"game-modeling", "game-art", "game-qa"} if plan["scope"] == "prototype" else None)
         dynamic.append(context_prompt(reference, role.id, query=query,
                                       skill_ids=(task or {}).get("skill_ids") or None,
                                       generation_options=run.get("generation_options"), deferred_mcp_tools=deferred_mcp))
@@ -323,6 +353,10 @@ def task_brief(team, run: dict, task: dict) -> str:
     by_id = {t["id"]: t for t in run["tasks"]}
     upstream = [by_id[d] for d in task["depends_on"] if d in by_id]
     text = [f"# 任务：{task['title']}\n{task['instructions']}", f"# 用户原始需求\n{run['prompt']}"]
+    if run.get("approved_review_hash"):
+        from .tuning_review import impact_brief
+        if impact := impact_brief(team._ctx(run, task["id"], task["role"]), run):
+            text.append(impact)
     if task.get("skill_ids"):
         text.append("本任务选定的制作方法：" + "、".join(task["skill_ids"]) + "。按需方法通过 use_skill 读取。")
     if run.get("handoff_reviews") and (advice := handoff_advice(team.services.storage, run, task)):

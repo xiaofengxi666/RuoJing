@@ -1,11 +1,15 @@
 """Model window estimates and user-declared request capabilities."""
 import json
+import re
+from typing import Literal, get_args
 from urllib.parse import urlsplit
 
 
 CANVAS_MODEL_TIERS = {"fast": "routing", "balanced": "focused", "quality": "complex"}
-RESPONSES_MODES = ("ultra", "persistent")
-REASONING_EFFORTS = ("auto", "off", "low", "medium", "high", "max", *RESPONSES_MODES)
+ResponsesMode = Literal["ultra", "persistent"]
+ReasoningEffort = Literal["auto", "off", "low", "medium", "high", "max", ResponsesMode]
+RESPONSES_MODES = get_args(ResponsesMode)
+REASONING_EFFORTS = get_args(ReasoningEffort)
 _ASTRA_RELAYS = {"8888.name", "api.orange30.top"}
 
 
@@ -27,6 +31,32 @@ def supports_responses_mode(config, model, mode):
     if reasoning_protocol(config.get("base_url", ""), model, config["protocol"]) != "openai":
         return False
     return mode == "ultra" or (mode == "persistent" and model.strip().lower() == "gpt-6.3-astra")
+
+
+def relay_rejected_mode(url, mode, status, text):
+    """Only negotiate on a parameter rejection, before any streamed work."""
+    host = urlsplit(url).hostname
+    if host not in _ASTRA_RELAYS or status not in {400, 422} or mode not in RESPONSES_MODES:
+        return False
+    try:
+        payload = json.loads(text)
+    except ValueError:
+        return False
+    error = payload.get("error") if isinstance(payload, dict) else None
+    if not isinstance(error, dict) or error.get("type") != "invalid_request_error":
+        return False
+    message = str(error.get("message") or "").lower()
+    param = str(error.get("param") or "").lower()
+    if error.get("code") not in (None, "", "unsupported_parameter", "unknown_parameter", "unsupported_value"):
+        return False
+    # This relay returns the same opaque 400 even for a single hosted clock tool.
+    if (host == "api.orange30.top" and status == 400 and not param and not error.get("code")
+            and message == "the request parameters are invalid. please check the error code and parameter."):
+        return True
+    feature = (r"\b(?:clock|reasoning\.experimental(?:\.persistent)?|persistent)\b" if mode == "persistent"
+               else r"\b(?:multi_agent|responses_multi_agent)\b")
+    return bool(re.search(feature, f"{param} {message}") and (
+        error.get("code") or re.search(r"unsupported|not supported|does not support|unknown|unrecognized|not allowed", message)))
 
 
 def openai_effort(base_url, model, effort):
@@ -129,6 +159,27 @@ def model_profile(model, rows=()):
     name = (model or "").casefold()
     return next((row for row in rows or () if isinstance(row, dict)
                  and (pattern := str(row.get("pattern") or "").strip().casefold()) and pattern in name), None)
+
+
+# Match complete model identifiers. An arbitrary relay alias, text-only sibling
+# or an unknown model must not receive a screenshot as a capability probe.
+_VISUAL_MODEL = re.compile(
+    r"(?:gpt-4o(?:-mini)?|gpt-4\.1(?:-mini|-nano)?|gpt-5(?:\.[1-9])?(?:-mini|-nano)?|o3|o4-mini"
+    r"|claude-3(?:-[57])?-(?:haiku|sonnet|opus)|claude-(?:sonnet|opus|haiku)-4(?:-[0-9])?"
+    r"|gemini-(?:1\.5|2\.[05]|3(?:\.1)?)-(?:pro|flash|flash-lite)"
+    r"|qwen-vl-(?:max|plus)|qwen(?:2(?:\.5)?|3)-vl-(?:plus|max|\d+b(?:-a\d+b)?-instruct)"
+    r"|qwen3\.5-(?:plus|flash|max))"
+    r"(?:-latest|-\d{4}-?\d{2}-?\d{2})?", re.I)
+
+
+def model_vision(model, rows=()):
+    """Return True, an explicit False, or None when the capability is unknown."""
+    declared = (model_profile(model, rows) or {}).get("vision")
+    if isinstance(declared, bool):
+        return declared
+    if _VISUAL_MODEL.fullmatch((model or "").strip()):
+        return True
+    return None
 
 
 # 按顺序做包含匹配，先匹配先生效。新一代模型的窗口取自 FreeHand session.py 的 CONTEXT_WINDOWS

@@ -1,13 +1,16 @@
 """Project-wide planning from authoring inputs, without launching the game."""
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from .capabilities import BROWSER_ENGINES
 from .history_api import storage
-from .iteration import STAGES, feedback_items
+from .iteration import STAGES, ensure_idle, feedback_items
+from .mind_media import MindAssetGraph, asset_graph
+from .operations import OperationError
 from .storage import FileConflictError
+from .tuning_impact import TuningImpact, TuningImpactRequest, tuning_impact
 from .web_artifact import web_build_files
 from .world_model import CANVAS_KINDS
 
@@ -20,6 +23,9 @@ def web_experiment_guide():
         "scope": "Web 游戏按本轮需求选择接入，先检查源码。以下是可选接口，当前工程是否实现仍需实测。",
         "timeline": "异步加载时设置 window.__ruojingReady=false，准备好后改为 true。"
                     "用 performance.now()、requestAnimationFrame 和 Math.random() 支持同种子重建。",
+        "co_play": "新版 bootstrapGame 的 init({rule}) 可用 const safe=rule('safe','落点安全',['未破裂','有体力'])，"
+                   "在实际判断处用 safe(!broken,energy>0)。标准编辑预览支持暂停。自定义时钟需自行同步暂停并返回恢复函数，"
+                   "用 onPauseForEdit 或旧项目的 window.__ruojingPauseForEdit 接入。",
         "predicates": "只接入原本就要全部满足的布尔条件。window.__ruojingPredicates=()=>[{id,label,conditions:Object.keys(tests)}]，"
                       "游戏在原判定位置使用 window.__ruojingResolveRule?.(id,tests,source) ?? Object.values(tests).every(Boolean)。"
                       "不要覆盖 __ruojingRules。其他判定可用 window.__ruojingTraceRule?.(label,passed,tests,source) 记录。",
@@ -84,8 +90,13 @@ def _plan(identity: str, title: str, basis: str, check: str, *steps: tuple[str, 
 
 
 def current_feedback(store, pid: str, revision: str, feedback_id: str | None = None) -> dict | None:
-    return next((item for item in reversed(feedback_items(store, pid)) if item["revision"] == revision
-                 and (feedback_id is None or item["id"] == feedback_id)), None)
+    from .experience_goals import feedback_context
+    items = feedback_items(store, pid)
+    if not items:
+        return None
+    context = feedback_context(store, pid, revision, items)
+    return next((item for item in reversed(items) if (feedback_id is None or item["id"] == feedback_id)
+                 and context.current(item)), None)
 
 
 def development_plans(project, files, assets, nodes, feedback=None) -> list[MindPlan]:
@@ -233,5 +244,30 @@ def overview(request: Request, pid: str) -> GameMind:
     storage(request, pid)
     try:
         return project_mind(request.app.state.services, pid)
+    except (OSError, ValueError) as error:
+        raise HTTPException(409, str(error)) from None
+
+
+@router.get("/assets")
+def assets(request: Request, pid: str, expected_revision: str = Query(pattern=r"^[a-f0-9]{64}$"),
+           fps: int | None = Query(None, ge=1, le=240)) -> MindAssetGraph:
+    store = storage(request, pid)
+    try:
+        ensure_idle(store, pid)
+        result = asset_graph(store, pid, expected_revision, fps)
+        ensure_idle(store, pid)
+        return result
+    except (OSError, ValueError, OperationError) as error:
+        raise HTTPException(409, str(error)) from None
+
+
+@router.post("/impact")
+async def preview_tuning_impact(request: Request, pid: str, body: TuningImpactRequest) -> TuningImpact:
+    store = storage(request, pid)
+    try:
+        ensure_idle(store, pid)
+        report = await tuning_impact(request.app.state.services, pid, body)
+        ensure_idle(store, pid)
+        return report
     except (OSError, ValueError) as error:
         raise HTTPException(409, str(error)) from None

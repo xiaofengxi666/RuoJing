@@ -1,6 +1,6 @@
 // Isolated production-UI acceptance with synthetic records. No model requests.
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import net from 'node:net'
@@ -57,9 +57,17 @@ try {
     error: '', final_qa_id: 'qa', acceptance, acceptance_history: [{ contract: { ...acceptance, goal: '原始需求：增强攻击反馈。' }, steering_revision: 1 }],
     tasks: [{ id: 'qa', role: 'qa', title: '本轮验收', instructions: '', depends_on: [], status: 'completed', result: '逐项检查完成',
       error: '', artifacts: [], started_at: stamp, finished_at: stamp, qa: { passed: true, summary: '已保留人工评审边界', issues: [], acceptance_results: rows } }], events: [] }
-  const runs = path.join(output, 'app-data', 'projects', project.id, 'runs')
-  await mkdir(runs, { recursive: true })
-  await writeFile(path.join(runs, run.id + '.json'), JSON.stringify(run))
+  // The chat reads paginated summaries from the run index. Save both the record and its index entry.
+  const saveRun = () => {
+    const saved = spawnSync(process.env.PYTHON ?? 'python', ['-B', '-X', 'utf8', '-c', `
+import json, sys
+from pathlib import Path
+from ruojing.storage import Storage
+Storage(Path(sys.argv[1])).save_run(json.load(sys.stdin))
+`, path.join(output, 'app-data')], { cwd: core, input: JSON.stringify(run), windowsHide: true, encoding: 'utf8' })
+    assert.equal(saved.status, 0, saved.stderr || saved.error?.message)
+  }
+  saveRun()
   browser = await openBrowser({ executable: args.browser, profile: path.join(output, 'chrome') })
   await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: `if (window === top && location.origin === ${JSON.stringify(base)}) {
     sessionStorage.setItem('ruojing.session:' + location.origin, ${JSON.stringify(token)});
@@ -68,6 +76,7 @@ try {
   }` })
   await browser.send('Page.navigate', { url: base })
   await browser.waitFor(`!!document.querySelector('.acceptance-details')`)
+  await browser.click('.chat-records > summary')
   await browser.waitFor(`document.querySelector('.acceptance-details')?.innerText.includes('3 / 3')`)
   await browser.waitFor(`document.querySelector('.acceptance-details')?.innerText.includes('未验证')`)
   await browser.evaluate(`document.querySelector('.acceptance-details').scrollIntoView({block:'start'})`)
@@ -83,8 +92,11 @@ try {
   assert.ok(await browser.evaluate(`[...document.querySelectorAll('.acceptance-details, .acceptance-details li')].every(el => el.scrollWidth <= el.clientWidth + 1)`))
   await browser.screenshot(path.join(output, 'acceptance-mobile.png'))
   run.acceptance = { ...acceptance, scope: 'asset', web_coverage: null }
-  await writeFile(path.join(runs, run.id + '.json'), JSON.stringify(run))
-  await browser.send('Page.reload')
+  saveRun()
+  await browser.reload()
+  await browser.waitFor('!!document.querySelector(".chat-records")')
+  await browser.click('.chat-records > summary', true)
+  await browser.click('.chat-details-toggle', true)
   await browser.waitFor(`document.querySelector('.acceptance-details')?.innerText.includes('资产制作')`)
   await browser.waitFor(`document.querySelector('.production-summary')?.innerText.includes('本轮制作完成')`)
   assert.ok(await browser.evaluate(`!document.querySelector('.production-summary').innerText.includes('试玩发布')`))

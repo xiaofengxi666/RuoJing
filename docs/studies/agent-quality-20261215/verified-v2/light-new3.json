@@ -1,0 +1,2846 @@
+{
+  "scope": "One archived game. Actual browser outcomes. ? means an input other than a listed choice.",
+  "source": {
+    "play_lab.py": "935dd6dac98b67a12d5a6b5f83998225e1ff7e8c20826b181c65afa9daaf1846",
+    "play_lab_search.py": "72b71b43164b6192afba42221b9c1bac3cf630ecfefb6ea917d984e5c66ec789",
+    "turn_order.py": "eaf004d5b6679de2a63a46bce278676481df0b8c183f5226862e91bf7446c7b6",
+    "world_model.py": "a941748c149eb0615a2538a29f18dd5dfc74a4b6a5b95094ba34566af60ba8f8",
+    "world_evidence.py": "5633989a16e442fbaa47b1e1b23f7a55c2734825d30a33226747c8522a26cefb"
+  },
+  "revision": "13b678dd33d779526be9d420b2404d81f31b6106bbce5f4c2fd49c0196750934",
+  "seed": 123,
+  "budget": 4,
+  "totals": {
+    "desktop": {
+      "control": {
+        "starts": 18,
+        "improved": 8,
+        "optimum": 1,
+        "pages": 62,
+        "best": 134,
+        "issues": {
+          "unfinished": 20
+        }
+      },
+      "search": {
+        "starts": 18,
+        "improved": 15,
+        "optimum": 11,
+        "pages": 69,
+        "best": 192,
+        "issues": {
+          "unfinished": 6
+        }
+      },
+      "pair": {
+        "better": 13,
+        "tied": 5,
+        "worse": 0
+      }
+    },
+    "mobile": {
+      "control": {
+        "starts": 18,
+        "improved": 11,
+        "optimum": 3,
+        "pages": 63,
+        "best": 159,
+        "issues": {
+          "unavailable": 7
+        }
+      },
+      "search": {
+        "starts": 18,
+        "improved": 17,
+        "optimum": 13,
+        "pages": 69,
+        "best": 207,
+        "issues": {}
+      },
+      "pair": {
+        "better": 12,
+        "tied": 6,
+        "worse": 0
+      }
+    }
+  },
+  "starts": {
+    "ADADA": {
+      "desktop": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 10,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "ADADA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "de1237d40812131ec55e7d9f2760e6fbc3bf2bfdad447a97666971f4b36813ff",
+              "played": "ADADA"
+            },
+            {
+              "input": "ADADD",
+              "score": 6,
+              "phase": "ended",
+              "report_sha": "ac34766201e83e56623933a3e3a6415dcb7931cd98ce7c236226b986add26786",
+              "played": "ADADD"
+            },
+            {
+              "input": "ADAD?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "70df8d575d5552a3b4309e68f64b531616ac38dcb6a7cd7df694b615aa85283f",
+              "problem": "unfinished"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "ADADA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "a0060e2930f7a0301442fb4602068e0e05e8e25e6672b7bcd59d3ce14830da69",
+              "played": "ADADA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "4cc5072612c374a3eb7204b8c7d6c87a61e605b06f3ff347464893eb983271be",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDAD",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "c82494e479a6fe9c6c6e024a6aacc1d8537ade20cd5faa14770fa7e33d235104",
+              "played": "ADDAD"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "9822b6359ee0a87dccd67e893ac6f07675a827701abfc3fbe92cb171d7a3af41",
+              "played": "ADDAA"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 10,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "ADADA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "6f7833e150535bdc5d26dbc231507fa980214a90d277c6882e656eb37e1853e7",
+              "played": "ADADA"
+            },
+            {
+              "input": "ADADD",
+              "score": 6,
+              "phase": "ended",
+              "report_sha": "79865609779d9422d709289037fd070477ef8c7d9fe63db4956ad16c72b33f65",
+              "played": "ADADD"
+            },
+            {
+              "input": "ADAAA",
+              "score": null,
+              "phase": null,
+              "report_sha": "814128c01a1995d8bb7419afc3cafe7f6c65bfa3de345484272cd3e8c9d97c4b",
+              "problem": "unavailable"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "ADADA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "35e03513c9fc97d76cf240d5f56d3d8bd07065086e7ff0ca3b08af56b3e51aba",
+              "played": "ADADA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "5a6b3e6157f57ca346c91e8c3389336432e21b80c1efdc5f566f2d968a6888b7",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDAD",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "a6e9b39e17dcbc4830fc539667f2243c99d825a753b190827a2454c3dbe68c1f",
+              "played": "ADDAD"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "4e4f41c6a2964299bd17a7bc10487903efbbb637d61d47def5466fe5d29d012a",
+              "played": "ADDAA"
+            }
+          ]
+        }
+      }
+    },
+    "ADADD": {
+      "desktop": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "ADADD",
+              "score": 6,
+              "phase": "ended",
+              "report_sha": "c03230d5dee86cbfcf243a783670655357587beb3be83b3afe8d3e500e4e656b",
+              "played": "ADADD"
+            },
+            {
+              "input": "ADADA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "d27133f2f4587663c87ca2c17fc0fc429c39f09824cfc1c2870ba96acf7acb73",
+              "played": "ADADA"
+            },
+            {
+              "input": "ADAD?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "4222a8179dfbb24e3bd347b1a2f73cec66e398b128b2e49183ff5d698c87d5c8",
+              "problem": "unfinished"
+            },
+            {
+              "input": "ADADA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "df5d1f143fefdd334606932a6e0d95a1de3dbd410b2f3dea94f278ec48a0ed7e",
+              "played": "ADADA"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "ADADD",
+              "score": 6,
+              "phase": "ended",
+              "report_sha": "9ae85e805d20e876b580aa94a2c7b0ec3c76c3bb334ec7f1ad370005cec859a7",
+              "played": "ADADD"
+            },
+            {
+              "input": "ADADA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "edf227bd77006cdebcc07a1db395185c22b0500b492abdf02e59918e5846514c",
+              "played": "ADADA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "155cebd18f1b271057c6b54b9e9e0ff94eb71bf1582f4d1d069d364f36c60a84",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "74f6c61625009c8e09a75ae167fb70144b9a8f0d492b37e2951d88bed42949aa",
+              "played": "ADDAA"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "ADADD",
+              "score": 6,
+              "phase": "ended",
+              "report_sha": "06f5e0a27ffab97e646ce2dd479fb8e3a37001e2f9e1cc3f4cf5560bffdd71ab",
+              "played": "ADADD"
+            },
+            {
+              "input": "ADADA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "c68cb425259ca7d8201579fea246ec5b4db237315e98fcfbf1564b4e2db3f8ef",
+              "played": "ADADA"
+            },
+            {
+              "input": "ADAAA",
+              "score": null,
+              "phase": null,
+              "report_sha": "7a469002dd5e5ca783d3d4c7a3c5dca6f6be93ab38054928af7593456fbd8630",
+              "problem": "unavailable"
+            },
+            {
+              "input": "ADADA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "ac44b2c84b2dec8d0e3d8196e02c00ba734dc17aaa87cc523206246fbe5cd2c8",
+              "played": "ADADA"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "ADADD",
+              "score": 6,
+              "phase": "ended",
+              "report_sha": "5a315eaef4259caa9c97d314d0e763cbc537dc95ac8af4d5c59d54f6a3c3c8df",
+              "played": "ADADD"
+            },
+            {
+              "input": "ADADA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "bed31e16991ee32c7cd2c52566d53976fd58e61e8fdd94fad33dceea1e7bf35e",
+              "played": "ADADA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "d2bd5c08db2c95a25c24565f8af684230a879b260745c04356a15efba28b83ad",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "659e045e19788cbf8b16465d42a89fe9491679f3dce8ccdb038756d461060b94",
+              "played": "ADDAA"
+            }
+          ]
+        }
+      }
+    },
+    "ADDAD": {
+      "desktop": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "ADDAD",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "a74953b4dd391625df0d2926769e2c97237decb3c2019f62c6171c9e0de5a047",
+              "played": "ADDAD"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "708e5f003066d493650dd796f7c161cd9302be10a10b6db5203c761f866bf004",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDA?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "483dc20c53d63c8e9675c35db7664e8cc538b6fdbb0d3f8d6feb0eb1e0e300ea",
+              "problem": "unfinished"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "7d02e8919023ec899fd0b077b7d8f6157ba11d8b1b5992bd6ff3e912152f0c33",
+              "played": "ADDAA"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "ADDAD",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "99773c165019684a026f20eb28574fb225d2753d29a9d72ef014e7bab78afb70",
+              "played": "ADDAD"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "95b49be21e5cc61de8a20ff89ea320062d74c69ea7bcb65be1e5f8ea67caf7f6",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDA?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "62f29fc51adb4a28fee5e986002c4f87e41d8eb0b9f8e86d09c3117604f68ca1",
+              "problem": "unfinished"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "bfa37b948ab2deddd80225a1e7d80e89e625f468e614cef1b208ee291997289b",
+              "played": "ADDAA"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "ADDAD",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "432386c4949e024281a35acb18a5a8ea3f2d51f23ec9b7e7b6119c2619077e3a",
+              "played": "ADDAD"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "45e0e45dc3a070f7f9c42ec5c8e07aa353a47e9bf41bad283de1422cf80afa26",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDDA",
+              "score": 8,
+              "phase": "ended",
+              "report_sha": "ee7b029feebd3c41eb1b0201e4bcb46bd4774cf6d7f5793ded6ed094fcfbd7a6",
+              "played": "ADDDA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "f2f067c62a6112b8619ede6958419644b8d1d24573c656feb43f5fc42b408f72",
+              "played": "ADDAA"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "ADDAD",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "a76848c62e69c9e543bd7759aff095472c1d0a9c321fa70d4d64199607bcd4ec",
+              "played": "ADDAD"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "3131d7690fdcd6982d710309c82d80086659ea2041b8c1818654b8553fb3aa88",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDDA",
+              "score": 8,
+              "phase": "ended",
+              "report_sha": "4ba69d5f01a56392248e3859bb7e0895909f95d13cd9bfd646a4bef911bbc3be",
+              "played": "ADDDA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "01211631d79d5733b148f080eb6537397453b3ab47d417d96800c1afa3e015fb",
+              "played": "ADDAA"
+            }
+          ]
+        }
+      }
+    },
+    "ADDDA": {
+      "desktop": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 8,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "ADDDA",
+              "score": 8,
+              "phase": "ended",
+              "report_sha": "2078bfa2e1166b561f861595de0fbc81130dbdcbb3b3f940a97679ea59e641a8",
+              "played": "ADDDA"
+            },
+            {
+              "input": "ADDDD",
+              "score": 4,
+              "phase": "ended",
+              "report_sha": "925a84a02f79f1f0c9f892665b58c929822940db9339879d4b2117efc4fb5d62",
+              "played": "ADDDD"
+            },
+            {
+              "input": "ADDD?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "59ac68d591fe0c7b3dc547c1bdfa545082d3ecde02da145385c32aa274946208",
+              "problem": "unfinished"
+            }
+          ]
+        },
+        "search": {
+          "status": "not_found",
+          "best": 8,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "ADDDA",
+              "score": 8,
+              "phase": "ended",
+              "report_sha": "5a9f369fdfa70d554e419194ec12208cdbb281d7875024e4a49d57a334430b46",
+              "played": "ADDDA"
+            },
+            {
+              "input": "ADDDD",
+              "score": 4,
+              "phase": "ended",
+              "report_sha": "4ed156c1888aad9e6e14334c653677f3b92b2798b818e8d426da913d302b8b12",
+              "played": "ADDDD"
+            },
+            {
+              "input": "ADDD?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "ba936b44085a775dbbea2a9eb8f661596ea3531755783e98958d6842d0b59692",
+              "problem": "unfinished"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "ADDDA",
+              "score": 8,
+              "phase": "ended",
+              "report_sha": "6461d2415acc076fcea863a17780ebb1e402384cc6463ce01d0a85d34e938940",
+              "played": "ADDDA"
+            },
+            {
+              "input": "ADDDD",
+              "score": 4,
+              "phase": "ended",
+              "report_sha": "0e10318feb4c0890e1fe34719b3a875574fc418059d5da9b1f5a2269ad470831",
+              "played": "ADDDD"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "e718e24fa99e194633891c628e14ba2d1daa3585c52e45f927a7c61dfdce218c",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "02bd32237c6597520dafd52099e19e7a7d0e6287e00ec2ee124560d4a124823e",
+              "played": "ADDAA"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "ADDDA",
+              "score": 8,
+              "phase": "ended",
+              "report_sha": "35ddc2ab4eefa33cc9c28b691aa18a27f1f3b37bf02bf3682a7c68dcb609add5",
+              "played": "ADDDA"
+            },
+            {
+              "input": "ADDDD",
+              "score": 4,
+              "phase": "ended",
+              "report_sha": "1487ec5feda53a4acf7fa3ff5c9f6efb4e3717d7ce70c17711e29ab1204e94c2",
+              "played": "ADDDD"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "fa5b735fff94e8afa45d58018ade779ee476b05d71757c8a9f076c20e041c0ed",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "9d9de0c355ab5fdc74f97e7db3a338b416cb718f7bdbac7a19da0daf675fa168",
+              "played": "ADDAA"
+            }
+          ]
+        }
+      }
+    },
+    "ADDDD": {
+      "desktop": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 8,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "ADDDD",
+              "score": 4,
+              "phase": "ended",
+              "report_sha": "37be6a10c2b2793ee4d31444390b759597ccb56c2fc811dea5b0a002558d98ab",
+              "played": "ADDDD"
+            },
+            {
+              "input": "ADDDA",
+              "score": 8,
+              "phase": "ended",
+              "report_sha": "03562d293e8958eb3a69bb502851289ad7a69d57b9686fe80fa2638847c827a8",
+              "played": "ADDDA"
+            },
+            {
+              "input": "ADDD?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "a9838ba50afec6f4dfb937c6d7230a4fbb49f94ded71cbbc9430755dcf92b321",
+              "problem": "unfinished"
+            },
+            {
+              "input": "ADDDA",
+              "score": 8,
+              "phase": "ended",
+              "report_sha": "6a88898c7f37bf89b5e81dcdca4b81cd6b60b87431db409876329fa271c85e9a",
+              "played": "ADDDA"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 8,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "ADDDD",
+              "score": 4,
+              "phase": "ended",
+              "report_sha": "9a3a1394436db219d35f15aba71e27aab4c62f0f8cc7ed939cce616c2f50920f",
+              "played": "ADDDD"
+            },
+            {
+              "input": "ADDDA",
+              "score": 8,
+              "phase": "ended",
+              "report_sha": "5d9fd56a4d4f590b8de2035e4a1816b94f92e0f766701f062191a5dcfd0368a0",
+              "played": "ADDDA"
+            },
+            {
+              "input": "ADDD?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "ef79c1a8b999f840de1b28aa32b86984a2e2181e92f1d3484c2420bcac9ac4eb",
+              "problem": "unfinished"
+            },
+            {
+              "input": "ADDDA",
+              "score": 8,
+              "phase": "ended",
+              "report_sha": "8d51723f817244a54060caec59b09fdeccec19d07707385a17590413431cba9a",
+              "played": "ADDDA"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "ADDDD",
+              "score": 4,
+              "phase": "ended",
+              "report_sha": "8a339184d7bcae4e872f64e5e02ee56b1a33a9f6b9a93f6331da3fff776a29f4",
+              "played": "ADDDD"
+            },
+            {
+              "input": "ADDDA",
+              "score": 8,
+              "phase": "ended",
+              "report_sha": "108513adb292decebc8035170a451dec25a2d66f7d4336fcfba97a209ab50eb4",
+              "played": "ADDDA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "55b1422816aed2c797751c59706197feec33f3173c0ea6370e7e592176948e06",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "64e8e0e725a0153691e05782641ba7fc1d2dd0cbf99f3374a09cb92c588402cf",
+              "played": "ADDAA"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "ADDDD",
+              "score": 4,
+              "phase": "ended",
+              "report_sha": "b23f789bb9f59e7d47a47d0e80dcf9f7895fe3827b248bc538fca904b771bdd1",
+              "played": "ADDDD"
+            },
+            {
+              "input": "ADDDA",
+              "score": 8,
+              "phase": "ended",
+              "report_sha": "c4162f095e3348e2f1d4cd01c44ad267195843c19961ea9a8758e23f5aefd313",
+              "played": "ADDDA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "d9527894f9f316dcac0b6b9fb2e9fc6be7f5324b2a2fe59025f7e59095a258c9",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "d1e025d669b94801b077c277aac57d241ff1793c7ca52918067bbb3fd92c229b",
+              "played": "ADDAA"
+            }
+          ]
+        }
+      }
+    },
+    "DAADA": {
+      "desktop": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 7,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "DAADA",
+              "score": 7,
+              "phase": "ended",
+              "report_sha": "d1dc55c6f213a749ad168a1021a42e8cb071a48ac18582151f69a711a9082da2",
+              "played": "DAADA"
+            },
+            {
+              "input": "DAADD",
+              "score": 3,
+              "phase": "ended",
+              "report_sha": "f61d249bcee1989aa20e2a4fa025085a2cbfb6d639eb8071defd577d305feecb",
+              "played": "DAADD"
+            },
+            {
+              "input": "DAAD?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "88cea25de6b80828e79f08ffc25e2f9f6d352d13cf592157b09351249ddf14f0",
+              "problem": "unfinished"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DAADA",
+              "score": 7,
+              "phase": "ended",
+              "report_sha": "6c1caf132bb48087b28995fee548fd0621bd93634adf2028dec1e3753a11b6af",
+              "played": "DAADA"
+            },
+            {
+              "input": "ADADA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "14e41550a5e96fbb1708eb159c7659fac8dafd9e1434b04d9f205eb17d8b2696",
+              "played": "ADADA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "1a825054a0b6ef136703efbacd289885a6f1598a5be20363e72840a40dfd91ec",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "9b0aa4502264f786a649d0d57f7c5682e4a6e8788ecc5d22eb6444c941c41f55",
+              "played": "ADDAA"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 7,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "DAADA",
+              "score": 7,
+              "phase": "ended",
+              "report_sha": "d740f69b0c6fb74997f53b5e70fa726732ae22b736d95844e550d23690998db3",
+              "played": "DAADA"
+            },
+            {
+              "input": "DAADD",
+              "score": 3,
+              "phase": "ended",
+              "report_sha": "2a58566e5170fed99b80250b57834c4498ab004291c85666356cefc9eb92ad53",
+              "played": "DAADD"
+            },
+            {
+              "input": "DAAAA",
+              "score": null,
+              "phase": null,
+              "report_sha": "59ea09d0923e9943099eb24ce7af6b479c3af6f6594f071407fec4b04393f146",
+              "problem": "unavailable"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DAADA",
+              "score": 7,
+              "phase": "ended",
+              "report_sha": "19986cf820240ecf3f8903caf5ccb31fe5f8438b4e005362fcf35e2f446bcbde",
+              "played": "DAADA"
+            },
+            {
+              "input": "ADADA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "4d269a0ce802e6c0f8418f7bbfc9819018ea235743d3363d3d721704ca075978",
+              "played": "ADADA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "0f482850c76044781ca561e01c2e3a868f07075470fb83c00605f456ef3b1455",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "955b8df191728e1abff1e6b4432f4b679f87c7aba911fe3f0f7341cd794d8319",
+              "played": "ADDAA"
+            }
+          ]
+        }
+      }
+    },
+    "DAADD": {
+      "desktop": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 7,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DAADD",
+              "score": 3,
+              "phase": "ended",
+              "report_sha": "1ab96821687c301c6912ddadab42f4eb3c97299d7565e508001f1b13236d0424",
+              "played": "DAADD"
+            },
+            {
+              "input": "DAADA",
+              "score": 7,
+              "phase": "ended",
+              "report_sha": "180b3fd621ac149f16b40dcc4f011eb17a2bc802b17606a661a885fa20ae0e01",
+              "played": "DAADA"
+            },
+            {
+              "input": "DAAD?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "64de7b17da6d0578fbeca75b5e97e0ad306356e9e7e847964fe336c773a1bfe6",
+              "problem": "unfinished"
+            },
+            {
+              "input": "DAADA",
+              "score": 7,
+              "phase": "ended",
+              "report_sha": "64e0873ad4e47f7d18a6ce77e69289b64229d49d8ba5e49bbb45f2a6eedf45d9",
+              "played": "DAADA"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 9,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DAADD",
+              "score": 3,
+              "phase": "ended",
+              "report_sha": "4d6fc73cd823f470f3e323ce514f3e1b654f0b39bee7c4be386bd452d576603f",
+              "played": "DAADD"
+            },
+            {
+              "input": "DDAAD",
+              "score": 7,
+              "phase": "ended",
+              "report_sha": "b130eedb3e48b1f6d289c79fa1f1ee81f4f0b0cf2bbf269481fc771d7f2a4b27",
+              "played": "DDAAD"
+            },
+            {
+              "input": "ADDAD",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "4f71c0f7381d164a08cdfeebbdb746e466403d5c409838001a0e6067a214e6da",
+              "played": "ADDAD"
+            },
+            {
+              "input": "ADDAD",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "91e009953e467f5e5a890275a09aabc4ec423ddfb2418745a885dd8d2144414a",
+              "played": "ADDAD"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 7,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DAADD",
+              "score": 3,
+              "phase": "ended",
+              "report_sha": "4e61fb7d5aab7f59eccfa871ae739c0b408468d5d4a0bf8dfe33ad36de9792a0",
+              "played": "DAADD"
+            },
+            {
+              "input": "DAADA",
+              "score": 7,
+              "phase": "ended",
+              "report_sha": "772ba1f30127db1c37844b69682c7ddd15428e121b919cc10f672bed4ea072b8",
+              "played": "DAADA"
+            },
+            {
+              "input": "DAAAA",
+              "score": null,
+              "phase": null,
+              "report_sha": "ce1603d67d633b47819c825f2b6a9c26f614ad2add74045461db3a78bac5c77c",
+              "problem": "unavailable"
+            },
+            {
+              "input": "DAADA",
+              "score": 7,
+              "phase": "ended",
+              "report_sha": "4fba0f89c4b8a4929f391babdd3c97012831d44c05eb3b9254067b791af02453",
+              "played": "DAADA"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 9,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DAADD",
+              "score": 3,
+              "phase": "ended",
+              "report_sha": "cc649ffeede25313ef060f8a9ff0aefd516539dc2df54f0c32d6f8f52405c569",
+              "played": "DAADD"
+            },
+            {
+              "input": "DDAAD",
+              "score": 7,
+              "phase": "ended",
+              "report_sha": "ed3db7d40574535650d4161e51a055eaed89bddb77cf98b5c82ce719962ce8a8",
+              "played": "DDAAD"
+            },
+            {
+              "input": "ADDAD",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "558da9f8df057482ced4425f6e78786f0db3c6788ba346ab86d7d8a6ee23938a",
+              "played": "ADDAD"
+            },
+            {
+              "input": "ADDAD",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "6141d27e5f249996863b63633cbb75f36e35f5c740620265fb19a371c166032e",
+              "played": "ADDAD"
+            }
+          ]
+        }
+      }
+    },
+    "DADAA": {
+      "desktop": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 10,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "DADAA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "acebcd5970f5e7b37899e229852d94675db5024ddb1da57268fb6b77d5d68fa8",
+              "played": "DADAA"
+            },
+            {
+              "input": "DADAD",
+              "score": 6,
+              "phase": "ended",
+              "report_sha": "292b4478fcdd8670542ea053e65ea06ccab92cce8d067d647a069eb75b11da16",
+              "played": "DADAD"
+            },
+            {
+              "input": "DADA?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "4809467320a830617e54ebd4c94259c730944ce1472d209383818e23c66a9bb9",
+              "problem": "unfinished"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DADAA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "2e6ed93b72190bfeb971c2a5209e74f54139b4b7c57de5faa732115e966c8e4f",
+              "played": "DADAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "9e3bd5bb319fa1f9a571809d7550382e6d08d88fac0dac3b49830eb7993aa8d6",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDAD",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "6c863432098cab7c2559a82cd79eeed6f9ca3edb091bf9c02df573a1d67984b5",
+              "played": "ADDAD"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "b92c042dcb4c5d68d3fc1135aa86136de46a88925f97d30680b549e0bddf97cb",
+              "played": "ADDAA"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 10,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "DADAA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "1347174beb431e65d13990d9b51fb02cc05df4832b2f1724824c80536b03774b",
+              "played": "DADAA"
+            },
+            {
+              "input": "DADAD",
+              "score": 6,
+              "phase": "ended",
+              "report_sha": "4d5cd42feb3d0454ef035b57e138f7882d3ac85a5cf7d7c49089bef044a21740",
+              "played": "DADAD"
+            },
+            {
+              "input": "DADDA",
+              "score": 5,
+              "phase": "ended",
+              "report_sha": "cf412257d433a7b82b9c22da7d1f45a539946e7bad48110a2a48e1ef034592a3",
+              "played": "DADDA"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DADAA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "fd2d97b9b2487d2aa9acea5105834448eff4b3e964e001d0a8302b531e9ea3dc",
+              "played": "DADAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "53ea555a515a12cec3080f6100297bd4536812e41aef9e8250a59733ac32774c",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDAD",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "097887d8103166547d76bec3bd788b638d3976521b4d5f4a9cebcf6d1206470f",
+              "played": "ADDAD"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "5e6cc8a3d618a21dd6950c261a5795ae708416a3abe70b68530a5b6e0b837dc9",
+              "played": "ADDAA"
+            }
+          ]
+        }
+      }
+    },
+    "DADAD": {
+      "desktop": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DADAD",
+              "score": 6,
+              "phase": "ended",
+              "report_sha": "7d9eb7a423581426578684fb0ba3412ad8fd02ad5314b85ccbe8235191b85ab2",
+              "played": "DADAD"
+            },
+            {
+              "input": "DADAA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "5b540d7c1feb8b2be21f10b541ca553809c5df32363109daacab7bf3975b4fa7",
+              "played": "DADAA"
+            },
+            {
+              "input": "DADA?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "01a33989aea007194101ce382cdbe1390c58e318f42221d30b8ef9797b6362a8",
+              "problem": "unfinished"
+            },
+            {
+              "input": "DADAA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "f74ef2af99c920e4304f0406aa741f67c5313c39a5dd860aa963ce353938a9e6",
+              "played": "DADAA"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DADAD",
+              "score": 6,
+              "phase": "ended",
+              "report_sha": "26c187a401cb479fd01b6f721867f2a42d8057589740eca7b752dcaafd10be96",
+              "played": "DADAD"
+            },
+            {
+              "input": "DADAA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "7d3f418c54bc9217c78b88affc965e6222c323430a223d32b7a02332969bcfc0",
+              "played": "DADAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "8039f645ff9c5ce988f305da1f4835dbba863e670aaa19f977946f12c71374d1",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "b79b62c3eed7c1938a0af54ff5efa17dab7053644466d87d904b30e3a64cc672",
+              "played": "ADDAA"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DADAD",
+              "score": 6,
+              "phase": "ended",
+              "report_sha": "cc81687f4263b9df75ed72a1d28dd22d03af1fe1e44aa3327b8fea77a614a4a6",
+              "played": "DADAD"
+            },
+            {
+              "input": "DADAA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "3697d92415628ce77b72fe3b79461fd65b9878d1fc7b786c09c8430d4c6d0cb1",
+              "played": "DADAA"
+            },
+            {
+              "input": "DADDA",
+              "score": 5,
+              "phase": "ended",
+              "report_sha": "edc778094dd00e66e2369be8aad94ea33ce13ae8daf7553ff38a9e3e39d6ff14",
+              "played": "DADDA"
+            },
+            {
+              "input": "DADAA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "0d31112f39d073d5dc2bade82930560412c1bf6d0233f1b14b65dcd7eccab52e",
+              "played": "DADAA"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DADAD",
+              "score": 6,
+              "phase": "ended",
+              "report_sha": "fdd6bc43e5b980bf8368af96824036bda5917362db1651ddf8d5f24a9401a721",
+              "played": "DADAD"
+            },
+            {
+              "input": "DADAA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "5be811d11910661f9d01fb9f474c343c4a2899713b0d25ba1d30023006e1a9b0",
+              "played": "DADAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "fba6dcc1021b83e9ee664cb67c481dc6222f5a3bb0f274e18ebdd8fcd0920c23",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "c988266449f186218833bc88f96e65c263650d0497ab8b8c8e6e034204ffb1ff",
+              "played": "ADDAA"
+            }
+          ]
+        }
+      }
+    },
+    "DADDA": {
+      "desktop": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 5,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "DADDA",
+              "score": 5,
+              "phase": "ended",
+              "report_sha": "03f80fbb40c5960b4de6e94696ab996fec257c70dd07c9242aa023d2f308f577",
+              "played": "DADDA"
+            },
+            {
+              "input": "DADDD",
+              "score": 1,
+              "phase": "ended",
+              "report_sha": "7e5f21da2faa6bc3b57cab62959defd075fa52e653b04beeda4c323e74e09361",
+              "played": "DADDD"
+            },
+            {
+              "input": "DADD?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "bb51585c3f2285407d7b1751a9f1095582e95aab9b65be8189ba42106ffa73ec",
+              "problem": "unfinished"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DADDA",
+              "score": 5,
+              "phase": "ended",
+              "report_sha": "d53e1808dd83100d037be4f7f0948cbfc7dc796466fe1152506bb8ac3dc2324c",
+              "played": "DADDA"
+            },
+            {
+              "input": "DADAA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "4f08ab8fc5371de61e576bec8a897af660f9db54814d3b12564365c13b3ba99b",
+              "played": "DADAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "f80810285a2a88e610c1794309452a23f08257af796bcd0a675928ae6e517e9b",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "c2a572fbbaf8a77e79338f32862c0cc0ae20ed7f50bea9d868638c9c474ca68e",
+              "played": "ADDAA"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DADDA",
+              "score": 5,
+              "phase": "ended",
+              "report_sha": "4e0416f85b7a7b519bd5d718394b7ced5a0779cc4493edbbd8a31a715b26be39",
+              "played": "DADDA"
+            },
+            {
+              "input": "DADDD",
+              "score": 1,
+              "phase": "ended",
+              "report_sha": "3b202a1c56f8322790e929022fc36dd20cf3856a209e29f770dd051539408124",
+              "played": "DADDD"
+            },
+            {
+              "input": "DADAA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "3b44e4fd0c7c7837e9308d4453da2c799064adb9ad2113730f11bf497a743583",
+              "played": "DADAA"
+            },
+            {
+              "input": "DADAA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "b2cc6c5a6634d04a9d921ab2e80ba448d2c7c20b5fec3dd18cfb7f550fe4786a",
+              "played": "DADAA"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DADDA",
+              "score": 5,
+              "phase": "ended",
+              "report_sha": "b8234b7aec011102683181ae636d2ddf5d5d55b9f4531913387213e768e6e9a1",
+              "played": "DADDA"
+            },
+            {
+              "input": "DADAA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "8d3fb4bcb46d84cd18ff5ad93759b4dc2cd30afc5dacba3fd978c7575fd183b5",
+              "played": "DADAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "730232f16475efb2720d2d1a21b06afacaf2c2d9186545a6ff87eee9dfb9a213",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "cf34f2e9aa2172935f0a23332caf615a1818c1f0509a5976feaffd365db027ff",
+              "played": "ADDAA"
+            }
+          ]
+        }
+      }
+    },
+    "DADDD": {
+      "desktop": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 5,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DADDD",
+              "score": 1,
+              "phase": "ended",
+              "report_sha": "bb4c9245dfdbbbe672e5f02a91c0e6a2e48a2cf335edffde89d44dce4c4cb25a",
+              "played": "DADDD"
+            },
+            {
+              "input": "DADDA",
+              "score": 5,
+              "phase": "ended",
+              "report_sha": "a7e46e2a38e25ce75e0ec1a2a112bb8dd4302071d68eebe9c150a94448723ce7",
+              "played": "DADDA"
+            },
+            {
+              "input": "DADD?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "1ffca59a379cf965452c39b122deb366d7d315494f55bd59196bf92b57017274",
+              "problem": "unfinished"
+            },
+            {
+              "input": "DADDA",
+              "score": 5,
+              "phase": "ended",
+              "report_sha": "ea6ea499ff79b576694e311a834bc24d9cb718f56f7e444bdb6bfd291b650178",
+              "played": "DADDA"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DADDD",
+              "score": 1,
+              "phase": "ended",
+              "report_sha": "42a1d1a60296480016188d2d2fe3d5c902608b949c6f2efe049ddd7ea30eeb03",
+              "played": "DADDD"
+            },
+            {
+              "input": "DADDA",
+              "score": 5,
+              "phase": "ended",
+              "report_sha": "a032c555bd222c4c3d0488ef7e9fa043cd416f4b07cf22ed73135b51d575f0cf",
+              "played": "DADDA"
+            },
+            {
+              "input": "DADAA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "ac843b1ff90c8eb368341a633eba54d1277c60d1440bbd1a45a7b1143a9151eb",
+              "played": "DADAA"
+            },
+            {
+              "input": "DADAA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "aa2ffcc6146f10edbcfb505cccc94d59836e6962f87f567bbfd100300d30b24a",
+              "played": "DADAA"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DADDD",
+              "score": 1,
+              "phase": "ended",
+              "report_sha": "c0e598cb9d83e8130a8e161c8c09bdddb67ab93d64efc420c7e947201a998224",
+              "played": "DADDD"
+            },
+            {
+              "input": "DADDA",
+              "score": 5,
+              "phase": "ended",
+              "report_sha": "cb68079b9c7dc7d1f82e5557dc231fd5423aefe6f68bf0285567394abfb9573e",
+              "played": "DADDA"
+            },
+            {
+              "input": "DADAA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "feb8d915b05d82899f73801be35e59327bb0f813e2940bd38ea537479110dd54",
+              "played": "DADAA"
+            },
+            {
+              "input": "DADAA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "9379850e3b3f25564503382ec6b2ddb3e36c25c70344d4543ba296ccb51aeaf7",
+              "played": "DADAA"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DADDD",
+              "score": 1,
+              "phase": "ended",
+              "report_sha": "534a5f3ce71a037b552e8dd3048439190e27437765d5716a05b0f28d8a8f33a6",
+              "played": "DADDD"
+            },
+            {
+              "input": "DADDA",
+              "score": 5,
+              "phase": "ended",
+              "report_sha": "9d761e5a99ba7c6ee4ce719eac48270ac647bbb426cb8dd21406dee50e677161",
+              "played": "DADDA"
+            },
+            {
+              "input": "DADAA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "79206bc405d13e3a3d3b8ab903f25edffdf9c574b6d744c25f761b3f8a293da4",
+              "played": "DADAA"
+            },
+            {
+              "input": "DADAA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "c9e350265818d5022e0f4f9d35c25120eacf045544f9cebe26324011413caa1a",
+              "played": "DADAA"
+            }
+          ]
+        }
+      }
+    },
+    "DDAAD": {
+      "desktop": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "unstable",
+          "best": 7,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "DDAAD",
+              "score": 7,
+              "phase": "ended",
+              "report_sha": "1884a75b71af4cdea6e745ae7f6a9ced0e14048c35f44223a86477f39334f688",
+              "played": "DDAAD"
+            },
+            {
+              "input": "DDAAA",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "34d218fd6c88aefb08d62fc2ebdda632d7664118d674e956b9d9d7c8882aad4d",
+              "problem": "unfinished"
+            },
+            {
+              "input": "DDAA?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "5ef76bf670973c019ae5e814f731d3a0fe183768f0affbc1aae6a07cb88ebffa",
+              "problem": "unfinished"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DDAAD",
+              "score": 7,
+              "phase": "ended",
+              "report_sha": "516f091f30ca9411eb3f2a3492625a208f5f3bb94f5f95f32dda7795fc78e9f7",
+              "played": "DDAAD"
+            },
+            {
+              "input": "ADDAD",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "24f2464ec9dbea8318828ff69ed7f574dfca3531d3a05f6ceafaf258e3d62e1a",
+              "played": "ADDAD"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "da4143657b22d3e292a707c431e8c04dab485b4032b910704a5265deff9344ec",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "679e165482a4f34453d0a60b11381968393be67b44eb0a2496c4e5a91cc1070c",
+              "played": "ADDAA"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 7,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "DDAAD",
+              "score": 7,
+              "phase": "ended",
+              "report_sha": "4938476bc2d0553203c93f614c4b8af031e8e55c3bb17b2a3743263ab9fac185",
+              "played": "DDAAD"
+            },
+            {
+              "input": "DDAAA",
+              "score": null,
+              "phase": null,
+              "report_sha": "870971eb7e6d3251d72f720b287e1e33fae5ba990428257c24abda22f4ad0466",
+              "problem": "unavailable"
+            },
+            {
+              "input": "DDADD",
+              "score": 2,
+              "phase": "ended",
+              "report_sha": "54cf17119c5fb6fe1cc74b62f3d67e6004403b3b9d36fa3a4e6dfdf5cae9471b",
+              "played": "DDADD"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DDAAD",
+              "score": 7,
+              "phase": "ended",
+              "report_sha": "b0a4895a01eae85566653286e099e4b0308f57dee93a84f36329736907698f84",
+              "played": "DDAAD"
+            },
+            {
+              "input": "ADDAD",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "ee453820dee9f440ea5ecd0c6d2a93a6230b0ee07331c35831804d751141b200",
+              "played": "ADDAD"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "718088fa31da450c397485426eb51dfd972f8b2cfbd7c9c398e3d882cf080365",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "366e0f5d560a48d163cbffa56c7080cd4aee07c3273973ba4d99e1df5a5b31a5",
+              "played": "ADDAA"
+            }
+          ]
+        }
+      }
+    },
+    "DDADA": {
+      "desktop": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 6,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "DDADA",
+              "score": 6,
+              "phase": "ended",
+              "report_sha": "2dfc3fc7f236a640d6bd0ac2dcf890659dfeee30b25b80c8387529e3c07f6b86",
+              "played": "DDADA"
+            },
+            {
+              "input": "DDADD",
+              "score": 2,
+              "phase": "ended",
+              "report_sha": "59851e565c0f647b3dd389d9aa11f5049a6325a4b6d91088ac9197a848daf509",
+              "played": "DDADD"
+            },
+            {
+              "input": "DDAD?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "9d000c22a9a6c84d865b9ea94eb6272dc1c61f5d6e9aebbf8f8e571339f359b4",
+              "problem": "unfinished"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DDADA",
+              "score": 6,
+              "phase": "ended",
+              "report_sha": "bb5ac31e0b8150b518350c6bb3342ddb35ca50eb507b2844daec0d457498199c",
+              "played": "DDADA"
+            },
+            {
+              "input": "ADADA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "7714d004a7daafb9040f75d523b82e1bbf9a82e389b2ae9a67d395b7e0b36f8d",
+              "played": "ADADA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "ace6de48edc7da0aa632cf0479dac7ec7743c6eadc6a0fcc42f8e561f8f8bc18",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "04e63681335a5f806d92cf68948d7f001ce50dd4360111e3f6d123f92e61f234",
+              "played": "ADDAA"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 6,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "DDADA",
+              "score": 6,
+              "phase": "ended",
+              "report_sha": "2632364ac0afdc1b61c7e6f0e4399482f2443c622cd7d6a59c199069ac9cafa5",
+              "played": "DDADA"
+            },
+            {
+              "input": "DDADD",
+              "score": 2,
+              "phase": "ended",
+              "report_sha": "cbe6141e0885bbf65baa419da486ae39cc809d427d5bf1e2ff96fdf375e3109b",
+              "played": "DDADD"
+            },
+            {
+              "input": "DDAAA",
+              "score": null,
+              "phase": null,
+              "report_sha": "ae9802c4965e1cde2bf47779a1caaddc9c0581456891b64464006f49e8a68c8c",
+              "problem": "unavailable"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DDADA",
+              "score": 6,
+              "phase": "ended",
+              "report_sha": "3f43cb3f64bce2d93f09110f13fe86d4a92c565d12b9b00a81a2ff84dd0673e3",
+              "played": "DDADA"
+            },
+            {
+              "input": "ADADA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "a23a099e8d923399df6111e1830222fe2142b558ab246a32405c7704542730f9",
+              "played": "ADADA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "055f09e3eacfdb695e1342f0b5efffbd55304c84e0e8518f6234e1c309854ed1",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "a57599e4082fac397dbb4b089341bbb6c3a0b1653828853fdc886e2bccfd1862",
+              "played": "ADDAA"
+            }
+          ]
+        }
+      }
+    },
+    "DDADD": {
+      "desktop": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 6,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DDADD",
+              "score": 2,
+              "phase": "ended",
+              "report_sha": "5274efa77b295b38b5dd18e6ef7131ca344ad778f62939252c1c9996a5d78976",
+              "played": "DDADD"
+            },
+            {
+              "input": "DDADA",
+              "score": 6,
+              "phase": "ended",
+              "report_sha": "3a149151f7710a462ec959ddbd402181702311dc2823ae849b7b39afe46b94e2",
+              "played": "DDADA"
+            },
+            {
+              "input": "DDAD?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "39545b7623dcc4352afe141c106ff61d827cd5cdfd29a992fa0e078c63692a66",
+              "problem": "unfinished"
+            },
+            {
+              "input": "DDADA",
+              "score": 6,
+              "phase": "ended",
+              "report_sha": "ee6edccb1a1180fdaf9f777b409646ac25e207fc9de463b0da126c8e6e0d8ee6",
+              "played": "DDADA"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DDADD",
+              "score": 2,
+              "phase": "ended",
+              "report_sha": "a4e9634b74d9892b5e9967675d2142bce6949fdf0160ac8cda9a5075ecb82f74",
+              "played": "DDADD"
+            },
+            {
+              "input": "DDADA",
+              "score": 6,
+              "phase": "ended",
+              "report_sha": "91281db8efee880a962a848d261cfbcca7dddb304f7bfb710330477d7ad7d407",
+              "played": "DDADA"
+            },
+            {
+              "input": "ADADA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "d685db6c94f34ca408462fa44bec236061efa55c21d0f1eaa7ee292b253cc195",
+              "played": "ADADA"
+            },
+            {
+              "input": "ADADA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "4e08e5ffe6869b8b8bc09dbd9f1ef9901dae333e6b1696d30eaaae06f5cc261c",
+              "played": "ADADA"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 6,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DDADD",
+              "score": 2,
+              "phase": "ended",
+              "report_sha": "f68c8b0da1c4c306b04bba5e91f3d856c9e797971af7773cdad17c4d4dacbbee",
+              "played": "DDADD"
+            },
+            {
+              "input": "DDADA",
+              "score": 6,
+              "phase": "ended",
+              "report_sha": "f915fe80a1cc885ea4b5c352a142a596b3a81fd602a8a772e085950a8ec6b96e",
+              "played": "DDADA"
+            },
+            {
+              "input": "DDAAA",
+              "score": null,
+              "phase": null,
+              "report_sha": "cb30ffa8a82758f8fb9fcc91fe54572b2d5759a1546800a7e35c980004d3563f",
+              "problem": "unavailable"
+            },
+            {
+              "input": "DDADA",
+              "score": 6,
+              "phase": "ended",
+              "report_sha": "032cc7385bbaa757aa4d8f9a62bd9defb90a55160167fc9ee104c40f0e81d4e5",
+              "played": "DDADA"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DDADD",
+              "score": 2,
+              "phase": "ended",
+              "report_sha": "16fad72079505a6144ef4ecab2b2b21756ebda4738112d5117248c5a439459da",
+              "played": "DDADD"
+            },
+            {
+              "input": "DDADA",
+              "score": 6,
+              "phase": "ended",
+              "report_sha": "544b0fc75717a3a9565c980e64715ad0cd438551bef59b2a2d1e0c99b03df3ca",
+              "played": "DDADA"
+            },
+            {
+              "input": "ADADA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "2564ac5a5e08c4e1c2ebe435b8c1b2833e908436e5edabe62dac080a8fd5732e",
+              "played": "ADADA"
+            },
+            {
+              "input": "ADADA",
+              "score": 10,
+              "phase": "ended",
+              "report_sha": "30fd69e3c46a98131f1816708b263794d698ef8ad973e6a92569c101b48817e5",
+              "played": "ADADA"
+            }
+          ]
+        }
+      }
+    },
+    "DDDAA": {
+      "desktop": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 9,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "DDDAA",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "8a50f2f783c8401c1585524b8affcd7d2db8d0d3f4d7ccfdce1e196e91142b6c",
+              "played": "DDDAA"
+            },
+            {
+              "input": "DDDAD",
+              "score": 5,
+              "phase": "ended",
+              "report_sha": "01acca8b97677f6975f9ca6f3cf1ad0523710bf3368d17a4520661d021a83cad",
+              "played": "DDDAD"
+            },
+            {
+              "input": "DDDA?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "51ef62e43c701b57c1b6a4ec6ffafeacea4056ada08da08cc3a0e30fcbdca9f7",
+              "problem": "unfinished"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DDDAA",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "d107024ec08259b45afa3776597bd826f4c92a4395f9c866b386cffca630190a",
+              "played": "DDDAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "ac0501b4b3818b9f72eada3065092d2d16914143f31b778205af76a99c33880d",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDAD",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "02f718a817b287291fc1688356431b528d3b03c40b7d1d7121ba9aaf926ad224",
+              "played": "ADDAD"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "e85a28870421b2d18de58d835ddf46a85301eff778daf894b18b1761937925ff",
+              "played": "ADDAA"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 9,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "DDDAA",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "b040c05bcdeb0e4d53237ee15a7639952d53cf448a6f346044f007069da90eb9",
+              "played": "DDDAA"
+            },
+            {
+              "input": "DDDAD",
+              "score": 5,
+              "phase": "ended",
+              "report_sha": "8f0ea024f29d12c1c672a101113ff16a4205f6a56294ea0eba74a5dfabb901c3",
+              "played": "DDDAD"
+            },
+            {
+              "input": "DDDDA",
+              "score": 4,
+              "phase": "ended",
+              "report_sha": "589acc09586bc0c9f88b13ff1a2e28bd713d516e31ea1cd8aeb515f34092bb49",
+              "played": "DDDDA"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DDDAA",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "9ea739577f38cef7d8f770d70ab87cb99e0e2743f35fe67833de77a5253105f5",
+              "played": "DDDAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "7709cf17e643b24a826d64e76c9309ecb1f54ce07791b6129b2284a3576cbf50",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDAD",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "4db01e328dac48511dcc2c99eb3aa0ff029af3e77a353b08c563dbe75b9ac534",
+              "played": "ADDAD"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "13953a8325c792c91221d1a7bc95686b250c437a3f05a866df779847f379a26d",
+              "played": "ADDAA"
+            }
+          ]
+        }
+      }
+    },
+    "DDDAD": {
+      "desktop": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 9,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DDDAD",
+              "score": 5,
+              "phase": "ended",
+              "report_sha": "5e96c4b38b79d514b0ebb1fbda178afb83e06d0dbedc1d4f5af6011421ef124f",
+              "played": "DDDAD"
+            },
+            {
+              "input": "DDDAA",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "1eef2b9e9c5e09c46f19554d197bce32d8ab105c4efae40fbbee6f37c69f890d",
+              "played": "DDDAA"
+            },
+            {
+              "input": "DDDA?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "3628dd46aa8a1a5f00b5760565628d8cc61281130fc18d8775328a492be177ed",
+              "problem": "unfinished"
+            },
+            {
+              "input": "DDDAA",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "25b50b0f1568002193ed11b60e1544b3f76f99de10ba76ec205bce8a20be5913",
+              "played": "DDDAA"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DDDAD",
+              "score": 5,
+              "phase": "ended",
+              "report_sha": "daabf38afb24e5054b3efb37d6fe5d41a01e236701d5c2625dc85eee2053525a",
+              "played": "DDDAD"
+            },
+            {
+              "input": "DDDAA",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "534f43671e040df56934e65ce00f4c79373ece1916b5e8e89b2922c751c50717",
+              "played": "DDDAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "c16781eefb5d7d5625961b5c63ec6dd9beff732f3aa77b2e463b7aa11cde2861",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "fdc0a85adeedd258fe206ce9df1ad2b70d113f885d9fefb0667e12cc614f9700",
+              "played": "ADDAA"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 9,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DDDAD",
+              "score": 5,
+              "phase": "ended",
+              "report_sha": "bac74e0203d4b2e890754cdda809414b52c6fdd9e5ac4b5b021319d35e7f4847",
+              "played": "DDDAD"
+            },
+            {
+              "input": "DDDAA",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "3c7b1f143e69442f1bd588ea9d68b85df3bef1c725574f15d9d7bdef6337faa5",
+              "played": "DDDAA"
+            },
+            {
+              "input": "DDDDA",
+              "score": 4,
+              "phase": "ended",
+              "report_sha": "949ee133fb999cee34dd295f5dba1a7a4357e77d8a4d2d029f21f655c99775da",
+              "played": "DDDDA"
+            },
+            {
+              "input": "DDDAA",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "2119a9a9bcf7ae582c46467f120e1b894182c3160d90721d5978f080b96b3150",
+              "played": "DDDAA"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 13,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DDDAD",
+              "score": 5,
+              "phase": "ended",
+              "report_sha": "cddb09169c5502a047bdb58af9c80b29d978de7ce2cabd83ab926e2e97cf0e90",
+              "played": "DDDAD"
+            },
+            {
+              "input": "DDDAA",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "61a4fa15fec6b7febf48fb9cae5863cb794afeb03da1befea6169b04ac3dddc8",
+              "played": "DDDAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "f67ce54dcda4622c384de96e7a5824a3408dfd9c7d1d05aa90564a9ccc4c8e22",
+              "played": "ADDAA"
+            },
+            {
+              "input": "ADDAA",
+              "score": 13,
+              "phase": "ended",
+              "report_sha": "1c2b439610db9922d676c9c9c11a81e405aa9cbd37287003a9dca3e55522f6ce",
+              "played": "ADDAA"
+            }
+          ]
+        }
+      }
+    },
+    "DDDDA": {
+      "desktop": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 4,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "DDDDA",
+              "score": 4,
+              "phase": "ended",
+              "report_sha": "125d0280b228d430f8746305ee71e4775551656f6f2d0fc6bb79e4d7137eda2d",
+              "played": "DDDDA"
+            },
+            {
+              "input": "DDDDD",
+              "score": 0,
+              "phase": "ended",
+              "report_sha": "74fe4bac660bcbc4af394c5ef24d7dc3a6d5db2ee7b35cd506338763796054a6",
+              "played": "DDDDD"
+            },
+            {
+              "input": "DDDD?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "e418896ba087085ce87ac8ee0f330039a609abd67096abb7d1e0344aaacb02ee",
+              "problem": "unfinished"
+            }
+          ]
+        },
+        "search": {
+          "status": "not_found",
+          "best": 4,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "DDDDA",
+              "score": 4,
+              "phase": "ended",
+              "report_sha": "2ac9b700dcd4eb473b348f8d5c0f8149adcf90f863dca5127b1ab2a8cc42892f",
+              "played": "DDDDA"
+            },
+            {
+              "input": "DDDDD",
+              "score": 0,
+              "phase": "ended",
+              "report_sha": "4af841063a1af6fe2b2455d1da2755619ddbc87711893b4c817aec30c59aa8ec",
+              "played": "DDDDD"
+            },
+            {
+              "input": "DDDD?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "1c8c2bae9cf94be391e9ae9f33d711a89d6c7258331c4703525256006ec52708",
+              "problem": "unfinished"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 9,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DDDDA",
+              "score": 4,
+              "phase": "ended",
+              "report_sha": "92720ae20e11bccd1a1437fe5c7143c76be4c1110c03ceb23288bde7d0f3ad20",
+              "played": "DDDDA"
+            },
+            {
+              "input": "DDDDD",
+              "score": 0,
+              "phase": "ended",
+              "report_sha": "b6a019d7d7ad8d4f40b061c0006120daccb96cda0364deab732ff8a308b49481",
+              "played": "DDDDD"
+            },
+            {
+              "input": "DDDAA",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "3461ad258eedc594a74fddd2b4bffdde3914866c43a9946b65a8ec86545872f5",
+              "played": "DDDAA"
+            },
+            {
+              "input": "DDDAA",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "fe58b5451c4cc90d5a88e2551b88913a5b6b418fd9a56753ce2d09bae6f9d803",
+              "played": "DDDAA"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 9,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "DDDDA",
+              "score": 4,
+              "phase": "ended",
+              "report_sha": "653c9f66a01d3c953577a369a40152e9f0a346c9f0cc7722b337c2a93608cfe5",
+              "played": "DDDDA"
+            },
+            {
+              "input": "DDDDD",
+              "score": 0,
+              "phase": "ended",
+              "report_sha": "db4b0f51c0661709c5afefb619624ec9f4c0709000efdac6c9831cfac93f818e",
+              "played": "DDDDD"
+            },
+            {
+              "input": "DDDAA",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "296104ca35c5fd086bd6c76bc669b6131a4ec58ca5782453d4d26941bcd2aad2",
+              "played": "DDDAA"
+            },
+            {
+              "input": "DDDAA",
+              "score": 9,
+              "phase": "ended",
+              "report_sha": "952ced928efc0235b137db0abfebab26529323e684e460d3ebf6bb9693c88a48",
+              "played": "DDDAA"
+            }
+          ]
+        }
+      }
+    },
+    "DDDDD": {
+      "desktop": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "unstable",
+          "best": 0,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "DDDDD",
+              "score": 0,
+              "phase": "ended",
+              "report_sha": "75e08099212e08a217fbe98aeba2ea490bbd171fa0c4bf4c65b30cb1fac7e2d0",
+              "played": "DDDDD"
+            },
+            {
+              "input": "DDDD?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "72e8904b8d9673f5f28b99e0d9f1439fe9be9a68bd1865881ac9aff85f277922",
+              "problem": "unfinished"
+            },
+            {
+              "input": "DDDD?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "d8af6fc0d8ef0dfcb74dd6a7d56e9e1e55f403852b7395bba03de6e417ec21a6",
+              "problem": "unfinished"
+            }
+          ]
+        },
+        "search": {
+          "status": "unstable",
+          "best": 0,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "DDDDD",
+              "score": 0,
+              "phase": "ended",
+              "report_sha": "6e5ad7fca33a2b4f806f90532bdc604a1a44014ba8ec8f55504fbc7783b72b62",
+              "played": "DDDDD"
+            },
+            {
+              "input": "DDDD?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "9b62915f5f71c9e8ba4d6fa6bc4af0a18c3a4d0d004088c88811e87cc3a69d7b",
+              "problem": "unfinished"
+            },
+            {
+              "input": "DDDD?",
+              "score": null,
+              "phase": "playing",
+              "report_sha": "158acea593d5be33485a1925c3c213add9af19de729588d3e3bbce861be7f717",
+              "problem": "unfinished"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 0,
+          "improved": false,
+          "optimum": false,
+          "pages": 1,
+          "trials": [
+            {
+              "input": "DDDDD",
+              "score": 0,
+              "phase": "ended",
+              "report_sha": "fe829d3cdd1475307402a898c3864ee72183f533d757c095f404cc35e2f0608a",
+              "played": "DDDDD"
+            }
+          ]
+        },
+        "search": {
+          "status": "not_found",
+          "best": 0,
+          "improved": false,
+          "optimum": false,
+          "pages": 1,
+          "trials": [
+            {
+              "input": "DDDDD",
+              "score": 0,
+              "phase": "ended",
+              "report_sha": "d159f31aa16b20e28a8aeaaacbab33e5339cf670963d358bd29ceae85243128f",
+              "played": "DDDDD"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

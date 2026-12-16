@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>风渠守护 · 若境玩法验证</title>
+<style>
+  * { box-sizing:border-box }
+  :root { color-scheme:light; --bg:#f8f7f0; --ink:#183a3c; --muted:#516968; --teal:#0e655e; --line:#cdd8ce; --brick:#993923 }
+  body { margin:0; color:var(--ink); background:var(--bg); font:16px/1.7 "Segoe UI","Microsoft YaHei",sans-serif }
+  main { width:min(910px,92%); margin:auto; padding:28px 0 64px }
+  header,footer,figcaption { display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap }
+  header,footer { border-bottom:1px solid var(--line);padding:0 0 16px;color:var(--teal);font-size:14px }
+  header b { letter-spacing:.08em }
+  h1 { font-size:clamp(26px,4vw,46px);letter-spacing:-.035em;line-height:1.28;margin:34px 0 12px;text-wrap:balance }
+  h2 { font-size:clamp(21px,3vw,28px);line-height:1.4;margin:36px 0 10px }
+  p { margin:8px 0 18px;color:var(--muted) }
+  .options { display:flex;gap:6px;flex-wrap:wrap;margin:24px 0 8px }
+  button { font:inherit;font-weight:600;min-height:44px;font-size:15px;color:var(--ink);background:transparent;border:1px solid #a9c1b8;border-radius:8px;padding:7px 17px;cursor:pointer }
+  button[aria-pressed=true] { color:white;background:var(--teal);border-color:var(--teal) }
+  button:focus-visible,a:focus-visible { outline:3px solid #cc752a;outline-offset:3px }
+  #caption { margin:12px 0 20px;font-size:15px }
+  .pair {display:grid;grid-template-columns:1fr 1fr;gap:20px}
+  figure { min-width:0; margin:0;background:white;border:1px solid var(--line);border-radius:13px;overflow:hidden }
+  figcaption { padding:14px 20px;font-weight:600 }
+  output { color:var(--teal) }
+  output.loss { color:var(--brick) }
+  figure img { width:100%;object-fit:cover;object-position:top;aspect-ratio:390/375;display:block;background:#deefe7 }
+  .note { margin:16px 0;padding:16px 20px;border-left:4px solid #b9653c;background:#f6eadf;color:#603824 }
+  .note b { color:var(--brick) }
+  .bars { display:grid;grid-template-columns:auto 1fr auto;gap:12px 20px;align-items:center;font-variant-numeric:tabular-nums }
+  .bar { height:16px;display:grid;grid-template-columns:repeat(27,1fr);gap:3px }
+  .bar i { background:#d8e1d7;border-radius:2px }
+  .bar i.win { background:var(--teal) }
+  .bar:last-of-type i.win { background:#217769 }
+  .ice { width:100%;height:auto;display:block;border-radius:8px }
+  a { color:var(--teal);text-underline-offset:4px }
+  footer { border:0;border-top:1px solid var(--line);padding-top:20px;margin-top:30px;justify-content:flex-start;gap:18px }
+  .meta { font-size:14px }
+  @media(max-width:700px) {
+    main {padding-top:18px}
+    .pair { grid-template-columns:1fr;gap:14px }
+    header {gap:4px}
+    .options {display:grid;grid-template-columns:1fr 1fr}
+    button {padding:7px 5px}
+    figure img {aspect-ratio:390/318}
+    .bars {gap:8px;font-size:14px}
+    .bar {gap:2px}
+    h1 {margin-top:24px}
+  }
+</style>
+<main>
+  <header><b>若境　/　玩法验证</b><span>2026.12.15　·　Edge 模拟触控</span></header>
+  <h1>少一点屏障，玩家还来得及补救吗？</h1>
+  <p>《风渠守护》有三波来潮。每波最多启用两台风机，漏过的水会扣掉屏障，屏障归零就失败。试着切换走法，比较同样的操作在两档容量下的结果。</p>
+  <nav class="options" aria-label="选择实测走法">
+    <button aria-pressed="true">固定布置</button>
+    <button aria-pressed="false">按波次调整</button>
+    <button aria-pressed="false">漏调一次再补救</button>
+    <button aria-pressed="false">通关后重开</button>
+  </nav>
+  <section aria-live="polite">
+    <p id="caption"></p>
+    <div class="pair">
+      <figure><figcaption>原版 · 容量 3 <output></output></figcaption><img src="frame-11-01.png" alt="原版结算"></figure>
+      <figure><figcaption>副本 · 容量 2 <output></output></figcaption><img src="frame-12-01.png" alt="副本结算"></figure>
+    </div>
+  </section>
+  <p class="meta">图为 390 × 844 实拍的上部。种子 123，除屏障容量外其余参数相同。点图可查看完整画面。</p>
+  <div class="note"><b>为什么保留原版？</b>　只看策略取舍，容量 2 符合这次目标。原存档还规定重开后屏障必须等于 3，副本实际为 2。按原存档验证时，系统拒绝推荐这次调整。模板保持原样。</div>
+  <h2>27 组计划中，哪些能赢？</h2>
+  <p>每波从「西中、西东、中东」中选一组，共有 3 × 3 × 3 种计划。按这个顺序逐波枚举，每格代表一个计划，绿色表示获胜。</p>
+  <div class="bars">
+    <b>容量 3</b><div class="bar"></div><strong></strong>
+    <b>容量 2</b><div class="bar"></div><strong></strong>
+  </div>
+  <p class="meta">这是规则枚举。每档另选 5 条路线进行双端回放，不能据此估算真人胜率或偏好。</p>
+  <h2>冰湖解谜里的两种问题</h2>
+  <p>作品 B 提示要绕湖四步。系统只拿到「右、下、右、上」的走法，改试重复向右，第二步就到了终点。应先检查说明，保留有意义的多解。</p>
+  <p>作品 C 的落水画面显示了下一回合的冰况。下图依次是操作前、原版落水和副本落水。只改反馈后，四条路线在两个设备上的逐步游戏状态都与原版一致。</p>
+  <a href="feedback.png"><img class="ice" src="feedback.png" alt="落水时冰面已经融化，原版显示冻结，副本显示落水时融化并提示下一步"></a>
+  <footer>
+    <a href="README.md">复核说明</a>
+    <a href="evidence.json">16 次搜索与复验记录</a>
+    <a href="decision-summary.json">原研究 60 次回放汇总</a>
+    <a href="replay.py">复现脚本</a>
+  </footer>
+</main>
+<script>
+const choices = [
+  ['三波都启用西渠和东渠。两个版本都引流了 13 点。', '11-01', '12-01', '获胜 · 剩 1 点', '失败 · 剩 0 点'],
+  ['第一波西中，第二波西东，第三波中东。三波共引流 15 点。', '13-05', '14-05', '获胜 · 剩 3 点', '获胜 · 剩 2 点'],
+  ['第二波忘了换位，沿用西中，第三波改为中东。三波共引流 14 点。', '13-02', '14-02', '获胜 · 剩 2 点', '获胜 · 剩 1 点'],
+  ['按波次调整通关后，点击重开。两边都回到第 0 波，屏障初值不同。', '13-06', '14-06', '符合存档 · 3 点', '不符存档 · 2 点']
+]
+const buttons = [...document.querySelectorAll('button')]
+const photos = [...document.querySelectorAll('figure img')]
+for (const photo of photos) {
+  const link = document.createElement('a')
+  photo.replaceWith(link)
+  link.append(photo)
+}
+function choose(n) {
+  const [description, original, candidate, a, b] = choices[n]
+  buttons.forEach((item,i) => item.setAttribute('aria-pressed', String(i === n)))
+  document.getElementById('caption').textContent = description
+  photos.forEach((photo,i) => {
+    const status = photo.closest('figure').querySelector('output')
+    status.textContent = i ? b : a
+    status.classList.toggle('loss', i === 1 && (n === 0 || n === 3))
+    photo.src = photo.parentNode.href = 'frame-' + (i ? candidate : original) + '.png'
+    photo.alt = buttons[n].textContent + '，容量 ' + (3-i) + '，' + status.textContent + '，查看全图'
+  })
+}
+buttons.forEach((item,i) => item.addEventListener('click', () => choose(i)))
+choose(0)
+// Damage by wave and layout, computed from the three incoming and coverage vectors.
+const damage = [[0,1,2],[1,0,1],[2,1,0]]
+const labels = ['西中','西东','中东']
+document.querySelectorAll('.bar').forEach((bar,i) => {
+  let count = 0
+  for (let k=0; k<27; k++) {
+    const plan = [Math.floor(k/9), Math.floor(k/3)%3, k%3]
+    const won = plan.reduce((d,p,j) => d + damage[j][p], 0) < 3-i
+    const cell = document.createElement('i')
+    if (won) { cell.className='win'; count++ }
+    cell.title = plan.map(p => labels[p]).join(' → ') + (won ? '　获胜' : '　失败')
+    bar.append(cell)
+  }
+  bar.nextElementSibling.textContent = count + ' / 27'
+})
+</script>
+</html>

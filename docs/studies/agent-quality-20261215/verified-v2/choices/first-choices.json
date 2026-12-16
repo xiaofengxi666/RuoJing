@@ -1,0 +1,346 @@
+{
+  "scope": "Existing replays. No new inputs, pages, model calls or judgments.",
+  "method": "5ddb6561820a2cf9f3203bcc77696cc193f058bd57aea9a0178ef33f74c006d7",
+  "games": {
+    "cloud2": {
+      "revision": "77336c7112e3e667b46c8745439758b196e956524f0aee3f7341174c0c3f6282",
+      "devices": {
+        "desktop": {
+          "seed": 123,
+          "report_sha": "a8246fb558d8702d23138236b706f85217e6a90c9d36a8b1f95e23fab3f94eee",
+          "pair": {
+            "inputs": [
+              1,
+              16
+            ],
+            "frames": [
+              "frame-01.png",
+              "frame-07.png"
+            ],
+            "values": {
+              "fuel": [
+                1,
+                2,
+                0
+              ],
+              "sent": [
+                0,
+                0,
+                1
+              ]
+            },
+            "different_phase": false,
+            "same_pixels": false
+          },
+          "frames": [
+            {
+              "file": "frame-01.png",
+              "sha256": "f3ef2cc68354232e27e38aebf518dcf5c603b4a06b48faf5f038a35122777889",
+              "step": 2,
+              "action": "Digit2"
+            },
+            {
+              "file": "frame-07.png",
+              "sha256": "cdbc01c3d15d1567d802c43bab867c21fd74ad08ac012ff889d2275945e174a0",
+              "step": 16,
+              "action": "Digit1"
+            }
+          ]
+        },
+        "mobile": {
+          "seed": 123,
+          "report_sha": "44618331306fe0188c9abd41cb9992b93217b349a0410b915d499339ae7cbd63",
+          "pair": {
+            "inputs": [
+              1,
+              16
+            ],
+            "frames": [
+              "frame-01.png",
+              "frame-07.png"
+            ],
+            "values": {
+              "fuel": [
+                1,
+                2,
+                0
+              ],
+              "sent": [
+                0,
+                0,
+                1
+              ]
+            },
+            "different_phase": false,
+            "same_pixels": false
+          },
+          "frames": [
+            {
+              "file": "frame-01.png",
+              "sha256": "0fb4b49515bb87eeba44fa93b7aea08e5566ca892648ccc97256881a4c967b58",
+              "step": 2,
+              "action": "Enter"
+            },
+            {
+              "file": "frame-07.png",
+              "sha256": "39066b5a58f228b18494143997cb303eaaa09689da18d4639d6161f42c3d50c5",
+              "step": 16,
+              "action": "Enter"
+            }
+          ]
+        }
+      },
+      "image_sha256": "b0ff001c4fc931c98286c253da135dd0e5e2d8c822fe38f3fcf54ad4b1787803"
+    },
+    "snow1": {
+      "revision": "1c033db2f7bcd77aa369548b06d1a5a294d3f259558f1c3a7a692af38d4a24c5",
+      "devices": {
+        "desktop": {
+          "seed": 123,
+          "report_sha": "3575e708a2e6860b717a5978b7cc39c967e21a7067795d13a1bef023b444a59b",
+          "pair": {
+            "inputs": [
+              1,
+              9
+            ],
+            "frames": [
+              "frame-02.png",
+              "frame-07.png"
+            ],
+            "values": {
+              "temperature": [
+                3,
+                4,
+                2
+              ],
+              "records": [
+                0,
+                0,
+                1
+              ]
+            },
+            "different_phase": false,
+            "same_pixels": false
+          },
+          "frames": [
+            {
+              "file": "frame-02.png",
+              "sha256": "47d9663a9d10aa94cdbb5d0a4ff195d88e4903eee9018404d73a4523610b9c3f",
+              "step": 1,
+              "action": "Digit1"
+            },
+            {
+              "file": "frame-07.png",
+              "sha256": "27397f040d4831fd605852ada979d389d56e16ab4966add45ac3ae1123aa1575",
+              "step": 9,
+              "action": "Digit2"
+            }
+          ]
+        },
+        "mobile": {
+          "seed": 123,
+          "report_sha": "e837b0f01e4d1d47a056e1479dd7447169365ac1dc07cc6e89b849cc11f4c3d8",
+          "pair": {
+            "inputs": [
+              1,
+              9
+            ],
+            "frames": [
+              "frame-02.png",
+              "frame-07.png"
+            ],
+            "values": {
+              "temperature": [
+                3,
+                4,
+                2
+              ],
+              "records": [
+                0,
+                0,
+                1
+              ]
+            },
+            "different_phase": false,
+            "same_pixels": false
+          },
+          "frames": [
+            {
+              "file": "frame-02.png",
+              "sha256": "c33f8a0f5bb1c0a22043cec8d6159ed0dc69df8e9e292daf810ce9357b91e803",
+              "step": 1,
+              "action": "Enter"
+            },
+            {
+              "file": "frame-07.png",
+              "sha256": "31a29cc2ed7d267c517533e83640445633d018f470a8b825d54acf3f1889623a",
+              "step": 9,
+              "action": "Enter"
+            }
+          ]
+        }
+      },
+      "image_sha256": "caf6eea30bb36902a013f322c0603269880789f9ab02425d065c8796eb05bcc8"
+    },
+    "tram1": {
+      "revision": "5aff581751c6413a0b77315233f5e02a955c76e201afbd4e24c42fb4a2f35c39",
+      "devices": {
+        "desktop": {
+          "seed": 123,
+          "report_sha": "17133d7b4ee24eb9bdb89a0b012c1f5fd29ab64e0ed9349e45bbd21c4401aac9",
+          "pair": {
+            "inputs": [
+              1,
+              14
+            ],
+            "frames": [
+              "frame-01.png",
+              "frame-07.png"
+            ],
+            "values": {
+              "score": [
+                0,
+                1,
+                0
+              ]
+            },
+            "different_phase": false,
+            "same_pixels": false
+          },
+          "frames": [
+            {
+              "file": "frame-01.png",
+              "sha256": "1028264f68cb4ad8886cb37c7b9e28e9f8c3635242448bbeef2d43f7d650cf83",
+              "step": 2,
+              "action": "Digit2"
+            },
+            {
+              "file": "frame-07.png",
+              "sha256": "d938e248d0860de13a3855565036d514f3a925da67de21863e9b54055b1a83d2",
+              "step": 15,
+              "action": "Digit1"
+            }
+          ]
+        },
+        "mobile": {
+          "seed": 123,
+          "report_sha": "b61dd2816d1a02d2cdfb2f071136a8411edbfd31225d4a1f46f22e5f7abc3a49",
+          "pair": {
+            "inputs": [
+              1,
+              14
+            ],
+            "frames": [
+              "frame-01.png",
+              "frame-07.png"
+            ],
+            "values": {
+              "score": [
+                0,
+                1,
+                0
+              ]
+            },
+            "different_phase": false,
+            "same_pixels": false
+          },
+          "frames": [
+            {
+              "file": "frame-01.png",
+              "sha256": "16ccc20bb323cf680e421b035842b9cb20f5d57f455dab743baa3003ef939a4a",
+              "step": 2,
+              "action": "Enter"
+            },
+            {
+              "file": "frame-07.png",
+              "sha256": "f971b5ffa618ec56379a50beec2db33d7ed58404c0f26d42046b824bf2f59bf4",
+              "step": 15,
+              "action": "Enter"
+            }
+          ]
+        }
+      },
+      "image_sha256": "e0fc68e31a607e9d1e720144f7c828d1a3b8bd28bed2db0f001d71b49c08a1b9"
+    },
+    "pond1": {
+      "revision": "5408bd0527876be9c7f64cb32c8ef2d83758134522376963f3de039e2cd7ea3e",
+      "devices": {
+        "desktop": {
+          "seed": 123,
+          "report_sha": "95d5536a7cbadd390fa363c382d65c57b8f6dd855b12b44602d0280048a00377",
+          "pair": {
+            "inputs": [
+              1,
+              13
+            ],
+            "frames": [
+              "frame-02.png",
+              "frame-07.png"
+            ],
+            "values": {
+              "position": [
+                0,
+                1,
+                2
+              ]
+            },
+            "different_phase": true,
+            "same_pixels": false
+          },
+          "frames": [
+            {
+              "file": "frame-02.png",
+              "sha256": "6ecc9923a0a1891007d9396a8410fdae32f93ec1e0a16b6ad25bf516c4859fe6",
+              "step": 1,
+              "action": "Digit1"
+            },
+            {
+              "file": "frame-07.png",
+              "sha256": "6e8709df75de48b774cba1d98dbff2b08788886d76db41e30da445cc22a2b31b",
+              "step": 13,
+              "action": "Digit2"
+            }
+          ]
+        },
+        "mobile": {
+          "seed": 123,
+          "report_sha": "29d16a2dc7442f3c2fe91593d445302fb6121544c58870f30ada0bd91b95518f",
+          "pair": {
+            "inputs": [
+              1,
+              13
+            ],
+            "frames": [
+              "frame-02.png",
+              "frame-07.png"
+            ],
+            "values": {
+              "position": [
+                0,
+                1,
+                2
+              ]
+            },
+            "different_phase": true,
+            "same_pixels": false
+          },
+          "frames": [
+            {
+              "file": "frame-02.png",
+              "sha256": "7095c9b65af20f255887c60a457861965505ffcb32863f743177028e819e5766",
+              "step": 1,
+              "action": "Enter"
+            },
+            {
+              "file": "frame-07.png",
+              "sha256": "33e8b7ec996e8807026fcb68524deb4c0d4f66c57b102e08636b2ac9c8aa5122",
+              "step": 13,
+              "action": "Enter"
+            }
+          ]
+        }
+      },
+      "image_sha256": "41e08d63b3d6244953d20324c644fd62ffdcc459d86b0c721fa62bcdbe48337d"
+    }
+  }
+}

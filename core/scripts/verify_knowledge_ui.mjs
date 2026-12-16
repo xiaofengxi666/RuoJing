@@ -318,7 +318,8 @@ try {
   await evaluate(`history.replaceState(history.state, '', ${JSON.stringify('#/projects/' + manifest.project_id + '/team')})`)
   await send('Page.reload')
   // WebSocket 连上时面板会重新拉取运行详情（connection.restored），先等详情稳定再断言。
-  const opened = `(() => { const el = document.querySelector('details.run-context'); if (!el) return ''; el.open = true; return el.innerText })()`
+  const opened = `(() => { const el = document.querySelector('details.run-context'); if (!el) return '';
+    el.closest('.chat-records').open = true; el.open = true; return el.innerText })()`
   const stable = async () => {
     for (let attempt = 0; attempt < 50; attempt++) {
       const first = await evaluate(opened)
@@ -351,14 +352,16 @@ try {
   await click('.revise-composer .plus-trigger')
   await clickText('[role="menuitemcheckbox"]', '使用知识库')
   assert.ok(await evaluate(`!!document.querySelector('${knowledgeChip}')`))
-  await click('.rail button[aria-label="我的项目"]')
+  await click('.sidebar-toggle')
+  await click('.sidebar .side-label button[title="查看全部项目"]')
   await waitFor('!!document.querySelector(".project-card")')
   await click('.project-card')
   await waitFor(`!!document.querySelector('textarea[aria-label="给专家团的需求"]:enabled')`)
   assert.equal(await evaluate(`!!document.querySelector('${knowledgeChip}')`), false)
   await setValue('textarea[aria-label="给专家团的需求"]', '介绍已有制作规范，本次不使用知识库')
+  await waitFor('!!document.querySelector(".run-prompt") && !!document.querySelector(".request-composer .send-button:enabled")')
   await click('button[aria-label="发送给专家团"]')
-  await waitFor(`${text('details.run-context')}.includes('本次未启用知识库')`)
+  await waitFor(`${opened}.includes('本次未启用知识库')`)
   const latest = (await json(`/api/projects/${manifest.project_id}/runs`))[0]
   const optedOut = await json(`/api/runs/${latest.id}`)
   assert.equal(optedOut.knowledge_enabled, false)

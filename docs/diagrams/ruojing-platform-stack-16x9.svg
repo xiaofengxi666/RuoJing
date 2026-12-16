@@ -1,0 +1,402 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1680 945"
+     xml:lang="zh-CN" role="document" aria-labelledby="title description">
+  <title id="title">若境 RuoJing 平台架构图</title>
+  <desc id="description">桌面端与浏览器共用 React 工作台。工作台、CLI 和 MCP 通过 REST 访问本机 FastAPI 服务，工作台通过 WebSocket 接收进度。若境 Core 内包括 GameMind、智能体运行时、工程与资产、试玩与验收，四个模块共用本地基础服务。Core 在本机保存工程，按需连接模型、引擎和发布服务。在仓库中用浏览器打开可点击各模块查看说明或源码。</desc>
+  <defs>
+    <style>
+      text { font-family: Inter, "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; fill: #1b2647; }
+      .title { font-size: 42px; font-weight: 700; }
+      .head { font-size: 26px; font-weight: 700; }
+      .subhead { font-size: 23px; font-weight: 700; }
+      .body { font-size: 22px; fill: #374662; }
+      .sub { font-size: 20px; fill: #475676; }
+      .label { font-size: 19px; font-weight: 600; fill: #5145b5; }
+      .legend { font-size: 19px; fill: #465473; }
+      .core-name { fill: white; font-size: 29px; font-weight: 700; }
+      .core-tech { fill: #dadfff; font-size: 21px; }
+      .core-api { fill: white; font-size: 21px; font-weight: 600; }
+      .indigo { fill: #5340c2; }
+      .teal { fill: #00766e; }
+      .slate { fill: #495c7c; }
+      .box { fill: #fff; stroke: #ccd3e5; stroke-width: 1.6; }
+      .module { fill: #fff; stroke: #b5bce0; stroke-width: 1.8; }
+      .rule { stroke: #dbe0ee; stroke-width: 1.5; }
+      .icon { fill: none; stroke: #5746c8; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+      .icon-light { stroke: #dddfff; }
+      .icon-slate { stroke: #495e84; }
+      .icon-teal { stroke: #008378; }
+      .flow, .feedback, .access { fill: none; stroke-width: 2.8; stroke-linejoin: round; }
+      .flow { stroke: #6454cf; marker-end: url(#forward); }
+      .feedback { stroke: #00877d; stroke-dasharray: 9 6; marker-end: url(#return); }
+      .access { stroke: #637594; marker-start: url(#read); marker-end: url(#write); }
+      a:hover .box, a:hover .module, a:focus-visible .box, a:focus-visible .module { stroke: #5746c8; stroke-width: 2.7; }
+      a:hover > text, a:focus-visible > text { text-decoration: underline; }
+      #game-mind text {fill:#f8faff} #game-mind .rule {stroke:#5e6993} #agents .head {fill:#5244be} #verification .head {fill:#00766e}
+    </style>
+    <linearGradient id="core-bar" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#282759"/>
+      <stop offset="1" stop-color="#403888"/>
+    </linearGradient>
+    <marker id="forward" viewBox="0 0 12 12" markerWidth="13" markerHeight="13" refX="11" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 12 6 0 12Z" fill="#6454cf"/>
+    </marker>
+    <marker id="return" viewBox="0 0 12 12" markerWidth="13" markerHeight="13" refX="11" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 12 6 0 12Z" fill="#00877d"/>
+    </marker>
+    <marker id="read" viewBox="0 0 12 12" markerWidth="12" markerHeight="12" refX="1" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M12 0 0 6 12 12Z" fill="#637594"/>
+    </marker>
+    <marker id="write" viewBox="0 0 12 12" markerWidth="12" markerHeight="12" refX="11" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 12 6 0 12Z" fill="#637594"/>
+    </marker>
+    <symbol id="workstation" viewBox="0 0 24 24">
+      <rect x="2" y="3.5" width="20" height="14" rx="2"/><path d="M2 8h20M9 17.5l-1 3h8l-1-3M5 5.8h.2m2.5 0h.2"/>
+    </symbol>
+    <symbol id="chat" viewBox="0 0 24 24">
+      <path d="M7 18H5a2.5 2.5 0 0 1-2.5-2.5v-10A2.5 2.5 0 0 1 5 3h14a2.5 2.5 0 0 1 2.5 2.5v10A2.5 2.5 0 0 1 19 18h-7l-5 3.5zM7 8h10M7 12.5h6"/>
+    </symbol>
+    <symbol id="canvas" viewBox="0 0 24 24">
+      <rect x="2" y="9" width="6.5" height="6" rx="1.4"/><rect x="15.5" y="3" width="6.5" height="6" rx="1.4"/><rect x="15.5" y="15" width="6.5" height="6" rx="1.4"/><path d="M8.5 12H12V6h3.5M12 12v6h3.5"/>
+    </symbol>
+    <symbol id="cube" viewBox="0 0 24 24">
+      <path d="m12 2 9 5v10l-9 5-9-5V7zM3.5 7.3 12 12l8.5-4.7M12 12v9.5M7.5 4.5l9 5"/>
+    </symbol>
+    <symbol id="gamepad" viewBox="0 0 24 24">
+      <path d="M7 6h10q3 0 4 4.5l1 5c.7 3.5-2 5-4 2.8L15 15h-6l-3 3.3c-2 2.2-4.7.7-4-2.8l1-5Q4 6 7 6Z"/><path d="M6 10.8h4M8 8.8v4M15.2 11.7h.3M18 9.5h.3"/>
+    </symbol>
+    <symbol id="terminal" viewBox="0 0 24 24">
+      <rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="m6 9 3.5 3L6 15M13 15h5"/>
+    </symbol>
+    <symbol id="core" viewBox="0 0 24 24">
+      <path d="m12 2 10 5.5L12 13 2 7.5Zm-10 10 10 5.5L22 12M2 16.5 12 22l10-5.5"/>
+    </symbol>
+    <symbol id="shield" viewBox="0 0 24 24">
+      <path d="M12 2.5a23 23 0 0 0 8 3v6.3c0 4.6-4.2 8.3-8 10-3.8-1.7-8-5.4-8-10V5.5a23 23 0 0 0 8-3Z"/><path d="m8.4 11.8 2.5 2.5 4.9-5"/>
+    </symbol>
+    <symbol id="folder" viewBox="0 0 24 24">
+      <path d="M2.5 7a2 2 0 0 1 2-2h5l2.5 2.5h7.5a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2zM3 10.5h18"/>
+    </symbol>
+    <symbol id="queue" viewBox="0 0 24 24">
+      <rect x="3" y="3.5" width="6" height="6" rx="1.5"/><rect x="3" y="14.5" width="6" height="6" rx="1.5"/><path d="M13 6.5h8M13 17.5h8"/>
+    </symbol>
+    <symbol id="pulse" viewBox="0 0 24 24">
+      <path d="M2 12h5l3.2-8 4.1 16 3-8H22"/>
+    </symbol>
+    <symbol id="mind" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9.3"/><path d="m16.6 7.4-2.7 6.5-6.5 2.7 2.7-6.5Z"/><circle cx="12" cy="12" r=".5"/>
+    </symbol>
+    <symbol id="team" viewBox="0 0 24 24">
+      <rect x="8.5" y="2" width="7" height="6" rx="1.5"/><rect x="2" y="16" width="7" height="6" rx="1.5"/><rect x="15" y="16" width="7" height="6" rx="1.5"/><path d="M12 8v4M5.5 16v-4h13v4"/>
+    </symbol>
+    <symbol id="code" viewBox="0 0 24 24">
+      <path d="m7.5 6.5-5 5.5 5 5.5M16.5 6.5l5 5.5-5 5.5M14 3.5l-4 17"/>
+    </symbol>
+    <symbol id="test" viewBox="0 0 24 24">
+      <rect x="2" y="3" width="20" height="15" rx="2.5"/><path d="m8 10 3 3 5-5m-4 10v3m-4 0h8"/>
+    </symbol>
+    <symbol id="storage" viewBox="0 0 24 24">
+      <ellipse cx="12" cy="5.8" rx="8.5" ry="3.3"/><path d="M3.5 5.8v12.4c0 1.8 3.8 3.3 8.5 3.3s8.5-1.5 8.5-3.3V5.8M3.5 12c0 1.8 3.8 3.3 8.5 3.3s8.5-1.5 8.5-3.3"/>
+    </symbol>
+    <symbol id="model" viewBox="0 0 24 24">
+      <rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3m6-3v3m0 14v3m-6-3v3M2 9h3m-3 6h3m14 0h3m-3-6h3"/>
+    </symbol>
+    <symbol id="tools" viewBox="0 0 24 24">
+      <path d="M21 5.8a6 6 0 0 1-7.7 7.8L6 21a2.2 2.2 0 0 1-3-3l7.4-7.4a6 6 0 0 1 7.8-7.7l-4.3 4.3 2.9 2.9Z"/>
+    </symbol>
+    <symbol id="delivery" viewBox="0 0 24 24">
+      <path d="M4 14v5a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19v-5M12 15V3m-5 5 5-5 5 5"/>
+    </symbol>
+  </defs>
+
+  <rect width="1680" height="945" fill="#f7f8fc"/>
+  <g id="heading">
+    <g transform="translate(72 51)">
+      <ellipse rx="33" ry="13" transform="rotate(-35)" stroke="#9186ef" stroke-width="3.5" fill="none"/>
+      <path d="M0-30C4-10 8-6 25 0C8 5 4 10 0 30C-4 10-8 5-25 0C-8-6-4-10 0-30Z" fill="#5643ca"/>
+      <path d="M0-12Q1-1 10 0Q1 1 0 12Q-1 1-10 0Q-1-1 0-12Z" fill="white"/>
+      <circle cx="25" cy="-21" r="4.5" fill="#00a394"/>
+    </g>
+    <text class="title" x="122" y="67">若境 RuoJing 平台架构图</text>
+    <path class="flow" d="M998 53h48"/>
+    <text class="legend" x="1059" y="60">调用与导出</text>
+    <path class="feedback" d="M1210 53h48"/>
+    <text class="legend" x="1271" y="60">实时事件</text>
+    <path class="access" d="M1422 53h48"/>
+    <text class="legend" x="1484" y="60">双向读写</text>
+  </g>
+  <g id="workspace" transform="translate(40 104)" data-bounds="true">
+    <rect class="box" x="0" y="0" width="1195" height="100" rx="15"/>
+    <a href="../development.md">
+      <title>Windows 桌面端通过 WebView2 加载同一套前端，也可用浏览器访问。</title>
+      <use class="icon" href="#workstation" x="25" y="27" width="44" height="44"/>
+      <text class="head" x="86" y="42">创作工作台</text>
+      <text class="sub indigo" x="240" y="41">React + TypeScript</text>
+      <text class="sub" x="86" y="74">Tauri 2 桌面端与浏览器共用前端</text>
+    </a>
+    <path class="rule" d="M483 20v60"/>
+    <a href="../creation-modes.md">
+      <title>选择创作模式或从模板开始</title>
+      <use class="icon" href="#chat" x="520" y="35" width="30" height="30"/>
+      <text class="body" x="560" y="58">对话与模板</text>
+    </a>
+    <a href="../canvas-creation.md">
+      <title>编辑玩法规则并同步工程</title>
+      <use class="icon" href="#canvas" x="695" y="35" width="30" height="30"/>
+      <text class="body" x="735" y="58">规则画布</text>
+    </a>
+    <a href="../pixel-effects.md">
+      <title>制作和复用项目资产</title>
+      <use class="icon" href="#cube" x="855" y="35" width="30" height="30"/>
+      <text class="body" x="895" y="58">资产与特效</text>
+    </a>
+    <a href="../creation-delivery.md">
+      <title>试玩、导出和发布作品</title>
+      <use class="icon" href="#gamepad" x="1030" y="35" width="30" height="30"/>
+      <text class="body" x="1070" y="58">试玩与发布</text>
+    </a>
+  </g>
+  <g id="automation" transform="translate(1259 104)" data-bounds="true">
+    <rect class="box" x="0" y="0" width="381" height="100" rx="15"/>
+    <use class="icon" href="#terminal" x="25" y="28" width="43" height="43"/>
+    <text class="head" x="86" y="42">自动化入口</text>
+    <a href="../../core/ruojing/cli.py">
+      <title>命令行客户端</title>
+      <text class="sub" x="86" y="74">CLI 命令行</text>
+    </a>
+    <path class="rule" d="M206 56v21"/>
+    <a href="../../core/ruojing/mcp_server.py">
+      <title>MCP 标准输入输出适配器，通过 CoreClient 调用创作接口。</title>
+      <text class="sub" x="225" y="74">MCP 服务</text>
+    </a>
+  </g>
+  <g id="transport">
+    <a href="../../web/src/api.ts">
+      <title>工作台通过 REST 读写项目、提交任务。</title>
+      <path class="flow" d="M227 205V259"/>
+      <text class="label" x="244" y="239">REST 项目与任务请求</text>
+    </a>
+    <a href="../../core/ruojing/events.py">
+      <title>事件总线将运行动态推送给 WebSocket 订阅者。</title>
+      <path class="feedback" d="M834 261V208"/>
+      <text class="label teal" x="851" y="239">WebSocket 实时进度</text>
+    </a>
+    <a href="../../core/ruojing/client.py">
+      <title>脚本与外部客户端使用相同的 Core 接口。</title>
+      <path class="flow" d="M1351 205V259"/>
+      <text class="label" x="1368" y="239">REST API</text>
+    </a>
+  </g>
+
+  <!-- 本机 Core 内为逻辑模块，共享存储、工具与运行状态。 -->
+  <rect x="40" y="262" width="1600" height="456" rx="18" fill="#eef0fb" stroke="#c0c6e5" stroke-width="1.8"/>
+  <g id="core-service" transform="translate(40 262)">
+    <path d="M18 0H1582Q1600 0 1600 18V78H0V18Q0 0 18 0Z" fill="url(#core-bar)"/>
+    <a href="../../core/ruojing/app.py">
+      <title>若境 Core 在本机管理 API、业务模块和共享服务。</title>
+      <use class="icon icon-light" href="#core" x="27" y="19" width="40" height="40"/>
+      <text class="core-name" x="85" y="49">若境 Core</text>
+      <text class="core-tech" x="260" y="47">本机应用服务  ·  Python + FastAPI</text>
+    </a>
+    <a href="../creator-security.md">
+      <title>桌面端自动连接，浏览器使用配对码。</title>
+      <use class="icon icon-light" href="#shield" x="737" y="25" width="28" height="28"/>
+      <text class="core-api" x="779" y="47">本机鉴权</text>
+    </a>
+    <a href="../../core/ruojing/services.py">
+      <title>管理工程、画布和资产等项目资源。</title>
+      <use class="icon icon-light" href="#folder" x="956" y="25" width="28" height="28"/>
+      <text class="core-api" x="998" y="47">项目管理</text>
+    </a>
+    <a href="../../core/ruojing/runtime/team.py">
+      <title>管理制作任务的排队与运行。</title>
+      <use class="icon icon-light" href="#queue" x="1175" y="25" width="28" height="28"/>
+      <text class="core-api" x="1217" y="47">任务队列</text>
+    </a>
+    <a href="../../core/ruojing/events.py">
+      <title>向工作台推送工具调用、任务状态和产物信息。</title>
+      <use class="icon icon-light" href="#pulse" x="1394" y="25" width="28" height="28"/>
+      <text class="core-api" x="1436" y="47">事件总线</text>
+    </a>
+  </g>
+  <g id="api-routes">
+    <path class="flow" d="M228 340v53"/>
+    <text class="label" x="243" y="374">项目分析</text>
+    <path class="flow" d="M636 340v53"/>
+    <text class="label" x="651" y="374">任务调度</text>
+    <path class="flow" d="M1044 340v53"/>
+    <text class="label" x="1059" y="374">工程接口</text>
+    <path class="flow" d="M1452 340v53"/>
+    <text class="label" x="1467" y="374">版本复验</text>
+  </g>
+  <g id="production">
+    <g id="game-mind" transform="translate(50 397)" data-bounds="true">
+      <a href="../iteration-workflow.md">
+        <title>可在尚无可玩版本时制定计划。开发草稿可编辑，由创作者决定是否发送。</title>
+        <rect class="module" style="fill:#252F5C;stroke:#252F5C" x="0" y="0" width="366" height="196" rx="14"/>
+        <rect fill="#efedff" x="20" y="16" width="42" height="42" rx="10"/>
+        <use class="icon" href="#mind" x="27" y="23" width="28" height="28"/>
+        <text class="head" x="76" y="47">GameMind 认知支持</text>
+        <path class="rule" d="M21 73H345"/>
+        <text class="body" x="22" y="108">项目概览与设计画布</text>
+        <text class="body" x="22" y="141">游戏世界模型与项目记忆</text>
+        <text class="body" x="22" y="174">数值影响分析与回归基线</text>
+      </a>
+    </g>
+    <g id="agents" transform="translate(455 397)" data-bounds="true">
+      <a href="../creation-modes.md">
+        <title>可按需选择单智能体、单专家、专家团或自动安排。专家团由制作人拆分任务，按依赖并行执行。</title>
+        <rect class="module" x="0" y="0" width="366" height="196" rx="14"/>
+        <rect fill="#efedff" x="20" y="16" width="42" height="42" rx="10"/>
+        <use class="icon" href="#team" x="27" y="23" width="28" height="28"/>
+        <text class="head" x="76" y="47">智能体运行时</text>
+        <path class="rule" d="M21 73H345"/>
+        <text class="body" x="22" y="108">单智能体制作与自测（默认）</text>
+        <text class="body" x="22" y="141">专家团按依赖关系调度任务</text>
+        <text class="body" x="22" y="174">内置 Agent、CLI 与 ACP 适配</text>
+      </a>
+    </g>
+    <g id="execution" transform="translate(859 397)" data-bounds="true">
+      <a href="../../core/ruojing/engines/__init__.py">
+        <title>按项目选择引擎适配器，使用编译、校验、运行和导出能力。</title>
+        <rect class="module" x="0" y="0" width="366" height="196" rx="14"/>
+        <rect fill="#efedff" x="20" y="16" width="42" height="42" rx="10"/>
+        <use class="icon" href="#code" x="27" y="23" width="28" height="28"/>
+        <text class="head" x="76" y="47">工程与资产</text>
+        <path class="rule" d="M21 73H345"/>
+        <text class="body" x="22" y="108">游戏组件与模板适配</text>
+        <text class="body" x="22" y="141">3D 场景与特效制作</text>
+        <text class="body" x="22" y="174">引擎适配、编译与构建</text>
+      </a>
+    </g>
+    <g id="verification" transform="translate(1264 397)" data-bounds="true">
+      <a href="../web-delivery.md">
+        <title>Web 游戏和已导出网页的 DSL 工程可进行浏览器试玩。运行证据和验收结论绑定工程版本。</title>
+        <rect class="module" x="0" y="0" width="366" height="196" rx="14"/>
+        <rect fill="#def6f2" x="20" y="16" width="42" height="42" rx="10"/>
+        <use class="icon icon-teal" href="#test" x="27" y="23" width="28" height="28"/>
+        <text class="head" x="76" y="47">试玩与验收</text>
+        <path class="rule" d="M21 73H345"/>
+        <text class="body" x="22" y="108">Chromium 隔离试玩</text>
+        <text class="body" x="22" y="141">操作回放与截图比对</text>
+        <text class="body" x="22" y="174">按版本保存回归结果</text>
+      </a>
+    </g>
+  </g>
+  <g id="support" transform="translate(0 -68)">
+    <rect fill="#ffffff" x="50" y="675" width="1580" height="91" rx="12"/>
+    <path class="rule" d="M432 693v55M840 693v55M1248 693v55"/>
+    <a href="../../core/ruojing/runtime/context.py">
+      <title>按任务提供上下文、项目记忆、知识和技能。</title>
+      <text class="subhead" x="228" y="711" text-anchor="middle">上下文管理</text>
+      <text class="sub" x="228" y="745" text-anchor="middle">会话续接与项目知识检索</text>
+    </a>
+    <a href="../ecosystem-development.md">
+      <title>扩展可向项目提供技能包、专家预设和可复用的画布模板。</title>
+      <text class="subhead" x="636" y="711" text-anchor="middle">生态与扩展</text>
+      <text class="sub" x="636" y="745" text-anchor="middle">技能插件、专家预设与 MCP</text>
+    </a>
+    <a href="../permissions.md">
+      <title>按配置和运行时能力控制工具、阶段与预算。</title>
+      <text class="subhead" x="1044" y="711" text-anchor="middle">权限与预算</text>
+      <text class="sub" x="1044" y="745" text-anchor="middle">工具审批与 Token 额度</text>
+    </a>
+    <a href="../project-history.md">
+      <title>快照可用于恢复工程，运行记录可供只读回放。</title>
+      <text class="subhead" x="1452" y="711" text-anchor="middle">版本与恢复</text>
+      <text class="sub" x="1452" y="745" text-anchor="middle">工程快照与运行检查点</text>
+    </a>
+  </g>
+  <g id="connections" transform="translate(0 -72)">
+    <path class="access" d="M228 794V831"/>
+    <text class="label slate" x="244" y="820">本机读写</text>
+    <path class="flow" d="M636 792V831"/>
+    <text class="label" x="652" y="820">模型调用</text>
+    <path class="flow" d="M1044 792V831"/>
+    <text class="label" x="1060" y="820">引擎调用</text>
+    <path class="flow" d="M1452 791V831"/>
+    <text class="label" x="1468" y="820">导出与发布</text>
+  </g>
+  <g id="dependencies-and-delivery" transform="translate(0 -88)">
+    <g id="out-local-data" transform="translate(40 851)" data-bounds="true">
+      <rect class="box" x="0" y="0" width="376" height="165" rx="14"/>
+      <a href="../../core/ruojing/storage.py">
+        <title>用户的工程文件、项目资产和版本历史保存在本机。</title>
+        <use class="icon icon-slate" href="#storage" x="23" y="19" width="31" height="31"/>
+        <text class="subhead" x="68" y="44">本机数据</text>
+      </a>
+      <a href="../../core/ruojing/storage.py">
+        <title>工程文件、资产与版本快照</title>
+        <text class="sub" x="24" y="80">工程文件、资产与版本快照</text>
+      </a>
+      <a href="../run-replay.md">
+        <title>JSON 与 JSONL 运行记录</title>
+        <text class="sub" x="24" y="111">JSON 与 JSONL 运行记录</text>
+      </a>
+      <a href="../run-history-index.md">
+        <title>SQLite 可重建索引</title>
+        <text class="sub" x="24" y="142">SQLite 索引可重建</text>
+      </a>
+    </g>
+    <g id="out-models" transform="translate(448 851)" data-bounds="true">
+      <rect class="box" x="0" y="0" width="376" height="165" rx="14"/>
+      <a href="../../core/ruojing/model_protocols.py">
+        <title>模型支持本地或远程端点。媒体生成能力需单独配置。</title>
+        <use class="icon icon-slate" href="#model" x="23" y="19" width="31" height="31"/>
+        <text class="subhead" x="68" y="44">模型与生成服务</text>
+      </a>
+      <a href="../../core/ruojing/model_protocols.py">
+        <title>根据项目配置选用本机或远程模型。</title>
+        <text class="sub" x="24" y="80">华为云 MaaS 与本地模型</text>
+      </a>
+      <a href="../../core/ruojing/model_protocols.py">
+        <title>按模型配置选用兼容协议。</title>
+        <text class="sub" x="24" y="111">OpenAI 兼容接口</text>
+      </a>
+      <a href="../image-generation-setup.md">
+        <title>图像、音视频与 3D 生成</title>
+        <text class="sub" x="24" y="142">图像、音视频与 3D 生成</text>
+      </a>
+    </g>
+    <g id="out-toolchains" transform="translate(856 851)" data-bounds="true">
+      <rect class="box" x="0" y="0" width="376" height="165" rx="14"/>
+      <a href="../local-toolchains.md">
+        <title>引擎和工具依项目及本机安装情况选用。</title>
+        <use class="icon icon-slate" href="#tools" x="23" y="19" width="31" height="31"/>
+        <text class="subhead" x="68" y="44">引擎与工具链</text>
+      </a>
+      <a href="../capabilities-and-delivery.md">
+        <title>Web、Godot、Cocos、Unity 等</title>
+        <text class="sub" x="24" y="80">Web、Godot、Cocos、Unity 等</text>
+      </a>
+      <a href="../local-toolchains.md">
+        <title>微信小程序 · Android</title>
+        <text class="sub" x="24" y="111">微信小程序 · Android</text>
+      </a>
+      <a href="../dsh-blender-setup.md">
+        <title>Blender 建模与动画</title>
+        <text class="sub" x="24" y="142">Blender 建模与动画</text>
+      </a>
+    </g>
+    <g id="out-delivery" transform="translate(1264 851)" data-bounds="true">
+      <rect fill="#eeedff" x="0" y="0" width="376" height="165" rx="14"/>
+      <a href="../creation-delivery.md">
+        <title>可根据目标导出对应的工程和构建产物。Web 商店独立部署。</title>
+        <use class="icon" href="#delivery" x="23" y="19" width="31" height="31"/>
+        <text class="subhead indigo" x="68" y="44">作品交付</text>
+      </a>
+      <a href="../build-capabilities.md">
+        <title>工程源码与构建产物</title>
+        <text class="sub" x="24" y="80">工程源码与构建产物</text>
+      </a>
+      <a href="../creation-delivery.md">
+        <title>导出网页发布包，或在社区发布独立版本快照。</title>
+        <text class="sub" x="24" y="111">Web 静态包与社区发布</text>
+      </a>
+      <a href="../../core/ruojing/payments/DEPLOY.md">
+        <title>面向 Web 游戏的商店包可独立于创作后台部署。</title>
+        <text class="sub" x="24" y="142">Vibe Pay 商店（独立部署）</text>
+      </a>
+    </g>
+  </g>
+</svg>
+

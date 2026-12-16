@@ -115,6 +115,11 @@ def validate_style(data):
         raise ValueError("STYLE.md 需要 1024 字节以内的一段英文风格描述（至少五个英文词）")
 
 
+def player_lessons_prompt(lessons):
+    """Include only the short aggregates selected for this game at run creation."""
+    return "匿名试玩经验仅供同类机制参考。以用户要求为准，本作仍须实测，以下统计不计入验收。\n" + "\n".join(lessons[:2])
+
+
 def production_prompt(policy):
     gates = policy["gates"]
     probe = policy.get("decision_probe")
@@ -125,7 +130,7 @@ def production_prompt(policy):
              "难懂的规则给一次可跳过的安全试手，出错提示如何恢复，局内可复看规则且不丢进度。"
              "双端从冷启动按可见提示试一次，核对首个动作前后画面与状态；已知解法通关不等于新手看得懂。"]
     if lessons := policy.get("player_lessons"):
-        lines.append("匿名试玩经验（仅供同类机制参考，不计验收；用户要求优先，本作仍须实测）：" + "".join(lessons))
+        lines.append(player_lessons_prompt(lessons))
     if routes := policy.get("choice_routes"):
         lines.append("首个可玩选择实现时立即写 quality-routes.json。顶层为 desktop、mobile，每端 A、B 各填 play_game.steps 数组或含 steps、可选 audio_check 的对象。"
                      f"可先完成任一端。运行时用 seed={routes['seed']} 按额度成对试玩，收尾只补测当前版本缺失或损坏的路线。"
@@ -241,6 +246,15 @@ def _checked_actions(record):
         if (confirmed_change(check)
                 and step["action"]["action"] in {"click", "touch", "key"} and not step.get("blocked_input")):
             yield step
+
+
+def captured_input(report):
+    """A real device input, changed observation and screenshot must refer to the same step."""
+    frames = {frame["step_index"] for frame in report["screenshots"] if not frame.get("sequence")}
+    inputs = DEVICE_INPUTS[report["device"]]
+    return next((step for step in _checked_actions(report)
+                 if step["action"]["action"] in inputs and step["index"] in frames
+                 and step["check"]["area"] in {"controls", "progress"}), None)
 
 
 def action_feedback(report):
@@ -427,7 +441,11 @@ def production_results(root: Path, policy, reports, revision, *, design_reports=
 
     issues = unfinished_parts(root)
     entry = root / "src/main.js"
-    if entry.is_file():
+    index = root / "index.html"
+    if policy.get("autonomous") and not index.is_file():
+        issues.append("缺少游戏入口 index.html")
+    elif entry.is_file() and (not policy.get("autonomous") or
+                              "src/main.js" in index.read_text("utf-8", errors="replace")):
         if "基础交互示例 · 提交创意后由专家制作完整游戏" in entry.read_text("utf-8", errors="replace"):
             issues.append("src/main.js 仍有基础交互脚手架")
     record("scaffold", not issues, "；".join(issues), evidence=["index.html"])
@@ -435,12 +453,19 @@ def production_results(root: Path, policy, reports, revision, *, design_reports=
     timings = {}
     for device, items in devices.items():
         for report in items:
-            checked = next((step for step in _checked_actions(report)
-                            if step["check"]["area"] in {"controls", "progress"}), None)
+            checked = (captured_input(report) if policy.get("autonomous") else
+                       next((step for step in _checked_actions(report)
+                             if step["check"]["area"] in {"controls", "progress"}), None))
             ms = (checked.get("runtime") or {}).get("response_ms") if checked else None
             if ms is not None:
                 timings[device] = max(ms, timings.get(device, ms))
     urls = [report["report_url"] for report in used if report.get("report_url")]
+    if policy.get("autonomous"):
+        slow = [f"{device} 实测输入响应 {ms:.0f}ms，超过 1 秒" for device, ms in timings.items() if ms > 1000]
+        missing = [device for device in devices if device not in timings]
+        detail = "；".join(slow) or ("、".join(missing) + " 缺少同一步有效输入、状态变化、响应时间和截图")
+        record("input", not (slow or missing), detail, missing=not slow, evidence=urls, milliseconds=timings)
+        return rows
     record("input", len(timings) == 2 and max(timings.values()) <= 1000,
            "缺少双端有效输入响应，或实测超过 1 秒", missing=len(timings) != 2, evidence=urls, milliseconds=timings)
 
@@ -482,6 +507,12 @@ def production_results(root: Path, policy, reports, revision, *, design_reports=
             if total < 8 or item["score"] == 0:
                 visual_issues.append(f"{device} 视觉 {total}/10（须至少 8 分且无零分），"
                                      f"请先核对 {item['frame']} 的 {weakest}（{item['score']}/2）：{RUBRIC[weakest]}")
+        if policy.get("game_mind") and any(rubric["feedback"]["score"] is None for rubric in scores.values()):
+            visual_issues.append(
+                "先核对缺失的反馈画面。非定时 playthrough.json 可在已有的误选或受阻步骤加 capture=true"
+                "（start 和 ending 之间一个有状态断言的普通步骤）。若路线只走成功分支，按游戏规则补试另一种结果，"
+                "保留原通关与重开。手动 play_game 补拍时，同一次试玩要有 purpose=core 的有效输入、"
+                "玩法变化断言和截图，并拍到不同结果。已有实拍能看清时无需改玩法，勿重复送审同一批图。")
         record("visual", not visual_issues, "；".join(visual_issues), missing=missing_scores, evidence=urls, scores=scores)
 
     if "feedback" in policy["gates"]:

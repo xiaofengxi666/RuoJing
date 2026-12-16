@@ -1,0 +1,602 @@
+{
+  "scope": "One mail game and three lighthouse builds. Each build has 18 starts tested on two inputs. Each pair shares a preliminary verification page outside the search budget. two_candidates is a descriptive subset defined by observed attempts after search.",
+  "source": {
+    "play_lab.py": "ce5c237296d25a25827284185b06fac5a7d709c35e50730e4a7149c4857a8302",
+    "play_lab_search.py": "cd6df7b8a07f91bd597f930742cabfdef1e6605b756af08e446fd9f11eb0c688",
+    "turn_order.py": "90523099db1ca5b37f77e3c98cb4ddd99122c737b4763dede8a168a1cff51e3e",
+    "world_model.py": "a941748c149eb0615a2538a29f18dd5dfc74a4b6a5b95094ba34566af60ba8f8",
+    "world_evidence.py": "5633989a16e442fbaa47b1e1b23f7a55c2734825d30a33226747c8522a26cefb"
+  },
+  "frontend_sha": "192fe920fb7c1fe000119cfa7f76de5dc160a72800003bfd9cba91a7ca5c1bf3",
+  "builds": {
+    "cloud": {
+      "source": "full-search",
+      "sha256": "f5421a921b3d9407508ce35ff9572f341199e1964c2702a0bdab6d7409640438",
+      "notes_sha256": "6cee0017af0d84e10d698817fbef8ac3f5560ded0ccaf6af12e435fb9801279d",
+      "revision": "77336c7112e3e667b46c8745439758b196e956524f0aee3f7341174c0c3f6282",
+      "maximum": 10,
+      "overall": {
+        "control": {
+          "improved": 19,
+          "optimum": 4,
+          "pages": 125,
+          "starts": 36,
+          "candidates": 70,
+          "issues": 27,
+          "reversals": 0
+        },
+        "search": {
+          "improved": 36,
+          "optimum": 32,
+          "pages": 144,
+          "starts": 36,
+          "candidates": 72,
+          "issues": 1,
+          "reversals": 16
+        }
+      },
+      "two_candidates": {
+        "control": {
+          "improved": 19,
+          "optimum": 4,
+          "pages": 124,
+          "starts": 35,
+          "candidates": 70,
+          "issues": 27,
+          "reversals": 0
+        },
+        "search": {
+          "improved": 35,
+          "optimum": 32,
+          "pages": 140,
+          "starts": 35,
+          "candidates": 70,
+          "issues": 1,
+          "reversals": 16
+        }
+      },
+      "comparisons": {
+        "better": 32,
+        "worse": 0,
+        "tied": 4
+      },
+      "regressions": [],
+      "devices": {
+        "desktop": {
+          "control": {
+            "starts": 18,
+            "improved": 8,
+            "optimum": 1,
+            "pages": 62,
+            "best": 85,
+            "issues": {
+              "unfinished": 20
+            }
+          },
+          "search": {
+            "starts": 18,
+            "improved": 18,
+            "optimum": 16,
+            "pages": 72,
+            "best": 175,
+            "issues": {
+              "unfinished": 1
+            }
+          },
+          "pair": {
+            "better": 17,
+            "tied": 1,
+            "worse": 0
+          }
+        },
+        "mobile": {
+          "control": {
+            "starts": 18,
+            "improved": 11,
+            "optimum": 3,
+            "pages": 63,
+            "best": 105,
+            "issues": {
+              "unavailable": 7
+            }
+          },
+          "search": {
+            "starts": 18,
+            "improved": 18,
+            "optimum": 16,
+            "pages": 72,
+            "best": 175,
+            "issues": {}
+          },
+          "pair": {
+            "better": 15,
+            "tied": 3,
+            "worse": 0
+          }
+        }
+      },
+      "earlier": {
+        "search-first": {
+          "sha256": "eecaabdcf34562326e84c17305f9cc78d8ba3e7f6a09eaceaacd0d15821aae73",
+          "result": {
+            "control": {
+              "improved": 19,
+              "optimum": 4,
+              "pages": 125,
+              "starts": 36,
+              "candidates": 70,
+              "issues": 27
+            },
+            "search": {
+              "improved": 36,
+              "optimum": 28,
+              "pages": 144,
+              "starts": 36,
+              "candidates": 72,
+              "issues": 1
+            }
+          },
+          "final_vs_stage": {
+            "better": 4,
+            "tied": 32,
+            "worse": 0,
+            "same_control": 36
+          }
+        },
+        "search-budget": {
+          "sha256": "8dd5035603a8e20cce629a01d0e3c14c9ca1f3a7cbba794cf652949ca1d586af",
+          "result": {
+            "control": {
+              "improved": 19,
+              "optimum": 4,
+              "pages": 125,
+              "starts": 36,
+              "candidates": 70,
+              "issues": 27
+            },
+            "search": {
+              "improved": 36,
+              "optimum": 28,
+              "pages": 144,
+              "starts": 36,
+              "candidates": 72,
+              "issues": 1
+            }
+          },
+          "final_vs_stage": {
+            "better": 4,
+            "tied": 32,
+            "worse": 0,
+            "same_control": 36
+          }
+        }
+      }
+    },
+    "new3": {
+      "source": "transfer-new3",
+      "sha256": "b190eb91f565f8a2b88ea886ab7f456560f8615dbe0d1eae75dfdd85f7d5cb71",
+      "notes_sha256": "def044bd17d073ac383510d456831a1cf5cceb90567dcf29e84f00b1a8710dde",
+      "revision": "13b678dd33d779526be9d420b2404d81f31b6106bbce5f4c2fd49c0196750934",
+      "maximum": 13,
+      "overall": {
+        "control": {
+          "improved": 19,
+          "optimum": 4,
+          "pages": 125,
+          "starts": 36,
+          "candidates": 70,
+          "issues": 27,
+          "reversals": 0
+        },
+        "search": {
+          "improved": 34,
+          "optimum": 26,
+          "pages": 142,
+          "starts": 36,
+          "candidates": 72,
+          "issues": 5,
+          "reversals": 4
+        }
+      },
+      "two_candidates": {
+        "control": {
+          "improved": 19,
+          "optimum": 4,
+          "pages": 124,
+          "starts": 35,
+          "candidates": 70,
+          "issues": 27,
+          "reversals": 0
+        },
+        "search": {
+          "improved": 33,
+          "optimum": 26,
+          "pages": 138,
+          "starts": 35,
+          "candidates": 70,
+          "issues": 5,
+          "reversals": 4
+        }
+      },
+      "comparisons": {
+        "better": 27,
+        "worse": 0,
+        "tied": 9
+      },
+      "regressions": [],
+      "devices": {
+        "desktop": {
+          "control": {
+            "starts": 18,
+            "improved": 8,
+            "optimum": 1,
+            "pages": 62,
+            "best": 134,
+            "issues": {
+              "unfinished": 20
+            }
+          },
+          "search": {
+            "starts": 18,
+            "improved": 16,
+            "optimum": 12,
+            "pages": 70,
+            "best": 200,
+            "issues": {
+              "unfinished": 5
+            }
+          },
+          "pair": {
+            "better": 14,
+            "tied": 4,
+            "worse": 0
+          }
+        },
+        "mobile": {
+          "control": {
+            "starts": 18,
+            "improved": 11,
+            "optimum": 3,
+            "pages": 63,
+            "best": 159,
+            "issues": {
+              "unavailable": 7
+            }
+          },
+          "search": {
+            "starts": 18,
+            "improved": 18,
+            "optimum": 14,
+            "pages": 72,
+            "best": 220,
+            "issues": {}
+          },
+          "pair": {
+            "better": 13,
+            "tied": 5,
+            "worse": 0
+          }
+        }
+      },
+      "earlier": {
+        "light-new3": {
+          "sha256": "50af8879b1b7b82b86760e307b716c0ac7a41d6a53c2b023c9901a929ae4b600",
+          "result": {
+            "control": {
+              "improved": 19,
+              "optimum": 4,
+              "pages": 125,
+              "starts": 36,
+              "candidates": 70,
+              "issues": 27
+            },
+            "search": {
+              "improved": 32,
+              "optimum": 24,
+              "pages": 138,
+              "starts": 36,
+              "candidates": 70,
+              "issues": 6
+            }
+          },
+          "final_vs_stage": {
+            "better": 4,
+            "tied": 32,
+            "worse": 0,
+            "same_control": 36
+          }
+        }
+      }
+    },
+    "new4": {
+      "source": "transfer-new4",
+      "sha256": "5f6a5e1b6fad2741e45732a1309112d175ff9468fa7111683534353ef5ca60d4",
+      "notes_sha256": "1ae9da3ab7dd731ae24e912a7404bf975fa68011b82b30035eaa819d48080412",
+      "revision": "61e1297b7a3d277b8c01828a1c3ea8f02b0210a11b6a1a0a0513e166eb91150c",
+      "maximum": 12,
+      "overall": {
+        "control": {
+          "improved": 19,
+          "optimum": 2,
+          "pages": 125,
+          "starts": 36,
+          "candidates": 70,
+          "issues": 26,
+          "reversals": 0
+        },
+        "search": {
+          "improved": 35,
+          "optimum": 26,
+          "pages": 143,
+          "starts": 36,
+          "candidates": 72,
+          "issues": 3,
+          "reversals": 12
+        }
+      },
+      "two_candidates": {
+        "control": {
+          "improved": 19,
+          "optimum": 2,
+          "pages": 124,
+          "starts": 35,
+          "candidates": 70,
+          "issues": 26,
+          "reversals": 0
+        },
+        "search": {
+          "improved": 34,
+          "optimum": 26,
+          "pages": 139,
+          "starts": 35,
+          "candidates": 70,
+          "issues": 3,
+          "reversals": 12
+        }
+      },
+      "comparisons": {
+        "better": 32,
+        "worse": 0,
+        "tied": 4
+      },
+      "regressions": [],
+      "devices": {
+        "desktop": {
+          "control": {
+            "starts": 18,
+            "improved": 8,
+            "optimum": 1,
+            "pages": 62,
+            "best": 131,
+            "issues": {
+              "unfinished": 20
+            }
+          },
+          "search": {
+            "starts": 18,
+            "improved": 17,
+            "optimum": 13,
+            "pages": 71,
+            "best": 195,
+            "issues": {
+              "unfinished": 3
+            }
+          },
+          "pair": {
+            "better": 16,
+            "tied": 2,
+            "worse": 0
+          }
+        },
+        "mobile": {
+          "control": {
+            "starts": 18,
+            "improved": 11,
+            "optimum": 1,
+            "pages": 63,
+            "best": 136,
+            "issues": {
+              "unavailable": 6
+            }
+          },
+          "search": {
+            "starts": 18,
+            "improved": 18,
+            "optimum": 13,
+            "pages": 72,
+            "best": 197,
+            "issues": {}
+          },
+          "pair": {
+            "better": 16,
+            "tied": 2,
+            "worse": 0
+          }
+        }
+      },
+      "earlier": {
+        "light-new4": {
+          "sha256": "ab195e562e7b1f81258f53fc143d4b33a145d46121c2883fb4c03858e3edcd81",
+          "result": {
+            "control": {
+              "improved": 19,
+              "optimum": 2,
+              "pages": 125,
+              "starts": 36,
+              "candidates": 70,
+              "issues": 26
+            },
+            "search": {
+              "improved": 33,
+              "optimum": 26,
+              "pages": 139,
+              "starts": 36,
+              "candidates": 70,
+              "issues": 4
+            }
+          },
+          "final_vs_stage": {
+            "better": 2,
+            "tied": 34,
+            "worse": 0,
+            "same_control": 36
+          }
+        }
+      }
+    },
+    "focus14": {
+      "source": "transfer-focus14",
+      "sha256": "c8ab95452304f9969ff3ef8c846258a890e4ca70e5a1ae943057c3e2979163ac",
+      "notes_sha256": "0da2fcf8d1f0fd98de8b9835872547ab96e3ab5837f2d32dc6423295ab6c28a7",
+      "revision": "13ea27858ec0eaece738fa8ed2d42789d6b8a9813c8976d17f36b760fb7ff5e5",
+      "maximum": 12,
+      "overall": {
+        "control": {
+          "improved": 19,
+          "optimum": 4,
+          "pages": 125,
+          "starts": 36,
+          "candidates": 70,
+          "issues": 27,
+          "reversals": 0
+        },
+        "search": {
+          "improved": 33,
+          "optimum": 22,
+          "pages": 141,
+          "starts": 36,
+          "candidates": 72,
+          "issues": 5,
+          "reversals": 6
+        }
+      },
+      "two_candidates": {
+        "control": {
+          "improved": 19,
+          "optimum": 4,
+          "pages": 124,
+          "starts": 35,
+          "candidates": 70,
+          "issues": 27,
+          "reversals": 0
+        },
+        "search": {
+          "improved": 32,
+          "optimum": 22,
+          "pages": 137,
+          "starts": 35,
+          "candidates": 70,
+          "issues": 5,
+          "reversals": 6
+        }
+      },
+      "comparisons": {
+        "better": 25,
+        "worse": 0,
+        "tied": 11
+      },
+      "regressions": [],
+      "devices": {
+        "desktop": {
+          "control": {
+            "starts": 18,
+            "improved": 8,
+            "optimum": 1,
+            "pages": 62,
+            "best": 129,
+            "issues": {
+              "unfinished": 20
+            }
+          },
+          "search": {
+            "starts": 18,
+            "improved": 16,
+            "optimum": 11,
+            "pages": 70,
+            "best": 186,
+            "issues": {
+              "unfinished": 5
+            }
+          },
+          "pair": {
+            "better": 14,
+            "tied": 4,
+            "worse": 0
+          }
+        },
+        "mobile": {
+          "control": {
+            "starts": 18,
+            "improved": 11,
+            "optimum": 3,
+            "pages": 63,
+            "best": 154,
+            "issues": {
+              "unavailable": 7
+            }
+          },
+          "search": {
+            "starts": 18,
+            "improved": 17,
+            "optimum": 11,
+            "pages": 71,
+            "best": 196,
+            "issues": {}
+          },
+          "pair": {
+            "better": 11,
+            "tied": 7,
+            "worse": 0
+          }
+        }
+      },
+      "earlier": {}
+    }
+  },
+  "totals": {
+    "control": {
+      "improved": 76,
+      "optimum": 14,
+      "pages": 500,
+      "starts": 144,
+      "candidates": 280,
+      "issues": 107,
+      "reversals": 0
+    },
+    "search": {
+      "improved": 138,
+      "optimum": 106,
+      "pages": 570,
+      "starts": 144,
+      "candidates": 288,
+      "issues": 14,
+      "reversals": 38
+    }
+  },
+  "pairs": {
+    "better": 116,
+    "worse": 0,
+    "tied": 28
+  },
+  "shared_pages": 144,
+  "two_candidates": {
+    "control": {
+      "improved": 76,
+      "optimum": 14,
+      "pages": 496,
+      "starts": 140,
+      "candidates": 280,
+      "issues": 107,
+      "reversals": 0
+    },
+    "search": {
+      "improved": 134,
+      "optimum": 106,
+      "pages": 554,
+      "starts": 140,
+      "candidates": 280,
+      "issues": 14,
+      "reversals": 38
+    }
+  }
+}

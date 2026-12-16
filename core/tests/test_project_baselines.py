@@ -365,13 +365,19 @@ def test_real_mobile_cross_run_restart_regression_repair_and_art_only_change(ser
             assert report["input_actions"] == ["touch"] * 3 and report["screenshots"]
             assert report["checks"][0]["actual"] == 1 and report["checks"][1]["actual"] == (1 if expected == "failed" else 0)
             version = store.history.get(pid, run["version_id"])
-            assert version["evidence"]["baseline_results"][baseline["id"]] == result and not version["accepted"]
+            assert version["evidence"]["baseline_results"][baseline["id"]] == result
+            # A scoped repair now verifies a fresh target on the pinned device, in
+            # addition to the independent baseline. Baseline replay alone cannot publish.
+            assert version["accepted"] is (title == "修复重开")
             if expected == "failed":
                 assert run["status"] == "incomplete" and "重开分数" in run["error"]
                 assert current_delivery(store, pid)["state"] == "failed"
             else:
-                assert run["status"] == "completed" and not current_delivery(store, pid)["accepted"]
+                assert run["status"] == "completed"
+                assert current_delivery(store, pid)["accepted"] is (title == "修复重开")
                 if title == "修复重开":
+                    assert run["maker_plan"]["devices"] == ["mobile"]
+                    assert run["tasks"][0]["diagnostics"]["candidates"][-1]["status"] == "completed"
                     assert result["revision"] == entry["revision"]
 
     asyncio.run(exercise())

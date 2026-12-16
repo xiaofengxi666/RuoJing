@@ -79,6 +79,20 @@ test('tool summaries handle progress, failed playtests and unknown JSON payloads
   assert.equal(unknown.text, undefined)
 })
 
+test('playtest status survives clipped event output, including replay without tool.started', () => {
+  const playtest = { id: 'pt_8', revision: 'f'.repeat(64), device: 'mobile', ok: false, evidence_scope: 'choice_preview' }
+  const event = { type: 'tool.completed', task_id: 'web', seq: 1, ts: '', agent: 'web_engineer',
+    data: { tool: 'play_game', call_id: 'play', ok: true, output: '{"page_budget":', output_truncated: true,
+      output_chars: 6275, receipt: { playtest } } } as RuoEvent
+  const [item] = reduceFeed([], event, () => '')
+  assert.ok(item.kind === 'tool')
+  const view = presentToolActivity(item)
+  assert.equal(view.status, '试玩未通过')
+  assert.equal(view.clipped, true)
+  assert.deepEqual(view.fields.map(f => f.value), ['手机 · 未通过', 'f'.repeat(12), 'pt_8', '6,275 字符'])
+  assert.equal(tool({ ...item, ok: false }).status, '调用失败')
+})
+
 test('conversation groups adjacent tool calls without crossing messages, tasks or subagents', () => {
   const items: FeedItem[] = [recordedTool({ id: '1' }), recordedTool({ id: '2', done: false }),
     { kind: 'text', id: '3', ts: '', task_id: 'web', agent: 'web_engineer', text: '已找到试玩入口', streaming: false },

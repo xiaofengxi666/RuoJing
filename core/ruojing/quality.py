@@ -7,6 +7,9 @@ WEB_STEPS = {"low": 12, "medium": 20, "high": 40, "very_high": 48, "maximum": 56
 BASE_GATES = ("scaffold", "input", "tuning")
 STANDARD_GATES = (*BASE_GATES, "mobile_hud", "touch_targets", "audio")
 HIGH_GATES = (*STANDARD_GATES, "feedback", "visual", "design", "assets", "performance")
+# The maker chooses how to draw, tune and package the game. The engine and
+# both input routes are independently required by the gameplay contract.
+FREE_GATES = ("scaffold", "input")
 
 PROFILES = {
     "ultra": {

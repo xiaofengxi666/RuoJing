@@ -37,6 +37,12 @@ def visual_context(ctx, focus):
     supplied = ctx.visual_context() if ctx.visual_context else {}
     storage, pid = ctx.services.storage, ctx.project_id
     project = ctx.project
+    if ctx.active_tool == "review_playtest" and (ctx.active_call_key or "").startswith("free:"):
+        # Do not send the author's notes, self-assessment or previous reviewers' prose.
+        return dict(role="playtester", focus=focus, independent=True,
+                    user_request=_bounded(supplied.get("user_request", project.get("description", "")), 3000),
+                    acceptance=_bounded(ctx.state.get("acceptance", {}), 6000),
+                    steering=_bounded(supplied.get("steering", []), 2000))
     specifications = []
     root = storage.game_dir(pid).resolve()
     candidates = ["GDD.md"]

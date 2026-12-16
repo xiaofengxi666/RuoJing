@@ -13,11 +13,14 @@ class AgentFeature:
 
 
 AGENT_FEATURES = {
+    "web_player_observer": AgentFeature(False, "实验", "Web 单智能体交付后，用一次隔离的视觉请求预测操作后果，与同版试玩核对。仅记录诊断，不参与验收"),
     "web_game_mind": AgentFeature(False, "实验", "高档原创二维 Web 首次制作时自动探索手机操作，按一份玩法路线生成交付材料并双端实测，保留全部成品检查"),
     "web_game_mind_draft": AgentFeature(False, "实验", "GameMind 自主起稿，模型先用读写、编辑和试玩四个工具创作，提交初稿后再接入完整工程检查和双端验收"),
+    "web_game_mind_handoff": AgentFeature(True, "实验", "自主起稿交稿时标出仍可核对的文件与行数，对照交稿后只读请求数、用量和交付率"),
+    "web_game_mind_motion": AgentFeature(True, "实验", "GameMind 非定时操作按转场进度分配四帧连拍，比较交接覆盖、误报和采样耗时"),
     "web_game_mind_art_guidance": AgentFeature(False, "实验", "GameMind 默认由模型自行决定画风、构图、界面和画法。开启后附加开工美术建议，实机看图和成品检查不变"),
     "web_game_mind_preview_guidance": AgentFeature(True, "稳定", "GameMind 首次试玩后给出美术建议。关闭后由模型自行判断画面，操作反馈、截图、节拍检查和交付要求保持不变"),
-    "web_free_creation": AgentFeature(False, "实验", "高档原创二维 Web 先自由制作和实机看图，首次试玩后展开成品契约与验收工具，最终仍验证全部门槛"),
+    "web_free_creation": AgentFeature(True, "稳定", "高档原创二维 Web 由 Agent 自主制作和试玩，后台按当前版本的工程、双端操作和截图验收，区分实测失败与缺少证据"),
     "web_creation_focus": AgentFeature(True, "稳定", "新建原创 2D Web 成品时精简指南和低频工具，聚焦局内画面、第一局和双端复验；比较首次试玩用量及成品质量"),
     "web_art_direction": AgentFeature(True, "稳定", "标准原创二维 Web 成品在开工前绘制两到三张构图小稿，独立选稿后只传入选主视觉，最多增加两次模型请求"),
     "web_playtest_polish": AgentFeature(True, "稳定", "单 Agent 复用 Web 试玩定位反馈、触控与 HUD 问题，跨版本对照同路线玩法轨迹；不增加浏览器页或评审调用"),
@@ -48,8 +51,8 @@ AGENT_FEATURES = {
     "web_wrap_up_limits": AgentFeature(True, "稳定", "11-20 固定版本开启组 6/6 交付，6 次均未触发收尾提醒，节省量未知"),
     "reuse_regression_playtests": AgentFeature(True, "稳定", "复用同一运行中清单、工程版本、场景和产物一致的自动回归试玩，可配对比较浏览器执行次数"),
     "status_line": AgentFeature(False, "实验", "每步工具结果末尾附一行步数、上下文、用量、预算与耗时，只陈述事实。可配对比较预算暂停、请求数与交付，真实配对待完成"),
-    "native_image_input": AgentFeature(False, "实验", "主模型在能力表中声明支持图片时，主专家可直接看 view_image、Blender 视口和 Web 试玩关键帧拼图，结构化评审独立。"
-                                       "每次请求最多附最新 4 张；可配对比较视觉问题发现、返工轮次与输入 Token，真实配对待完成"),
+    "native_image_input": AgentFeature(True, "稳定", "自动识别当前制作模型的看图能力，手动声明优先。支持时直传最多 4 张图片，"
+                                      "自由创作时无法直传的截图交给已配置的视觉模型复核。可比较视觉问题发现、返工轮次与输入 Token"),
     "window_scaled_limits": AgentFeature(False, "实验","按模型窗口放宽上下文字符预算和单条工具结果上限。可配对比较上下文裁剪次数、缓存命中、回读翻页与总用量，真实配对待完成"),
     "llm_compaction": AgentFeature(True, "稳定", "已有压缩与恢复回归，独立配对待完成", web_comparison=False),
     # 保留已移除的键以兼容旧设置和备份。

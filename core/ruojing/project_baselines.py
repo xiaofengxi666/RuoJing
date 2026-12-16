@@ -9,6 +9,7 @@ from .capabilities import BROWSER_ENGINES
 from .events import now
 from .history import evidence_revision
 from .operations import OperationError
+from .playtest_evidence import effective_attempts, failure_kind, playtest_status
 from .playtesting import (Expectation, HOLD_LEAD_MS, KEYS, PlayScenario, PlayStep, ReplayScenario,
                           gameplay_checks, is_controlled_visual, scenario_key)
 from .storage import FileConflictError, _write_json, new_id, safe_join
@@ -290,6 +291,10 @@ class ProjectBaselines:
 
 def current_result(run, baseline, revision):
     result = run.get("baseline_results", {}).get(baseline["id"], {})
+    if result.get("contract_hash"):
+        from .acceptance import contract_hash
+        if not run.get("acceptance") or result["contract_hash"] != contract_hash(run["acceptance"]):
+            return {}
     if (result.get("run_id") == run["id"] and result.get("baseline_revision") == baseline["revision"]
             and result.get("revision") == revision):
         return result
@@ -298,9 +303,25 @@ def current_result(run, baseline, revision):
 
 def baseline_result_status(baseline, result):
     status, evidence_id = result.get("status"), result.get("evidence_id")
-    if status in {"passed", "failed"} and result.get("report_url") and evidence_id and evidence_id != baseline["evidence_id"]:
+    if status in {"passed", "failed"} and result.get("report_url") and evidence_id and evidence_id != baseline.get("evidence_id"):
         return status
     return "unverified"
+
+
+def verified_replay(storage, run, baseline, revision):
+    """Resolve a replay against its own frozen route and the current task's contract."""
+    from .acceptance import contract_hash
+    from .tools.playtest import verified_playtest_report
+
+    result = current_result(run, baseline, revision)
+    try:
+        report = verified_playtest_report(storage, run["project_id"], result["evidence_id"], result["report_sha"])
+        if (report["run_id"] == run["id"] and report["revision"] == revision
+                and report.get("contract_hash") == contract_hash(run["acceptance"])
+                and scenario_key(report["scenario"]) == scenario_key(baseline["scenario"])):
+            return report
+    except (KeyError, OSError, TypeError, ValueError):
+        return None
 
 
 def baseline_problems(run, revision, *, failed_only=False):
@@ -342,13 +363,15 @@ async def replay_baseline(ctx, baseline):
     except (OSError, ValueError, ToolFailure, OperationError) as error:
         return {**result, "status": "unverified", "detail": str(error)[:1000]}
     result.update(revision=evidence["revision"], evidence_id=evidence["id"], report_url=evidence["report_url"])
+    if evidence.get("report_sha"):
+        result["report_sha"] = evidence["report_sha"]
     checks = gameplay_checks(evidence)
     failures = [f'{check["label"]}：{check["path"]} {check["operator"]} {json.dumps(check["value"], ensure_ascii=False)}，'
                 f'实际 {json.dumps(check["actual"], ensure_ascii=False)}' for check in checks if not check["passed"]]
     failures.extend(f'{c["label"]}：{c.get("detail") or "自检未通过"}' for c in evidence["checks"]
                     if c.get("source") == "self_test" and not c["passed"])
     if not evidence["ok"]:
-        status = "failed" if observation is not None or evidence["checks"] else "unverified"
+        status = playtest_status(evidence) if observation is not None or evidence["checks"] else "unverified"
         if baseline.get("source") == "template" and not failures:
             if hint := _unfinished_progress(baseline["scenario"], checks, observation):
                 failures.append(hint)
@@ -359,7 +382,29 @@ async def replay_baseline(ctx, baseline):
     return {**result, "status": "passed", "detail": f'{len(checks)} 项玩法断言通过'}
 
 
-async def replay_project_baselines(services, pid, revision, *, baseline_id=None, report_path=None, game_node_id=None, extra_items=()):
+async def retry_measurement(ctx, baseline, result, budget, ready):
+    """Allow one extra page for a transient fault, charged to the maker's remaining pages."""
+    from .tools.playtest import PLAYTEST_PAGE_LIMIT, used_playtest_pages
+
+    first = ctx.state.get("playtests", {}).get(result.get("evidence_id"))
+    if (result["status"] != "unverified" or not first or failure_kind(first) not in {"browser", "late", "capture"}
+            or used_playtest_pages(budget) >= PLAYTEST_PAGE_LIMIT or not ready()
+            or ctx.services.storage.game_revision(ctx.project_id) != result["revision"]):
+        return result
+    # A pinned baseline runs in an isolated, non-production browser context.
+    # No new maker step, model call, or mutation is required for the retry.
+    budget["used_playtest_pages"] = used_playtest_pages(budget) + 1
+    retry = await replay_baseline(ctx, baseline)
+    second = ctx.state["playtests"].get(retry.get("evidence_id"))
+    if retry["status"] == "passed" and (not second or len(effective_attempts([first, second])) != 1):
+        retry.update(status="unverified", detail="复测缺少与原路线一致的有效采样")
+    retry["previous_attempt"] = result
+    return retry
+
+
+async def replay_project_baselines(services, pid, revision, *, baseline_id=None, report_path=None, game_node_id=None,
+                                   extra_items=(), goal_snapshot=None):
+    from .experience_goals import feedback_context, goal_report_path, replay_selection
     from .iteration import ensure_idle
     from .runtime.rollout import RunLease
     from .runtime.tools import ToolContext
@@ -368,6 +413,9 @@ async def replay_project_baselines(services, pid, revision, *, baseline_id=None,
     store = services.storage
     def selected_items():
         items = [*store.baselines.regression_items(pid), *extra_items]
+        if goal_snapshot is not None:
+            identities, _ = replay_selection(store, pid, goal_snapshot)
+            return [item for item in items if item["id"] in identities]
         if baseline_id is None:
             return items
         selected = [item for item in items if item["id"] == baseline_id]
@@ -383,6 +431,16 @@ async def replay_project_baselines(services, pid, revision, *, baseline_id=None,
             ensure_idle(store, pid)
             assert_revision(store, pid, revision)
             baselines = selected_items()
+            target = None
+            if report_path is None and not game_node_id and not baseline_id:
+                # Optional goal metadata must not block an ordinary project replay.
+                try:
+                    target = feedback_context(store, pid, revision).target
+                except (ValueError, OSError):
+                    if goal_snapshot is not None:
+                        raise
+            if goal_snapshot is not None:
+                report_path = goal_report_path(store, pid)
         if not baselines:
             raise ValueError("请先从版本历史保留一条已通过的试玩场景")
 
@@ -404,6 +462,8 @@ async def replay_project_baselines(services, pid, revision, *, baseline_id=None,
             report = dict(id=new_id("regression"), revision=revision, completed_at=now(), results=results)
             if game_node_id is not None:
                 report.update(game_node_id=game_node_id, baseline_id=baseline_id)
+            if target:
+                report.update(experience_goal_id=target["id"], experience_goal_token=target["token"])
             _write_json(report_path or store.baselines.replay_path(pid), report)
             return dict(current_revision=revision, items=baselines, report=report)
     finally:

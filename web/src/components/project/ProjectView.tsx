@@ -34,6 +34,7 @@ import { useMeta } from '../../meta'
 import { projectStatus } from '../../progress'
 import { ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, type Project, type ProjectChatSelection, type Run } from '../../types'
 import { engineIcon, engineName, fmtRelative, useToast, type Tab } from '../../ui'
+import type { ChatNavigation } from '../team/ConversationBar'
 import TeamPanel from '../team/TeamPanel'
 import AssetsPanel from './AssetsPanel'
 import WorkspacePanel from './WorkspacePanel'
@@ -69,6 +70,7 @@ const TABS: { id: Tab; label: string; icon: typeof Users }[] = [
 type Props = {
   project: Project
   compactActions: boolean
+  chatNavigation: ChatNavigation
   /** 本项目的事件连接，由 App 持有 */
   events: { subscribe: Subscribe; connected: boolean }
   tab: Tab
@@ -92,8 +94,9 @@ type Props = {
   onConfigure: (tab: DoctorSettings | CapabilitySettings | 'knowledge') => void
 }
 
-export default function ProjectView({ project, compactActions, events, tab, chatFocused, onChatFocusChange, initialRunId, onChatSelected, onOpenRun, initialDraft, onInitialDraftConsumed, onTab,
+export default function ProjectView({ project, chatNavigation, compactActions: compact, events, tab, chatFocused, onChatFocusChange, initialRunId, onChatSelected, onOpenRun, initialDraft, onInitialDraftConsumed, onTab,
   source, onOpenSource, onOpenCanvas, onOpenComponents, onPublishToCommunity, onProjectUpdated, onForked, onError, onDeleted, onConfigure }: Props) {
+  const compactActions = compact && tab !== 'team'
   const confirm = useConfirm()
   const { engines } = useMeta()
   const notify = useToast()
@@ -253,66 +256,108 @@ export default function ProjectView({ project, compactActions, events, tab, chat
     compact={tab === 'team'} onBuilt={refreshProject} signal={`${latest?.id}:${latest?.status}:${versionTick}`} onAskFix={askFix}
     onRun={id => { onOpenRun(id); void loadLatest() }}/>
 
+  const header = (
+    <header className="project-header">
+      <div className="project-heading">
+        <span className="project-avatar" aria-hidden="true"><EngineIcon size={22} strokeWidth={1.6} /></span>
+        <div className="project-heading-text">
+          <div className="title-line">
+            <h1 title={project.name}>{project.name}</h1>
+            <span className="version-tag">{project.dimension.toUpperCase()}</span>
+            <span className={'status-chip ' + status.tone}>
+              <i />
+              {status.label}
+            </span>
+          </div>
+          {project.description && <p className="project-lede" title={project.description}>{project.description}</p>}
+          <div className="project-meta">
+            <span>{engineName(engines, project.engine)}</span>
+            <i />
+            <span title={`创建于 ${fmtRelative(project.created_at)}`}>更新于 {fmtRelative(project.updated_at)}</span>
+            {project.directory && <>
+              <i />
+              <span className="project-directory" title={project.directory}><FolderOpen size={13} aria-hidden="true" /><span>{project.directory}</span></span>
+            </>}
+          </div>
+        </div>
+      </div>
+      <div className="header-actions">
+        {compactActions && <button type="button" className="secondary project-more" popoverTarget="project-management" aria-label="更多项目操作" title="更多项目操作"><Ellipsis size={18} /></button>}
+        <div className="action-group" id="project-management" popover={compactActions ? 'auto' : undefined} role="group" aria-label="项目操作"
+          onClick={event => {
+            if (event.currentTarget.matches(':popover-open') && (event.target as Element).closest('button')) event.currentTarget.hidePopover()
+          }}>
+          <button onClick={() => setEditing(true)} title="编辑资料"><PenLine size={15}/><span className="action-label">编辑资料</span></button>
+          <button onClick={() => setSavingTemplate(true)} title="保存为模板"><Layers size={15}/><span className="action-label">保存为模板</span></button>
+          {project.directory && <button onClick={openDirectory} title={`${folderAction}：${project.directory}`}><FolderOpen size={15}/><span className="action-label">{folderAction}</span></button>}
+          <button onClick={() => void download('source')} disabled={!!downloading} title="下载工程源码">
+            {downloading === 'source' ? <LoaderCircle size={15} className="spin"/> : <Download size={15}/>}<span className="action-label">下载源码</span>
+          </button>
+          <button onClick={() => void download('creator')} disabled={!!downloading || active} title="导出源码、项目设置、素材与版本历史，在另一台电脑继续创作">
+            {downloading === 'creator' ? <LoaderCircle size={15} className="spin"/> : <Archive size={15}/>}<span className="action-label">导出创作归档</span>
+          </button>
+          <span className="action-divider" aria-hidden="true" />
+          <button className="icon-only danger-hover" aria-label={project.workspace_path ? '移除项目' : '删除项目'} title={project.workspace_path ? '移除项目（保留源码）' : '删除项目'} onClick={remove}>
+            <Trash2 size={16} />{(compactActions || tab === 'team') && (project.workspace_path ? '移除项目' : '删除项目')}
+          </button>
+        </div>
+        <button type="button" className="secondary project-canvas" title="打开创作画布" onClick={() => onOpenCanvas()}><Workflow size={15} />画布</button>
+        {hasWebDelivery(project) ? <button className="secondary" onClick={() => setPublishing(true)}><Upload size={15}/>发布作品</button>
+          : <button type="button" className={project.preview_url ? 'secondary' : 'primary'} disabled={active} onClick={() => setPublishingToPlatform(true)}>
+            <Store size={15}/>发布到平台
+          </button>}
+        {project.preview_url && (
+          <ResourceLink className="primary project-play" href={project.preview_url} target="_blank" rel="noreferrer" onClick={() => notify('已在新窗口打开试玩')}>
+            <Play size={15} />
+            <span><span className="project-play-prefix">新窗口</span>试玩</span>
+            <ExternalLink size={13} />
+          </ResourceLink>
+        )}
+      </div>
+    </header>
+  )
+  const toolbar = (
+    <div className="project-toolbar">
+      <div ref={tabsRef} className="project-tabs" role="tablist" aria-label="项目视图">
+        {TABS.map(({ id, label, icon: Icon }, index) => (
+          <button
+            key={id}
+            id={`project-tab-${id}`}
+            role="tab"
+            aria-selected={tab === id}
+            aria-controls="project-view-panel"
+            tabIndex={tab === id ? 0 : -1}
+            className={tab === id ? 'active' : ''}
+            onClick={() => onTab(id)}
+            onKeyDown={(event) => navigateTabs(event, index)}
+          >
+            <Icon size={15} />
+            {label}
+            {id === 'team' && teamSignal && <>
+              <span className={'tab-signal ' + teamSignal.tone} aria-hidden="true" />
+              <span className="sr-only">（{teamSignal.label}）</span>
+            </>}
+          </button>
+        ))}
+      </div>
+      <span className={'live-state' + (connected ? ' online' : '')} title={connected ? '实时连接正常' : '实时连接断开，正在重连…'}>
+        <i />
+        {connected ? '实时同步' : '重连中…'}
+      </span>
+    </div>
+  )
+
   return (
     <div className={'project-page' + (tab === 'team' ? ' is-team' : '')}>
-      <header className="project-header">
-        <div className="project-heading">
-          <span className="project-avatar" aria-hidden="true"><EngineIcon size={22} strokeWidth={1.6} /></span>
-          <div className="project-heading-text">
-            <div className="title-line">
-              <h1 title={project.name}>{project.name}</h1>
-              <span className="version-tag">{project.dimension.toUpperCase()}</span>
-              <span className={'status-chip ' + status.tone}>
-                <i />
-                {status.label}
-              </span>
-            </div>
-            {project.description && <p className="project-lede" title={project.description}>{project.description}</p>}
-            <div className="project-meta">
-              <span>{engineName(engines, project.engine)}</span>
-              <i />
-              <span title={`创建于 ${fmtRelative(project.created_at)}`}>更新于 {fmtRelative(project.updated_at)}</span>
-              {project.directory && <>
-                <i />
-                <span className="project-directory" title={project.directory}><FolderOpen size={13} aria-hidden="true" /><span>{project.directory}</span></span>
-              </>}
-            </div>
-          </div>
+      {tab === 'team' ? (
+        <div className="chat-project-menu" id="chat-project-menu" popover="auto" aria-label="项目工具"
+          onClick={event => {
+            if ((event.target as Element).closest('button, a')) event.currentTarget.hidePopover()
+          }}>
+          {toolbar}
+          {header}
         </div>
-        <div className="header-actions">
-          {compactActions && <button type="button" className="secondary project-more" popoverTarget="project-management" aria-label="更多项目操作" title="更多项目操作"><Ellipsis size={18} /></button>}
-          <div className="action-group" id="project-management" popover={compactActions ? 'auto' : undefined} role="group" aria-label="项目操作"
-            onClick={event => {
-              if (event.currentTarget.matches(':popover-open') && (event.target as Element).closest('button')) event.currentTarget.hidePopover()
-            }}>
-            <button onClick={() => setEditing(true)} title="编辑资料"><PenLine size={15}/><span className="action-label">编辑资料</span></button>
-            <button onClick={() => setSavingTemplate(true)} title="保存为模板"><Layers size={15}/><span className="action-label">保存为模板</span></button>
-            {project.directory && <button onClick={openDirectory} title={`${folderAction}：${project.directory}`}><FolderOpen size={15}/><span className="action-label">{folderAction}</span></button>}
-            <button onClick={() => void download('source')} disabled={!!downloading} title="下载工程源码">
-              {downloading === 'source' ? <LoaderCircle size={15} className="spin"/> : <Download size={15}/>}<span className="action-label">下载源码</span>
-            </button>
-            <button onClick={() => void download('creator')} disabled={!!downloading || active} title="导出源码、项目设置、素材与版本历史，在另一台电脑继续创作">
-              {downloading === 'creator' ? <LoaderCircle size={15} className="spin"/> : <Archive size={15}/>}<span className="action-label">导出创作归档</span>
-            </button>
-            <span className="action-divider" aria-hidden="true" />
-            <button className="icon-only danger-hover" aria-label={project.workspace_path ? '移除项目' : '删除项目'} title={project.workspace_path ? '移除项目（保留源码）' : '删除项目'} onClick={remove}>
-              <Trash2 size={16} />{compactActions && (project.workspace_path ? '移除项目' : '删除项目')}
-            </button>
-          </div>
-          <button type="button" className="secondary project-canvas" title="打开创作画布" onClick={() => onOpenCanvas()}><Workflow size={15} />画布</button>
-          {hasWebDelivery(project) ? <button className="secondary" onClick={() => setPublishing(true)}><Upload size={15}/>发布作品</button>
-            : <button type="button" className={project.preview_url ? 'secondary' : 'primary'} disabled={active} onClick={() => setPublishingToPlatform(true)}>
-              <Store size={15}/>发布到平台
-            </button>}
-          {project.preview_url && (
-            <ResourceLink className="primary project-play" href={project.preview_url} target="_blank" rel="noreferrer" onClick={() => notify('已在新窗口打开试玩')}>
-              <Play size={15} />
-              <span><span className="project-play-prefix">新窗口</span>试玩</span>
-              <ExternalLink size={13} />
-            </ResourceLink>
-          )}
-        </div>
-      </header>
+      ) : header}
       {editing && <ProjectDetailsDialog project={project} onClose={() => setEditing(false)} onSaved={(updated) => {
         onProjectUpdated(updated); setEditing(false); notify('项目资料已保存')
       }}/>}
@@ -330,43 +375,22 @@ export default function ProjectView({ project, compactActions, events, tab, chat
         setSavingTemplate(false); notify(`「${template.name}」已保存，可在首页「我的创作模板」中使用。`)
       }}/>}
 
-      <div className="project-toolbar">
-        <div ref={tabsRef} className="project-tabs" role="tablist" aria-label="项目视图">
-          {TABS.map(({ id, label, icon: Icon }, index) => (
-            <button
-              key={id}
-              id={`project-tab-${id}`}
-              role="tab"
-              aria-selected={tab === id}
-              aria-controls="project-view-panel"
-              tabIndex={tab === id ? 0 : -1}
-              className={tab === id ? 'active' : ''}
-              onClick={() => onTab(id)}
-              onKeyDown={(event) => navigateTabs(event, index)}
-            >
-              <Icon size={15} />
-              {label}
-              {id === 'team' && teamSignal && <>
-                <span className={'tab-signal ' + teamSignal.tone} aria-hidden="true" />
-                <span className="sr-only">（{teamSignal.label}）</span>
-              </>}
-            </button>
-          ))}
-        </div>
-        <span className={'live-state' + (connected ? ' online' : '')} title={connected ? '实时连接正常' : '实时连接断开，正在重连…'}>
-          <i />
-          {connected ? '实时同步' : '重连中…'}
-        </span>
-      </div>
-
+      {tab !== 'team' && toolbar}
       {tab !== 'team' && tab !== 'gamemind' && verification}
       <div className="tab-body" id="project-view-panel" role="tabpanel" aria-labelledby={`project-tab-${tab}`}>
         {tab === 'team' && <>
-          <div className="creation-toolbar">
-            {verification}
-            <UndoRunButton pid={project.id} active={active} onRestored={refreshProject} onHistory={() => onTab('history')}/>
-          </div>
-          <TeamPanel project={project} subscribe={subscribe} onChatSelected={onChatSelected}
+          <TeamPanel workspace={{ ...chatNavigation, compact, connected,
+            controls: <>
+              <button type="button" className="primary chat-play" onClick={() => onTab('play')}><Play size={15}/>试玩</button>
+              <button type="button" className="icon-button project-more" popoverTarget="chat-project-menu" aria-label="更多项目操作" title="画布、工程、版本与项目操作"><Ellipsis size={19}/></button>
+            </>,
+            verification: (
+              <div className="creation-toolbar">
+                {verification}
+                <UndoRunButton pid={project.id} active={active} onRestored={refreshProject} onHistory={() => onTab('history')}/>
+              </div>
+            ),
+          }} project={project} subscribe={subscribe} onChatSelected={onChatSelected}
             chatFocused={chatFocused} onChatFocusChange={onChatFocusChange}
             initialRunId={initialRunId} onOpenRun={onOpenRun}
             onOpenTab={onTab} onConfigure={onConfigure} draft={draft} iterationDraft={iterationDraft} onDraftConsumed={clearDraft}/>

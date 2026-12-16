@@ -64,6 +64,7 @@ type Props = {
   subscribe: Subscribe
   /** 这个页面不显示星灵（首页有坐在输入框上的那只，画布是全屏编辑器，试玩页不能挡住游戏画面）；事件照常接收，回来时还记得任务进度 */
   hidden: boolean
+  onDismiss?: () => void
   /** 当前项目（最近打开的那个）；没有时说的话带回首页 */
   project: Project | null
   selectedChat: ProjectChatSelection | null
@@ -86,7 +87,7 @@ export default function FloatingPet(props: Props) {
   return <PetBoundary><Pet {...props} /></PetBoundary>
 }
 
-function Pet({ subscribe, hidden, project, selectedChat, onOpenRun, onStarted, onIdea }: Props) {
+function Pet({ subscribe, hidden, onDismiss, project, selectedChat, onOpenRun, onStarted, onIdea }: Props) {
   const [saved, setSaved] = useState(load)
   const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 600px)').matches)
   const [, setViewport] = useState(0)
@@ -122,7 +123,7 @@ function Pet({ subscribe, hidden, project, selectedChat, onOpenRun, onStarted, o
   const inboxId = useId()
 
   const shown = !hidden && !narrow
-  const open = shown && !saved.collapsed
+  const open = shown && (!!onDismiss || !saved.collapsed)
   const voice = useVoiceInput({ onChange: setText, disabled: sending || !open, maxLength: TEXT_MAX })
   /** 话写到一半、正在聆听或发送：这时不收起铃铛和快捷条 */
   const engaged = useRef(false)
@@ -261,7 +262,7 @@ function Pet({ subscribe, hidden, project, selectedChat, onOpenRun, onStarted, o
 
   if (!shown) return null
 
-  if (saved.collapsed) {
+  if (!open) {
     const spot = within(saved.place ?? restingPlace(), CHIP)
     const label = news ? `星灵有新消息：${news}` : unread ? `星灵有 ${unread} 条消息等你看` : '叫出星灵'
     return <button type="button" className={'float-pet-chip' + (news || unread ? ' has-news' : '')} style={spot} title={label} aria-label={label}
@@ -384,7 +385,7 @@ function Pet({ subscribe, hidden, project, selectedChat, onOpenRun, onStarted, o
       {/* 画布由场景创建并放进这里 */}
       <span ref={stage} className="float-pet-stage" aria-hidden="true" />
     </button>
-    <button type="button" className="float-pet-hide" aria-label="收起星灵" title="收起星灵" onClick={() => store({ ...saved, collapsed: true })}>
+    <button type="button" className="float-pet-hide" aria-label="收起星灵" title="收起星灵" onClick={onDismiss ?? (() => store({ ...saved, collapsed: true }))}>
       <Minus size={13} aria-hidden="true" />
     </button>
     {/* 铃铛平时不显示；有需要过目的未读消息时自己露出来 */}

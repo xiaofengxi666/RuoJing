@@ -2,8 +2,9 @@ import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type 
 import { Check, ChevronRight, Gamepad2, GitFork, GitMerge, Keyboard, Link2, LoaderCircle, LockKeyhole, Pause, PenLine, Play, RotateCcw, Unlink } from 'lucide-react'
 import { api, errMsg } from '../../api'
 import { inspectPoint, inspectionDraft, relatedRequirements } from '../../parallel-inspection'
-import { demoTiming, displayValue, firstDifference, gameKey, liveDraft, orderedPaths, slots, stageSize, takeDemo, type Adopted, type Demonstration, type StageReplay } from '../../parallel-play'
+import { demoTiming, displayValue, firstDifference, gameKey, liveDraft, orderedPaths, slots, stageSize, takeDemo, type Adopted, type Demonstration, type Reading, type StageReplay } from '../../parallel-play'
 import { playKeys } from '../../playtest-branches'
+import { experimentFrame } from '../../preview-command'
 import { formatRecordedEvent } from '../../playtest-recorder-utils'
 import type { CoPlayAdopt, CoPlayVariants, PlaytestRegression, RecordedPlayEvent } from '../../types'
 import DemoLockPanel from './DemoLockPanel'
@@ -14,6 +15,7 @@ type Props = {
   pid: string; build: CoPlayVariants; seed: number; replay: StageReplay; resume: Ref<StageReplay>; disabled: boolean
   onSaving: (saving: boolean) => void; onReplay: (events: RecordedPlayEvent[], candidate: number) => void
   onFusion: (take: Demonstration) => void
+  onTimeline: (events: RecordedPlayEvent[], snapshot: Reading) => void
   onAskFix?: (text: string) => void; onAdopted: Adopted; onSaved: (name: string, replaced: boolean) => void
 }
 
@@ -30,7 +32,7 @@ function ScaledGame({ children }: { children: ReactNode }) {
   return <div ref={surface} className="parallel-viewport" style={{ aspectRatio: stageSize.width / stageSize.height }}>{children}</div>
 }
 
-export default function CoPlayStage({ pid, build, seed, replay, resume, disabled, onSaving, onReplay, onFusion, onAskFix, onAdopted, onSaved }: Props) {
+export default function CoPlayStage({ pid, build, seed, replay, resume, disabled, onSaving, onReplay, onFusion, onTimeline, onAskFix, onAdopted, onSaved }: Props) {
   const play = useParallelPlay(build, replay)
   const { lanes, independent, active, candidate, cursor, paused, setCursor } = play
   const [duration, setDuration] = useState(replay.duration ?? 150)
@@ -110,6 +112,10 @@ export default function CoPlayStage({ pid, build, seed, replay, resume, disabled
       </div>
       {master && lanes.every(lane => lane.canPause) && <button type="button" className="secondary small" disabled={blocked}
         onClick={() => void play.togglePause()}>{paused ? <Play size={14}/> : <Pause size={14}/>}{paused ? '继续' : '全部暂停'}</button>}
+      {inspecting && !independent && lanes[0]?.events.length > 0 && play.snapshot?.[0] &&
+        <button type="button" className="secondary small parallel-rules" disabled={blocked}
+          title="在时光机重放原版的同步操作，返回时会从头重建平行试玩"
+          onClick={() => onTimeline(lanes[0].events, play.snapshot![0])}><GitFork size={14}/>推演 A 版规则</button>}
       <small role="status">{play.pending || (inspecting ? '已暂停。点击画面提问，或聚焦画面按回车选中中心。点选不会操作游戏。'
         : cursor !== null ? '下方显示历史状态，画面仍为当前游戏。' : independent ? '操作只发给一版。重新同步会按选中版本的路线从头回放。'
           : '点击任一画面，或聚焦画面后按游戏键。每次发送一步，等待各版响应。')}</small>
@@ -131,8 +137,8 @@ export default function CoPlayStage({ pid, build, seed, replay, resume, disabled
             <span>{parameter.name} <b>{version.value}{parameter.unit}</b></span>
           </button>
           <ScaledGame>
-            <iframe ref={frame => { if (frame) play.frames.current[index] = frame }} title={label} src={url.href}
-              sandbox="allow-scripts allow-same-origin" tabIndex={-1} referrerPolicy="no-referrer" {...stageSize}
+            <iframe ref={frame => { if (frame) play.frames.current[index] = frame }} title={label} {...experimentFrame}
+              sandbox="allow-scripts allow-same-origin" tabIndex={-1} {...stageSize} src={url.href}
               onLoad={() => void play.loaded(index)}/>
             <div className="parallel-hit" role={inspecting ? 'button' : 'group'} aria-label={label + (inspecting ? ' 选择提问位置' : ' 游戏操作区')}
               tabIndex={stopped && !inspectable ? -1 : 0} aria-disabled={stopped && !inspectable}

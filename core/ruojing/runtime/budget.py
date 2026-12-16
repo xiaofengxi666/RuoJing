@@ -294,7 +294,7 @@ class RunTokenBudget:
     async def chat(self, provider, messages, tools=None, *, identity, factor=1.0, stage_id=None,
                    on_admitted=lambda output: None, accounting=None, on_accounting=lambda data: None,
                    check_pause=lambda: None, connection=None, optional=False, role=None, phase=None,
-                   verified_repair=False, **kwargs):
+                   verified_repair=False, on_replay=None, **kwargs):
         # Store only a request hash and the response. Credentials/callbacks are never part of the ledger.
         request = {key: value for key, value in kwargs.items() if not key.startswith("on_")}
         if connection:
@@ -330,6 +330,8 @@ class RunTokenBudget:
                 cached = next((e for e in reversed(self.data["entries"])
                                if e["key"] == key and e["status"] == "completed"), None)
                 if cached:
+                    if on_replay:
+                        on_replay()
                     on_admitted(cached.get("output_limit", cached["completion_tokens"]))
                     # A replay is the original request, including its historical
                     # price (legacy entries have no known price).

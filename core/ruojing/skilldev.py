@@ -61,6 +61,8 @@ def evaluation_suite(engine):
 def harness(engine="web"):
     spec = evaluation_suite(engine)
     components = {"suite": spec["sha256"], "harness_sha": load_harness().sha256, **provenance()}
+    if engine == "godot":
+        components.pop("web_runtime_sha", None)
     checksum = digest(components)
     if engine == "godot":
         return {"id": "skill-godot-input-v1", "engine": engine, "sha256": checksum, **components,
@@ -84,6 +86,10 @@ def gate(records, expected, *, spec=None, identity=None, limits=None, harnesses=
     planned = {} if identity is None else {
         "suite_sha": identity["suite"], "runtime_sha": identity["runtime_sha"],
         "tool_schema_sha": identity["tool_schema_sha"]}
+    if identity and "web_runtime_sha" in identity and (not spec or spec.get("engine", "web") == "web"):
+        planned["web_runtime_sha"] = identity["web_runtime_sha"]
+        if not identity["web_runtime_sha"]:
+            reasons.append("Web 试玩探针或引擎资源的版本无法确认")
     if identity is not None and harnesses is None:
         planned["harness_sha"] = identity["harness_sha"]
     pairs = {(row["case"], row["repetition"], row["arm"]): row for row in records}

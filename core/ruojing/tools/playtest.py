@@ -17,6 +17,7 @@ from ..code_view import render_static_view, scan_static_view
 from ..game_production import ASSETS, RUBRIC, AssetManifest, _asset_frame_matches, data_file, review_rubric
 from ..operations import OperationError
 from ..paths import filesystem_path
+from ..playtest_evidence import playtest_status
 from ..playtest_polish import polish_card, route_key, visual_focus
 from ..playtest_regression import (canvas_qa_prompt, device_coverage, linked_criteria, regression_prompt,
                                    visual_criterion_passed)
@@ -88,6 +89,13 @@ async def play_game(ctx: ToolContext, args: PlayScenario):
     summary, observation = await record_playtest(ctx, args)
     images = []
     note = "受控预设截图仅供视觉比较，不能代替真实操作验收。" if args.visual_setup else ""
+    if (summary.get("preview_source") == "game_mind" and summary["ok"]
+            and not getattr(ctx, "draft_preview", False) and (hooks := summary.get("co_play"))):
+        if not hooks.get("predicates"):
+            note += ("首玩未发现可推演条件。若有合适的成败或收益判定，交付前用 init 的 rule 接入原逻辑。"
+                     "保留玩法，不虚构条件，不另开试玩页。")
+        elif hooks.get("declared") and not hooks.get("evaluated"):
+            note += "首玩尚未触发已声明的判定。请在完整路线核对判定是否参与玩法。"
     if any(frame.get("framing") for frame in summary["screenshots"]):
         note += "framing 仅检查游戏提供的投影点与视口的关系，安全框四边各留 5%；不证明实际绘制或无遮挡，unknown 不是失败。"
     if not args.visual_setup and summary["screenshots"] and native_main_vision(ctx) and ctx.project["engine"] == "web":
@@ -96,7 +104,9 @@ async def play_game(ctx: ToolContext, args: PlayScenario):
                 images = await asyncio.to_thread(mind_frames, ctx.services.storage, ctx.project_id, summary,
                                                  draft=getattr(ctx, "draft_preview", False))
             else:
-                images.append(await asyncio.to_thread(playtest_image, ctx.services.storage, ctx.project_id, summary))
+                images.append(await asyncio.to_thread(
+                    playtest_image, ctx.services.storage, ctx.project_id, summary,
+                    autonomous=bool((ctx.state.get("game_production") or {}).get("autonomous"))))
         except (OSError, ValueError, KeyError, IndexError):
             note += "试玩图片不可用，请核对原始截图。"
     view = model_view(summary)
@@ -114,7 +124,9 @@ async def play_game(ctx: ToolContext, args: PlayScenario):
                 + "state 来自游戏只读观测接口，须结合实际操作、源码与截图判断；运行成功不等于好玩。"
                 + "通过的断言只列 step、label、actual；interactable 为 true 的控件省略已隐含的可见性与命中字段。"},
         ensure_ascii=False, separators=(",", ":") if "page_budget" in view else None),
-        [summary["report_url"], *[frame["url"] for frame in summary["screenshots"]]], images=images)
+        [summary["report_url"], *[frame["url"] for frame in summary["screenshots"]]], images=images,
+        receipt={"playtest": {key: summary[key] for key in
+                 ("id", "revision", "device", "ok", "report_sha", "contract_hash", "evidence_scope") if key in summary}})
 
 
 def _polish_observation(storage, pid, report, earlier):
@@ -155,6 +167,16 @@ def describe_screenshots(output, base_url, screenshots):
             _, metadata = read_image(safe_join(output, frame["file"]))
             frame.update(metadata)
             frame["url"] = f"{base_url}/{frame['file']}"
+
+
+def _empty_frames(directory, frames):
+    """Conservative smoke check. A uniformly colored page has no visible game interface."""
+    from PIL import Image
+    for frame in frames:
+        with Image.open(safe_join(directory, frame["file"])) as image:
+            if any(high != low for low, high in image.convert("RGB").getextrema()):
+                return False
+    return bool(frames)
 
 
 async def record_playtest(ctx: ToolContext, args: PlayScenario):
@@ -200,6 +222,23 @@ async def record_playtest(ctx: ToolContext, args: PlayScenario):
     if ctx.verification_revision is not None and ctx.verification_revision != revision:
         raise ToolFailure("试玩开始前工程版本已改变，请重新验证")
     policy = ctx.state.get("game_production") or {}
+    plan = ctx.state.get("maker_plan") or {}
+    needs = set(plan.get("goals", ())) | set(plan.get("preserve", ()))
+    measured = not preview_only and not args.visual_setup and not args.standalone and args.entry == "index.html"
+    targeted = measured and (("landing_jump" in needs and args.timed_capture())
+                             or ("performance" in needs and any(s.purpose == "peak" for s in args.steps)))
+    if (policy.get("autonomous") and not preview_only and not args.visual_setup and not args.standalone
+            and args.entry == "index.html" and not args.timed_capture()):
+        # Keep the maker's actions and assertions intact. Use spare frame slots
+        # for the actual change, even when the maker only requested an end shot.
+        slots = 7 - len({len(args.steps) - 1, *(i for i, step in enumerate(args.steps) if step.capture)})
+        steps = list(args.steps)
+        for i, step in enumerate(args.steps[:-1]):
+            if (slots and not step.capture and step.action in DEVICE_INPUTS[args.device] and step.expect
+                    and step.expect.area in {"controls", "progress"} and step.expect.operator != "unchanged"):
+                steps[i] = step.model_copy(update={"capture": True})
+                slots -= 1
+        args = args.model_copy(update={"steps": steps})
     mind_preview = draft_preview or (ctx.active_call_key or "").startswith(MIND_PREVIEW_KEY)
     mind = (policy.get("game_mind") and ctx.run_id and ctx.project["engine"] == "web"
             and (not preview_only or mind_preview) and not args.visual_setup and not args.standalone
@@ -223,7 +262,7 @@ async def record_playtest(ctx: ToolContext, args: PlayScenario):
         audio = bool(not preview_only and not feedback and policy and not policy.get("silent") and ctx.project["engine"] == "web"
                      and ("audio" in policy.get("gates", ()) or args.audio_check is not None)
                      and not args.visual_setup and not args.standalone and args.entry == "index.html")
-        timed = bool(policy and not preview_only and args.timed_capture())
+        timed = bool((policy or targeted) and not preview_only and args.timed_capture())
         if remaining < 1 + int(timed) + int(audio and args.auto_audio()):
             if reserve := manual_delivery_reserve(ctx, saved_routes):
                 raise ToolFailure(f"当前任务已用 {used_playtest_pages(ctx.state)}/{PLAYTEST_PAGE_LIMIT} 页，"
@@ -233,10 +272,23 @@ async def record_playtest(ctx: ToolContext, args: PlayScenario):
                     if remaining < PLAYTEST_PAGE_LIMIT - used_playtest_pages(ctx.state) else "")
             raise ToolFailure("当前任务的 12 次试玩额度不足以执行本路线及所选复测" + hint)
         ctx.progress(f"正在启动隔离浏览器试玩：{args.name}（{args.device}，共 {len(args.steps)} 步）")
-        with (staged_web_files(game_dir, options["allowed_files"]) if options else nullcontext(game_dir)) as playable:
+        from ..mind_balance import PREFIX as balance_prefix, trial_page
+        balance = (ctx.active_call_key or "").startswith(balance_prefix)
+        if balance:
+            if (not (policy.get("game_mind") or policy.get("autonomous") and policy.get("free_decision"))
+                    or ctx.project["engine"] != "web" or policy.get("choice_routes") or saved_routes):
+                raise ToolFailure("策略预演只用于普通 Web 创作路线")
+            stage = trial_page(game_dir, revision, args, ctx.active_call_key, options)
+        else:
+            stage = staged_web_files(game_dir, options["allowed_files"]) if options else nullcontext(game_dir)
+        with stage as playable:
+            if balance:
+                playable, metadata, trace = playable
             if options and storage.game_revision(ctx.project_id) != revision:
                 raise ToolFailure("准备试玩快照时工程版本已改变，请重新验证")
             scenario = args.model_copy(update={"entry": "index.html"}) if options else args
+            if measured and needs.intersection({"button", "coop", "landing_jump"}):
+                options["trace_controls"] = True
             if mind and args.device == "mobile" and not args.record and ctx.verification_revision is None:
                 if args.width is None and args.height is None:
                     options["narrow_layout"] = True
@@ -258,19 +310,28 @@ async def record_playtest(ctx: ToolContext, args: PlayScenario):
                     options["stop_at_ending"] = True
                     options["teaching_window"] = tuple(index for index, step in enumerate(args.steps)
                                                        if step.label in {"strategy-move", "choice-result"})
-                elif plan := strategy_plan(args):
-                    options["teaching_window"] = (plan["start"], plan["marker"])
+                elif strategy := strategy_plan(args):
+                    options["teaching_window"] = (strategy["start"], strategy["marker"])
             ctx.emit("playtest.executed", {"evidence_id": identity, "device": args.device})
             if not args.visual_setup and policy:
                 options["production"] = True
+                if policy.get("player_observer") and not preview_only:
+                    options["player_observer"] = True
                 if mind:
                     options["mind_loop"] = "draft" if draft_preview else "preview" if preview_only else "delivery"
+                    if policy.get("game_mind_motion"):
+                        options["mind_motion"] = True
                 if "gates" in policy:
                     options["require_performance"] = not preview_only and "performance" in policy["gates"]
                 options["require_audio"] = audio
                 if preview_only and scenario.timed_capture():
                     options["split_timing"] = False
                 options["extra_pages"] = 0 if preview_only else remaining - 1
+            elif targeted:
+                options.update(production=True, require_performance="performance" in needs,
+                               require_audio=False, extra_pages=remaining - 1)
+                if "performance" in needs:
+                    options["measure_peak_only"] = True
             if (any(step.action == "key" or step.hold for step in scenario.steps)
                     and (ctx.project["engine"] != "web" or
                          not ctx.state.get("runtime_settings", {}).get("web_key_source_locations", True))):
@@ -278,6 +339,9 @@ async def record_playtest(ctx: ToolContext, args: PlayScenario):
             if ctx.active_call_key == COHORT_PREVIEW_KEY:
                 options.update(stop_at_ending=True, source_locations=False)
             result = await run_scenario(browser, playable, output, scenario, **options)
+            if balance:
+                result["mind_balance"] = dict(metadata, loaded=trace.verified_load("tuning.json"))
+                result["preview_source"] = "mind_balance"
             if feedback:
                 ctx.state["route_repair"]["spent"].append(args.device)
             ctx.state["used_playtest_pages"] = used_playtest_pages(ctx.state) + result.get("browser_runs", 1)
@@ -295,6 +359,8 @@ async def record_playtest(ctx: ToolContext, args: PlayScenario):
         result["run_id"] = ctx.run_id
     if contract:
         result["contract_hash"] = contract_hash(contract)
+    elif ctx.state.get("baseline_contract_hash"):
+        result["contract_hash"] = ctx.state["baseline_contract_hash"]
     await ctx.services.scene_observer.refresh_imports(ctx.project_id, required=False)
     if storage.game_revision(ctx.project_id) != revision:
         result["ok"] = False
@@ -306,6 +372,11 @@ async def record_playtest(ctx: ToolContext, args: PlayScenario):
             result["ok"] = False
             result["errors"].append("模型交付未通过；查看 model_delivery 的目标路径和检查项，修复后重新检查与试玩")
     describe_screenshots(output, f"/files/{ctx.project_id}/{relative}", result["screenshots"])
+    if (measured and plan and (plan["scope"] != "game" or policy.get("autonomous"))
+            and not result["errors"] and playtest_status(result) != "unverified"
+            and await asyncio.to_thread(_empty_frames, output, result["screenshots"])):
+        result["ok"] = False
+        result["errors"].append("所有实拍均为纯色，未看到游戏界面")
     if (kit := policy.get("component_plan")) and kit["status"] == "installed" and not args.visual_setup:
         for shot in result["screenshots"]:
             visible = (shot.get("runtime") or {}).get("visible_components", [])
@@ -332,6 +403,15 @@ async def record_playtest(ctx: ToolContext, args: PlayScenario):
     if mind:
         if policy.get("game_mind_draft") or policy.get("game_mind_preview_guidance", True):
             from ..mind_scene import canvas_scale, scene_crop, scene_reading
+            from ..mind_choices import first_choice
+            from ..mind_endings import result_label_warning
+            from ..turn_order import maker_trade
+            if choice := first_choice(args, result):
+                result["first_choice"] = choice
+            if warning := result_label_warning(result):
+                result["result_warning"] = warning
+            if trade := maker_trade(args, result):
+                result["turn_trade"] = trade
             if reading := scene_reading(result):
                 result["scene_reading"] = reading
             if scaling := canvas_scale(result):
@@ -354,9 +434,12 @@ async def record_playtest(ctx: ToolContext, args: PlayScenario):
     summary["scenario"] = args.model_dump()
     if mind_preview:
         summary.update(evidence_scope="choice_preview", preview_source="game_mind")
+    if balance:
+        summary.update(evidence_scope="choice_preview", preview_source="mind_balance", mind_balance=result["mind_balance"])
     if "world_model" in result:
         summary["world_model"] = result["world_model"]
-    for key in ("scene_reading", "canvas_scale", "scene_crop"):
+    for key in ("scene_reading", "canvas_scale", "scene_crop", "co_play", "motion_sampling", "turn_trade",
+                "first_choice", "result_warning"):
         if key in result:
             summary[key] = result[key]
     if "input_timing" in result:
@@ -666,7 +749,8 @@ def verify_playtest_files(storage, pid, entry, *, allow_preview=False):
     saved = verified_playtest_report(storage, pid, entry["id"], entry["report_sha"], allow_preview=allow_preview)
     for field in ("id", "revision", "run_id", "contract_hash", "scenario", "screenshots", "device",
                   "ok", "checks", "errors", "input_actions", "visual_review", "recording", "input_timing",
-                  "blocked_inputs", "blocked_requests", "nonfinite_state", "capture_trial"):
+                  "blocked_inputs", "blocked_requests", "nonfinite_state", "capture_trial", "motion_sampling", "turn_trade",
+                  "first_choice", "result_warning"):
         if field == "scenario":
             matches = scenario_key(saved.get(field)) == scenario_key(entry.get(field))
         else:
@@ -737,6 +821,20 @@ def matching_frame(origin, frame, frames):
                    timeout=180)
 async def review_playtest(ctx: ToolContext, args: VisualReviewArgs):
     evidence, verified_report = _evidence_and_report(ctx, args.evidence_id)
+    plan = ctx.state.get("maker_plan")
+    captured_failures = {}
+    if plan and (plan["scope"] != "game" or (ctx.state.get("game_production") or {}).get("autonomous")):
+        checks = ctx.state.get("engine_checks", {})
+        if not all(checks.get(key, {}).get("ok") and checks[key].get("revision") == evidence["revision"]
+                   for key in ("validate", "run")):
+            raise ToolFailure("请先完成当前版 engine_validate 和 engine_run，再送审实拍。")
+        if (not evidence["ok"] and plan["scope"] != "game" and (ctx.active_call_key or "").startswith("free:")
+                and args.mode != "temporal" and not args.frame_files and not args.regions):
+            from ..runtime.review_findings import reviewable_failures
+            captured_failures = reviewable_failures(verified_report)
+        if ((not evidence["ok"] and not captured_failures)
+                or evidence.get("contract_hash") != contract_hash(ctx.state["acceptance"])):
+            raise ToolFailure("请先取得当前需求和版本的有效试玩结果。")
     temporal = args.mode == "temporal"
     recording = evidence.get("recording") or {}
     if temporal:
@@ -854,6 +952,10 @@ async def review_playtest(ctx: ToolContext, args: VisualReviewArgs):
         + "\n实际检查：" + json.dumps(evidence["checks"], ensure_ascii=False)[:6000]
         + visual_context_prompt(review_context)
         + static_block}]
+    if captured_failures:
+        content[0]["text"] += ("\n若画面本身能直接印证同一操作的失败现象，可在该 defect 填 corroborates_step，"
+                               "取对应截图的步骤号。其他问题不要填。截图与步骤为"
+                               + json.dumps(captured_failures, ensure_ascii=False))
     if is_controlled_visual(evidence):
         setup = (evidence.get("scenario") or {}).get("visual_setup") or evidence.get("capture_environment", {}).get("visual_setup")
         content[0]["text"] += "\n此证据为预设场景截图，不能证明状态能经真实操作到达。预设参数：" + json.dumps(setup, ensure_ascii=False)
@@ -943,6 +1045,9 @@ async def review_playtest(ctx: ToolContext, args: VisualReviewArgs):
                 if frame.get("sequence") and frame.get("before"):
                     text += ("\n连拍中如有 BEFORE，它是操作前的原始画面。按编号对照输入时与后续画面，"
                              "再对照本次实际拍到的成功、失败或受阻恢复。时间为采样时刻，不能推断精确显示延迟。")
+                    if timing := evidence.get("motion_sampling"):
+                        from ..mind_motion import review_note
+                        text += "\n" + review_note(timing)
                 if framing := frame.get("framing"):
                     text += ("\n取景线索（游戏提供的投影点，bounds_px 为视口左上起算的左、上、右、下，四边各留 5% 安全区）。"
                              "请以截图核实实际绘制、遮挡及影响；贴边或未知本身不是缺陷：" + json.dumps(framing, ensure_ascii=False))
@@ -1021,6 +1126,9 @@ async def review_playtest(ctx: ToolContext, args: VisualReviewArgs):
                 item["criterion_id"] = ""  # 仍作为视觉问题保留，只是不挂到非本次视觉项上
             if item["frame"] not in selected_names or (item["criterion_id"] and item["criterion_id"] not in criteria_ids):
                 raise ValueError("视觉问题引用了未查看的截图或未知验收项")
+            if (item.get("corroborates_step") is None or item["kind"] != "defect"
+                    or item["corroborates_step"] != captured_failures.get(item["frame"])):
+                item.pop("corroborates_step", None)
             if item["kind"] == "defect" and item["severity"] == "minor" and any(
                     criterion["id"] == item["criterion_id"] and criterion["required"] for criterion in criteria):
                 item["severity"] = "major"

@@ -1,0 +1,530 @@
+[
+  {
+    "game": "rail",
+    "device": "desktop",
+    "kind": "clean",
+    "revision": "e9fd9408c55c4b1e05828a3ec49799cfc1dfcfd3c40d5ddd54f40f83e676dde7",
+    "field": "score",
+    "step": 2,
+    "visible": 5,
+    "after": 5,
+    "seed": 123,
+    "events": [
+      {
+        "kind": "click",
+        "selector": "#start"
+      },
+      {
+        "kind": "click",
+        "selector": "#north"
+      }
+    ],
+    "seconds": 9.089,
+    "before": 0,
+    "idle": 0,
+    "matched": 6,
+    "status": "matched",
+    "active": [
+      "src/main.js:14",
+      "src/main.js:60",
+      "src/main.js:43"
+    ],
+    "symbols": [
+      "render",
+      "onclick",
+      "choose"
+    ],
+    "input_events": [
+      null,
+      "click",
+      null
+    ],
+    "writes": [
+      null,
+      null,
+      null
+    ],
+    "displays": [
+      true,
+      false,
+      false
+    ],
+    "image_sha256": "cff180ce6c3005277dcd6fa256c83fe96a75c5625583ebe24fe6ae38cf5833fc"
+  },
+  {
+    "game": "rail",
+    "device": "desktop",
+    "kind": "input",
+    "revision": "0002b92d1e2e5a9cf2c4cecaa03f10f8c8b7fd777449cab4915d66c52d8a13b3",
+    "field": "score",
+    "step": 2,
+    "visible": 2,
+    "after": 2,
+    "seed": 123,
+    "events": [
+      {
+        "kind": "click",
+        "selector": "#start"
+      },
+      {
+        "kind": "click",
+        "selector": "#north"
+      }
+    ],
+    "change": {
+      "path": "src/main.js",
+      "line": 60,
+      "column": 31
+    },
+    "expected": "src/main.js:60",
+    "name": [
+      "playtests/bots.js:2",
+      "playtests/bots.js:5",
+      "src/main.js:14"
+    ],
+    "position": [
+      "playtests/bots.js:2"
+    ],
+    "ts": "5.9.3",
+    "first": {
+      "path": "playtests/bots.js",
+      "line": 3,
+      "column": 40
+    },
+    "seconds": 8.104,
+    "before": 0,
+    "idle": 0,
+    "matched": 6,
+    "status": "matched",
+    "active": [
+      "src/main.js:14",
+      "src/main.js:60",
+      "src/main.js:43"
+    ],
+    "symbols": [
+      "render",
+      "onclick",
+      "choose"
+    ],
+    "input_events": [
+      null,
+      "click",
+      null
+    ],
+    "writes": [
+      null,
+      null,
+      null
+    ],
+    "displays": [
+      true,
+      false,
+      false
+    ],
+    "name_rank": null,
+    "position_rank": null,
+    "active_rank": 2,
+    "image_sha256": "c998180e71a1dacd6976620f26b755692b40c37a97523bf58dbe8b44924f5c68"
+  },
+  {
+    "game": "rail",
+    "device": "desktop",
+    "kind": "state",
+    "revision": "b1f5bb44040f25ff69e12b8871e848afca0c4e018a520a7be1b200d909ae6b4a",
+    "field": "score",
+    "step": 2,
+    "visible": 6,
+    "after": 6,
+    "seed": 123,
+    "events": [
+      {
+        "kind": "click",
+        "selector": "#start"
+      },
+      {
+        "kind": "click",
+        "selector": "#north"
+      }
+    ],
+    "change": {
+      "path": "src/rules.js",
+      "line": 23,
+      "column": 17
+    },
+    "expected": "src/rules.js:18",
+    "name": [
+      "playtests/bots.js:2",
+      "playtests/bots.js:5",
+      "src/main.js:14"
+    ],
+    "position": [
+      "playtests/bots.js:2"
+    ],
+    "ts": "5.9.3",
+    "first": {
+      "path": "playtests/bots.js",
+      "line": 3,
+      "column": 40
+    },
+    "seconds": 7.778,
+    "before": 0,
+    "idle": 0,
+    "matched": 6,
+    "status": "matched",
+    "active": [
+      "src/main.js:14",
+      "src/main.js:60",
+      "src/main.js:43"
+    ],
+    "symbols": [
+      "render",
+      "onclick",
+      "choose"
+    ],
+    "input_events": [
+      null,
+      "click",
+      null
+    ],
+    "writes": [
+      null,
+      null,
+      null
+    ],
+    "displays": [
+      true,
+      false,
+      false
+    ],
+    "name_rank": null,
+    "position_rank": null,
+    "active_rank": null,
+    "image_sha256": "77825bdbb27509137fd2291ac7bc0974f11011e3130d3a7fa48a470a1595c3db"
+  },
+  {
+    "game": "rail",
+    "device": "desktop",
+    "kind": "display",
+    "revision": "5d5b70323a25a781375e957b1a4b30f0d52d2ef203d3183299687d091e6ea7eb",
+    "field": "score",
+    "step": 2,
+    "visible": 10,
+    "after": 5,
+    "seed": 123,
+    "events": [
+      {
+        "kind": "click",
+        "selector": "#start"
+      },
+      {
+        "kind": "click",
+        "selector": "#north"
+      }
+    ],
+    "change": {
+      "path": "src/main.js",
+      "line": 16,
+      "column": 52
+    },
+    "expected": "src/main.js:14",
+    "name": [
+      "playtests/bots.js:2",
+      "playtests/bots.js:5",
+      "src/main.js:14"
+    ],
+    "position": [
+      "playtests/bots.js:2"
+    ],
+    "ts": "5.9.3",
+    "first": {
+      "path": "playtests/bots.js",
+      "line": 3,
+      "column": 40
+    },
+    "seconds": 7.036,
+    "before": 0,
+    "idle": 0,
+    "matched": 6,
+    "status": "matched",
+    "active": [
+      "src/main.js:14",
+      "src/main.js:60",
+      "src/main.js:43"
+    ],
+    "symbols": [
+      "render",
+      "onclick",
+      "choose"
+    ],
+    "input_events": [
+      null,
+      "click",
+      null
+    ],
+    "writes": [
+      null,
+      null,
+      null
+    ],
+    "displays": [
+      true,
+      false,
+      false
+    ],
+    "name_rank": 3,
+    "position_rank": null,
+    "active_rank": 1,
+    "image_sha256": "1f4c9141b53e36c5cb7a264df46ad49108b9c48239aa35bf4aeeddca2aa2be7f"
+  },
+  {
+    "game": "bridge",
+    "device": "desktop",
+    "kind": "clean",
+    "revision": "0036316b168ab08a403b423a3e81143486433f5b8f16d700a5f59537962ca97a",
+    "field": "phase",
+    "step": 1,
+    "visible": "对岸",
+    "after": "对岸",
+    "seed": 123,
+    "events": [
+      {
+        "kind": "key",
+        "code": "Space",
+        "duration_ms": 1550
+      }
+    ],
+    "seconds": 8.684,
+    "before": "近岸",
+    "idle": "近岸",
+    "matched": 2,
+    "status": "matched",
+    "active": [
+      "main.js:31",
+      "main.js:48"
+    ],
+    "symbols": [
+      "step",
+      null
+    ],
+    "input_events": [
+      null,
+      "keydown"
+    ],
+    "writes": [
+      41,
+      53
+    ],
+    "displays": [
+      false,
+      false
+    ],
+    "image_sha256": "8b87e900f357e243e57127aa3421634f552540c4d53c93376f8ad36633059c5d"
+  },
+  {
+    "game": "bridge",
+    "device": "desktop",
+    "kind": "input",
+    "revision": "092e9a4563cdd5098ec1d09768df051bbff056cbc020b7d2adb615686fb0dfc3",
+    "field": "phase",
+    "step": 1,
+    "visible": "跌落",
+    "after": "跌落",
+    "seed": 123,
+    "events": [
+      {
+        "kind": "key",
+        "code": "Space",
+        "duration_ms": 1550
+      }
+    ],
+    "change": {
+      "path": "main.js",
+      "line": 54,
+      "column": 21
+    },
+    "expected": "main.js:48",
+    "name": [
+      "main.js:14",
+      "main.js:20",
+      "main.js:31"
+    ],
+    "position": [
+      "main.js:14",
+      "main.js:20",
+      "main.js:31"
+    ],
+    "ts": "5.9.3",
+    "first": {
+      "path": "main.js",
+      "line": 12,
+      "column": 5
+    },
+    "seconds": 8.072,
+    "before": "近岸",
+    "idle": "近岸",
+    "matched": 2,
+    "status": "matched",
+    "active": [
+      "main.js:31",
+      "main.js:48"
+    ],
+    "symbols": [
+      "step",
+      null
+    ],
+    "input_events": [
+      null,
+      "keydown"
+    ],
+    "writes": [
+      45,
+      53
+    ],
+    "displays": [
+      false,
+      false
+    ],
+    "name_rank": null,
+    "position_rank": null,
+    "active_rank": 2,
+    "image_sha256": "4793bad85d0f7300be92b4d664aee18834e26fdf84b895309980dc18d0c28cff"
+  },
+  {
+    "game": "bridge",
+    "device": "desktop",
+    "kind": "state",
+    "revision": "f7faf86228205617d752def94386cbe1f5f6f20e4f3ffb18120beaafa6444ac7",
+    "field": "phase",
+    "step": 1,
+    "visible": "跌落",
+    "after": "跌落",
+    "seed": 123,
+    "events": [
+      {
+        "kind": "key",
+        "code": "Space",
+        "duration_ms": 1550
+      }
+    ],
+    "change": {
+      "path": "main.js",
+      "line": 41,
+      "column": 7
+    },
+    "expected": "main.js:31",
+    "name": [
+      "main.js:14",
+      "main.js:20",
+      "main.js:31"
+    ],
+    "position": [
+      "main.js:14",
+      "main.js:20",
+      "main.js:31"
+    ],
+    "ts": "5.9.3",
+    "first": {
+      "path": "main.js",
+      "line": 12,
+      "column": 5
+    },
+    "seconds": 9.231,
+    "before": "近岸",
+    "idle": "近岸",
+    "matched": 2,
+    "status": "matched",
+    "active": [
+      "main.js:31",
+      "main.js:48"
+    ],
+    "symbols": [
+      "step",
+      null
+    ],
+    "input_events": [
+      null,
+      "keydown"
+    ],
+    "writes": [
+      41,
+      53
+    ],
+    "displays": [
+      false,
+      false
+    ],
+    "name_rank": 3,
+    "position_rank": 3,
+    "active_rank": 1,
+    "image_sha256": "acf196e583de738165a5972e9bbad6a2b0c1da228ac7f65a604982831dd60afd"
+  },
+  {
+    "game": "bridge",
+    "device": "desktop",
+    "kind": "display",
+    "revision": "7b5cdb30004bea1fa561408bb89371311190d14a8923c4d6ff147abfd6e503e2",
+    "field": "phase",
+    "step": 1,
+    "visible": "跌落",
+    "after": "对岸",
+    "seed": 123,
+    "events": [
+      {
+        "kind": "key",
+        "code": "Space",
+        "duration_ms": 1550
+      }
+    ],
+    "change": {
+      "path": "main.js",
+      "line": 28,
+      "column": 24
+    },
+    "expected": "main.js:20",
+    "name": [
+      "main.js:14",
+      "main.js:20",
+      "main.js:31"
+    ],
+    "position": [
+      "main.js:14",
+      "main.js:20",
+      "main.js:31"
+    ],
+    "ts": "5.9.3",
+    "first": {
+      "path": "main.js",
+      "line": 12,
+      "column": 5
+    },
+    "seconds": 8.316,
+    "before": "近岸",
+    "idle": "近岸",
+    "matched": 2,
+    "status": "matched",
+    "active": [
+      "main.js:31",
+      "main.js:48"
+    ],
+    "symbols": [
+      "step",
+      null
+    ],
+    "input_events": [
+      null,
+      "keydown"
+    ],
+    "writes": [
+      41,
+      53
+    ],
+    "displays": [
+      false,
+      false
+    ],
+    "name_rank": 2,
+    "position_rank": 2,
+    "active_rank": null,
+    "image_sha256": "acf196e583de738165a5972e9bbad6a2b0c1da228ac7f65a604982831dd60afd"
+  }
+]

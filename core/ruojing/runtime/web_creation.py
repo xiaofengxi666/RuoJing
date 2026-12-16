@@ -3,7 +3,7 @@ import re
 from functools import lru_cache
 
 from ..art_review import ART_STANDARD
-from ..quality import HIGH_GATES
+from ..quality import FREE_GATES, HIGH_GATES
 
 
 # Keep explicit simulation, art pipelines and delivery contracts on their existing paths.
@@ -48,8 +48,9 @@ def _stock_guides():
     return read_book().model_dump()["guides"]
 
 
-def compact_tool_guides(tools, guides):
-    """Compact only the built-in prose on the visible copy. Keep custom guides and all constraints."""
+def compact_tool_guides(tools, guides, *, defer_play=False):
+    """Only change visible copies. Advanced optional fields remain in the registered schema."""
+    deferred = False
     for spec in tools:
         fn = spec["function"]
         name = fn["name"]
@@ -59,12 +60,20 @@ def compact_tool_guides(tools, guides):
         fn["description"] = SHORT_GUIDES[name]
         if name == "play_game":
             fields = fn["parameters"]["properties"]
+            if defer_play:
+                for key in ("audio_check", "record", "visual_setup", "standalone"):
+                    fields.pop(key, None)
+                fn["description"] = ("实机冷启动，须含前置步骤。手机 touch，桌面 key/click，按真实字段断言。"
+                                     "禁止伪造状态。音频检测、录制、预设和单文件参数用 discover_tools(query=\"play_game\") 展开。")
+                deferred = True
+                continue
             primary = fields["steps"]["items"]["properties"]
             for branch in fields.get("audio_check", {}).get("anyOf", []):
                 repeat = branch.get("properties", {}).get("rearm_steps", {}).get("items", {}).get("properties", {})
                 for field, value in repeat.items():
                     if value.get("description") == primary.get(field, {}).get("description"):
                         value.pop("description", None)
+    return deferred
 
 
 def fold_duplicate_reads(messages):
@@ -86,18 +95,53 @@ def fold_duplicate_reads(messages):
     return output, saved
 
 
-def focus_web_creation(project, run):
+def original_2d_request(dimension, prompt, choice_routes):
+    return dimension == "2d" and not choice_routes and not SPECIALIZED.search(prompt)
+
+
+def focus_web_creation(project, run, *, resume_free=False):
     policy = run.get("game_production") or {}
     return bool(
         run.get("agent_game_gate") and run.get("runtime") == "native"
         and run.get("mode") == "agent" and run.get("harness_id") == "default"
-        and project["engine"] == "web" and project["dimension"] == "2d"
+        and project["engine"] == "web"
         and run.get("creation_stage") == "deliver" and set(HIGH_GATES).issubset(policy.get("gates", ()))
-        and (run.get("remix_route") or {}).get("kind") == "original"
-        and not policy.get("choice_routes") and not run.get("attachments") and not run.get("canvas")
+        and (resume_free or (run.get("remix_route") or {}).get("kind") == "original")
+        and original_2d_request(project["dimension"], run["prompt"], policy.get("choice_routes"))
+        and not run.get("attachments") and not run.get("canvas")
         and not run.get("project_baselines") and not (run.get("context") or {}).get("canvas_graph")
-        and not SPECIALIZED.search(run["prompt"])
     )
+
+
+def autonomous_delivery(run):
+    """Freeze the actual checks on this run. Saved legacy free runs keep their old contract."""
+    policy = run["game_production"]
+    policy.update(autonomous=True, gates=list(FREE_GATES))
+    # Keep advisory intent without enabling manual tools or the full
+    # production contract. A free game need not supply any extra files.
+    if (probe := policy.get("decision_probe")) and not probe.get("transfer_only") and probe.get("focus") and probe.get("source"):
+        policy["free_decision"] = dict(focus=probe["focus"], source=probe["source"],
+                                       tuning=bool(policy.get("difficulty_probe")))
+    run["production"].update(gates=list(FREE_GATES), polish=False,
+                             target="由创作智能体按用户要求设计和试玩，按实测结果交付。")
+    for key in ("playtest_polish", "delivery_polish", "difficulty_probe", "decision_probe",
+                "decision_recheck", "strategy_search"):
+        policy.pop(key, None)
+
+
+AUTONOMOUS_ROLE = """你是若境的创作智能体，独立完成用户要求的游戏、资产、调试和自测。
+先了解现有工程，遵循用户要求、项目引擎、制作方式与生成开关。使用已核对的版本编辑，保留用户改动。
+直接制作，无需分工或委派。仅在缺少影响方向的决定时使用 ask_user。报告实际成果与未验证项。"""
+
+
+AUTONOMOUS_BRIEF = """# 自由创作
+按用户要求完成可玩的游戏。玩法、画面、技术和文件组织由你决定。入口 index.html，资源本地可离线，替换初始示例。
+复杂项目先理清核心循环、状态与模块边界，约定素材尺寸、锚点、碰撞范围和音频触发时机，按需制作。
+尽早用 play_game 真实操作，给关键步骤加 capture=true。对照实际拿到的画面和操作结果，自行判断哪里值得修改，改后再玩。
+最终版用桌面键鼠和手机触控分别跑通一局。在 play_game 的 expect 中用 area 标明 start、controls、progress、ending、restart。
+在 controls 或 progress 步断言输入造成的变化，并拍下这一刻。可断言可见文字，也可用同步只读的 window.__ruojingInspect 返回真实状态。
+若需要共创调参、编辑暂停或规则推演，可查 lookup_api(query="web")，按需用 bootstrapGame 和 rule 接入已有玩法。
+完成后直接说明体验、试玩发现与改动。后台会自动校验并运行当前版本。还需工具时用 discover_tools。"""
 
 
 def fresh_files(ctx):
@@ -185,13 +229,18 @@ MIND_ART_SKILLS = frozenset({"game-art", "game-modeling"})
 def mind_prompt_context(snapshot, run, task):
     """Omit automatic art instruction only on the prompt copy. Never drop a chosen skill."""
     policy = run.get("game_production") or {}
-    draft = policy.get("game_mind_draft")
-    if not policy.get("game_mind") or (not draft and policy.get("game_mind_art_guidance") is True):
+    draft = policy.get("game_mind_draft") or policy.get("autonomous")
+    if not draft and (not policy.get("game_mind") or policy.get("game_mind_art_guidance") is True):
         return snapshot
+    return filter_auto_skills(snapshot, run, task, omit=None if draft else MIND_ART_SKILLS)
+
+
+def filter_auto_skills(snapshot, run, task, *, omit=None):
+    """Only trim defaults on the prompt copy. Keep explicit selections and project presets."""
     pinned = {*(run.get("skill_ids") or ()), *snapshot.get("requested_skill_ids", ()),
               *((task or {}).get("skill_ids") or ())}
     skills = [item for item in snapshot.get("skills", ())
-              if ((not draft and item["id"] not in MIND_ART_SKILLS) or item["id"] in pinned or not item.get("builtin")
+              if ((omit is not None and item["id"] not in omit) or item["id"] in pinned or not item.get("builtin")
                   or item.get("plugin_id") or item.get("project_presets") or item.get("team_presets"))]
     return {**snapshot, "skills": skills}
 
@@ -214,6 +263,14 @@ def mind_art_guidance(prompt):
     )
 
 
+CO_PLAY_BRIEF = (
+    "共创接入：新版 bootstrapGame 自动支持编辑暂停。用 performance.now()、requestAnimationFrame 和 Math.random() 便于回放。"
+    "在 init 内用 rule 注册一个实际影响成败或收益的判定，例如 const safe=rule('safe','落点安全',['未破裂','有体力'],'src/main.js · land')，"
+    "在原判断处用 safe(!broken,energy>0) 决定结果。按本作替换，逐项传布尔值，仅用于等价的全满足条件。"
+    "保留用户规则，没有合适判断就跳过。可调参数优先选能影响策略或节奏的现有数值，默认值遵守用户指定的平衡，勿虚构参数。"
+)
+
+
 def mind_brief(*, silent, prompt="", art_guidance=False, delivery=False):
     from ..mind_scene import HANDOFF
 
@@ -231,9 +288,9 @@ def mind_brief(*, silent, prompt="", art_guidance=False, delivery=False):
         "内置接口用法如下，足够开始制作。\n"
         "import {bootstrapGame} from '../vendor/ruojing-bootstrap.js';\n"
         "await bootstrapGame({inspect:()=>({phase, /*实际分数、进度等*/}),onSuspend(){/*失焦暂停*/},"
-        "async init({tuning,audio}){/*在此启动游戏，tuning.speed 等是数值*/}});\n"
+        "async init({tuning,audio,rule}){/*在此启动游戏，tuning.speed 等是数值*/}});\n"
         'tuning.json 顶层 {"version":1,"parameters":[{"id":"speed","name":"速度","value":3,"min":1,"max":5,"step":1}]}，'
-        "换成四个实际使用的参数，id 小写蛇形。init 的 tuning 是 id 到数值的对象，没有 parameters 属性。" + audio
+        "换成四个实际使用的参数，id 小写蛇形。init 的 tuning 是 id 到数值的对象，没有 parameters 属性。" + audio + CO_PLAY_BRIEF
     )
     if delivery:
         return controls + "下列相对路径以 src/main.js 为例。" + interfaces
@@ -325,10 +382,10 @@ def free_brief(*, silent):
         "把至少一件局内主美术做成独立图片文件并实际显示，模块引用用 new URL(相对路径,import.meta.url)。"
         "桌面键盘和手机触控都能玩完重开，失焦暂停，触区至少 44px，HUD 标 data-rj-hud，触控标 data-rj-touch。"
         "预留 4–6 个真正生效的调参数值，window.__ruojingInspect 同步只读返回实际玩法状态和 phase。"
-        "可用 vendor/ruojing-bootstrap.js 的 await bootstrapGame({inspect,onSuspend,async init({tuning,audio}){…}}) "
+        "可用 vendor/ruojing-bootstrap.js 的 await bootstrapGame({inspect,onSuspend,async init({tuning,audio,rule}){…}}) "
         "自动接入状态和调参，使用前先写 tuning.json，version=1，parameters 数组至少四项，单项格式 "
         '{"id":"speed","name":"速度","value":3,"min":1,"max":5,"step":1}。'
-        + sound + "完整 API 见 lookup_api(query=\"web\")。"
+        + sound + CO_PLAY_BRIEF + "完整 API 见 lookup_api(query=\"web\")。"
     )
 
 
@@ -343,7 +400,13 @@ def _is_preview(entry, run_id, initial):
             and any(isinstance(shot, dict) and shot.get("file") for shot in entry.get("screenshots") or ()))
 
 
-def delivery_shortcut(review=MIND_ART_REVIEW):
+def delivery_shortcut(review=MIND_ART_REVIEW, *, balance=True):
+    experiment = (
+        "非定时回合游戏可在只读状态保留实际的 wave、turn 或 moves 计数。"
+        "若设计要求按局面换策略，可在顶层加 balance 指定已有调参项，"
+        '例如 {"parameter":"mistake_limit","direction":"lower"}，方向可用 lower 或 higher。'
+        "有余量时系统会试简化走法和单步调参，仅给建议。"
+    ) if balance else ""
     return (
         review +
         "推荐用 write_file 保存一份 playthrough.json 即可。系统依此登记本轮原创主图、读取已有调参、生成 PLAN.md 和契约，"
@@ -361,10 +424,13 @@ def delivery_shortcut(review=MIND_ART_REVIEW):
         '{"mark":"again","key":"Digit1","touch":"#pick","label":"再次采摘","path":"picked","value":1}]}\n'
         "六个 mark 顺序固定，again 可选。label 至少两字。每次操作同时填 key 与 touch（CSS 选择器或手机 [x,y]）。"
         '可插入 {"key":"Digit1","touch":"#pick"} 或 {"wait":300}，不操作则原地检查；'
-        "普通步骤也可填 path 和 value 核对预期。path 默认 phase，op 默认 equals。时序用输入的 at_ms 从 0 递增，"
+        "普通步骤也可填 path 和 value 核对预期。path 默认 phase，op 默认 equals。"
+        "非定时游戏若有误选、落水等反馈，在同页走一次真实失误再恢复，保留通关和重开。"
+        "可在 start 与 ending 之间一个有状态断言的普通步骤加 capture=true，拍下反馈出现时的画面。"
+        "时序用输入的 at_ms 从 0 递增，"
         "以开始键为零点。节奏按真实经过时间判定，避免按帧数累加或慢帧时截断时钟。给截图和重开留出时间。"
         "顶层 art_at 默认 core，也可指定可见的 peak 或 climax。若结算保留收益计数，用顶层 positive 写字段名核对大于零。"
-        "网页文字结算用顶层 result_text 写可见结果片段，重开要能点且回到新局。"
+        + experiment + "网页文字结算用顶层 result_text 写可见结果片段，重开要能点且回到新局。"
         "节奏类用 idle_ms 指定开局后静置至结算的毫秒数（最多 55000），双端命中后另测静置零收益。"
         "静置不能判胜，用 idle_phase 写实际非胜利结局。漏拍反馈可在最后一次输入后等待并断言实际连击变化。"
         "需要音频回位可设 rearm 为操作数组。复杂分支、其他来源素材或两端操作不一致时可手写 PLAN.md，"
@@ -391,9 +457,16 @@ def begin_delivery(agent):
     agent.execution["free_preview_seen"] = True
     agent.result.diagnostics["free_preview"] = dict(device=preview["device"], revision=preview["revision"],
                                                     ok=preview["ok"], step=agent.execution["step"])
+    if policy.get("autonomous"):
+        agent._history.append({"role": "user", "_provenance": "runtime", "content": (
+            "已取得首版实机截图。请根据收到的画面或试玩记录自行评价这一局，决定是否修改。"
+            "没有收到图片时勿声称看过。实测失败请复核，缺少证据时补测，无需为交付另写文档。"
+        )})
+        return
     review = preview_review(policy.get("game_mind_preview_guidance", True)) if policy.get("game_mind") else ""
     if agent.execution.get("mind_opening") and review:
-        agent._history.append({"role": "user", "_provenance": "runtime", "content": delivery_shortcut(review)})
+        text = delivery_shortcut(review, balance=policy.get("difficulty_probe", True))
+        agent._history.append({"role": "user", "_provenance": "runtime", "content": text})
         return
     agent._history.append({"role": "user", "_provenance": "runtime", "content": (
         "已取得首版实机截图。用玩家视角检查下一步是否看得懂、动作结果是否看得清，尤其留意小屏遮挡。自行决定如何改进。"

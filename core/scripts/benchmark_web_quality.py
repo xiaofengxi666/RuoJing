@@ -163,7 +163,7 @@ async def generate(folder):
     # 两组都允许在收到输出前对连接失败、超时、5xx、429 重试一次，每次尝试占一个请求名额。
     meter = MeteredModel(config, job["max_requests"], retry_transient=True)
     # 与产品默认读超时一致：长工具参数可能整段推送，120 秒的块间静默会被误判为断流。
-    meter.client = OpenAICompatible(lambda: meter.config, retries=0, stream_retries=0, rate_retries=0, timeout=300)
+    meter.client = OpenAICompatible.single_attempt(lambda: meter.config, timeout=300)
     if fixture:
         class StaticPage:
             interrupted = False

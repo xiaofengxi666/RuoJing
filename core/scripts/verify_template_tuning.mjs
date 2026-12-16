@@ -221,7 +221,7 @@ async function interactive() {
   await waitFor('document.readyState === "complete"')
   await evaluate(`sessionStorage.setItem(${JSON.stringify('ruojing.session:' + base)}, ${JSON.stringify(token)});
     localStorage.setItem('ruojing.view','home');localStorage.setItem('ruojing.homeEngine','web');
-    localStorage.setItem('ruojing.homeDimension','2d');`)
+    localStorage.setItem('ruojing.homeDimension','2d');localStorage.setItem('ruojing.homeQuality','high');`)
   await browser.reload()
   await visible('#home-idea')
   const before = (await api('/api/projects')).length
@@ -246,7 +246,21 @@ async function interactive() {
   await click('.restore-components')
   await visible(kits)
   assert.equal(await evaluate(q('#home-idea') + '.value'), tower)
-  await edit('#home-idea', '做一款星鲸冒险游戏，包含角色档案、技能栏和祝福三选一')
+  const harbor = '做一款星鲸冒险游戏，包含角色档案、技能栏和祝福三选一'
+  const plans = 'performance.getEntriesByType("resource").filter(r => r.name.endsWith("/api/templates/creation-plan")).length'
+  const requested = await evaluate(plans)
+  await edit('#home-idea', harbor)
+  await waitFor(plans + ' > ' + requested)
+  await shot('home-free-creation')
+  assert.equal(await evaluate('!!' + q(kits)), false)
+  for (const extra of ['，需要规则仿真', '，桌面手机 A/B 路线']) {
+    await edit('#home-idea', harbor + extra)
+    await waitFor(q(kits) + '?.querySelectorAll("strong").length === 3')
+  }
+  await evaluate("localStorage.setItem('ruojing.homeQuality', 'medium')")
+  await browser.reload()
+  await visible('#home-idea')
+  await edit('#home-idea', harbor)
   await waitFor(q(kits) + '?.querySelectorAll("strong").length === 3')
   assert.deepEqual(await evaluate('Array.from(' + q(kits) + '.querySelectorAll("strong"), el => el.textContent)'),
     ['角色档案与养成', '战斗状态与技能栏', '祝福与遗物三选一'])

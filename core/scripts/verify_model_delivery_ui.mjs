@@ -72,6 +72,7 @@ try {
   ].join('\n') })
   await send('Page.navigate', { url: base })
   await waitFor('document.querySelectorAll(".run-log-chip").length === 2', 'task log entries appear')
+  await click('.chat-records > summary')
   const ruleDetails = await evaluate('document.querySelector(".run-context")?.textContent')
   for (const folder of ['addons', 'levels']) {
     const hash = createHash('sha256').update(folder + ' rules v1').digest('hex')
@@ -89,6 +90,7 @@ try {
   await waitFor('document.querySelectorAll(".replay-dialog .task-card").length === 2')
   assert.match(await evaluate('document.querySelector(".replay-dialog").textContent'), /历史对话：先构建宝箱主体/)
   await click('.replay-dialog .feed-tool summary')
+  await waitFor('!!document.querySelector(".replay-dialog .feed-tool[open] .feed-tool-raw")')
   assert.match(await evaluate('document.querySelector(".replay-dialog .feed-tool[open]").textContent'), /历史工具输出：384px/)
   await browser.screenshot(path.join(output, 'replay-desktop.png'))
   mark('full saved conversation and tool arguments/output are visible at the end of replay')
@@ -118,13 +120,14 @@ try {
   assert.equal(await evaluate('document.querySelector(".replay-shell").scrollWidth <= document.querySelector(".replay-shell").clientWidth + 1'), true)
   await browser.screenshot(path.join(output, 'replay-mobile.png'))
   await click('.replay-dialog [aria-label="关闭回放"]', true)
-  await send('Page.reload')
+  await browser.reload()
   await waitFor('document.querySelectorAll(".run-log-chip").length === 2')
+  await click('.chat-records > summary', true)
   await click('.task-card .run-log-chip', true)
   await waitFor('!!document.querySelector(".replay-dialog[open]") && document.querySelector(".replay-position")?.textContent.includes("0 / 11")')
   mark('390px touch entry and reload work without horizontal page or dialog overflow')
   const requests = await evaluate("JSON.parse(sessionStorage.getItem('replayMutationLog'))")
-  const mutations = requests.filter(item => item.method !== 'POST' || item.url !== '/api/access/url')
+  const mutations = requests.filter(item => item.method !== 'POST' || new URL(item.url, base).href !== base + '/api/access/url')
   assert.deepEqual(mutations, []) // Resource tickets authorize reads; they do not execute a task or modify project data.
   assert.deepEqual(await Promise.all(manifest.immutable_paths.map(digest)), original)
   // Act as a separate log writer while the original eleven-event replay is still open.

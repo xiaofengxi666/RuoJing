@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Columns3, GitMerge, LoaderCircle, RotateCcw, ShieldCheck } from 'lucide-react'
 import { api, errMsg } from '../../api'
 import type { CoPlayVariants, GameTuning, RecordedPlayEvent, WorldModel } from '../../types'
-import { seedNumber, type Adopted, type Demonstration, type StageReplay } from '../../parallel-play'
+import { seedNumber, stageSize, type Adopted, type Demonstration, type Reading, type StageReplay } from '../../parallel-play'
 import Modal from '../shared/Modal'
 import CoPlayStage from './CoPlayStage'
 import FusionDialog from './FusionDialog'
+import RuleTimeline from './RuleTimeline'
 import './parallel-studio.css'
 
 type Props = {
@@ -30,12 +31,13 @@ export default function ParallelStudioDialog({ pid, model, tuning, focusId, disa
   const [saving, setSaving] = useState(false)
   const [added, setAdded] = useState(0)
   const [fusion, setFusion] = useState<{ take?: Demonstration }>()
+  const [timeline, setTimeline] = useState<{ events: RecordedPlayEvent[]; snapshot: Reading }>()
   const build = loaded?.scene === scene ? loaded.build : undefined
   const stale = disabled || (!!tuning && tuning.current_revision !== model.revision)
   const dirty = parameter !== scene.id || seedNumber(seed) !== scene.seed
 
   useEffect(() => {
-    if (!tuning || stale || fusion || !scene.id || build) return
+    if (!tuning || stale || fusion || timeline || !scene.id || build) return
     const request = new AbortController()
     setError('')
     void api.coPlayVariants(pid, { expected_revision: model.revision, parameter_id: scene.id }, request.signal).then(result => {
@@ -46,7 +48,7 @@ export default function ParallelStudioDialog({ pid, model, tuning, focusId, disa
       setLoaded({ scene, build: result }); setAdded(0)
     }).catch(reason => { if (!request.signal.aborted) setError(errMsg(reason)) })
     return () => request.abort()
-  }, [pid, model.revision, scene, tuning, stale, fusion, build])
+  }, [pid, model.revision, scene, tuning, stale, fusion, timeline, build])
 
   function start(replay: RecordedPlayEvent[] = [], candidate = 1) {
     const value = seedNumber(seed)
@@ -59,6 +61,11 @@ export default function ParallelStudioDialog({ pid, model, tuning, focusId, disa
     setScene({ ...scene, replay: resume.current ?? scene.replay })
     setFusion({ take })
   }
+
+  if (timeline) return <RuleTimeline pid={pid} revision={model.revision} seed={scene.seed}
+    parallel={timeline.snapshot} events={timeline.events} marks={[]} clipped={false} elapsed={0}
+    viewport={stageSize} disabled={stale || dirty} tuning={tuning}
+    onBack={() => setTimeline(undefined)} onClose={onClose} onAskFix={onAskFix}/>
 
   if (fusion && tuning) return <FusionDialog pid={pid} model={model} tuning={tuning} disabled={stale}
     initial={fusion.take} onClose={onClose} onBack={() => setFusion(undefined)}
@@ -94,7 +101,10 @@ export default function ParallelStudioDialog({ pid, model, tuning, focusId, disa
       {build && <CoPlayStage pid={pid} build={build} seed={scene.seed} replay={scene.replay} resume={resume}
         disabled={stale || dirty || saving} onSaving={setSaving} onReplay={start} onAskFix={onAskFix} onAdopted={onAdopted}
         onSaved={(name, replaced) => { if (!replaced) setAdded(value => value + 1); onSaved(name) }}
-        onFusion={openFusion}/>}
+        onFusion={openFusion} onTimeline={(events, snapshot) => {
+          setScene({ ...scene, replay: { ...(resume.current ?? scene.replay), paused: true } })
+          setTimeline({ events, snapshot })
+        }}/>}
     </>}
     <div className="parallel-tail">
       <button type="button" className="text-button" disabled={saving} onClick={onBack}><ArrowLeft size={14}/> 世界模型</button>

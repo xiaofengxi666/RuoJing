@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorldLink, WorldModel, WorldNode } from '../src/types.ts'
-import { initialWorldNode, worldDraft, worldImpact, worldMatches } from '../src/world-model.ts'
+import { initialWorldNode, sourceDraft, type StepSource, worldDraft, worldImpact, worldMatches } from '../src/world-model.ts'
 
 const node = (id: string, kind: WorldNode['kind'], name = id): WorldNode => ({ id, kind, name, detail: '', canvas_id: null })
 const link = (source: string, target: string, kind: WorldLink['kind'], label = ''): WorldLink =>
@@ -41,4 +41,30 @@ test('draft names the exact expert lookup and separates measured transitions fro
   assert.match(text, /操作前 x=1.*lost.*操作前 x=2.*won/)
   assert.match(text, /重点复验：失败路线/)
   assert.match(text, /不证明因果/)
+})
+
+test('source draft carries evidence and exact positions without copying script text or presenting a verdict', () => {
+  const traced: StepSource = {
+    revision: model.revision, route_id: 'pt_source', step: 2, field: 'score', action: '按键 Space',
+    duration_ms: 140, device: 'desktop', seed: 0, before: 0, after: 1, idle: 0, before_frame: null, after_frame: null,
+    status: 'matched', shared: 3, matched: 1, candidates: [{ path: 'main.js', line: 12, column: 7,
+      symbol: 'earn', text: 'PRIVATE_SOURCE_TEXT', calls: 1, idle_calls: 1, references: [], displays_output: false, input_event: 'keydown',
+      write_site: { path: 'main.js', line: 16, column: 2, text: 'PRIVATE_SOURCE_TEXT' } }],
+  }
+  const draft = sourceDraft(traced, '核对得分')
+  assert.ok(draft.startsWith('核对得分'))
+  assert.ok(draft.includes(model.revision) && draft.includes('read_project(world_focus="state:score")'))
+  assert.match(draft, /pt_source.*"step":2.*"seed":0.*"after":1.*"idle":0.*"line":12,"column":7/)
+  assert.match(draft, /goto_references/)
+  assert.match(draft, /"input_event":"keydown"/)
+  assert.match(draft, /都会执行的绘制代码/)
+  assert.doesNotMatch(draft, /未看到同名写入/)
+  assert.match(sourceDraft({ ...traced, candidates: [], status: 'no_match' }, ''), /生成新状态的返回值/)
+  assert.doesNotMatch(sourceDraft({ ...traced, candidates: [], status: 'also_idle' }, ''), /未看到/)
+  assert.match(draft, /"write_line":16/)
+  assert.doesNotMatch(draft, /PRIVATE_SOURCE_TEXT/)
+  assert.match(draft, /不计入验收/)
+  const automatic = sourceDraft({ ...traced, candidates: [], status: 'also_idle', idle: 1 }, '')
+  assert.match(automatic, /等待也得到相同结果/)
+  assert.doesNotMatch(automatic, /goto_references/)
 })

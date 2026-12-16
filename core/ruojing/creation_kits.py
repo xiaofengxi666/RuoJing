@@ -85,7 +85,7 @@ def plan_components(project, run, route):
             or run.get("purpose") == "verification" or run.get("attachments") or run.get("canvas") or run.get("project_baselines")
             or run.get("validation_brief") or run.get("iteration_feedback") or run.get("computer_use")
             or (run.get("context") or {}).get("canvas_graph") or options.get("staged_run_workspace")
-            or options.get("web_free_creation") or options.get("web_game_mind")
+            or run["game_production"].get("free_creation") or options.get("web_game_mind")
             or run.get("permission_mode") == "ask"):
         return
     items = component_matches(run["prompt"], project["dimension"], route.get("id"))

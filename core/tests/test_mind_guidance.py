@@ -118,6 +118,10 @@ def test_real_maker_first_turn_and_unscaled_preview_in_both_arms(services, after
         diag = run["tasks"][0]["diagnostics"]["mind_preview"]
         folder = service.storage.project_dir(project["id"]) / "runtime/playtests" / diag["evidence_id"]
         raw = json.loads((folder / "report.json").read_bytes())
+        assert "init({tuning,audio,rule})" in initial
+        assert "首玩未发现可推演条件" in str(preview["messages"])
+        assert raw["co_play"] == dict(inspect=True, tuning=False, pause="missing", predicates=False,
+                                      declared=0, evaluated=0, unmet=0)
         assert diag["ok"] and len(images) == 3
         assert all((s["width"], s["height"]) == (320, 568) for s in raw["screenshots"])
         assert {hashlib.sha256(b).hexdigest() for b in images} == {s["sha256"] for s in raw["screenshots"]}

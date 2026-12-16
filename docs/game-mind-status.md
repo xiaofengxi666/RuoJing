@@ -10,6 +10,11 @@
 
 | 想解决的问题 | 操作与实测截图 |
 | --- | --- |
+| 改参数可能破坏哪条体验锁？ | Web 项目点[预查影响](screenshots/game-mind/tuning-impact.png)，查看读取位置、判定阈值与回归预期，按需生成评审草稿。 |
+| 换模型后，哪一步还能看到它？ | 进入[资产与实测](screenshots/game-mind/mind-assets.png)，核对源文件、几何预算和[动画标记](screenshots/game-mind/mind-motion.png)。点击实测关联，查看[本版截图、状态变化和帧预算](screenshots/game-mind/mind-evidence.png)。 |
+| 多人改完如何决定能否合入？ | 关联调参任务在[批准前冻结分工和接口](screenshots/game-mind/tuning-contract.png)，在副本集成并重放体验锁。展开[各轮结果](screenshots/game-mind/tuning-integration.png)可查看责任角色、改动文件和未发布原因。 |
+| 这款游戏能暂停、调参和推演吗？ | 选[检查共创接入](screenshots/game-mind/coplay-check.png)，核对当前 Web 版本的五项启动结果。 |
+| 同一步为何失败？ | 同步操作后[全部暂停](screenshots/game-mind/coplay-pause.png)，点「推演 A 版规则」，在[实验副本](screenshots/game-mind/coplay-rule.png)修改条件后复跑。 |
 | 哪一步开始出现差异？ | 在[试玩时光机](screenshots/game-mind/branches.png)跳到首次差异，逐步比较两条路线。 |
 | 哪些输入改变了状态？ | 在[世界模型](screenshots/game-mind/world.png)搜索字段，检查上下游关系和实测记录。 |
 | 改参数能改变结局吗？ | 在[平行宇宙](screenshots/game-mind/parallel.png)向三版发送相同操作，比较同一步的状态值。 |
@@ -36,6 +41,6 @@
 
 - **语义模型**已连接画布、参数、操作、状态和基线。运行证据需要能核对版本和报告，原生引擎的任意场景推演仍未覆盖。
 - **求解与验收**已有基于本地规则的计划推荐、路线搜索、参数对照和部分验收预算预留。跨任务动态选择求解器、按体验假设持续做对照实验，仍需要创作者参与。
-- **共创**目前在平行宇宙中完成示范、暂停点选、比较和保留。暂停依赖游戏提供相应接口。尚无覆盖所有项目的独立共创模式。
+- **共创**可在平行宇宙中示范、暂停点选，带着原版操作进入时光机，返回后再选择和锁定结果。新版 Web 启动模块提供编辑暂停。旧项目和自定义时钟请先[检查接入](game-mind-studio.md#检查共创接入)。平行试玩进入时光机使用近似回放，界面会列出可观测差异。参见[四款历史作品的迁移验证](studies/mind-coplay-20261215/README.md)。
 
 相关实现包括[项目计划](../core/ruojing/game_mind.py)、[世界模型](../core/ruojing/world_model.py)、[输入分支](../core/ruojing/playtest_branches.py)、[共创](../core/ruojing/co_play.py)、[参数融合](../core/ruojing/fusion.py)、[回归基线](../core/ruojing/project_baselines.py)、[逆向布局](../core/ruojing/design_levels.py)、[机制求解](../core/ruojing/mechanics.py)、[玩家分身](../core/ruojing/twin_search.py)、[设计经验](../core/ruojing/design_experiments.py)和[纪录片](../core/ruojing/documentary.py)。

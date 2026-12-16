@@ -1,0 +1,1591 @@
+{
+  "scope": "Edge simulated touch. DOM result text and visible portion of the required button before each input. 44 CSS px is a diagnostic. 9 sampled points per target. No sensor or physical device test.",
+  "protocol": "6f9e37d81cdd877c67068366d450e316cebe6c4fde3ee227d34f619d55722538",
+  "trials": "9f2acf7cbc025e2208dcd867b95e3eddfc4f4210e29cb81a9e89b579438f1717",
+  "totals": {
+    "mind": {
+      "390-fixed": {
+        "pairs": 4,
+        "complete": 4,
+        "rounds": 8,
+        "screenshots": 23,
+        "targets": 42,
+        "size44": 42,
+        "center": 42,
+        "inside": 42,
+        "hit9": 42
+      },
+      "390-turn": {
+        "pairs": 4,
+        "complete": 4,
+        "rounds": 8,
+        "screenshots": 23,
+        "targets": 42,
+        "size44": 42,
+        "center": 42,
+        "inside": 42,
+        "hit9": 42
+      },
+      "320-fixed": {
+        "pairs": 4,
+        "complete": 4,
+        "rounds": 8,
+        "screenshots": 23,
+        "targets": 42,
+        "size44": 42,
+        "center": 42,
+        "inside": 42,
+        "hit9": 42
+      },
+      "320-turn": {
+        "pairs": 4,
+        "complete": 4,
+        "rounds": 8,
+        "screenshots": 23,
+        "targets": 42,
+        "size44": 42,
+        "center": 42,
+        "inside": 42,
+        "hit9": 42
+      }
+    },
+    "codex": {
+      "390-fixed": {
+        "pairs": 4,
+        "complete": 4,
+        "rounds": 8,
+        "screenshots": 23,
+        "targets": 42,
+        "size44": 42,
+        "center": 42,
+        "inside": 42,
+        "hit9": 42
+      },
+      "390-turn": {
+        "pairs": 4,
+        "complete": 4,
+        "rounds": 8,
+        "screenshots": 23,
+        "targets": 42,
+        "size44": 41,
+        "center": 42,
+        "inside": 42,
+        "hit9": 42
+      },
+      "320-fixed": {
+        "pairs": 4,
+        "complete": 4,
+        "rounds": 8,
+        "screenshots": 23,
+        "targets": 42,
+        "size44": 32,
+        "center": 42,
+        "inside": 42,
+        "hit9": 42
+      },
+      "320-turn": {
+        "pairs": 4,
+        "complete": 4,
+        "rounds": 8,
+        "screenshots": 23,
+        "targets": 42,
+        "size44": 22,
+        "center": 42,
+        "inside": 42,
+        "hit9": 42
+      }
+    }
+  },
+  "records": {
+    "snow1-mind-390-fixed": {
+      "sha256": "e773f978387d65a87d9b3eb3e2691262fda44a9ca5bb7d345a0cf37b0adb964b",
+      "outcomes": [
+        {
+          "keys": "1121",
+          "goal": "观测1次",
+          "match": true
+        },
+        {
+          "keys": "22",
+          "goal": "温室结冰",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 6,
+      "targets": 8,
+      "size44": 8,
+      "center": 8,
+      "inside": 8,
+      "hit9": 8,
+      "flags": []
+    },
+    "snow1-codex-390-fixed": {
+      "sha256": "c366eb7f96a48aee732352392e9357c9e42faef462961c92232c262e4abf5b7b",
+      "outcomes": [
+        {
+          "keys": "1121",
+          "goal": "观测1次",
+          "match": true
+        },
+        {
+          "keys": "22",
+          "goal": "温室结冰",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 6,
+      "targets": 8,
+      "size44": 8,
+      "center": 8,
+      "inside": 8,
+      "hit9": 8,
+      "flags": []
+    },
+    "cloud2-codex-390-fixed": {
+      "sha256": "cf70a5f6c648249fb2db3fb834cec66aef06c0957a8d2ef35538361563d79c9c",
+      "outcomes": [
+        {
+          "keys": "21212",
+          "goal": "送达9封",
+          "match": true
+        },
+        {
+          "keys": "12121",
+          "goal": "送达4封",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 6,
+      "targets": 12,
+      "size44": 12,
+      "center": 12,
+      "inside": 12,
+      "hit9": 12,
+      "flags": []
+    },
+    "cloud2-mind-390-fixed": {
+      "sha256": "f682c2f457e8994ff7c63c46fda574cbf0acc0f2d3dc840a64d016157f55e1cc",
+      "outcomes": [
+        {
+          "keys": "21212",
+          "goal": "送达9封",
+          "match": true
+        },
+        {
+          "keys": "12121",
+          "goal": "送达4封",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 6,
+      "targets": 12,
+      "size44": 12,
+      "center": 12,
+      "inside": 12,
+      "hit9": 12,
+      "flags": []
+    },
+    "pond1-mind-390-fixed": {
+      "sha256": "9b0f42e8d0c403bc073f47b38739282493f29b87feefdc927b691b3a0f9d46bb",
+      "outcomes": [
+        {
+          "keys": "1Z12121",
+          "goal": "莲池彼岸",
+          "match": true
+        },
+        {
+          "keys": "2",
+          "goal": "跌进荷塘",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 5,
+      "targets": 10,
+      "size44": 10,
+      "center": 10,
+      "inside": 10,
+      "hit9": 10,
+      "flags": []
+    },
+    "pond1-codex-390-fixed": {
+      "sha256": "c796e053107efeda2dfbd6f3cdcdb4af06a428454f05f914ae792a4437b97011",
+      "outcomes": [
+        {
+          "keys": "1Z12121",
+          "goal": "莲池彼岸",
+          "match": true
+        },
+        {
+          "keys": "2",
+          "goal": "跌进荷塘",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 5,
+      "targets": 10,
+      "size44": 10,
+      "center": 10,
+      "inside": 10,
+      "hit9": 10,
+      "flags": []
+    },
+    "tram1-codex-390-fixed": {
+      "sha256": "9d93ee6d8573d05fdb92705ca8ad69cae19c28081c5d6c2a043bd5a2e23af623",
+      "outcomes": [
+        {
+          "keys": "21332",
+          "goal": "收集5片",
+          "match": true
+        },
+        {
+          "keys": "11111",
+          "goal": "收集1片",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 6,
+      "targets": 12,
+      "size44": 12,
+      "center": 12,
+      "inside": 12,
+      "hit9": 12,
+      "flags": []
+    },
+    "tram1-mind-390-fixed": {
+      "sha256": "cf5439dbdfec314af792cb1e57d26fc5995527bacda6407ad3baa892884fb0fe",
+      "outcomes": [
+        {
+          "keys": "21332",
+          "goal": "收集5片",
+          "match": true
+        },
+        {
+          "keys": "11111",
+          "goal": "收集1片",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 6,
+      "targets": 12,
+      "size44": 12,
+      "center": 12,
+      "inside": 12,
+      "hit9": 12,
+      "flags": []
+    },
+    "snow1-codex-390-turn": {
+      "sha256": "6d081372c62007ca7cb2dacab12ab6a8d3378ae808f945352e3ba1763c6c7194",
+      "outcomes": [
+        {
+          "keys": "1121",
+          "goal": "观测1次",
+          "match": true
+        },
+        {
+          "keys": "22",
+          "goal": "温室结冰",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 6,
+      "targets": 8,
+      "size44": 8,
+      "center": 8,
+      "inside": 8,
+      "hit9": 8,
+      "flags": []
+    },
+    "snow1-mind-390-turn": {
+      "sha256": "912bb0f490ca1503698dc0fd16e02ccf122de1e6ec378f4d1e20227f347445f9",
+      "outcomes": [
+        {
+          "keys": "1121",
+          "goal": "观测1次",
+          "match": true
+        },
+        {
+          "keys": "22",
+          "goal": "温室结冰",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 6,
+      "targets": 8,
+      "size44": 8,
+      "center": 8,
+      "inside": 8,
+      "hit9": 8,
+      "flags": []
+    },
+    "cloud2-mind-390-turn": {
+      "sha256": "a180645a66b5374d13c4a9808e663b4b43d2259f00990af8505a341321eb9a09",
+      "outcomes": [
+        {
+          "keys": "21212",
+          "goal": "送达9封",
+          "match": true
+        },
+        {
+          "keys": "12121",
+          "goal": "送达4封",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 6,
+      "targets": 12,
+      "size44": 12,
+      "center": 12,
+      "inside": 12,
+      "hit9": 12,
+      "flags": []
+    },
+    "cloud2-codex-390-turn": {
+      "sha256": "87f194a2faafbc441b70669ecbf79653548a0ef16994c12f8741b80ea1495ccb",
+      "outcomes": [
+        {
+          "keys": "21212",
+          "goal": "送达9封",
+          "match": true
+        },
+        {
+          "keys": "12121",
+          "goal": "送达4封",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 6,
+      "targets": 12,
+      "size44": 11,
+      "center": 12,
+      "inside": 12,
+      "hit9": 12,
+      "flags": [
+        {
+          "stage": "0-5",
+          "viewport": [
+            844,
+            390
+          ],
+          "button": "replay",
+          "whole": [
+            271.2,
+            35.1
+          ],
+          "shown": [
+            271.2,
+            35.1
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        }
+      ]
+    },
+    "pond1-codex-390-turn": {
+      "sha256": "07b08174c1e6422474e9bf051b731a122972bb5ed1d02c009918aff8c3daa894",
+      "outcomes": [
+        {
+          "keys": "1Z12121",
+          "goal": "莲池彼岸",
+          "match": true
+        },
+        {
+          "keys": "2",
+          "goal": "跌进荷塘",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 5,
+      "targets": 10,
+      "size44": 10,
+      "center": 10,
+      "inside": 10,
+      "hit9": 10,
+      "flags": []
+    },
+    "pond1-mind-390-turn": {
+      "sha256": "c87eada230bbef7b2980e4d9679854c73c7620a23ead1a78693959578d1ecace",
+      "outcomes": [
+        {
+          "keys": "1Z12121",
+          "goal": "莲池彼岸",
+          "match": true
+        },
+        {
+          "keys": "2",
+          "goal": "跌进荷塘",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 5,
+      "targets": 10,
+      "size44": 10,
+      "center": 10,
+      "inside": 10,
+      "hit9": 10,
+      "flags": []
+    },
+    "tram1-mind-390-turn": {
+      "sha256": "f04a2ceb47a7f778ccd0eca4a28c4d4327adce98b34a1905b9ae57e52c6dfaf3",
+      "outcomes": [
+        {
+          "keys": "21332",
+          "goal": "收集5片",
+          "match": true
+        },
+        {
+          "keys": "11111",
+          "goal": "收集1片",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 6,
+      "targets": 12,
+      "size44": 12,
+      "center": 12,
+      "inside": 12,
+      "hit9": 12,
+      "flags": []
+    },
+    "tram1-codex-390-turn": {
+      "sha256": "46a79b92b385099c866657d15f392471d8f7c6daef149c4b222219ede557cbd3",
+      "outcomes": [
+        {
+          "keys": "21332",
+          "goal": "收集5片",
+          "match": true
+        },
+        {
+          "keys": "11111",
+          "goal": "收集1片",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 6,
+      "targets": 12,
+      "size44": 12,
+      "center": 12,
+      "inside": 12,
+      "hit9": 12,
+      "flags": []
+    },
+    "snow1-codex-320-fixed": {
+      "sha256": "68179356a346c9ab2835960fbf3480077272177c302e667c4f8b603bf472337b",
+      "outcomes": [
+        {
+          "keys": "1121",
+          "goal": "观测1次",
+          "match": true
+        },
+        {
+          "keys": "22",
+          "goal": "温室结冰",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 6,
+      "targets": 8,
+      "size44": 6,
+      "center": 8,
+      "inside": 8,
+      "hit9": 8,
+      "flags": [
+        {
+          "stage": "menu",
+          "viewport": [
+            320,
+            568
+          ],
+          "button": "start",
+          "whole": [
+            233.53,
+            42.5
+          ],
+          "shown": [
+            233.53,
+            42.5
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        },
+        {
+          "stage": "0-4",
+          "viewport": [
+            320,
+            568
+          ],
+          "button": "replay",
+          "whole": [
+            233.53,
+            42.5
+          ],
+          "shown": [
+            233.53,
+            42.5
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        }
+      ]
+    },
+    "snow1-mind-320-fixed": {
+      "sha256": "4a193866cfa4c3cf8b5446803f879c9597d3c402546982b74189f242cf9b7f94",
+      "outcomes": [
+        {
+          "keys": "1121",
+          "goal": "观测1次",
+          "match": true
+        },
+        {
+          "keys": "22",
+          "goal": "温室结冰",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 6,
+      "targets": 8,
+      "size44": 8,
+      "center": 8,
+      "inside": 8,
+      "hit9": 8,
+      "flags": []
+    },
+    "cloud2-mind-320-fixed": {
+      "sha256": "009e1ecee669922b511dcb9da93daced27201ae58d7aa93555c3ddc99f6c8dac",
+      "outcomes": [
+        {
+          "keys": "21212",
+          "goal": "送达9封",
+          "match": true
+        },
+        {
+          "keys": "12121",
+          "goal": "送达4封",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 6,
+      "targets": 12,
+      "size44": 12,
+      "center": 12,
+      "inside": 12,
+      "hit9": 12,
+      "flags": []
+    },
+    "cloud2-codex-320-fixed": {
+      "sha256": "1543449ed86027c2e0c1bf9b8ed6961f930d736488e067b4c7fa42c9309c061a",
+      "outcomes": [
+        {
+          "keys": "21212",
+          "goal": "送达9封",
+          "match": true
+        },
+        {
+          "keys": "12121",
+          "goal": "送达4封",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 6,
+      "targets": 12,
+      "size44": 12,
+      "center": 12,
+      "inside": 12,
+      "hit9": 12,
+      "flags": []
+    },
+    "pond1-codex-320-fixed": {
+      "sha256": "9456667a32a719c62f3118b177b07f094b3803a78553a7fcfc9d6e05e3e98043",
+      "outcomes": [
+        {
+          "keys": "1Z12121",
+          "goal": "莲池彼岸",
+          "match": true
+        },
+        {
+          "keys": "2",
+          "goal": "跌进荷塘",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 5,
+      "targets": 10,
+      "size44": 2,
+      "center": 10,
+      "inside": 10,
+      "hit9": 10,
+      "flags": [
+        {
+          "stage": "0-ready",
+          "viewport": [
+            320,
+            568
+          ],
+          "button": "k1",
+          "whole": [
+            92.8,
+            40.17
+          ],
+          "shown": [
+            92.8,
+            40.17
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        },
+        {
+          "stage": "0-1",
+          "viewport": [
+            320,
+            568
+          ],
+          "button": "undo",
+          "whole": [
+            80,
+            40.17
+          ],
+          "shown": [
+            80,
+            40.17
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        },
+        {
+          "stage": "0-2",
+          "viewport": [
+            320,
+            568
+          ],
+          "button": "k1",
+          "whole": [
+            92.8,
+            40.17
+          ],
+          "shown": [
+            92.8,
+            40.17
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        },
+        {
+          "stage": "0-3",
+          "viewport": [
+            320,
+            568
+          ],
+          "button": "k2",
+          "whole": [
+            92.8,
+            40.17
+          ],
+          "shown": [
+            92.8,
+            40.17
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        },
+        {
+          "stage": "0-4",
+          "viewport": [
+            320,
+            568
+          ],
+          "button": "k1",
+          "whole": [
+            92.8,
+            40.17
+          ],
+          "shown": [
+            92.8,
+            40.17
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        },
+        {
+          "stage": "0-5",
+          "viewport": [
+            320,
+            568
+          ],
+          "button": "k2",
+          "whole": [
+            92.8,
+            40.17
+          ],
+          "shown": [
+            92.8,
+            40.17
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        },
+        {
+          "stage": "0-6",
+          "viewport": [
+            320,
+            568
+          ],
+          "button": "k1",
+          "whole": [
+            92.8,
+            40.17
+          ],
+          "shown": [
+            92.8,
+            40.17
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        },
+        {
+          "stage": "1-ready",
+          "viewport": [
+            320,
+            568
+          ],
+          "button": "k2",
+          "whole": [
+            92.8,
+            40.17
+          ],
+          "shown": [
+            92.8,
+            40.17
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        }
+      ]
+    },
+    "pond1-mind-320-fixed": {
+      "sha256": "f26e72c371c0642108405a0d4bdf6e82b1a8be0239c360b803e7173a0de120bc",
+      "outcomes": [
+        {
+          "keys": "1Z12121",
+          "goal": "莲池彼岸",
+          "match": true
+        },
+        {
+          "keys": "2",
+          "goal": "跌进荷塘",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 5,
+      "targets": 10,
+      "size44": 10,
+      "center": 10,
+      "inside": 10,
+      "hit9": 10,
+      "flags": []
+    },
+    "tram1-mind-320-fixed": {
+      "sha256": "9aae031ba949094785ac8e3496eda6cca0f280b3d279ff6eba16b4fa666e63c4",
+      "outcomes": [
+        {
+          "keys": "21332",
+          "goal": "收集5片",
+          "match": true
+        },
+        {
+          "keys": "11111",
+          "goal": "收集1片",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 6,
+      "targets": 12,
+      "size44": 12,
+      "center": 12,
+      "inside": 12,
+      "hit9": 12,
+      "flags": []
+    },
+    "tram1-codex-320-fixed": {
+      "sha256": "faa84ccf3230bb6dfdb991170749875aaa5b5ce114e878ac44229164d003de21",
+      "outcomes": [
+        {
+          "keys": "21332",
+          "goal": "收集5片",
+          "match": true
+        },
+        {
+          "keys": "11111",
+          "goal": "收集1片",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 6,
+      "targets": 12,
+      "size44": 12,
+      "center": 12,
+      "inside": 12,
+      "hit9": 12,
+      "flags": []
+    },
+    "snow1-mind-320-turn": {
+      "sha256": "dc9c91ae55ee59061e6540678c0323b2c7b4d15d5f2fd476fafec28e7ee61747",
+      "outcomes": [
+        {
+          "keys": "1121",
+          "goal": "观测1次",
+          "match": true
+        },
+        {
+          "keys": "22",
+          "goal": "温室结冰",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 6,
+      "targets": 8,
+      "size44": 8,
+      "center": 8,
+      "inside": 8,
+      "hit9": 8,
+      "flags": []
+    },
+    "snow1-codex-320-turn": {
+      "sha256": "39a27123f748c1d10249156d2ce62de0ce7dc3c0d45a3af23cb8c040785717ac",
+      "outcomes": [
+        {
+          "keys": "1121",
+          "goal": "观测1次",
+          "match": true
+        },
+        {
+          "keys": "22",
+          "goal": "温室结冰",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 6,
+      "targets": 8,
+      "size44": 2,
+      "center": 8,
+      "inside": 8,
+      "hit9": 8,
+      "flags": [
+        {
+          "stage": "menu",
+          "viewport": [
+            320,
+            568
+          ],
+          "button": "start",
+          "whole": [
+            233.53,
+            42.5
+          ],
+          "shown": [
+            233.53,
+            42.5
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        },
+        {
+          "stage": "0-1",
+          "viewport": [
+            568,
+            320
+          ],
+          "button": "k1",
+          "whole": [
+            98,
+            39.03
+          ],
+          "shown": [
+            98,
+            39.03
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        },
+        {
+          "stage": "0-2",
+          "viewport": [
+            568,
+            320
+          ],
+          "button": "k2",
+          "whole": [
+            98,
+            39.03
+          ],
+          "shown": [
+            98,
+            39.03
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        },
+        {
+          "stage": "0-3",
+          "viewport": [
+            568,
+            320
+          ],
+          "button": "k1",
+          "whole": [
+            98,
+            39.03
+          ],
+          "shown": [
+            98,
+            39.03
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        },
+        {
+          "stage": "0-4",
+          "viewport": [
+            568,
+            320
+          ],
+          "button": "replay",
+          "whole": [
+            161.78,
+            37.25
+          ],
+          "shown": [
+            161.78,
+            37.25
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        },
+        {
+          "stage": "1-ready",
+          "viewport": [
+            568,
+            320
+          ],
+          "button": "k2",
+          "whole": [
+            98,
+            39.03
+          ],
+          "shown": [
+            98,
+            39.03
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        }
+      ]
+    },
+    "cloud2-codex-320-turn": {
+      "sha256": "91b9af3d330039e8e68871e62527ea1f73dabcb3dbbf0bfb4c086b5d181ba74f",
+      "outcomes": [
+        {
+          "keys": "21212",
+          "goal": "送达9封",
+          "match": true
+        },
+        {
+          "keys": "12121",
+          "goal": "送达4封",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 6,
+      "targets": 12,
+      "size44": 11,
+      "center": 12,
+      "inside": 12,
+      "hit9": 12,
+      "flags": [
+        {
+          "stage": "0-5",
+          "viewport": [
+            568,
+            320
+          ],
+          "button": "replay",
+          "whole": [
+            271.2,
+            35.1
+          ],
+          "shown": [
+            271.2,
+            35.1
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        }
+      ]
+    },
+    "cloud2-mind-320-turn": {
+      "sha256": "f9e823eafcaabfb4d5c5b0672229b02f7c79e3ecbc50437b6f5be9172074a091",
+      "outcomes": [
+        {
+          "keys": "21212",
+          "goal": "送达9封",
+          "match": true
+        },
+        {
+          "keys": "12121",
+          "goal": "送达4封",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 6,
+      "targets": 12,
+      "size44": 12,
+      "center": 12,
+      "inside": 12,
+      "hit9": 12,
+      "flags": []
+    },
+    "pond1-mind-320-turn": {
+      "sha256": "f1ee1ef3ab02cb7d83e08f012fae77af86b8752180237fc83fbf63ca05fdbc3c",
+      "outcomes": [
+        {
+          "keys": "1Z12121",
+          "goal": "莲池彼岸",
+          "match": true
+        },
+        {
+          "keys": "2",
+          "goal": "跌进荷塘",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 5,
+      "targets": 10,
+      "size44": 10,
+      "center": 10,
+      "inside": 10,
+      "hit9": 10,
+      "flags": []
+    },
+    "pond1-codex-320-turn": {
+      "sha256": "11b055c294bbb3ba143082e9df93295817bdac1c8dbaddac6e02026264c4745a",
+      "outcomes": [
+        {
+          "keys": "1Z12121",
+          "goal": "莲池彼岸",
+          "match": true
+        },
+        {
+          "keys": "2",
+          "goal": "跌进荷塘",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 5,
+      "targets": 10,
+      "size44": 2,
+      "center": 10,
+      "inside": 10,
+      "hit9": 10,
+      "flags": [
+        {
+          "stage": "0-ready",
+          "viewport": [
+            320,
+            568
+          ],
+          "button": "k1",
+          "whole": [
+            92.8,
+            40.17
+          ],
+          "shown": [
+            92.8,
+            40.17
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        },
+        {
+          "stage": "0-1",
+          "viewport": [
+            568,
+            320
+          ],
+          "button": "undo",
+          "whole": [
+            90.77,
+            40.8
+          ],
+          "shown": [
+            90.77,
+            40.8
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        },
+        {
+          "stage": "0-2",
+          "viewport": [
+            568,
+            320
+          ],
+          "button": "k1",
+          "whole": [
+            88.75,
+            40.8
+          ],
+          "shown": [
+            88.75,
+            40.8
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        },
+        {
+          "stage": "0-3",
+          "viewport": [
+            568,
+            320
+          ],
+          "button": "k2",
+          "whole": [
+            88.75,
+            40.8
+          ],
+          "shown": [
+            88.75,
+            40.8
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        },
+        {
+          "stage": "0-4",
+          "viewport": [
+            568,
+            320
+          ],
+          "button": "k1",
+          "whole": [
+            88.75,
+            40.8
+          ],
+          "shown": [
+            88.75,
+            40.8
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        },
+        {
+          "stage": "0-5",
+          "viewport": [
+            568,
+            320
+          ],
+          "button": "k2",
+          "whole": [
+            88.75,
+            40.8
+          ],
+          "shown": [
+            88.75,
+            40.8
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        },
+        {
+          "stage": "0-6",
+          "viewport": [
+            568,
+            320
+          ],
+          "button": "k1",
+          "whole": [
+            88.75,
+            40.8
+          ],
+          "shown": [
+            88.75,
+            40.8
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        },
+        {
+          "stage": "1-ready",
+          "viewport": [
+            568,
+            320
+          ],
+          "button": "k2",
+          "whole": [
+            88.75,
+            40.8
+          ],
+          "shown": [
+            88.75,
+            40.8
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        }
+      ]
+    },
+    "tram1-codex-320-turn": {
+      "sha256": "11212b7eb9f8dc364323c95a4416a17524ad00ab8ad93123d36746836b01957c",
+      "outcomes": [
+        {
+          "keys": "21332",
+          "goal": "收集5片",
+          "match": true
+        },
+        {
+          "keys": "11111",
+          "goal": "收集1片",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 6,
+      "targets": 12,
+      "size44": 7,
+      "center": 12,
+      "inside": 12,
+      "hit9": 12,
+      "flags": [
+        {
+          "stage": "0-1",
+          "viewport": [
+            568,
+            320
+          ],
+          "button": "k1",
+          "whole": [
+            93.56,
+            41.59
+          ],
+          "shown": [
+            93.56,
+            41.59
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        },
+        {
+          "stage": "0-2",
+          "viewport": [
+            568,
+            320
+          ],
+          "button": "k3",
+          "whole": [
+            93.56,
+            41.59
+          ],
+          "shown": [
+            93.56,
+            41.59
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        },
+        {
+          "stage": "0-3",
+          "viewport": [
+            568,
+            320
+          ],
+          "button": "k3",
+          "whole": [
+            93.56,
+            41.59
+          ],
+          "shown": [
+            93.56,
+            41.59
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        },
+        {
+          "stage": "0-4",
+          "viewport": [
+            568,
+            320
+          ],
+          "button": "k2",
+          "whole": [
+            93.56,
+            41.59
+          ],
+          "shown": [
+            93.56,
+            41.59
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        },
+        {
+          "stage": "1-ready",
+          "viewport": [
+            568,
+            320
+          ],
+          "button": "k1",
+          "whole": [
+            93.56,
+            41.59
+          ],
+          "shown": [
+            93.56,
+            41.59
+          ],
+          "center": true,
+          "disabled": false,
+          "inside": true,
+          "size44": false,
+          "points": 9
+        }
+      ]
+    },
+    "tram1-mind-320-turn": {
+      "sha256": "36c0869c2355bcfaa65dae9d5e06a9688ebefe1f78767216e1948119c0bbe109",
+      "outcomes": [
+        {
+          "keys": "21332",
+          "goal": "收集5片",
+          "match": true
+        },
+        {
+          "keys": "11111",
+          "goal": "收集1片",
+          "match": true
+        }
+      ],
+      "issues": [],
+      "pairs": 1,
+      "complete": 1,
+      "rounds": 2,
+      "screenshots": 6,
+      "targets": 12,
+      "size44": 12,
+      "center": 12,
+      "inside": 12,
+      "hit9": 12,
+      "flags": []
+    }
+  }
+}

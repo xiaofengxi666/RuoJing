@@ -26,9 +26,9 @@ def _input_pair(summary, stills):
     return selected
 
 
-def playtest_panels(summary, *, draft=False):
+def playtest_panels(summary, *, draft=False, autonomous=False):
     steps = summary["scenario"]["steps"]
-    reaction = None
+    reaction = contrast = None
     if any(s.get("at_ms") is not None for s in steps):
         from ..playtesting import ReplayStep, timed_feedback_frame
 
@@ -37,6 +37,13 @@ def playtest_panels(summary, *, draft=False):
         except ValueError:
             # Older reports can have incomplete step metadata. Keep the ordinary selection.
             pass
+    elif not draft and any(s.get("purpose") == "core" and s.get("burst") for s in steps):
+        # A GameMind walkthrough may reserve a still for a checked alternative
+        # outcome. Do not relabel its normal lead-in or the final still.
+        contrast = next((i for i, s in enumerate(steps[:-1]) if s.get("capture")
+                         and (s.get("expect") or {}).get("check_id") == f"extra_{i + 1}"
+                         and s["expect"].get("criterion_id") == "gameplay"
+                         and steps[i + 1].get("purpose") != "core"), None)
     failed = {check.get("step") for check in summary["checks"] if not check["passed"]}
     shots = summary["screenshots"]
     burst_hashes = {frame["sha256"] for shot in shots for frame in shot.get("sequence", [])}
@@ -64,6 +71,8 @@ def playtest_panels(summary, *, draft=False):
             tag = "open"
         elif index == reaction:
             tag = "reaction"
+        elif index == contrast:
+            tag = "contrast"
         elif step.get("label") == "choice-result":
             tag = "choice"
         elif draft and step.get("capture") and not step.get("purpose"):
@@ -75,10 +84,24 @@ def playtest_panels(summary, *, draft=False):
         panels.append((index, 0, tag, shot))
     # Keep the checked reaction before the result alongside the hit. The
     # four burst panels by themselves only show the successful action.
-    priority = ("fail", "reaction", "burst", "choice", "capture", "open", "ending", "peak", "climax", "before", "core")
+    priority = ("fail", "reaction", "contrast", "burst", "choice", "capture", "open", "ending", "peak", "climax", "before", "core")
     panels.sort(key=lambda panel: priority.index(panel[2]) if panel[2] in priority
                 else len(priority) + int(panel[0] not in outcome))
     count = min(8, max(4, sum(tag in priority for _, _, tag, _ in panels)))
+    if autonomous:
+        # Leave failures first, then show the input that changed the game and
+        # its preceding still. Keep the original sheet size and chronological order.
+        from ..playtesting import DEVICE_INPUTS
+        from ..production_audio import confirmed_change
+
+        available = {shot["step_index"] for shot in stills}
+        for check in summary["checks"]:
+            index = check.get("step")
+            if (type(index) is int and 0 <= index < len(steps) and index in available
+                    and steps[index]["action"] in DEVICE_INPUTS[summary["device"]]
+                    and check.get("area") in {"controls", "progress"} and confirmed_change(check)):
+                panels.sort(key=lambda p: (p[2] != "fail", p[1] != 0 or p[0] not in (index - 1, index)))
+                break
     # A burst can fill half the sheet and displace the exact still preceding the input.
     # Keep the same panel budget and never displace a failure. Hash equality across two
     # steps is useful evidence, so only deduplicate within the same step.
@@ -92,7 +115,7 @@ def playtest_panels(summary, *, draft=False):
             rest = [p for p in panels if (p[0], p[3].get("sha256") or p[3].get("file")) not in chosen]
             # Preserve the opening and the outcome alongside the action. Fill spare slots
             # with the original priority order, including the chronological burst.
-            rest.sort(key=lambda p: p[2] not in ("choice", "open", "ending", "peak", "climax", "reaction"))
+            rest.sort(key=lambda p: p[2] not in ("choice", "open", "ending", "peak", "climax", "reaction", "contrast"))
             return pair + sorted(rest[:count - 2], key=lambda panel: panel[:2])
     return sorted(panels[:count], key=lambda panel: panel[:2])
 
@@ -163,9 +186,20 @@ def mind_frames(storage, pid, summary, *, draft=False):
     project = storage.project_dir(pid)
     folder = safe_join(project, "runtime/playtests/" + summary["id"])
     panels = playtest_panels(summary, draft=draft)
-    priority = ("fail", "before input", "after input", "reaction", "core", "choice", "capture",
-                "ending", "peak", "climax", "before", "burst", "open")
+    # Two-device delivery can show only two originals per device. When the
+    # alternative is already in the input pair, playtest_panels has merged it.
+    # Otherwise compare the two outcomes, unless the pair diagnoses a warning.
+    compare = (summary.get("ok") and not (summary.get("world_model") or {}).get("review")
+               and any(p[2] == "contrast" for p in panels) and any(p[2] == "after input" for p in panels))
+    first = ("contrast", "after input", "before input") if compare else ("before input", "after input", "contrast")
+    priority = ("fail", *first, "reaction", "core", "choice", "capture", "ending", "peak", "climax", "before", "burst", "open")
     panels.sort(key=lambda p: priority.index(p[2]) if p[2] in priority else len(priority))
+    if (not draft and summary.get("first_choice")
+            and not any(p[2] in {"fail", "contrast", "reaction"} for p in panels)):
+        from ..mind_choices import mobile_choice_frames
+        # Do not change the per-device image cap. The hash check below also
+        # applies to the chosen originals, including restored checkpoints.
+        panels = mobile_choice_frames(summary) + panels
     if draft and not any(p[2] == "fail" for p in panels) and (motion := _draft_motion(summary)):
         # A parallel desktop/phone draft often gets just two images per device.
         # The browser already composed these frames. Keep individual stills for detail.
@@ -182,8 +216,18 @@ def mind_frames(storage, pid, summary, *, draft=False):
         step = "冷启动" if index < 0 else f"步骤 #{index} {tag}" + (f" {number}" if number else "")
         if tag == "motion":
             step = f"步骤 #{index} 操作前及连续四帧拼图，时间为采样时刻。追踪同一对象和动作落点"
+            if timing := summary.get("motion_sampling"):
+                from ..mind_motion import review_note
+                step += "。" + review_note(timing).rstrip("。")
         elif tag == "after wait":
             step = f"步骤 #{index} 等待后实拍，核对结果与前面动作是否连续"
+        elif tag == "contrast":
+            step = f"步骤 #{index} 对照画面，核对操作结果与正常推进时有何区别"
+        elif tag in ("first choice", "replay choice"):
+            turn = "首局" if tag == "first choice" else "重开"
+            step = f"步骤 #{index} {turn}首步后的画面，比较两种选择的后果。抓拍时刻可能不同"
+        elif compare and tag == "after input":
+            step = f"步骤 #{index} 另一操作后的画面，按步骤号核对两种结果"
         label = (f"GameMind {summary['device']} {summary['id']}，版本 {summary['revision'][:12]}，"
                  f"{step}（步骤从零开始）")
         target = safe_join(project, f"runtime/visual/{summary['id']}/frame-{meta['sha256']}.png")
@@ -202,10 +246,10 @@ def mind_frames(storage, pid, summary, *, draft=False):
     return images
 
 
-def playtest_image(storage, pid, summary):
+def playtest_image(storage, pid, summary, *, autonomous=False):
     project = storage.project_dir(pid)
     folder = safe_join(project, "runtime/playtests/" + summary["id"])
-    panels = playtest_panels(summary)
+    panels = playtest_panels(summary, autonomous=autonomous)
     sheet = _contact_sheet(folder, panels)
     target = safe_join(project, f"runtime/visual/{summary['id']}/playtest.png")
     label = (f"Web 试玩 {summary['device']} {summary['id']}，版本 {summary['revision'][:12]}。"
@@ -214,6 +258,8 @@ def playtest_image(storage, pid, summary):
         label += "前两格为 GameMind 标出的操作前后原帧，余图按时间排列。先看主体和局面能否直接说明操作结果。"
     if any(tag == "reaction" for _, _, tag, _ in panels):
         label += "REACTION 是停止输入后、结算前的实机帧。对照连拍，看玩家能否辨认两种结果。"
+    if any(tag == "contrast" for _, _, tag, _ in panels):
+        label += "CONTRAST 是路线中另一个有状态断言的画面，请对照正常推进时的反馈。"
     return save_native_image(storage, pid, sheet, target, label)
 
 

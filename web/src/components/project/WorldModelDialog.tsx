@@ -2,10 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, ArrowUpRight, Boxes, Braces, Clapperboard, ClipboardCheck, Columns3, Compass, FlaskConical, Gamepad2, History, MapPin, Orbit, RefreshCw, Search, SlidersHorizontal, UsersRound, Workflow } from 'lucide-react'
 import { api, errMsg } from '../../api'
 import type { Adopted } from '../../parallel-play'
-import type { GameTuning, Project, WorldLink, WorldModel, WorldNode } from '../../types'
+import type { GameTuning, IterationDraft, Project, WorldLink, WorldModel, WorldNode } from '../../types'
+import TuningImpactDialog from './TuningImpactDialog'
 import { initialWorldNode, worldContext, worldContrast, worldDraft, worldImpact, worldKinds, worldMatches, worldRelations, worldSources } from '../../world-model'
 import Modal from '../shared/Modal'
 import { ResourceLink } from '../shared/Resource'
+import type { SourceLocation } from '../canvas/RuntimeEntityTrace'
+import WorldSourceDialog, { type SourceView } from './WorldSourceDialog'
 import PlayLabDialog from './PlayLabDialog'
 import PlayerCohortDialog from './PlayerCohortDialog'
 import EvolutionDialog from './EvolutionDialog'
@@ -20,6 +23,8 @@ type Props = {
   pid: string; revision: string; disabled: boolean; onClose: () => void; onRecord?: () => void
   onRegression?: () => void; onCanvas: (nodeId?: string) => void; onAskFix?: (text: string) => void; onSaved: (name: string) => void
   initialTool?: MindTool; browserReady?: boolean; allowTuning?: boolean
+  onOpenSource?: (source: SourceLocation) => void
+  onIterationDraft?: (draft: IterationDraft) => void
   tuning?: GameTuning | null; onAdopted: Adopted
   onPrototype: (child: Project) => void
 }
@@ -27,7 +32,7 @@ type Props = {
 const icons = { input: Gamepad2, state: Braces, entity: Boxes, rule: Workflow, level: MapPin, parameter: SlidersHorizontal, baseline: ClipboardCheck }
 
 export default function WorldModelDialog({ pid, revision, disabled, onClose, onRecord, onRegression, onCanvas, onAskFix, onSaved, tuning, onAdopted, onPrototype,
-  initialTool = 'world', browserReady = true, allowTuning = true }: Props) {
+  initialTool = 'world', browserReady = true, allowTuning = true, onOpenSource, onIterationDraft }: Props) {
   const [model, setModel] = useState<WorldModel | null>(null)
   const [tool, setTool] = useState<MindTool>(initialTool)
   const [sampleRoute, setSampleRoute] = useState('')
@@ -42,6 +47,8 @@ export default function WorldModelDialog({ pid, revision, disabled, onClose, onR
   const [trail, setTrail] = useState<{ id: string; search: string; kind: string }[]>([])
   const list = useRef<HTMLElement>(null)
   const [intent, setIntent] = useState('')
+  const [source, setSource] = useState<SourceView>()
+  const [preview, setPreview] = useState<string>()
   useEffect(() => {
     if (direct) return
     const request = new AbortController()
@@ -69,6 +76,15 @@ export default function WorldModelDialog({ pid, revision, disabled, onClose, onR
     .sort((left, right) => Number(right.contrast) - Number(left.contrast))
   const impact = model && focus ? worldImpact(model, focus.id) : []
   const previous = trail.at(-1)
+  async function trace(view: SourceView) {
+    setSource(view)
+    try {
+      const result = await api.worldSource(pid, view.request)
+      setSource(current => current === view ? { ...view, result } : current)
+    } catch (e) {
+      setSource(current => current === view ? { ...view, error: errMsg(e) } : current)
+    }
+  }
   function choose(id: string, keepFilters = false) {
     if (focus && id !== focus.id) setTrail(items => [...items.slice(-19), { id: focus.id, search, kind }])
     setSelected(id)
@@ -93,7 +109,7 @@ export default function WorldModelDialog({ pid, revision, disabled, onClose, onR
     observer.observe(nav)
     reveal()
     return () => observer.disconnect()
-  }, [tool, focus?.id, search, kind])
+  }, [tool, focus?.id, search, kind, source, preview])
   const label = (node: WorldNode) => {
     const Icon = icons[node.kind]
     return <><Icon size={15}/><span>{node.name}</span><small>{worldKinds[node.kind]}</small></>
@@ -108,6 +124,13 @@ export default function WorldModelDialog({ pid, revision, disabled, onClose, onR
   </div>
 
   const back = () => { setTool('world'); setSampleRoute('') }
+  if (preview && model) return <TuningImpactDialog pid={pid} revision={model.revision} canvasRevision={model.canvas_revision}
+    initialParameter={preview} disabled={stale} goal={intent} onClose={onClose} onBack={() => setPreview(undefined)}
+    onOpenSource={onOpenSource} onDraft={onIterationDraft}/>
+  if (source && onOpenSource) return <WorldSourceDialog view={source} intent={intent}
+    disabled={stale || source.request.expected_revision !== revision} onBack={() => setSource(undefined)}
+    onClose={onClose} onOpenSource={onOpenSource} onAskFix={onAskFix}
+    onRetry={() => trace({ request: source.request, route: source.route })}/>
   if (tool === 'cohort' && model) return <PlayerCohortDialog pid={pid} model={model} disabled={stale}
     onClose={onClose} onBack={back} onRecord={onRecord} onAskFix={onAskFix}/>
   if (direct) return <CreativeDirectorDialog pid={pid} revision={revision} disabled={stale}
@@ -193,6 +216,8 @@ export default function WorldModelDialog({ pid, revision, disabled, onClose, onR
                 <ArrowRight size={16}/>
                 <section className="world-focus" aria-label="当前节点"><strong aria-live="polite">{label(focus)}</strong><p>{focus.detail}</p>
                   {focus.canvas_id && <button type="button" className="text-button" disabled={stale} onClick={() => onCanvas(focus.canvas_id!)}>定位画布 <ArrowUpRight size={13}/></button>}
+                  {allowTuning && focus.id.startsWith('tuning:') && <button type="button" className="text-button world-preview-parameter" disabled={stale}
+                    onClick={() => setPreview(focus.id.slice('tuning:'.length))}><SlidersHorizontal size={14}/> 预查此参数</button>}
                   {canCompare && focus.id.startsWith('tuning:') && <button type="button" className="text-button world-try-parameter" disabled={stale}
                     onClick={() => setTool('parallel')}><Columns3 size={14}/> 平行试玩此参数</button>}
                 </section><ArrowRight size={16}/>
@@ -207,6 +232,11 @@ export default function WorldModelDialog({ pid, revision, disabled, onClose, onR
                     return <div key={`${sample.route}:${sample.step}`}><span><em>{worldSources[route.source]}</em> {route.name} · 第 {sample.step} 步</span>
                       <b>{JSON.stringify(sample.before)} → {JSON.stringify(sample.after)}</b>
                       <ResourceLink href={route.report_url} target="_blank" title={`${route.device} · 种子 ${route.seed ?? '未指定'}`}>报告 <ArrowUpRight size={12}/></ResourceLink>
+                      {browserReady && onOpenSource && <button type="button" className="text-button world-source-open" disabled={stale}
+                        title="在两个临时页面分别执行操作和等待，比较运行过的函数"
+                        onClick={() => trace({ route, request: { expected_revision: model.revision,
+                          route_id: sample.route, step: sample.step, field: link.target.slice('state:'.length) } })}>
+                        <Braces size={13}/> 定位源码</button>}
                       {canCompare && <button type="button" className="text-button world-fusion-open" value={route.id} disabled={stale}
                         onClick={() => { setSampleRoute(route.id); setTool('parallel') }}>用此路线做四组对照</button>}
                       {contrast && <small>输入 {sample.duration_ms}ms{context && ` · 操作前 ${context}`}</small>}</div>

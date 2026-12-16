@@ -75,6 +75,8 @@ class VisualIssue(BaseModel):
     expected: str = Field("", max_length=600)
     fix: str = Field("", max_length=600)
     frame: str = Field("", max_length=120, description="实际查看的截图文件名")
+    corroborates_step: int | None = Field(None, strict=True, ge=0, le=63,
+                                          description="仅在该帧直接印证同一步断言失败时填写")
     region: ImageRegion | None = None
     criterion_id: str = Field("", max_length=40)
     kind: Literal["defect", "suggestion"] = "defect"

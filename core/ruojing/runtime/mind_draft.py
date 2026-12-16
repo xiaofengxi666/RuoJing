@@ -77,7 +77,7 @@ def _handoff_text(policy, shortcut):
         "已有内联绘图时，可以把一件可见的主体图形原样提取为独立的本地图片，确保实际在局内使用。"
         "接入下面的工程接口，再按本题规则提交真实的操作路线。\n"
         + mind_brief(silent=policy["silent"], delivery=True)
-        + "\n" + (delivery_shortcut("") if shortcut else manual_delivery(policy))
+        + "\n" + (delivery_shortcut("", balance=policy.get("difficulty_probe", True)) if shortcut else manual_delivery(policy))
     )
 
 
@@ -113,7 +113,8 @@ def handoff(agent, reason):
     info = agent.result.diagnostics.setdefault("mind_draft", {})
     info.update(status="skipped" if reason == "fallback" else "submitted",
                 reason=reason, revision=revision, handoff_step=state["step"],
-                previews=[{key: entry[key] for key in ("id", "device", "revision", "ok")} for entry in previews])
+                previews=[{key: entry[key] for key in ("id", "device", "revision", "ok", "motion_sampling")
+                             if key in entry} for entry in previews])
     if previews:
         first = previews[0]
         state["free_preview_seen"] = True
@@ -131,7 +132,10 @@ def handoff(agent, reason):
                      "只重读有疑问或已变化的部分。可同轮提交独立改动，依赖项先写，最后提交玩法路线。")
         elif reason == "fallback":
             text += "\n当前未完成自主起稿，请先核对实际文件和权限。"
-    agent._history.append({"role": "user", PROVENANCE_KEY: PROVENANCE_RUNTIME, "content": text})
+    notice = {"role": "user", PROVENANCE_KEY: PROVENANCE_RUNTIME, "content": text}
+    if reason in ("maker", "pages") and ctx.state["game_production"].get("game_mind_handoff"):
+        notice["_draft_index"] = True
+    agent._history.append(notice)
     ctx.emit("log", {"level": "info", "message": "GameMind 自主起稿结束，已恢复交付工具。"})
 
 

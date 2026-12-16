@@ -1,0 +1,113 @@
+{
+  "revision": "5aff581751c6413a0b77315233f5e02a955c76e201afbd4e24c42fb4a2f35c39",
+  "runner": "7432ff6cd954bc486a1d375e91b4ed840d267ba926b20a58a3e3995159698e52",
+  "rows": [
+    {
+      "device": "mobile",
+      "variant": "original",
+      "pages": 2,
+      "passed": false,
+      "reason": "input_unconfirmed",
+      "inputs": [
+        {
+          "purpose": "muted_core",
+          "before": 1,
+          "after": 2,
+          "peaks": {
+            "music": 0,
+            "sfx": 0
+          }
+        }
+      ],
+      "main_checks": 14,
+      "report": "686714050d568b43ec37791b47dccee24b7840dcbb58e8fc8245f3c28408a82e"
+    },
+    {
+      "device": "mobile",
+      "variant": "extra_input",
+      "pages": 2,
+      "passed": true,
+      "reason": null,
+      "inputs": [
+        {
+          "purpose": "muted_core",
+          "before": 1,
+          "after": 2,
+          "peaks": {
+            "music": 0,
+            "sfx": 0
+          }
+        },
+        {
+          "purpose": "core",
+          "before": 1,
+          "after": 2,
+          "peaks": {
+            "music": 0.081125,
+            "sfx": 0.101566
+          }
+        }
+      ],
+      "main_checks": 14,
+      "report": "9403941eddd0f85b81c3c904413f1a5f409b1e02c5f433854f6e590959206387"
+    },
+    {
+      "device": "desktop",
+      "variant": "original",
+      "pages": 2,
+      "passed": false,
+      "reason": "input_unconfirmed",
+      "inputs": [
+        {
+          "purpose": "muted_core",
+          "before": 1,
+          "after": 2,
+          "peaks": {
+            "music": 0,
+            "sfx": 0
+          }
+        },
+        {
+          "purpose": "core",
+          "before": 4,
+          "after": 4,
+          "peaks": {
+            "music": 0.044072,
+            "sfx": 0
+          }
+        }
+      ],
+      "main_checks": 14,
+      "report": "37e7fb9bd89748ab93a589cdabb5cc588356b1bd276826e468074ba183c8c5d6"
+    },
+    {
+      "device": "desktop",
+      "variant": "extra_input",
+      "pages": 2,
+      "passed": true,
+      "reason": null,
+      "inputs": [
+        {
+          "purpose": "muted_core",
+          "before": 1,
+          "after": 2,
+          "peaks": {
+            "music": 0,
+            "sfx": 0
+          }
+        },
+        {
+          "purpose": "core",
+          "before": 1,
+          "after": 2,
+          "peaks": {
+            "music": 0.0655,
+            "sfx": 0.110115
+          }
+        }
+      ],
+      "main_checks": 14,
+      "report": "eb196f9e632b364ee7c9baf4b06d8687ee39c988ee19e396112f5937baeb1838"
+    }
+  ]
+}

@@ -1,0 +1,1590 @@
+{
+  "domain": 1440,
+  "variants": {
+    "base": {
+      "waves": [
+        [
+          3,
+          1,
+          0
+        ],
+        [
+          2,
+          2,
+          2
+        ],
+        [
+          1,
+          1,
+          3
+        ]
+      ],
+      "shield": 3,
+      "wins": [
+        "12-12-13",
+        "12-12-23",
+        "12-13-12",
+        "12-13-13",
+        "12-13-23",
+        "12-23-13",
+        "12-23-23",
+        "13-12-23",
+        "13-13-13",
+        "13-13-23",
+        "13-23-23",
+        "23-13-23"
+      ],
+      "revision": "6c967cabfadd3cc0e39935395000dc9b0264e87ca4884d0cd6b598fe8bb615c3",
+      "pages": {
+        "desktop": {
+          "stock": {
+            "traces": {
+              "main": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 3,
+                  "diverted": 4
+                },
+                {
+                  "wave": 2,
+                  "phase": "playing",
+                  "shield": 3,
+                  "diverted": 10
+                },
+                {
+                  "wave": 3,
+                  "phase": "won",
+                  "shield": 3,
+                  "diverted": 15
+                }
+              ]
+            },
+            "restart": 3,
+            "ok": true,
+            "checks": 8,
+            "failures": [],
+            "actions": 13
+          },
+          "extra": {
+            "traces": {
+              "12": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 3,
+                  "diverted": 4
+                },
+                {
+                  "wave": 2,
+                  "phase": "playing",
+                  "shield": 2,
+                  "diverted": 9
+                },
+                {
+                  "wave": 3,
+                  "phase": "lost",
+                  "shield": 0,
+                  "diverted": 12
+                }
+              ],
+              "13": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 2,
+                  "diverted": 3
+                },
+                {
+                  "wave": 2,
+                  "phase": "playing",
+                  "shield": 2,
+                  "diverted": 9
+                },
+                {
+                  "wave": 3,
+                  "phase": "won",
+                  "shield": 1,
+                  "diverted": 13
+                }
+              ],
+              "23": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 1,
+                  "diverted": 2
+                },
+                {
+                  "wave": 2,
+                  "phase": "lost",
+                  "shield": 0,
+                  "diverted": 7
+                }
+              ],
+              "recover": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 3,
+                  "diverted": 4
+                },
+                {
+                  "wave": 2,
+                  "phase": "playing",
+                  "shield": 2,
+                  "diverted": 9
+                },
+                {
+                  "wave": 3,
+                  "phase": "won",
+                  "shield": 2,
+                  "diverted": 14
+                }
+              ],
+              "empty": [
+                {
+                  "wave": 1,
+                  "phase": "lost",
+                  "shield": 0,
+                  "diverted": 0
+                }
+              ]
+            },
+            "restart": 3,
+            "ok": true,
+            "checks": 5,
+            "failures": [],
+            "actions": 28
+          }
+        },
+        "mobile": {
+          "stock": {
+            "traces": {
+              "main": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 3,
+                  "diverted": 4
+                },
+                {
+                  "wave": 2,
+                  "phase": "playing",
+                  "shield": 3,
+                  "diverted": 10
+                },
+                {
+                  "wave": 3,
+                  "phase": "won",
+                  "shield": 3,
+                  "diverted": 15
+                }
+              ]
+            },
+            "restart": 3,
+            "ok": true,
+            "checks": 8,
+            "failures": [],
+            "actions": 13
+          },
+          "extra": {
+            "traces": {
+              "12": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 3,
+                  "diverted": 4
+                },
+                {
+                  "wave": 2,
+                  "phase": "playing",
+                  "shield": 2,
+                  "diverted": 9
+                },
+                {
+                  "wave": 3,
+                  "phase": "lost",
+                  "shield": 0,
+                  "diverted": 12
+                }
+              ],
+              "13": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 2,
+                  "diverted": 3
+                },
+                {
+                  "wave": 2,
+                  "phase": "playing",
+                  "shield": 2,
+                  "diverted": 9
+                },
+                {
+                  "wave": 3,
+                  "phase": "won",
+                  "shield": 1,
+                  "diverted": 13
+                }
+              ],
+              "23": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 1,
+                  "diverted": 2
+                },
+                {
+                  "wave": 2,
+                  "phase": "lost",
+                  "shield": 0,
+                  "diverted": 7
+                }
+              ],
+              "recover": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 3,
+                  "diverted": 4
+                },
+                {
+                  "wave": 2,
+                  "phase": "playing",
+                  "shield": 2,
+                  "diverted": 9
+                },
+                {
+                  "wave": 3,
+                  "phase": "won",
+                  "shield": 2,
+                  "diverted": 14
+                }
+              ],
+              "empty": [
+                {
+                  "wave": 1,
+                  "phase": "lost",
+                  "shield": 0,
+                  "diverted": 0
+                }
+              ]
+            },
+            "restart": 3,
+            "ok": true,
+            "checks": 5,
+            "failures": [],
+            "actions": 28
+          }
+        }
+      }
+    },
+    "shield": {
+      "waves": [
+        [
+          3,
+          1,
+          0
+        ],
+        [
+          2,
+          2,
+          2
+        ],
+        [
+          1,
+          1,
+          3
+        ]
+      ],
+      "shield": 2,
+      "wins": [
+        "12-12-23",
+        "12-13-13",
+        "12-13-23",
+        "12-23-23",
+        "13-13-23"
+      ],
+      "revision": "50c50cf82aed735bcd523f4b326b9b3677f46d4c21e28962f46cccdab560ae5d",
+      "pages": {
+        "desktop": {
+          "stock": {
+            "traces": {
+              "main": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 2,
+                  "diverted": 4
+                },
+                {
+                  "wave": 2,
+                  "phase": "playing",
+                  "shield": 2,
+                  "diverted": 10
+                },
+                {
+                  "wave": 3,
+                  "phase": "won",
+                  "shield": 2,
+                  "diverted": 15
+                }
+              ]
+            },
+            "restart": 2,
+            "ok": false,
+            "checks": 8,
+            "failures": [
+              {
+                "step": 11,
+                "label": "重开并核对初始状态",
+                "area": "restart",
+                "source": "state",
+                "path": "shield",
+                "operator": "equals",
+                "value": 3.0,
+                "criterion_id": null,
+                "check_id": null,
+                "actual": 2,
+                "previous": 2,
+                "passed": false
+              }
+            ],
+            "actions": 13
+          },
+          "extra": {
+            "traces": {
+              "12": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 2,
+                  "diverted": 4
+                },
+                {
+                  "wave": 2,
+                  "phase": "playing",
+                  "shield": 1,
+                  "diverted": 9
+                },
+                {
+                  "wave": 3,
+                  "phase": "lost",
+                  "shield": 0,
+                  "diverted": 12
+                }
+              ],
+              "13": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 1,
+                  "diverted": 3
+                },
+                {
+                  "wave": 2,
+                  "phase": "playing",
+                  "shield": 1,
+                  "diverted": 9
+                },
+                {
+                  "wave": 3,
+                  "phase": "lost",
+                  "shield": 0,
+                  "diverted": 13
+                }
+              ],
+              "23": [
+                {
+                  "wave": 1,
+                  "phase": "lost",
+                  "shield": 0,
+                  "diverted": 2
+                }
+              ],
+              "recover": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 2,
+                  "diverted": 4
+                },
+                {
+                  "wave": 2,
+                  "phase": "playing",
+                  "shield": 1,
+                  "diverted": 9
+                },
+                {
+                  "wave": 3,
+                  "phase": "won",
+                  "shield": 1,
+                  "diverted": 14
+                }
+              ],
+              "empty": [
+                {
+                  "wave": 1,
+                  "phase": "lost",
+                  "shield": 0,
+                  "diverted": 0
+                }
+              ]
+            },
+            "restart": 2,
+            "ok": true,
+            "checks": 5,
+            "failures": [],
+            "actions": 27
+          }
+        },
+        "mobile": {
+          "stock": {
+            "traces": {
+              "main": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 2,
+                  "diverted": 4
+                },
+                {
+                  "wave": 2,
+                  "phase": "playing",
+                  "shield": 2,
+                  "diverted": 10
+                },
+                {
+                  "wave": 3,
+                  "phase": "won",
+                  "shield": 2,
+                  "diverted": 15
+                }
+              ]
+            },
+            "restart": 2,
+            "ok": false,
+            "checks": 8,
+            "failures": [
+              {
+                "step": 11,
+                "label": "重开并核对初始状态",
+                "area": "restart",
+                "source": "state",
+                "path": "shield",
+                "operator": "equals",
+                "value": 3.0,
+                "criterion_id": null,
+                "check_id": null,
+                "actual": 2,
+                "previous": 2,
+                "passed": false
+              }
+            ],
+            "actions": 13
+          },
+          "extra": {
+            "traces": {
+              "12": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 2,
+                  "diverted": 4
+                },
+                {
+                  "wave": 2,
+                  "phase": "playing",
+                  "shield": 1,
+                  "diverted": 9
+                },
+                {
+                  "wave": 3,
+                  "phase": "lost",
+                  "shield": 0,
+                  "diverted": 12
+                }
+              ],
+              "13": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 1,
+                  "diverted": 3
+                },
+                {
+                  "wave": 2,
+                  "phase": "playing",
+                  "shield": 1,
+                  "diverted": 9
+                },
+                {
+                  "wave": 3,
+                  "phase": "lost",
+                  "shield": 0,
+                  "diverted": 13
+                }
+              ],
+              "23": [
+                {
+                  "wave": 1,
+                  "phase": "lost",
+                  "shield": 0,
+                  "diverted": 2
+                }
+              ],
+              "recover": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 2,
+                  "diverted": 4
+                },
+                {
+                  "wave": 2,
+                  "phase": "playing",
+                  "shield": 1,
+                  "diverted": 9
+                },
+                {
+                  "wave": 3,
+                  "phase": "won",
+                  "shield": 1,
+                  "diverted": 14
+                }
+              ],
+              "empty": [
+                {
+                  "wave": 1,
+                  "phase": "lost",
+                  "shield": 0,
+                  "diverted": 0
+                }
+              ]
+            },
+            "restart": 2,
+            "ok": true,
+            "checks": 5,
+            "failures": [],
+            "actions": 27
+          }
+        }
+      }
+    },
+    "waves": {
+      "waves": [
+        [
+          3,
+          3,
+          0
+        ],
+        [
+          2,
+          0,
+          2
+        ],
+        [
+          1,
+          1,
+          3
+        ]
+      ],
+      "shield": 3,
+      "wins": [
+        "12-12-13",
+        "12-12-23",
+        "12-13-12",
+        "12-13-13",
+        "12-13-23",
+        "12-23-13",
+        "12-23-23",
+        "13-13-23",
+        "23-13-23"
+      ],
+      "revision": "5d6e9cbca0d0a0303dcc971540aa416f12c5b682b5bf1b0457a7da3aa33d4fd6",
+      "pages": {
+        "desktop": {
+          "stock": {
+            "traces": {
+              "main": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 3,
+                  "diverted": 6
+                },
+                {
+                  "wave": 2,
+                  "phase": "playing",
+                  "shield": 3,
+                  "diverted": 10
+                },
+                {
+                  "wave": 3,
+                  "phase": "won",
+                  "shield": 3,
+                  "diverted": 15
+                }
+              ]
+            },
+            "restart": 3,
+            "ok": true,
+            "checks": 8,
+            "failures": [],
+            "actions": 13
+          },
+          "extra": {
+            "traces": {
+              "12": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 3,
+                  "diverted": 6
+                },
+                {
+                  "wave": 2,
+                  "phase": "playing",
+                  "shield": 2,
+                  "diverted": 9
+                },
+                {
+                  "wave": 3,
+                  "phase": "lost",
+                  "shield": 0,
+                  "diverted": 12
+                }
+              ],
+              "13": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 1,
+                  "diverted": 4
+                },
+                {
+                  "wave": 2,
+                  "phase": "playing",
+                  "shield": 1,
+                  "diverted": 8
+                },
+                {
+                  "wave": 3,
+                  "phase": "lost",
+                  "shield": 0,
+                  "diverted": 12
+                }
+              ],
+              "23": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 1,
+                  "diverted": 4
+                },
+                {
+                  "wave": 2,
+                  "phase": "lost",
+                  "shield": 0,
+                  "diverted": 7
+                }
+              ],
+              "recover": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 3,
+                  "diverted": 6
+                },
+                {
+                  "wave": 2,
+                  "phase": "playing",
+                  "shield": 2,
+                  "diverted": 9
+                },
+                {
+                  "wave": 3,
+                  "phase": "won",
+                  "shield": 2,
+                  "diverted": 14
+                }
+              ],
+              "empty": [
+                {
+                  "wave": 1,
+                  "phase": "lost",
+                  "shield": 0,
+                  "diverted": 0
+                }
+              ]
+            },
+            "restart": 3,
+            "ok": true,
+            "checks": 5,
+            "failures": [],
+            "actions": 28
+          }
+        },
+        "mobile": {
+          "stock": {
+            "traces": {
+              "main": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 3,
+                  "diverted": 6
+                },
+                {
+                  "wave": 2,
+                  "phase": "playing",
+                  "shield": 3,
+                  "diverted": 10
+                },
+                {
+                  "wave": 3,
+                  "phase": "won",
+                  "shield": 3,
+                  "diverted": 15
+                }
+              ]
+            },
+            "restart": 3,
+            "ok": true,
+            "checks": 8,
+            "failures": [],
+            "actions": 13
+          },
+          "extra": {
+            "traces": {
+              "12": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 3,
+                  "diverted": 6
+                },
+                {
+                  "wave": 2,
+                  "phase": "playing",
+                  "shield": 2,
+                  "diverted": 9
+                },
+                {
+                  "wave": 3,
+                  "phase": "lost",
+                  "shield": 0,
+                  "diverted": 12
+                }
+              ],
+              "13": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 1,
+                  "diverted": 4
+                },
+                {
+                  "wave": 2,
+                  "phase": "playing",
+                  "shield": 1,
+                  "diverted": 8
+                },
+                {
+                  "wave": 3,
+                  "phase": "lost",
+                  "shield": 0,
+                  "diverted": 12
+                }
+              ],
+              "23": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 1,
+                  "diverted": 4
+                },
+                {
+                  "wave": 2,
+                  "phase": "lost",
+                  "shield": 0,
+                  "diverted": 7
+                }
+              ],
+              "recover": [
+                {
+                  "wave": 1,
+                  "phase": "playing",
+                  "shield": 3,
+                  "diverted": 6
+                },
+                {
+                  "wave": 2,
+                  "phase": "playing",
+                  "shield": 2,
+                  "diverted": 9
+                },
+                {
+                  "wave": 3,
+                  "phase": "won",
+                  "shield": 2,
+                  "diverted": 14
+                }
+              ],
+              "empty": [
+                {
+                  "wave": 1,
+                  "phase": "lost",
+                  "shield": 0,
+                  "diverted": 0
+                }
+              ]
+            },
+            "restart": 3,
+            "ok": true,
+            "checks": 5,
+            "failures": [],
+            "actions": 28
+          }
+        }
+      }
+    }
+  },
+  "goals": {
+    "switch": {
+      "legal": 1,
+      "comparisons": [
+        {
+          "priority": [
+            0,
+            1,
+            2
+          ],
+          "single": {
+            "seen": 81,
+            "reviews": 81,
+            "checks": 106
+          },
+          "single_adaptive": {
+            "seen": 81,
+            "reviews": 3,
+            "checks": 118
+          },
+          "round_robin": {
+            "seen": 33,
+            "reviews": 33,
+            "checks": 55
+          },
+          "independent": {
+            "seen": 33,
+            "reviews": 33,
+            "checks": 198
+          },
+          "shared": {
+            "seen": 21,
+            "reviews": 3,
+            "checks": 40
+          }
+        },
+        {
+          "priority": [
+            0,
+            2,
+            1
+          ],
+          "single": {
+            "seen": 61,
+            "reviews": 61,
+            "checks": 83
+          },
+          "single_adaptive": {
+            "seen": 61,
+            "reviews": 3,
+            "checks": 97
+          },
+          "round_robin": {
+            "seen": 35,
+            "reviews": 35,
+            "checks": 57
+          },
+          "independent": {
+            "seen": 35,
+            "reviews": 35,
+            "checks": 210
+          },
+          "shared": {
+            "seen": 81,
+            "reviews": 3,
+            "checks": 118
+          }
+        },
+        {
+          "priority": [
+            1,
+            0,
+            2
+          ],
+          "single": {
+            "seen": 81,
+            "reviews": 81,
+            "checks": 106
+          },
+          "single_adaptive": {
+            "seen": 81,
+            "reviews": 3,
+            "checks": 118
+          },
+          "round_robin": {
+            "seen": 33,
+            "reviews": 33,
+            "checks": 55
+          },
+          "independent": {
+            "seen": 33,
+            "reviews": 33,
+            "checks": 198
+          },
+          "shared": {
+            "seen": 21,
+            "reviews": 3,
+            "checks": 40
+          }
+        },
+        {
+          "priority": [
+            1,
+            2,
+            0
+          ],
+          "single": {
+            "seen": 57,
+            "reviews": 57,
+            "checks": 82
+          },
+          "single_adaptive": {
+            "seen": 57,
+            "reviews": 3,
+            "checks": 80
+          },
+          "round_robin": {
+            "seen": 35,
+            "reviews": 35,
+            "checks": 57
+          },
+          "independent": {
+            "seen": 35,
+            "reviews": 35,
+            "checks": 210
+          },
+          "shared": {
+            "seen": 81,
+            "reviews": 3,
+            "checks": 118
+          }
+        },
+        {
+          "priority": [
+            2,
+            0,
+            1
+          ],
+          "single": {
+            "seen": 21,
+            "reviews": 21,
+            "checks": 40
+          },
+          "single_adaptive": {
+            "seen": 21,
+            "reviews": 3,
+            "checks": 40
+          },
+          "round_robin": {
+            "seen": 34,
+            "reviews": 34,
+            "checks": 56
+          },
+          "independent": {
+            "seen": 34,
+            "reviews": 34,
+            "checks": 204
+          },
+          "shared": {
+            "seen": 57,
+            "reviews": 3,
+            "checks": 80
+          }
+        },
+        {
+          "priority": [
+            2,
+            1,
+            0
+          ],
+          "single": {
+            "seen": 21,
+            "reviews": 21,
+            "checks": 40
+          },
+          "single_adaptive": {
+            "seen": 21,
+            "reviews": 3,
+            "checks": 40
+          },
+          "round_robin": {
+            "seen": 34,
+            "reviews": 34,
+            "checks": 56
+          },
+          "independent": {
+            "seen": 34,
+            "reviews": 34,
+            "checks": 204
+          },
+          "shared": {
+            "seen": 61,
+            "reviews": 3,
+            "checks": 97
+          }
+        }
+      ],
+      "example": [
+        {
+          "protect": 1,
+          "waves": [
+            [
+              3,
+              1,
+              0
+            ],
+            [
+              2,
+              2,
+              2
+            ],
+            [
+              1,
+              1,
+              3
+            ]
+          ],
+          "failed": [
+            "fixed_13"
+          ]
+        },
+        {
+          "protect": 2,
+          "waves": [
+            [
+              3,
+              0,
+              0
+            ],
+            [
+              2,
+              3,
+              2
+            ],
+            [
+              1,
+              1,
+              3
+            ]
+          ],
+          "failed": [
+            "original"
+          ]
+        },
+        {
+          "protect": 3,
+          "waves": [
+            [
+              3,
+              3,
+              0
+            ],
+            [
+              2,
+              0,
+              2
+            ],
+            [
+              1,
+              1,
+              3
+            ]
+          ],
+          "failed": []
+        }
+      ]
+    },
+    "perfect": {
+      "legal": 9,
+      "comparisons": [
+        {
+          "priority": [
+            0,
+            1,
+            2
+          ],
+          "single": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          },
+          "single_adaptive": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          },
+          "round_robin": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          },
+          "independent": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          },
+          "shared": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          }
+        },
+        {
+          "priority": [
+            0,
+            2,
+            1
+          ],
+          "single": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          },
+          "single_adaptive": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          },
+          "round_robin": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          },
+          "independent": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          },
+          "shared": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          }
+        },
+        {
+          "priority": [
+            1,
+            0,
+            2
+          ],
+          "single": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          },
+          "single_adaptive": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          },
+          "round_robin": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          },
+          "independent": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          },
+          "shared": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          }
+        },
+        {
+          "priority": [
+            1,
+            2,
+            0
+          ],
+          "single": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          },
+          "single_adaptive": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          },
+          "round_robin": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          },
+          "independent": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          },
+          "shared": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          }
+        },
+        {
+          "priority": [
+            2,
+            0,
+            1
+          ],
+          "single": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          },
+          "single_adaptive": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          },
+          "round_robin": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          },
+          "independent": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          },
+          "shared": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          }
+        },
+        {
+          "priority": [
+            2,
+            1,
+            0
+          ],
+          "single": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          },
+          "single_adaptive": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          },
+          "round_robin": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          },
+          "independent": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          },
+          "shared": {
+            "seen": 1,
+            "reviews": 1,
+            "checks": 6
+          }
+        }
+      ],
+      "example": [
+        {
+          "protect": 1,
+          "waves": [
+            [
+              3,
+              1,
+              0
+            ],
+            [
+              2,
+              2,
+              2
+            ],
+            [
+              1,
+              1,
+              3
+            ]
+          ],
+          "failed": []
+        }
+      ]
+    },
+    "keep_opening": {
+      "legal": 0,
+      "comparisons": [
+        {
+          "priority": [
+            0,
+            1,
+            2
+          ],
+          "single": {
+            "seen": 1440,
+            "reviews": 1440,
+            "checks": 1460
+          },
+          "single_adaptive": {
+            "seen": 1440,
+            "reviews": 3,
+            "checks": 2156
+          },
+          "round_robin": {
+            "seen": 1440,
+            "reviews": 1440,
+            "checks": 1460
+          },
+          "independent": {
+            "seen": 1440,
+            "reviews": 1440,
+            "checks": 8640
+          },
+          "shared": {
+            "seen": 1440,
+            "reviews": 2,
+            "checks": 2153
+          }
+        },
+        {
+          "priority": [
+            0,
+            2,
+            1
+          ],
+          "single": {
+            "seen": 1440,
+            "reviews": 1440,
+            "checks": 1460
+          },
+          "single_adaptive": {
+            "seen": 1440,
+            "reviews": 3,
+            "checks": 2156
+          },
+          "round_robin": {
+            "seen": 1440,
+            "reviews": 1440,
+            "checks": 1460
+          },
+          "independent": {
+            "seen": 1440,
+            "reviews": 1440,
+            "checks": 8640
+          },
+          "shared": {
+            "seen": 1440,
+            "reviews": 2,
+            "checks": 2153
+          }
+        },
+        {
+          "priority": [
+            1,
+            0,
+            2
+          ],
+          "single": {
+            "seen": 1440,
+            "reviews": 1440,
+            "checks": 1460
+          },
+          "single_adaptive": {
+            "seen": 1440,
+            "reviews": 3,
+            "checks": 2156
+          },
+          "round_robin": {
+            "seen": 1440,
+            "reviews": 1440,
+            "checks": 1460
+          },
+          "independent": {
+            "seen": 1440,
+            "reviews": 1440,
+            "checks": 8640
+          },
+          "shared": {
+            "seen": 1440,
+            "reviews": 3,
+            "checks": 2156
+          }
+        },
+        {
+          "priority": [
+            1,
+            2,
+            0
+          ],
+          "single": {
+            "seen": 1440,
+            "reviews": 1440,
+            "checks": 1460
+          },
+          "single_adaptive": {
+            "seen": 1440,
+            "reviews": 2,
+            "checks": 2153
+          },
+          "round_robin": {
+            "seen": 1440,
+            "reviews": 1440,
+            "checks": 1460
+          },
+          "independent": {
+            "seen": 1440,
+            "reviews": 1440,
+            "checks": 8640
+          },
+          "shared": {
+            "seen": 1440,
+            "reviews": 2,
+            "checks": 2153
+          }
+        },
+        {
+          "priority": [
+            2,
+            0,
+            1
+          ],
+          "single": {
+            "seen": 1440,
+            "reviews": 1440,
+            "checks": 1460
+          },
+          "single_adaptive": {
+            "seen": 1440,
+            "reviews": 2,
+            "checks": 2153
+          },
+          "round_robin": {
+            "seen": 1440,
+            "reviews": 1440,
+            "checks": 1460
+          },
+          "independent": {
+            "seen": 1440,
+            "reviews": 1440,
+            "checks": 8640
+          },
+          "shared": {
+            "seen": 1440,
+            "reviews": 3,
+            "checks": 2156
+          }
+        },
+        {
+          "priority": [
+            2,
+            1,
+            0
+          ],
+          "single": {
+            "seen": 1440,
+            "reviews": 1440,
+            "checks": 1460
+          },
+          "single_adaptive": {
+            "seen": 1440,
+            "reviews": 2,
+            "checks": 2153
+          },
+          "round_robin": {
+            "seen": 1440,
+            "reviews": 1440,
+            "checks": 1460
+          },
+          "independent": {
+            "seen": 1440,
+            "reviews": 1440,
+            "checks": 8640
+          },
+          "shared": {
+            "seen": 1440,
+            "reviews": 3,
+            "checks": 2156
+          }
+        }
+      ],
+      "example": [
+        {
+          "protect": 1,
+          "waves": [
+            [
+              3,
+              1,
+              0
+            ],
+            [
+              2,
+              2,
+              2
+            ],
+            [
+              1,
+              1,
+              3
+            ]
+          ],
+          "failed": [
+            "fixed_13"
+          ]
+        },
+        {
+          "protect": 2,
+          "waves": [
+            [
+              3,
+              0,
+              0
+            ],
+            [
+              2,
+              3,
+              2
+            ],
+            [
+              1,
+              1,
+              3
+            ]
+          ],
+          "failed": [
+            "original",
+            "opening"
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Clock3, GitFork, Play, RotateCcw } from 'lucide-react'
 import { api, errMsg } from '../../api'
-import { loadFrame, previewCommand } from '../../preview-command'
-import { displayValue, orderedPaths } from '../../parallel-play'
-import { blockedRule, checkpoint, clockMatch, diagnose, durationOf, recordingMatch, suggestedValue, timelineDraft, validValue,
+import { experimentFrame, loadFrame, previewCommand } from '../../preview-command'
+import { displayValue, orderedPaths, type Reading } from '../../parallel-play'
+import { blockedRule, checkpoint, clockMatch, comparePaused, diagnose, durationOf, recordingMatch, suggestedValue, timelineDraft, validValue,
   type Checkpoint, type ClockMark, type TimelinePair } from '../../timeline'
 import { formatRecordedEvent, MAX_TIMELINE_MS, type TimelineInput } from '../../playtest-recorder-utils'
 import type { GameTuning } from '../../types'
@@ -12,7 +12,7 @@ import './rule-timeline.css'
 
 type Props = {
   pid: string; revision: string; seed: number; recordingSeed?: number; events: TimelineInput[]; marks: ClockMark[]; clipped: boolean; elapsed: number
-  viewport: { width?: number; height?: number }; disabled: boolean; tuning: GameTuning | null
+  viewport: { width?: number; height?: number }; disabled: boolean; tuning: GameTuning | null; parallel?: Reading
   onBack: () => void; onClose: () => void; onAskFix?: (text: string) => void
 }
 
@@ -38,11 +38,11 @@ function RuleList({ data, disabled, onReturn }: { data: Checkpoint; disabled: bo
   </div>
 }
 
-export default function RuleTimeline({ pid, revision, seed, recordingSeed, events, marks, clipped, elapsed, viewport, disabled, tuning, onBack, onClose, onAskFix }: Props) {
+export default function RuleTimeline({ pid, revision, seed, recordingSeed, events, marks, clipped, elapsed, viewport, disabled, tuning, parallel, onBack, onClose, onAskFix }: Props) {
   const { width = 800, height = 640 } = viewport
   const total = durationOf(events, elapsed)
   const max = Math.min(total, MAX_TIMELINE_MS)
-  const [at, setAt] = useState(Math.min(events.at(-1)?.t ?? elapsed, max))
+  const [at, setAt] = useState(parallel ? max : Math.min(events.at(-1)?.t ?? elapsed, max))
   const [until, setUntil] = useState(max)
   const params = tuning?.current_revision === revision ? tuning.parameters : []
   const [id, setId] = useState(params[0]?.id ?? '')
@@ -67,6 +67,10 @@ export default function RuleTimeline({ pid, revision, seed, recordingSeed, event
   const clocks = result && clockMatch(marks, result)
   const samples = (result?.after || result?.before)?.slice(0, 2)
   const observed = samples?.map(item => item.samples.at(-1)!)
+  const atPause = parallel && observed && samples?.[0].at === total
+  const drift = atPause ? comparePaused(parallel, observed[0]) : undefined
+  const pausedResult = !atPause ? '' : !drift ? '缺少与暂停现场可比的观测。'
+    : drift.length ? '重建终点与暂停时的 A 版观测不同。推演只适用于重建副本。' : '重建终点的 A 版观测与暂停时一致。'
   const paths = orderedPaths(observed?.map(item => item.fields) ?? [])
   const moment = result?.before[0].at
   const current = !!result && moment === at && live === undefined
@@ -78,12 +82,23 @@ export default function RuleTimeline({ pid, revision, seed, recordingSeed, event
   const description = rule ? rule.label + ' · ' + (method === 'any' ? '满足任一条件' : (method === 'omit' ? '免除' : '反转') + '「' + name + '」')
     : param ? param.name + '（' + param.id + '）从 ' + param.value + ' 到 ' + value : ''
   const canEdit = !!rule || !!param && validValue(param, value)
-  const approximate = clipped || recordingSeed !== seed || (!match?.seen && !clocks?.seen)
+  const approximate = !!parallel || clipped || recordingSeed !== seed || (!match?.seen && !clocks?.seen)
     || match?.matches !== match?.seen || clocks?.matches !== clocks?.seen || !diagnosis?.reliable
   const atEnd = !!result?.after
   const unchanged = current && !atEnd
 
-  useEffect(() => () => request.current?.abort(), [])
+  useEffect(() => {
+    if (disabled) { request.current?.abort(); setBusy('') }
+    return () => request.current?.abort()
+  }, [disabled])
+
+  // Opening from a paused scene is already an explicit request to replay.
+  // Wait for the modal to mount and cancel if it closes before the next paint.
+  useEffect(() => {
+    if (!parallel || disabled) return
+    const handle = requestAnimationFrame(() => void run(false, max))
+    return () => cancelAnimationFrame(handle)
+  }, [parallel, disabled])
   useEffect(() => {
     if (!session || !stage.current) return
     const observer = new ResizeObserver(entries => {
@@ -110,7 +125,7 @@ export default function RuleTimeline({ pid, revision, seed, recordingSeed, event
       setResult(undefined); setSession(value => value + 1)
     }
     try {
-      const snapshot = await api.preview(pid, true)
+      const snapshot = await api.preview(pid, true, signal)
       signal.throwIfAborted()
       if (snapshot.revision !== revision || !snapshot.snapshot) throw Error('工程已变化，请重新录制。')
       const url = new URL(snapshot.url)
@@ -165,7 +180,9 @@ export default function RuleTimeline({ pid, revision, seed, recordingSeed, event
     onAskFix?.(timelineDraft(result, diagnosis, events, {
       version: '版本 ' + revision + ' · 种子 ' + seed + ' · 分岔 ' + at + ' ms · 视口 ' + width + '×' + height,
       edit: description, approximate,
-      checks: [match?.seen && '操作状态吻合 ' + match.matches + '/' + match.seen,
+      checks: [parallel && '来自平行试玩 A 版，操作间隔按同步步骤重建。' + pausedResult,
+        drift?.length && '暂停与重建的观测差异 ' + JSON.stringify(drift.slice(0, 6)),
+        match?.seen && '操作状态吻合 ' + match.matches + '/' + match.seen,
         clocks?.seen && '定时状态吻合 ' + clocks.matches + '/' + clocks.seen + (clocks.drift ? '，首次不符 ' + clocks.drift + ' ms' : ''),
       ].filter(Boolean).join('，'),
     }))
@@ -173,10 +190,11 @@ export default function RuleTimeline({ pid, revision, seed, recordingSeed, event
 
   return <Modal wide className="play-machine rule-timeline" title={<><Clock3 size={18}/> 恢复现场与规则推演 <small>种子 {seed}</small></>}
     onClose={onClose} footer={<>
-      <button type="button" className="secondary" onClick={onBack}><ArrowLeft size={15}/> 输入分支</button>
+      <button type="button" className="secondary" onClick={onBack}><ArrowLeft size={15}/> {parallel ? '返回平行试玩' : '输入分支'}</button>
       {result && onAskFix && <button className="secondary" disabled={blocked || !current} onClick={draft}>生成排查草稿</button>}
       <button className="primary rule-seek" disabled={blocked} onClick={() => void run(false)}><RotateCcw size={15}/> {result ? '重新恢复到' : '恢复到'} {at} ms</button>
     </>}>
+    {parallel && <p className="machine-warning">来自平行试玩 A 版的 {events.length} 步操作，按统一间隔近似回放。此处 B 是新实验副本，另有一份原版用于复验。返回时会重放平行试玩并暂停，工程保持不变。</p>}
     <div className="rule-cursor">
       <label>恢复到 <input type="number" min={0} max={max} value={at} disabled={!!busy}
         onChange={e => { const t = Math.max(0, Math.min(max, Math.round(+e.target.value))); setAt(t); setUntil(Math.max(until, t)) }}/> ms</label>
@@ -194,10 +212,17 @@ export default function RuleTimeline({ pid, revision, seed, recordingSeed, event
     {error && <p role="alert">{error}</p>}
     {result && <p className={approximate ? 'machine-warning' : 'machine-success'} role="status">
       {approximate && <strong>近似回放 · </strong>}{diagnosis?.summary}
-      {recordingSeed === undefined ? '本段未从固定种子录制。' : recordingSeed !== seed ? '录制种子为 ' + recordingSeed + '。' : ''} {match?.seen ? '录制状态吻合 ' + match.matches + '/' + match.seen + ' 次。' : clocks?.seen ? '' : '暂无同一步的录制状态可核对。'}
+      {parallel ? pausedResult : <>
+        {recordingSeed === undefined ? '本段未从固定种子录制。' : recordingSeed !== seed ? '录制种子为 ' + recordingSeed + '。' : ''} {match?.seen ? '录制状态吻合 ' + match.matches + '/' + match.seen + ' 次。' : clocks?.seen ? '' : '暂无同一步的录制状态可核对。'}
+      </>}
       {!!clocks?.seen && <> 定时状态吻合 {clocks.matches}/{clocks.seen} 次。{clocks.drift && '最早不符 ' + clocks.drift + ' ms。'}</>}
       {moment !== at && '游标已移动，请重新恢复。'}
     </p>}
+    {!!drift?.length && <details className="pause-comparison" open>
+      <summary>暂停现场与重建终点相差 {drift.length} 项</summary>
+      <div><b>字段</b><b>A · 暂停时</b><b>A · 重建终点</b></div>
+      {drift.map(item => <div key={item.key}><strong>{item.key}</strong><span>{item.original}</span><span>{item.candidate}</span></div>)}
+    </details>}
     {diagnosis?.first && !!diagnosis.changes?.length && <details className="first-observation" key={diagnosis.first.at + field}>
       <summary>{diagnosis.first.at} ms 首次观测差异 · {diagnosis.changes.length} 项</summary>
       <div><b>字段</b><b>A · 原规则</b><b>B · 实验副本</b></div>
@@ -214,7 +239,7 @@ export default function RuleTimeline({ pid, revision, seed, recordingSeed, event
               <Play size={14}/>{live === index ? '已接管' : '从这里继续玩'}</button>}</div>
           <div className="rule-frame" style={{ aspectRatio: width / height, width: 'min(100%, ' + 34 * width / height + 'vh)', alignSelf: 'center' }} inert={live !== index}>
             <iframe title={['原规则', '实验副本', '原规则复验'][index]} width={width} height={height} ref={node => { if (node) frames.current[index] = node }}
-              sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer"/>
+              sandbox="allow-scripts allow-same-origin" {...experimentFrame}/>
           </div>
           {item && <>{item.held.length > 0 && <small>按住 {item.held.join(' + ')}</small>}
             {observed?.[index].text && <p>{observed[index].text}</p>}<RuleList data={item} disabled={blocked || live !== undefined} onReturn={index === 0 ? goBefore : undefined}/></>}

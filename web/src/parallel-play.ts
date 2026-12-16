@@ -7,7 +7,7 @@ export type Reading = { fields: Fields; text: string }
 export type LiveTrace = { events: RecordedPlayEvent[]; samples: Reading[] }
 export type StageReplay = {
   routes: RecordedPlayEvent[][]; candidate: number; active: number; cursor: number | null
-  intent?: string; field?: string; key?: string; duration?: number
+  intent?: string; field?: string; key?: string; duration?: number; paused?: boolean
 }
 export type Demonstration = { demo: TuningDemo; edit: FusionRequest['left'] }
 export type DemoLock = { revision: string; demo: TuningDemo; fields: Fields; preferred?: string }
@@ -46,6 +46,12 @@ export function readSample(data: { state?: unknown; text?: unknown }): Reading {
   return { fields, text: !count && typeof data.text === 'string' ? data.text.trim().slice(0, 600) : '' }
 }
 
+// bootstrapGame measures overflow even when inspect returns {}. It still
+// matters for drift, but cannot by itself establish observable gameplay.
+export function hasGameState(fields: Fields) {
+  return Object.keys(fields).some(key => key !== 'overflow')
+}
+
 export function orderedPaths(states: Fields[]) {
   const paths = new Set(states.flatMap(state => Object.keys(state)))
   return [...new Set([...priorities.filter(name => paths.has(name)), ...paths])]
@@ -70,7 +76,7 @@ export function firstDifference(left: LiveTrace, right: LiveTrace): number | nul
       if (a.text !== b.text) return index
     } else {
       const pair = [a.fields, b.fields]
-      if (pair.some(item => !Object.keys(item).length)) return
+      if (pair.some(item => !hasGameState(item))) return
       if (orderedPaths(pair).some(key => isDifferent(pair, key))) return index
     }
   }

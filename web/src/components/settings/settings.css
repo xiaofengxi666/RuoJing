@@ -63,6 +63,10 @@
 .pref-presets button:hover { border-color: var(--brand-deep); background: var(--brand-soft); }
 .pref-test { display: flex; align-items: center; gap: 12px; }
 .pref-test small { color: var(--text-dim); font-size: 11px; }
+.model-test small { min-width: 0; overflow-wrap: anywhere; line-height: 1.65; font-size: 12px; }
+@media (max-width: 700px) {
+  .model-test { flex-direction: column; align-items: flex-start; gap: 6px; }
+}
 .pref-tag { display: inline-flex; white-space: nowrap; width: fit-content; align-items: center; border-radius: 5px; font-size: 10px; line-height: 1.5; padding: 3px 7px; background: var(--bg-elev); color: var(--text-dim); }
 .pref-tag.published { background: var(--ok-soft); color: var(--ok); }
 .pref-tag.draft { background: var(--warn-soft); color: var(--warn); }

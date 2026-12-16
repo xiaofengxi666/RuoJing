@@ -21,6 +21,7 @@ from ..art_comparison import art_profile, compare_art, region_objection
 from ..events import now
 from ..game_production import device_rubrics
 from ..history import manifest_revision
+from ..playtest_evidence import effective_attempts, engine_status, gameplay_key, playtest_status
 from .. import godot_staging, run_staging
 from ..project_baselines import baseline_problems, baseline_result_status, current_result
 from ..storage import FileConflictError, _atomic_write, _write_json, content_revision, safe_join
@@ -154,8 +155,9 @@ def format_fix_instructions(plan: dict) -> str:
 
 def _missing_evidence(coverage: dict) -> list[str]:
     missing = []
-    for key, label in (("engine", "引擎检查"), ("baselines", "项目回归基线"), ("criteria", "必需验收项")):
-        ids = [identity for identity, status in coverage[key].items() if status == "unverified"]
+    for key, label in (("engine", "引擎检查"), ("baselines", "项目回归基线"), ("criteria", "必需验收项"),
+                       ("playtests", "试玩采集")):
+        ids = [identity for identity, status in coverage.get(key, {}).items() if status == "unverified"]
         if ids:
             missing.append(f"{label}待验证（{'、'.join(ids)}）")
     return missing
@@ -203,7 +205,7 @@ def evaluate_checkpoint(run: dict, storage, pid: str, *, delivery_passed: bool =
         for source in (task.get("engine_checks") or {}, (task.get("qa") or {}).get("checks") or {}):
             for action, check in source.items():
                 if isinstance(check, dict) and check.get("revision") == revision and isinstance(check.get("ok"), bool):
-                    latest_checks[action] = "passed" if check["ok"] else "failed"
+                    latest_checks[action] = engine_status(action, check)
     engine = {action: latest_checks.get(action, "unverified") for action in engine_actions(contract)}
 
     baselines = run.get("project_baselines") or []
@@ -647,9 +649,7 @@ def _production_reports(storage, pid, run_id, checksum, entries, *, invalid=None
             yield report
 
 
-def _playtest_metrics(playtests):
-    from ..playtest_evidence import effective_attempts, gameplay_key
-
+def _playtest_metrics(playtests, *, failed_evidence=()):
     coverage = {}
     assertions = {}
     for entry in effective_attempts(playtests):
@@ -658,8 +658,11 @@ def _playtest_metrics(playtests):
         if not device or not isinstance(entry.get("ok"), bool):
             continue
         identity = content_revision(gameplay_key(entry).encode())
-        if coverage.get(identity) != "failed":
-            coverage[identity] = "passed" if entry["ok"] else "failed"
+        # effective_attempts has already removed exactly matched clean retries.
+        # A different or earlier success cannot cancel the remaining evidence.
+        status = "failed" if entry.get("id") in failed_evidence else playtest_status(entry)
+        if identity not in coverage or status == "failed" or coverage[identity] == "passed":
+            coverage[identity] = status
         passed = sum(1 for check in entry.get("checks") or []
                      if check.get("passed") and check.get("operator") != "unchanged")
         assertions[identity] = min(passed, assertions.get(identity, passed))
@@ -684,7 +687,7 @@ def evaluate_single_agent_checkpoint(
     latest_checks: dict[str, str] = {}
     for action, check in engine_checks.items():
         if isinstance(check, dict) and check.get("revision") == revision and isinstance(check.get("ok"), bool):
-            latest_checks[action] = "passed" if check["ok"] else "failed"
+            latest_checks[action] = engine_status(action, check)
     actions = engine_actions(contract)
     if not actions and latest_checks:
         actions = tuple(sorted(latest_checks))
@@ -693,26 +696,48 @@ def evaluate_single_agent_checkpoint(
     baselines = run.get("project_baselines") or []
     replay = _baseline_coverage(run, baselines, revision)
 
-    playtests = [entry for entry in all_playtests if entry.get("revision") == revision]
+    playtests = [entry for entry in all_playtests if entry.get("revision") == revision
+                 and entry.get("id") not in run.get("retired_playtests", ())]
     invalid = []
-    if run.get("game_production"):
+    if run.get("game_production") or run.get("maker_plan"):
         playtests = list(_production_reports(storage, pid, run["id"], checksum, playtests, invalid=invalid))
     visual_reviews.extend(entry["visual_review"] for entry in playtests if entry.get("visual_review"))
-    routes, playtest_checks_passed = _playtest_metrics(playtests)
+    devices = ((contract or {}).get("web_coverage") or {}).get("devices", ())
+    increment = run.get("maker_plan") and not run.get("agent_game_gate")
+    targets, failed_evidence = [], set()
+    visual_status = "unverified"
+    if increment and devices:
+        from .review_findings import collect_findings
+        from .target_evidence import assess_targets
+        plan = run["maker_plan"]
+        findings = collect_findings(engine_checks, playtests, invalid, revision, require_visual=plan.get("require_visual"))
+        targets, _ = assess_targets(plan, playtests, findings)
+        visual_status, _ = findings.criterion({"visual"})
+        # A passing script can still have measured a stale counter or missed
+        # the requested frame rate. Keep the same verdict as final acceptance.
+        failed_evidence.update(identity for f in findings.ordered() if f["level"] == "P0" and f["area"] == "target"
+                               for identity in f["evidence"])
+    routes, playtest_checks_passed = _playtest_metrics(playtests, failed_evidence=failed_evidence)
     playtest_ok_count = sum(status == "passed" for status in routes.values())
     playtest_failed_count = sum(status == "failed" for status in routes.values())
-    devices = ((contract or {}).get("web_coverage") or {}).get("devices", ())
+    # Distinguish an attempted but inconclusive measurement from an untested edit.
+    pending_play = "unverified" in routes.values()
+    pending_measurement = bool(invalid or pending_play or "unverified" in latest_checks.values() or any(
+        replay[b["id"]] == "unverified" and current_result(run, b, revision) for b in baselines))
     gameplay = False
-    if devices and run.get("agent_game_gate") and not playtest_failed_count and not invalid:
+    if devices and run.get("agent_game_gate") and not playtest_failed_count and not invalid and not pending_play:
         from .agent_delivery import device_evidence
         gameplay = all(not device_evidence(device, playtests) for device in devices)
+    if increment and devices and not playtest_failed_count and not invalid and not pending_play:
+        gameplay = all(targets)
     open_issues: list[dict] = []
     for review in visual_reviews:
         if review.get("revision") == revision:
             for issue in review.get("issues") or []:
                 if isinstance(issue, dict) and issue.get("status", "open") == "open" and issue.get("kind") != "suggestion":
                     open_issues.append(issue)
-    open_issues.extend(dict(severity="major", detail="项目回归：" + p) for p in baseline_problems(run, revision))
+    open_issues.extend(dict(severity="major", detail="项目回归：" + p)
+                       for p in baseline_problems(run, revision, failed_only=True))
     blockers = sum(1 for item in open_issues if item.get("severity") == "blocker")
     majors = sum(1 for item in open_issues if item.get("severity") == "major")
     minors = sum(1 for item in open_issues if item.get("severity") == "minor")
@@ -738,13 +763,15 @@ def evaluate_single_agent_checkpoint(
         elif method == "playtest":
             if playtest_failed_count > 0:
                 criteria[criterion["id"]] = "failed"
-            elif not invalid and playtest_ok_count > 0 and (not devices or not run.get("agent_game_gate") or gameplay):
+            elif not invalid and not pending_play and playtest_ok_count > 0 and (
+                    not devices or not (run.get("agent_game_gate") or increment) or gameplay):
                 criteria[criterion["id"]] = "passed"
             else:
                 criteria[criterion["id"]] = "unverified"
         elif method == "visual_review":
-            has_rev = any(r.get("revision") == revision for r in visual_reviews)
-            if not has_rev:
+            if increment:
+                criteria[criterion["id"]] = visual_status
+            elif not any(r.get("revision") == revision for r in visual_reviews):
                 criteria[criterion["id"]] = "unverified"
             elif blockers or majors:
                 criteria[criterion["id"]] = "failed"
@@ -784,6 +811,7 @@ def evaluate_single_agent_checkpoint(
     return {
         "level": level,
         "invalid_evidence": bool(invalid),
+        "pending_measurement": pending_measurement,
         "revision": revision,
         "evaluated": evaluated,
         "coverage": coverage,
@@ -808,8 +836,10 @@ def evaluate_single_agent_checkpoint(
 
 def classify_agent_transition(champion: dict | None, candidate: dict) -> dict:
     """Compare a single-agent candidate checkpoint against the retained champion."""
-    if candidate.get("invalid_evidence"):
-        return dict(promoted=False, regressed=False, critical_regression=False, reasons=["当前版本试玩证据失效"])
+    pending = candidate.get("pending_measurement") or candidate.get("invalid_evidence")
+    if pending and (not champion or not _same_requirements(champion, candidate)
+                    or candidate.get("revision") == champion.get("revision")):
+        return dict(promoted=False, regressed=False, critical_regression=False, reasons=["当前版本采集未完成，待补测"])
     if not candidate.get("evaluated"):
         return dict(promoted=False, regressed=False, critical_regression=False, reasons=["缺少当前版本验证证据"])
 
@@ -877,6 +907,8 @@ def classify_agent_transition(champion: dict | None, candidate: dict) -> dict:
         floor_reasons.append("已达标交付版本出现功能退化")
 
     floor_regressed = bool(floor_reasons)
+    if pending and not floor_regressed:
+        return dict(promoted=False, regressed=False, critical_regression=False, reasons=["当前版本采集未完成，待补测"])
     champ_rank = rank_tuple(champion)
     cand_rank = rank_tuple(candidate)
     art = _art_tiebreak(champion, candidate) if not floor_regressed else None
@@ -963,14 +995,14 @@ def record_agent_champion_checkpoint(
         champion_state.pop("pending_restored_verdict", None)
         champion = None
 
-    # Later evidence can disqualify an earlier snapshot of the *same* files.
-    # Never restore the optimistic pre-failure view of that revision.
+    # A new failed check disqualifies the earlier view of the same files.
+    # A transient measurement gap neither promotes nor destroys that snapshot.
     invalidated = bool(champion and metrics["revision"] == champion["revision"] and (
-        metrics.get("invalid_evidence") or metrics["playtest_failed_count"] or metrics["blocker_count"] > champion["blocker_count"]
+        metrics["invalid_evidence"] or metrics["playtest_failed_count"] or metrics["blocker_count"] > champion["blocker_count"]
         or metrics["major_count"] > champion["major_count"]
         or "failed" in metrics["coverage"]["engine"].values()
         or "failed" in metrics["coverage"]["baselines"].values()
-        or any(metrics["coverage"]["playtests"].get(k) != "passed"
+        or any(k not in metrics["coverage"]["playtests"]
                for k, v in champion["coverage"]["playtests"].items() if v == "passed")))
     if invalidated:
         champion_state.update(best_id=None, best_round=None, best_revision=None, best_metrics=None,

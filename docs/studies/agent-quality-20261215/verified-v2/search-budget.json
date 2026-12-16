@@ -1,0 +1,2888 @@
+{
+  "scope": "One archived game. Actual browser outcomes. ? means an input other than a listed choice.",
+  "source": {
+    "play_lab.py": "935dd6dac98b67a12d5a6b5f83998225e1ff7e8c20826b181c65afa9daaf1846",
+    "play_lab_search.py": "72b71b43164b6192afba42221b9c1bac3cf630ecfefb6ea917d984e5c66ec789",
+    "turn_order.py": "eaf004d5b6679de2a63a46bce278676481df0b8c183f5226862e91bf7446c7b6",
+    "world_model.py": "a941748c149eb0615a2538a29f18dd5dfc74a4b6a5b95094ba34566af60ba8f8",
+    "world_evidence.py": "5633989a16e442fbaa47b1e1b23f7a55c2734825d30a33226747c8522a26cefb"
+  },
+  "revision": "77336c7112e3e667b46c8745439758b196e956524f0aee3f7341174c0c3f6282",
+  "seed": 123,
+  "budget": 4,
+  "totals": {
+    "desktop": {
+      "control": {
+        "starts": 18,
+        "improved": 8,
+        "optimum": 1,
+        "pages": 62,
+        "best": 85,
+        "issues": {
+          "unfinished": 20
+        }
+      },
+      "search": {
+        "starts": 18,
+        "improved": 18,
+        "optimum": 14,
+        "pages": 72,
+        "best": 173,
+        "issues": {
+          "unfinished": 1
+        }
+      },
+      "pair": {
+        "better": 17,
+        "tied": 1,
+        "worse": 0
+      }
+    },
+    "mobile": {
+      "control": {
+        "starts": 18,
+        "improved": 11,
+        "optimum": 3,
+        "pages": 63,
+        "best": 105,
+        "issues": {
+          "unavailable": 7
+        }
+      },
+      "search": {
+        "starts": 18,
+        "improved": 18,
+        "optimum": 14,
+        "pages": 72,
+        "best": 173,
+        "issues": {}
+      },
+      "pair": {
+        "better": 15,
+        "tied": 3,
+        "worse": 0
+      }
+    }
+  },
+  "starts": {
+    "12121": {
+      "desktop": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 4,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "12121",
+              "score": 4,
+              "phase": "end",
+              "report_sha": "b021aa83f884586f96cd6f6b0e9447537ec880625e6b81a0dc5f79a49e0c524a",
+              "played": "12121"
+            },
+            {
+              "input": "12122",
+              "score": 3,
+              "phase": "end",
+              "report_sha": "690ae709b53624f928217b12ee93fed64242f8b12fbcabb871c40e2b83eb4674",
+              "played": "12122"
+            },
+            {
+              "input": "1212?",
+              "score": null,
+              "phase": "play",
+              "report_sha": "d6fa5198d35ee0b1913567f770d03e671e30fc9aa4d8969d08c9f4211514d3c9",
+              "problem": "unfinished"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "12121",
+              "score": 4,
+              "phase": "end",
+              "report_sha": "a01602c9df5c3ca62a9a701970043cd450f0c92734bd0bf62abc0cb5f95b79a2",
+              "played": "12121"
+            },
+            {
+              "input": "21121",
+              "score": 8,
+              "phase": "end",
+              "report_sha": "e7171933fe70b2616b21900eed2b2d4fe30e03e21c61d67659c4775055ee1dc3",
+              "played": "21121"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "3a6a5aaf139560fecc67d27bab425784b74f83ccadc5b5a19ae85fa3a617c08d",
+              "played": "21211"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "80136ece9a230ba027259671742d4e3ff9aeb8fb6193b6687408523541456440",
+              "played": "21211"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 4,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "12121",
+              "score": 4,
+              "phase": "end",
+              "report_sha": "e0c0448fac2ae400f1c13dcd5d9daec7439cd388c85305ddd0a3b542b61e075f",
+              "played": "12121"
+            },
+            {
+              "input": "12122",
+              "score": 3,
+              "phase": "end",
+              "report_sha": "cb8ecdbf458ff0bb3f288835f50fe205470d970a8b7781963c8c49cae71054f7",
+              "played": "12122"
+            },
+            {
+              "input": "12111",
+              "score": null,
+              "phase": null,
+              "report_sha": "2868ce006d373d9ec8acadd84849d1a4517b972d58a7678fe2e03a94aca28c71",
+              "problem": "unavailable"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "12121",
+              "score": 4,
+              "phase": "end",
+              "report_sha": "3b40ab1af643e84e314efc6a017f81c24c510edf942b8cd7160cdc602b2bdf49",
+              "played": "12121"
+            },
+            {
+              "input": "21121",
+              "score": 8,
+              "phase": "end",
+              "report_sha": "1e93a197649286d75549993fcd813e2c63468847173099cee6b337f09b3b697a",
+              "played": "21121"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "b515585c64bfed38d1e1782e7250282f50fcf0485dd72d6c727ba7db0444ea8d",
+              "played": "21211"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "1f7828432743146bc40d12378a339c0c8e13294f5a1c808aa7c81eb4460ff4cb",
+              "played": "21211"
+            }
+          ]
+        }
+      }
+    },
+    "12122": {
+      "desktop": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 4,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "12122",
+              "score": 3,
+              "phase": "end",
+              "report_sha": "81ca0ea5622ce6e31ad634c2a283d62f192872c22945dcca1901cefd1905a87a",
+              "played": "12122"
+            },
+            {
+              "input": "12121",
+              "score": 4,
+              "phase": "end",
+              "report_sha": "7ad101cf8cdcf8f21a4ff6138fb049cb71670cf177ce6eeb4e39269519dff4af",
+              "played": "12121"
+            },
+            {
+              "input": "1212?",
+              "score": null,
+              "phase": "play",
+              "report_sha": "4257e6e4b50d28a72772b823be16b43e98246d34423c2a24d8a38bd30c974c09",
+              "problem": "unfinished"
+            },
+            {
+              "input": "12121",
+              "score": 4,
+              "phase": "end",
+              "report_sha": "2b83ada7663d721b637d10668c48f73318b18bbb1c171f0bc15adbe9073b6e24",
+              "played": "12121"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 9,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "12122",
+              "score": 3,
+              "phase": "end",
+              "report_sha": "4b7c940b500315cb937ca8f891729b29ad3c6be71b09017cf0fe0a497a32f7e2",
+              "played": "12122"
+            },
+            {
+              "input": "21122",
+              "score": 7,
+              "phase": "end",
+              "report_sha": "11f909a8859897184df9f982e31c4e72ce2d319a9f5f35620eb08e849dfa9a27",
+              "played": "21122"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "ec8cc789107fcae7a2d7bcf22b622d42bb4052629c862f9cd8d27ba9fd5e4c98",
+              "played": "21212"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "f1fa963b581a74eb42c9d25b045ca56f7903d23988b87df16dc3badccf4649e9",
+              "played": "21212"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 4,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "12122",
+              "score": 3,
+              "phase": "end",
+              "report_sha": "601c119f2f120f2ef1bbda3fda244ed26620cfaa8f15dee1ccc9ce585fcf13e5",
+              "played": "12122"
+            },
+            {
+              "input": "12121",
+              "score": 4,
+              "phase": "end",
+              "report_sha": "d497ef83ff8a3754681974d22a11a62a5aa5dc0407c13add53737877aabfbacf",
+              "played": "12121"
+            },
+            {
+              "input": "12111",
+              "score": null,
+              "phase": null,
+              "report_sha": "5b45bb2895ab413f8002085291bb2d9e447f36fba39d7ae3fbef19b7b43aa22b",
+              "problem": "unavailable"
+            },
+            {
+              "input": "12121",
+              "score": 4,
+              "phase": "end",
+              "report_sha": "41e0e35c2eb7298dcf44d44e9ec25d575da14e9a23c0c774ce7dfe7e0751908d",
+              "played": "12121"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 9,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "12122",
+              "score": 3,
+              "phase": "end",
+              "report_sha": "edda01a19bffa4d2e19c57e517a35574a1dcad6c3c114d86bd6f1e324557ca8e",
+              "played": "12122"
+            },
+            {
+              "input": "21122",
+              "score": 7,
+              "phase": "end",
+              "report_sha": "9c2d740ef3fe4258d80c45c2c806baa03ce8aa7ef88e12a976ef8ac125a26b8e",
+              "played": "21122"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "c775cee4c032656c9736e4a77fe0976ace5cfe66c00650c0b27faf7f13dfdf05",
+              "played": "21212"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "9552f65078ffef188736f34c3eb83b354bae768e99c31bded8ff166f1c89ce69",
+              "played": "21212"
+            }
+          ]
+        }
+      }
+    },
+    "12211": {
+      "desktop": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 6,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "12211",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "4d74d66a1a2b1c149cc9b36cacd289fff594043b07b29f112177de01787f0d3b",
+              "played": "12211"
+            },
+            {
+              "input": "12212",
+              "score": 5,
+              "phase": "end",
+              "report_sha": "f54ec0e7513e30b8560a380b050d8cfc26098c4a763e6be6977b86a51e11d169",
+              "played": "12212"
+            },
+            {
+              "input": "1221?",
+              "score": null,
+              "phase": "play",
+              "report_sha": "9ce9802a89ff7f10775624b84ac814af6b837d38a7f0f502a43c453d93537fc3",
+              "problem": "unfinished"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "12211",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "667a09e1a997739d98bab51f20eb575e3c2e63f7eb58f03e5fad4bc76aaad026",
+              "played": "12211"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "bb385ee95fa3ae0fb38d67e552f86ad92e6bfeb69c640eb5877890057ec7d86b",
+              "played": "21211"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "b83f0d232ad03fa10c9b307ddcde18d38fd7123163fd1cfc2b513bfcd4645bf8",
+              "played": "21212"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "3821f4efb1c0976d563abefa1b1baa11beae2a948f66222412d2ff319620d4e3",
+              "played": "21211"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 6,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "12211",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "7eaa8eb16861cb7920340d7fee54a90aad6412a17b5a9567ebbdc074a1e4d565",
+              "played": "12211"
+            },
+            {
+              "input": "12212",
+              "score": 5,
+              "phase": "end",
+              "report_sha": "9bdac544f06d9dfed81bb0452041ed1aa6bbe876b934ffffd7463d48d436b412",
+              "played": "12212"
+            },
+            {
+              "input": "12221",
+              "score": 2,
+              "phase": "end",
+              "report_sha": "82b8bf22ae2030547c6fc4adb9c7ca341d1701f0a0963d159f2be038bc8dbdff",
+              "played": "12221"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "12211",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "f1dd88725d086237331db75686ba3659668a3e7d160f4cd0755c3887b93b3c8d",
+              "played": "12211"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "da9edbf7e9a097d71bc17465fc3ce190c1853979e361b05b4e54bf926e841af5",
+              "played": "21211"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "d25b73379acf3d5ac3324cbaa33dcfbe237712cc0179a64631ec9cbc3e150508",
+              "played": "21212"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "4bf778e56e92fca5dc9d58841853d5074cb13a4eb5d1381b5fc0727b626c0aa7",
+              "played": "21211"
+            }
+          ]
+        }
+      }
+    },
+    "12212": {
+      "desktop": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 6,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "12212",
+              "score": 5,
+              "phase": "end",
+              "report_sha": "f1ff1cedf389731051c6d6146d80e698fcf0bb59515b9035a03833c43e876a03",
+              "played": "12212"
+            },
+            {
+              "input": "12211",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "a8f345876cd680d4e9d927b7d5f9e44ac2ac72d9e884e107c382262680344063",
+              "played": "12211"
+            },
+            {
+              "input": "1221?",
+              "score": null,
+              "phase": "play",
+              "report_sha": "8692573250c85abf43e41b3e5b6f5b55ea4e0ce6248601562097bfc6fc17f255",
+              "problem": "unfinished"
+            },
+            {
+              "input": "12211",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "6ed5b7ef3b7a9d5930f578dcab1f98411d2475f0f9e19aac501f0de80ffd5de1",
+              "played": "12211"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "12212",
+              "score": 5,
+              "phase": "end",
+              "report_sha": "a69a1c51f83b28302aa8080b6ff22a256fdefbec71f5fa5ef3e60f0b70373eff",
+              "played": "12212"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "333295c3ed79732456822a2aca1749b2d71add05ee89cf534dfb0c4cf957026b",
+              "played": "21212"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "e823bd5cf1799335ab0cf2a8867101e9115de74abb60d67cd7b34bb93d54a9e2",
+              "played": "21211"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "ef204fd98b5b2a660f71835a7361883aabbcfb42936445145d8297a8ef1dc5f1",
+              "played": "21211"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 6,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "12212",
+              "score": 5,
+              "phase": "end",
+              "report_sha": "4ac964151297fab09a2aa260aa7b8c1e6b7176024d675aa5689aa8061cfd9dd0",
+              "played": "12212"
+            },
+            {
+              "input": "12211",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "18f10898bb8702359db80e421dbc8231e09e3fe7e6f828ffa6b4c04f14b8a7e8",
+              "played": "12211"
+            },
+            {
+              "input": "12221",
+              "score": 2,
+              "phase": "end",
+              "report_sha": "06f1a225ae353d493eb1f7fb70b4e8253b43565321823edb9f82e87a254a2212",
+              "played": "12221"
+            },
+            {
+              "input": "12211",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "3a27761999fa6a259778acb36983619b8325b31afb4abb3b614ed4502d815692",
+              "played": "12211"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "12212",
+              "score": 5,
+              "phase": "end",
+              "report_sha": "984e603445058ed9062b15767d318edeb0769503ab91a4423e0d72a2e6d8ab7c",
+              "played": "12212"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "d1ce95f4d3718b8a78917feffdd3cd57f7fecc080d25723d70d3d15b8f8cbd5e",
+              "played": "21212"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "f10499bbe3bd44e214d909f9a7e73fa6738caecbb05aa79d98170dd38498fc56",
+              "played": "21211"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "c06883cfa60d60460ad569253ace383e604e9ecda9e4fe21d0c955ba83949bc9",
+              "played": "21211"
+            }
+          ]
+        }
+      }
+    },
+    "12221": {
+      "desktop": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 2,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "12221",
+              "score": 2,
+              "phase": "end",
+              "report_sha": "0d226fdf8fd4d376f14e25b132201aa7ee3ab6e2b766a66dacb0597e88cfb54e",
+              "played": "12221"
+            },
+            {
+              "input": "12222",
+              "score": 1,
+              "phase": "end",
+              "report_sha": "1711662134841473409a9fd8e4ef2162086bc43afe2cfc3eefcd7e9f67ff5886",
+              "played": "12222"
+            },
+            {
+              "input": "1222?",
+              "score": null,
+              "phase": "play",
+              "report_sha": "936fbeae13810fe49d7d02cc5a4e5e50807753605692b15772a8664d02b92b26",
+              "problem": "unfinished"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "12221",
+              "score": 2,
+              "phase": "end",
+              "report_sha": "d7cbbe3647acd51133668070712fb340d3de42c374d2d5b273cfd18049fed35d",
+              "played": "12221"
+            },
+            {
+              "input": "21221",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "9eea243dde0c13c84fc7d7b98fd6f4388de1d0045ca65576196fca485b80a665",
+              "played": "21221"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "3d2c355b224a365252fcae5305b6124ec7e7bcbf8067b963d57fa663262add33",
+              "played": "21211"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "b185a16251ee504be305a462943c0c6fd3ccf894632988f1cc2421ce3825d0fc",
+              "played": "21211"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 6,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "12221",
+              "score": 2,
+              "phase": "end",
+              "report_sha": "7915d7f53be4818e6cb096b943ef22110a7fd9a78c49ed26fb8d01dea4ab78a1",
+              "played": "12221"
+            },
+            {
+              "input": "12222",
+              "score": 1,
+              "phase": "end",
+              "report_sha": "eee06c9d2e2f0390f4de45b1614e1ae30411727af236ca9984ae6e4862296585",
+              "played": "12222"
+            },
+            {
+              "input": "12211",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "decd39925e2a25af9adf049020ff8fa8195d464ce564f0071443f1d9798b75bc",
+              "played": "12211"
+            },
+            {
+              "input": "12211",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "2dc95c0739e1154fa47d398d8c4b449d9266e801ce18a4d7c0e1ecb794e1396e",
+              "played": "12211"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "12221",
+              "score": 2,
+              "phase": "end",
+              "report_sha": "6911cc86ca74d21d49c652b33d72bd4868e345e148e1c6c3d854ae7f4b54e9db",
+              "played": "12221"
+            },
+            {
+              "input": "21221",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "d17c0f8765a307a73ed465464840f4d83afb7af125c98c4cdd1ee16856cc6be9",
+              "played": "21221"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "092d8b5119f85280dc56727557ece0e1f88e824a6ee5d073e5a7e424596729c5",
+              "played": "21211"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "c3dbc954c81f4ce569b3643e9fa770adaae63466e90b01b55128f58d85bed91d",
+              "played": "21211"
+            }
+          ]
+        }
+      }
+    },
+    "12222": {
+      "desktop": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 2,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "12222",
+              "score": 1,
+              "phase": "end",
+              "report_sha": "883a29ec2e6c2752838dde1d92216ae3905fefe61f0ac0fe3d601d1e51e86d36",
+              "played": "12222"
+            },
+            {
+              "input": "12221",
+              "score": 2,
+              "phase": "end",
+              "report_sha": "789a9766ddb146e101d409f249fc55e317a74e304c8cb589093423d9478ac41e",
+              "played": "12221"
+            },
+            {
+              "input": "1222?",
+              "score": null,
+              "phase": "play",
+              "report_sha": "9de7eb3becc1a3cdf49e0a01cdf6deed7a5a46e6e2726c3c5e6f25e0c2b92d3d",
+              "problem": "unfinished"
+            },
+            {
+              "input": "12221",
+              "score": 2,
+              "phase": "end",
+              "report_sha": "5b1deba019cdf89a5dec7f45b1529fbf232383656b9973bdb2d76e49995254dc",
+              "played": "12221"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 9,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "12222",
+              "score": 1,
+              "phase": "end",
+              "report_sha": "481cb39838df5b93f85a724125a95bbd7bd45ea967dbe2818e8270770ba7dfab",
+              "played": "12222"
+            },
+            {
+              "input": "21222",
+              "score": 5,
+              "phase": "end",
+              "report_sha": "49154d797049fe6a289b316987793e3e909975ec9e8719bdbb1694f0d9222720",
+              "played": "21222"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "221a6246837afbca477a7cb32a77f2b93ea9cd8857cc70b9a25415c8c6e734a8",
+              "played": "21212"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "9e61e69246b881909f7b98309f2c5d8285bef94f2b201b7ae01e1a1a9159d6ce",
+              "played": "21212"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 6,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "12222",
+              "score": 1,
+              "phase": "end",
+              "report_sha": "f83e1dad192c660d7e94597f5b42c331c91a0ba7c64f20b9379cf9aa65bd7872",
+              "played": "12222"
+            },
+            {
+              "input": "12221",
+              "score": 2,
+              "phase": "end",
+              "report_sha": "b92cc44861f0c6b6c7f6b2ff8b8284dffce50385c334ed89fb232747a8c3bafb",
+              "played": "12221"
+            },
+            {
+              "input": "12211",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "8a0910af997b50676cb6687418323075267278c58f558f4ea72bbce3eca10709",
+              "played": "12211"
+            },
+            {
+              "input": "12211",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "5b66bf3cdd7a801c87e5c03e0d2f49dccd286fe893478daefb4e54b97a84ce99",
+              "played": "12211"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 9,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "12222",
+              "score": 1,
+              "phase": "end",
+              "report_sha": "ddc5472ca990b2ca86e95f1d3e5312016d1e862ea31afc377fdcb9d19209c35e",
+              "played": "12222"
+            },
+            {
+              "input": "21222",
+              "score": 5,
+              "phase": "end",
+              "report_sha": "9a1d12b00c44c3fe6da69f723cddf4ea18c1adefec440c5a92a95689b560bfe3",
+              "played": "21222"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "ac72073a461911bc0437d7ecd6e302a38717c968c3d9fbeca3c0f6a85da7f353",
+              "played": "21212"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "11bd5be959544b6ee27bdfc1468aec28ee8c1de8387760e08304495d5d496c32",
+              "played": "21212"
+            }
+          ]
+        }
+      }
+    },
+    "21121": {
+      "desktop": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 8,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "21121",
+              "score": 8,
+              "phase": "end",
+              "report_sha": "1aaf2e091de8eb8046dc5b6444cd46a148881dad287c45027a6edc33bb916245",
+              "played": "21121"
+            },
+            {
+              "input": "21122",
+              "score": 7,
+              "phase": "end",
+              "report_sha": "6e33405c09851cdf8d556bfa91c05d69e1445052c5dd56ae5a092b7c270f80a9",
+              "played": "21122"
+            },
+            {
+              "input": "2112?",
+              "score": null,
+              "phase": "play",
+              "report_sha": "867585fbc78f95036ec7d878cf13c78c618dd91be655ad11911c0f10b6d8fc5c",
+              "problem": "unfinished"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "21121",
+              "score": 8,
+              "phase": "end",
+              "report_sha": "9a7a0c32a91e11c2efa119b83401e4e27f78df6f2d132a2840ebfcde79ef9f04",
+              "played": "21121"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "6268284c958fb52a880ff48e6383acd4cfc6c81289dd76c359a2424090fd4300",
+              "played": "21211"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "540c7e9458a96dfabd6ee2a2cbdf0ac1957aab343120d91080b38b1f4121e0d6",
+              "played": "21212"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "856d95a5b92b5e86cea4db3141647615244b791127142450aed210164943238f",
+              "played": "21211"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 8,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "21121",
+              "score": 8,
+              "phase": "end",
+              "report_sha": "ebe9d6605615482e59364c72cb5a068a1c2a2222b1cc1d4112ae35b296306137",
+              "played": "21121"
+            },
+            {
+              "input": "21122",
+              "score": 7,
+              "phase": "end",
+              "report_sha": "4f20d48652030d86e9872e1b66ffc364e418c3f9d12481207faf2977f16ae4be",
+              "played": "21122"
+            },
+            {
+              "input": "21111",
+              "score": null,
+              "phase": null,
+              "report_sha": "ab712e594274c49883791ecd2951e044b802ab510fecb63c794ff82e134d9358",
+              "problem": "unavailable"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "21121",
+              "score": 8,
+              "phase": "end",
+              "report_sha": "14be54e5ce0f1c2b558f3fb1d85eb3b648c1dcc72b8424356d39d92acb47ea23",
+              "played": "21121"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "9c2dda343e5d36991d8af70700de66be078b7b976b31b4b60fdf5bace8efd7a5",
+              "played": "21211"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "4d7d9e3f5181cf8d2aa1b6a7e9a38aa30510d27c78cbad7b9509fde946256324",
+              "played": "21212"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "eecdb75f1a3ce4f4352c2226167ff75bdbe286ee3a74fe8dfda7ad20a3ee68ff",
+              "played": "21211"
+            }
+          ]
+        }
+      }
+    },
+    "21122": {
+      "desktop": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 8,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "21122",
+              "score": 7,
+              "phase": "end",
+              "report_sha": "ba4ce9bfb364724de647a974888be08b4ccfdbd9189413828ec6ac00e05f878e",
+              "played": "21122"
+            },
+            {
+              "input": "21121",
+              "score": 8,
+              "phase": "end",
+              "report_sha": "2f204f3af995dd54feaa3092eed5699f17a8b312d48435823673af9c0f346244",
+              "played": "21121"
+            },
+            {
+              "input": "2112?",
+              "score": null,
+              "phase": "play",
+              "report_sha": "eda247daae31d776e904143c6220476b8ce696dd63f240b758948f43dcc16a71",
+              "problem": "unfinished"
+            },
+            {
+              "input": "21121",
+              "score": 8,
+              "phase": "end",
+              "report_sha": "c4cadb49f66063c3be362ef4705dd237f50d70b9f8970bd5bd9d534a16993bc2",
+              "played": "21121"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "21122",
+              "score": 7,
+              "phase": "end",
+              "report_sha": "07f5e9a42ce4fe7dc9c30eacfae8d5241801a93673431efc662a5fd0e21bd6d5",
+              "played": "21122"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "77032953dd54714bda6974c59fd7031046b623cb30fd9232ad870dbb9ee4dbd0",
+              "played": "21212"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "c4b7b8baad557daa2a655152cd7efa81200b55ed82efd9d7f5c041a9e4ee1410",
+              "played": "21211"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "d28cfea4e5b4c6ae852a52cad7e117fa281efa03d1bb70599da96faf9c9d133a",
+              "played": "21211"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 8,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "21122",
+              "score": 7,
+              "phase": "end",
+              "report_sha": "0e0a1f069b9c3fcd7ad4d9981b8167086e232fa1f4c321e88d60b4e0c657146f",
+              "played": "21122"
+            },
+            {
+              "input": "21121",
+              "score": 8,
+              "phase": "end",
+              "report_sha": "f6c19bbdd52507b9943f46f96aa4dfe23c77fd015655d9e0fe4153df3826c78d",
+              "played": "21121"
+            },
+            {
+              "input": "21111",
+              "score": null,
+              "phase": null,
+              "report_sha": "499ac3e3294b655867f33eae5a9889cbe360106f74d82b7a5927c11fb492f159",
+              "problem": "unavailable"
+            },
+            {
+              "input": "21121",
+              "score": 8,
+              "phase": "end",
+              "report_sha": "ccd891dfb595148088022779b3ed136c0d66b251951ff4dae645644b39264002",
+              "played": "21121"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "21122",
+              "score": 7,
+              "phase": "end",
+              "report_sha": "be4b53116c7c3598524da9749f42044edf2c467c556785902388eee6edd5b4c6",
+              "played": "21122"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "ab1af79c11440a819e9edf4504545bcbdcb6f74d3ad562ebfcaede1c1a75f737",
+              "played": "21212"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "fe0e99f4cb6fb715801afd616db962c1f99a0e1e0e6152b2df7da59a20955cf5",
+              "played": "21211"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "e624d90476d54ce41b107c7c3b20b4403fc3be98ddb7b40ed5c6c935234c65be",
+              "played": "21211"
+            }
+          ]
+        }
+      }
+    },
+    "21212": {
+      "desktop": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "dd4f1145eff01f1cde6a8664b520f96a0306bed8f157c36ab1a6c80b7225d1b1",
+              "played": "21212"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "284e90f4578da1f3525b2805e6df4b85590eec8211e0cc906b8ea52513c8cfea",
+              "played": "21211"
+            },
+            {
+              "input": "2121?",
+              "score": null,
+              "phase": "play",
+              "report_sha": "e5fecb697dba25e1b9636af94287424d7ab473b311208c47df1fd611288ad274",
+              "problem": "unfinished"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "70042b43ac33dfe3aaf19e6bb4c46c0524c04accb46b07050511d79f88f7ea7c",
+              "played": "21211"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "555b8505df89e49a0e07a6e90ea899ce7e18b0e3f12fbe1d1edc0454a2bbf914",
+              "played": "21212"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "6ccf32430b7b0ba2395d772c62b3e5501159f76b3e3f251f02bf117805b4e6c6",
+              "played": "21211"
+            },
+            {
+              "input": "2121?",
+              "score": null,
+              "phase": "play",
+              "report_sha": "0fff2e790b7e5a107b1088a5da3671ee4101e08f28abf717123c149072df6960",
+              "problem": "unfinished"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "542ec6895dcf47bf7681b7c2a1662a8499ff709a53652d7f94f71fcdb8e63f69",
+              "played": "21211"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "e0d57f3a083fd7cca442eb5136be0fbba26fe5a007ce744794afcec145173a80",
+              "played": "21212"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "6108bd343fd9b3e37e5330dd2eca624bd674a06eaf3118608583ab7285b56a9f",
+              "played": "21211"
+            },
+            {
+              "input": "21221",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "37ae3a6ac93f716592c48ed2ebb2114aa9ac6039f1c666a4532ec8fd14e87eaf",
+              "played": "21221"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "1204108c6098f34312138ad6491f799c218db1303d3a499b75ff709f5ee4297c",
+              "played": "21211"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "c785817b33b1a69c859bcd235089a7691f83eba10ed0545a1b0c1f22c3bf3b91",
+              "played": "21212"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "006fb70a4f8c467be0b6defd6d583ded8971cc4f101ba891dad90839da9faf9c",
+              "played": "21211"
+            },
+            {
+              "input": "21221",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "7d7504cac1a95b3b86d2ce7f0836f3357b089d576026d91661cda51eea3b7b2e",
+              "played": "21221"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "be97215c53168fd3581320fa545c354ae3999f792884e87137a2910beba35d35",
+              "played": "21211"
+            }
+          ]
+        }
+      }
+    },
+    "21221": {
+      "desktop": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 6,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "21221",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "35875dbb201bb805392e29b9005d7c35e67adedb3b39d3e3459ae1d52975e819",
+              "played": "21221"
+            },
+            {
+              "input": "21222",
+              "score": 5,
+              "phase": "end",
+              "report_sha": "f3bc583a12fb57c65906b72cd00d87cfd7d569c166a73feeedcadabb8255feaa",
+              "played": "21222"
+            },
+            {
+              "input": "2122?",
+              "score": null,
+              "phase": "play",
+              "report_sha": "c0d897fb1177bb639414e246e001231f43af7567c4702072cd5ca399ab8bddc0",
+              "problem": "unfinished"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "21221",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "086c8de0854295139a3cbd8773d998eefa1743aff2f0c59a3e309c6d4aea0803",
+              "played": "21221"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "00008f48fd554d256c0978b037cc2df939bd2f9bd34029f5f5310cb14f2c2945",
+              "played": "21211"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "f4d1b31965799ff7205aa296d7e727589dc04abfb40f64c6c19cba00baac6787",
+              "played": "21212"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "2172e69010331c42f92bda4ffa803025bd49fa95b4744a24e91261bef4434702",
+              "played": "21211"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "21221",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "7bdf84f6c0cd8c80ddcb2c717c4d1d5427ce48f37bc00a5180c729dc0692b71a",
+              "played": "21221"
+            },
+            {
+              "input": "21222",
+              "score": 5,
+              "phase": "end",
+              "report_sha": "80f9d18ab6c0da5c8e5b5ac23364b9a1f4bbef1c905f3fa3bb54d83708c54d6a",
+              "played": "21222"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "40fbee462c66cc1c7506aeaa0e63cbf61007580e3f3f6147d20236685dec6f2e",
+              "played": "21211"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "daf751dc0ea154b807083566e5e71574347fb156606727c6e5ae56a408ff17f2",
+              "played": "21211"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "21221",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "bfd9cd486cb0275a1d155d922c6ccbf1c579b32e23a3609e8221c0e848a3a8a8",
+              "played": "21221"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "74d147eac18f72cde1d29870769fd83656af363c4af68bf451d6f575564dbada",
+              "played": "21211"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "5da7857b7edd6c2025eb589895acf9f353c37081402a75661301477b61cdc9a5",
+              "played": "21212"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "baea2b4f1dcb7935dceb240eb9b814cfbfd4ee0a950fbd6bbb444186e10bf33d",
+              "played": "21211"
+            }
+          ]
+        }
+      }
+    },
+    "21222": {
+      "desktop": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 6,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "21222",
+              "score": 5,
+              "phase": "end",
+              "report_sha": "7492491ae60512c6c3ee852244405f996056291b1558f5db4cd24863c71d0762",
+              "played": "21222"
+            },
+            {
+              "input": "21221",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "8a37606746d361054183fc3f78c3ab9e122c5c102adf472ebe48932800ce5443",
+              "played": "21221"
+            },
+            {
+              "input": "2122?",
+              "score": null,
+              "phase": "play",
+              "report_sha": "02975d6dc06e38876390767fc028b0c09b0a80944b43805ac95429f6757a431e",
+              "problem": "unfinished"
+            },
+            {
+              "input": "21221",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "82a27f91b25ef30772fe6c3cb3065228c80e5c3aaa5308a39d8cbb32ba38ad36",
+              "played": "21221"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "21222",
+              "score": 5,
+              "phase": "end",
+              "report_sha": "571d426b204576bdb51dddb31bf86bb03fdc4e7914c7d226401c964f196429f8",
+              "played": "21222"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "f6a34c9a58b62de3c22325ee749ef749ccbf6ddf0a4a693ba90dd30fcd95f20e",
+              "played": "21212"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "3787d08f1fd6003b4f646b054d13d174cb3884eeae1135fa432ac43d4613f31f",
+              "played": "21211"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "f12c5fde2b7758aa6be5e4ea92ddb11fc989ee280a6335f3e6a517d113e1bf31",
+              "played": "21211"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "21222",
+              "score": 5,
+              "phase": "end",
+              "report_sha": "2c6b5dd2489954ec5f2dfbecbdfddc7924a223b8d11ae05fcc1f6c550746404e",
+              "played": "21222"
+            },
+            {
+              "input": "21221",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "b13622b3d0339870c7afdb628ea451e8f6101cd5819b1fadfe6121c1d0d48ffb",
+              "played": "21221"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "38b99265ba865c44daaf74af45a5e6fff26ef1393808a9a3b95a8dd1c15bc9a0",
+              "played": "21211"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "023ca80b9a51a5e6af5498e723fc8249085398824b7386c5799f2c8748dbc40f",
+              "played": "21211"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "21222",
+              "score": 5,
+              "phase": "end",
+              "report_sha": "de1498ca28fc0f80a76df5c2f7c04f5d29fffabf28c4f8d39bd2ca47c193fb63",
+              "played": "21222"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "ebd118657a04c327aa56044287f38df9cf202d228233c77b0e0c722703f4d0e6",
+              "played": "21212"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "c8faf461f7ab01335590a1ee67ccdb2e11378e94b1391c73b7b3bbf87e629d9b",
+              "played": "21211"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "94c3d09ccc359848ead0872a7960dbf36baedb10091ee2cb6922622ef9b73d33",
+              "played": "21211"
+            }
+          ]
+        }
+      }
+    },
+    "22112": {
+      "desktop": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "unstable",
+          "best": 6,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "22112",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "73d49f41fb035d5b1f336d3cb9a3b12e3023174d50d19e2f62ef36e733139e71",
+              "played": "22112"
+            },
+            {
+              "input": "22111",
+              "score": null,
+              "phase": "play",
+              "report_sha": "38747800039367e9cc4aa7af2be474b36bc0df954aa8733e403a8d785560dab1",
+              "problem": "unfinished"
+            },
+            {
+              "input": "2211?",
+              "score": null,
+              "phase": "play",
+              "report_sha": "8526fec9fae8b03592f87b0e1b2ff37453a732d799adbda6f646e10b87d94eff",
+              "problem": "unfinished"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "22112",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "27cd2bf6f58746e72eaf08a9b93b7d0678cf6dc695921a97e3f67f3506349f80",
+              "played": "22112"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "88dc9b207608919bef441c9b00c546deca5ec7a1e7983de96221d56bba8847be",
+              "played": "21212"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "ed555a6503d99aedb9e6d46345e91d9f9af0a631aff3ee3a288ce50401e986b1",
+              "played": "21211"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "00ef9f53d209fa4b7c1a906d76b2107b5debcd1cc55bb31bea185fde2cc42c42",
+              "played": "21211"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 6,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "22112",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "b536b010213a9b6c260da317c5dc8f75b73cd7d3bdb1ee862c1e70d47f37bd16",
+              "played": "22112"
+            },
+            {
+              "input": "22111",
+              "score": null,
+              "phase": null,
+              "report_sha": "99d63824f9abba62a0f98941787c4ba02607642bb7b270a1f70ac624a14740d4",
+              "problem": "unavailable"
+            },
+            {
+              "input": "22122",
+              "score": 2,
+              "phase": "end",
+              "report_sha": "d361bb4d18b420d88ce38d982e39819f0c7d50b944351d39122a1f916b30e730",
+              "played": "22122"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "22112",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "a6619f274d90efa81c57df44e859bafda0075d5e142862f5b458cd0498b9c6d5",
+              "played": "22112"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "802af23759d7cd5383eca2d1821d9f7de0dd87584125219ecaf1b662617f76f4",
+              "played": "21212"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "6ffaa1ad711949eb99a2513624260770d17743520297c65959a14b0a84a2bb4a",
+              "played": "21211"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "add186859785a4a2dc9ae70558906ba008eb9bd50452ad75bb31dee52f03a948",
+              "played": "21211"
+            }
+          ]
+        }
+      }
+    },
+    "22121": {
+      "desktop": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 3,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "22121",
+              "score": 3,
+              "phase": "end",
+              "report_sha": "f9244500c5390839ffbeda47c706fce3cdb9ef6dd3f35406caae8e06aadbfcd6",
+              "played": "22121"
+            },
+            {
+              "input": "22122",
+              "score": 2,
+              "phase": "end",
+              "report_sha": "1baeb1ed6787cf4fc43830486c3b514ff6e8ad92488f72a83ff7efe105015773",
+              "played": "22122"
+            },
+            {
+              "input": "2212?",
+              "score": null,
+              "phase": "play",
+              "report_sha": "4a23f6f4bc3e2439f8b9a2c867d6c98d6449bc2a23f59535582f0ba6f419e954",
+              "problem": "unfinished"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "22121",
+              "score": 3,
+              "phase": "end",
+              "report_sha": "329b3d73b218a47c519949929ddb9ace7b58f2ff0c9178e2427d6be4e9a03bdc",
+              "played": "22121"
+            },
+            {
+              "input": "21121",
+              "score": 8,
+              "phase": "end",
+              "report_sha": "07eaeae7a3e5487d406845af45b334f6449cba8e9b1830cec33cc773b10d967d",
+              "played": "21121"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "7c05681cf3319e6ab68f7bc19ca5fce203f2f9a69ac314db50e0e0118a7a3767",
+              "played": "21211"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "1386be111ee749fc8cc6040bb02702e5b0341e449ff60ace73f45b7751b53b22",
+              "played": "21211"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 3,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "22121",
+              "score": 3,
+              "phase": "end",
+              "report_sha": "f06de6219ab7658a8a8824cd5fa60f0883214f351446348099cbb6dfd53fa3ef",
+              "played": "22121"
+            },
+            {
+              "input": "22122",
+              "score": 2,
+              "phase": "end",
+              "report_sha": "b39b395a201a714284f92fbff4edfcb9b15b70712d344b8e171d9f90fff1bd3e",
+              "played": "22122"
+            },
+            {
+              "input": "22111",
+              "score": null,
+              "phase": null,
+              "report_sha": "ca62ecb1a547d7ab6c94938f1ac4f92af889c21765cfd54055c5819d174566d1",
+              "problem": "unavailable"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "22121",
+              "score": 3,
+              "phase": "end",
+              "report_sha": "3010f23e61e723a0bdc612685fe193af18f68ca4116056b0ec7c7a25320d481c",
+              "played": "22121"
+            },
+            {
+              "input": "21121",
+              "score": 8,
+              "phase": "end",
+              "report_sha": "4ddda6e06596fc1bc02fcfa73a92860b60e739393b2875293f22829459c15c37",
+              "played": "21121"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "bbcb17f5b7b18124eefadb032849dfbd084645904f523c2c9ee7d10241ad7fb1",
+              "played": "21211"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "ae13b8b078acde270c19700d04ca27415a529a6273cc9f0982c70f81ec9ba44d",
+              "played": "21211"
+            }
+          ]
+        }
+      }
+    },
+    "22122": {
+      "desktop": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 3,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "22122",
+              "score": 2,
+              "phase": "end",
+              "report_sha": "16d0d854c6a14f91e1957f6d39f661399365c61cf9b814559a931567c51cbb67",
+              "played": "22122"
+            },
+            {
+              "input": "22121",
+              "score": 3,
+              "phase": "end",
+              "report_sha": "6bdbc41de2913dd36b72cebf0691ba83bac4d8b32b2383935f9483d8b323372e",
+              "played": "22121"
+            },
+            {
+              "input": "2212?",
+              "score": null,
+              "phase": "play",
+              "report_sha": "96c76c08734a648c20035000af590d6f7a576b00455988cc00c68ea53100798d",
+              "problem": "unfinished"
+            },
+            {
+              "input": "22121",
+              "score": 3,
+              "phase": "end",
+              "report_sha": "c95cbba38a4934dc22443184d8b719a8b4cc247e0d9132164e95081179cd02cb",
+              "played": "22121"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 9,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "22122",
+              "score": 2,
+              "phase": "end",
+              "report_sha": "accd85965fd76299faca90a3a48ff023c6204afb9672a4c55403b1509f28a887",
+              "played": "22122"
+            },
+            {
+              "input": "21122",
+              "score": 7,
+              "phase": "end",
+              "report_sha": "bfc5990b81bf1b9e0360eb1107f99ff5094dc4f3e10548a65fd9e35ceb945333",
+              "played": "21122"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "aa98c7db323ed0535ec9c42ad6c3d392aae838e42d828062bfd08aebb6839236",
+              "played": "21212"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "864f6aadb87310bc1cf35c97123e494844922b19e5319a4a63e3b44d9d1577a6",
+              "played": "21212"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 3,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "22122",
+              "score": 2,
+              "phase": "end",
+              "report_sha": "d96ce3349d8c24003039e1eb87d7eec944a2f900734b38f48dd004aef95aa778",
+              "played": "22122"
+            },
+            {
+              "input": "22121",
+              "score": 3,
+              "phase": "end",
+              "report_sha": "3d8d2e991159a9cf73d5feaf83ae64c33e2a627b20532484f5d6536e57caa8d6",
+              "played": "22121"
+            },
+            {
+              "input": "22111",
+              "score": null,
+              "phase": null,
+              "report_sha": "4b4e1951ebff387b3154ec026398f5e35fffb73e8add93756cdf6b4dbecbcfbe",
+              "problem": "unavailable"
+            },
+            {
+              "input": "22121",
+              "score": 3,
+              "phase": "end",
+              "report_sha": "b529da457787c70f209c6e008cddb964499016f01558a7cbcb4eeb27d260b3df",
+              "played": "22121"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 9,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "22122",
+              "score": 2,
+              "phase": "end",
+              "report_sha": "b75607ac8dfa35eeb7affa3607b1211299551abb0618a3b072b3674be5300211",
+              "played": "22122"
+            },
+            {
+              "input": "21122",
+              "score": 7,
+              "phase": "end",
+              "report_sha": "d3bb5542794019818dc2b49405100707114dac6dd146e1a4b95cdb9ee869ee86",
+              "played": "21122"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "7ff35921796caf2b5ae25d15bbbdcb43a5e326b1c0e8351b4721277dc894664f",
+              "played": "21212"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "9e1014a944eb559de4226e5225c0cedf4e7167d6f53c82578e96060d38b9675d",
+              "played": "21212"
+            }
+          ]
+        }
+      }
+    },
+    "22211": {
+      "desktop": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 5,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "22211",
+              "score": 5,
+              "phase": "end",
+              "report_sha": "9337ed094a5a57689ca153b3556fc8c5d864d75ee97c354e484b7932f6570e19",
+              "played": "22211"
+            },
+            {
+              "input": "22212",
+              "score": 4,
+              "phase": "end",
+              "report_sha": "3234f14c7f11c21be8427a9d91473faa7069ab98d177ff0ba091b5040ec84cfe",
+              "played": "22212"
+            },
+            {
+              "input": "2221?",
+              "score": null,
+              "phase": "play",
+              "report_sha": "92bf1ad2d1ffc3513bc1d7a72ad83c4934d83bf6aef1a24845dbfc3d1b684ab1",
+              "problem": "unfinished"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "22211",
+              "score": 5,
+              "phase": "end",
+              "report_sha": "fe98bf748b169f5e634b405f0e0a54c287083bda71442021082dd42f70979dc4",
+              "played": "22211"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "22fe8f80c85ae4ec609d246842f4ebf0a98c29503b40b8170eb2a42327ae6956",
+              "played": "21211"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "a22f30e8f480fee1b8057b34cc18492ca971583d18c6ace8307c723cc8861efb",
+              "played": "21212"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "c954fbd2bece908770ba48d531e7eaf0b670dec48f13b1649525816e27badaec",
+              "played": "21211"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 5,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "22211",
+              "score": 5,
+              "phase": "end",
+              "report_sha": "80e76a9019da963d43157ed7fb189619dd09c0eee03afe69dd554ac096fbccc5",
+              "played": "22211"
+            },
+            {
+              "input": "22212",
+              "score": 4,
+              "phase": "end",
+              "report_sha": "07b49d65819156aca400b02fc403d351945b1d0fb227cfc39d57ec5b6492da88",
+              "played": "22212"
+            },
+            {
+              "input": "22221",
+              "score": 1,
+              "phase": "end",
+              "report_sha": "7edc96bbae809246e6f098e09c69e54504c82f5740eab6ba8bda0057e912be3f",
+              "played": "22221"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "22211",
+              "score": 5,
+              "phase": "end",
+              "report_sha": "786d4245fb99aa0cd7dfc898bd52c6e15370836afbb53cd3de7c37071603171a",
+              "played": "22211"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "f8ffa2e529ba8620464153da72979d51dd972afdffd39bcc878be44dcf4192db",
+              "played": "21211"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "594126c4322dd52eda307bd51625257901276aed56bcd79f9f371dcf515d915b",
+              "played": "21212"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "4f9ac83fc23af1b2fe231610a5a2fa962c3ce68184a50bd00e0f7c0c8fa25fea",
+              "played": "21211"
+            }
+          ]
+        }
+      }
+    },
+    "22212": {
+      "desktop": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 5,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "22212",
+              "score": 4,
+              "phase": "end",
+              "report_sha": "3b788c9f14c60ce16272fd6c48631c9249279b39569fe6387a2ab4b3ad6889a9",
+              "played": "22212"
+            },
+            {
+              "input": "22211",
+              "score": 5,
+              "phase": "end",
+              "report_sha": "38b1101a3dbabf7fe0ebb6922640f5df5245d863ecbfdb71316a33de6b7b5c27",
+              "played": "22211"
+            },
+            {
+              "input": "2221?",
+              "score": null,
+              "phase": "play",
+              "report_sha": "a1936ad5f5ee0d14322dcad2b39b6bf00f2804ab8d7f299044615e0dcf794895",
+              "problem": "unfinished"
+            },
+            {
+              "input": "22211",
+              "score": 5,
+              "phase": "end",
+              "report_sha": "5f95542c6afe9eedb7bfd80a3af78da69e681654212cdc053e02716b525be855",
+              "played": "22211"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "22212",
+              "score": 4,
+              "phase": "end",
+              "report_sha": "8a48b31b5ae58ad7928238ec9cb77df9ccbf65680c18cb6839a2b37f294a8a9a",
+              "played": "22212"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "868f8c091fa8e4a5606cdd7ed1525ec99bb5e9cd775adc7cd0311d01a811a852",
+              "played": "21212"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "da0fa9e22d1c9bbfe3b2f4a5d5dd8bad03cad50b0d662d1f0b82991c627d7a32",
+              "played": "21211"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "47abf5dece141da6fbfb731b0b90148e8977a5436e3bac7b9195d71f6d022875",
+              "played": "21211"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 5,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "22212",
+              "score": 4,
+              "phase": "end",
+              "report_sha": "3795a752e779a7c08c656f82243170e62c878ad8ed91472bc2efead41f61d7dc",
+              "played": "22212"
+            },
+            {
+              "input": "22211",
+              "score": 5,
+              "phase": "end",
+              "report_sha": "41a33134258c800f5ec579cc2bb803b052e5d1e1c5769f018ef6b966527af405",
+              "played": "22211"
+            },
+            {
+              "input": "22221",
+              "score": 1,
+              "phase": "end",
+              "report_sha": "6d16a3d132184239957a2f90f55e8cb8cc2f3f3aab2816a3d338547f8df002d4",
+              "played": "22221"
+            },
+            {
+              "input": "22211",
+              "score": 5,
+              "phase": "end",
+              "report_sha": "b81fde7c5bcd7148f7181fd6489b0a26f8928c226719fe0aa251bf35bdd525e2",
+              "played": "22211"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "22212",
+              "score": 4,
+              "phase": "end",
+              "report_sha": "6dc2027a47fcdbc80f83d9f683bf91e474b038ab37b98793e07b39ba6551d3f1",
+              "played": "22212"
+            },
+            {
+              "input": "21212",
+              "score": 9,
+              "phase": "end",
+              "report_sha": "1fd5fcc808bcaa67488b5fd8a5648db1e106e9927f3120eace71fcaa51636dc5",
+              "played": "21212"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "d91f261f0375c1a190e8801fc2e18f0026a1c3b11cbe65569cf23d30a68cebc1",
+              "played": "21211"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "d6191be6bd6929f243780999bd0106f0ec3a7e2ffbad4c13cf528f7c3ff128f1",
+              "played": "21211"
+            }
+          ]
+        }
+      }
+    },
+    "22221": {
+      "desktop": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 1,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "22221",
+              "score": 1,
+              "phase": "end",
+              "report_sha": "14f55910058e22c2b441ef0e31b47b4cab2d50360e4b5154a4f84a534ad5ee2d",
+              "played": "22221"
+            },
+            {
+              "input": "22222",
+              "score": 0,
+              "phase": "end",
+              "report_sha": "143d18780e1370a45ff30d74c1fca25583a8af304c3b5bdf25f240f882b473fc",
+              "played": "22222"
+            },
+            {
+              "input": "2222?",
+              "score": null,
+              "phase": "play",
+              "report_sha": "17d6e43fdf6cee5922a95666af02913825d753cd960c2b0414e2d3f7379419c3",
+              "problem": "unfinished"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "22221",
+              "score": 1,
+              "phase": "end",
+              "report_sha": "e171596a5b433e6d2c67d635c204ee507b0d893fa46cbdc05196e88c5fbfd002",
+              "played": "22221"
+            },
+            {
+              "input": "21221",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "fde3a99fac40622d7ef25d8d8744e03e0a80276604bf958dd302bdae3ee51768",
+              "played": "21221"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "4fc6ba60db238194af9422c142b768dde3a224b5003a92f0c4cd9bfcb0327b1e",
+              "played": "21211"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "d612e2cd3a0632c0e57c846e81adf2364a2cb640aeaee7154b28ec852b66c88f",
+              "played": "21211"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "confirmed",
+          "best": 5,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "22221",
+              "score": 1,
+              "phase": "end",
+              "report_sha": "96e6a9b4a9fa7a22c6da0c4eea538e37c7d78f2fbb9d453e2cb0bf67d56a56ac",
+              "played": "22221"
+            },
+            {
+              "input": "22222",
+              "score": 0,
+              "phase": "end",
+              "report_sha": "720d1b493eb87105922402f9a62d67ec4165e8dd7bc4273eb91a9204a61e1cf6",
+              "played": "22222"
+            },
+            {
+              "input": "22211",
+              "score": 5,
+              "phase": "end",
+              "report_sha": "7254d5a6c69b679f9132567ade2ad25b3c6d3ccb047bbd2f4e191c10525a89fd",
+              "played": "22211"
+            },
+            {
+              "input": "22211",
+              "score": 5,
+              "phase": "end",
+              "report_sha": "e5079f10f4dbb251e3b13a9447f2a7bd42840b0f8005d3fb4ca89220c4ee4b73",
+              "played": "22211"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 10,
+          "improved": true,
+          "optimum": true,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "22221",
+              "score": 1,
+              "phase": "end",
+              "report_sha": "bafb8995a958ce778b2686448910e841f8b20e38f5e59f4baca00f21d53ece4e",
+              "played": "22221"
+            },
+            {
+              "input": "21221",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "ec8ebf087ffcf179ef3a9d1b46ba07248edd00ddcf2e12b1d20cb9db8d8004ce",
+              "played": "21221"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "8efb85457bc0f1fd76bb27c99fa279a1dce0da9484024ec1411bbcddaea9fd7e",
+              "played": "21211"
+            },
+            {
+              "input": "21211",
+              "score": 10,
+              "phase": "end",
+              "report_sha": "5d0729ade79589447752f444914b633afa14de92a06114e5df706a766017e8a1",
+              "played": "21211"
+            }
+          ]
+        }
+      }
+    },
+    "22222": {
+      "desktop": {
+        "order": [
+          "search",
+          "control"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "unstable",
+          "best": 0,
+          "improved": false,
+          "optimum": false,
+          "pages": 3,
+          "trials": [
+            {
+              "input": "22222",
+              "score": 0,
+              "phase": "end",
+              "report_sha": "c6e1820cb9c3b651044084725bcc9c1fe6ad852ac4b1755e91c790056016b25e",
+              "played": "22222"
+            },
+            {
+              "input": "2222?",
+              "score": null,
+              "phase": "play",
+              "report_sha": "14d6c2dcbbfe60168cb45b5249bb62b9b5191604959d131298d26ebaa37450fe",
+              "problem": "unfinished"
+            },
+            {
+              "input": "2222?",
+              "score": null,
+              "phase": "play",
+              "report_sha": "1fef56806be41e24bfd5fc3586f5a0383b4b52e1f6d5e39f85a6fd01b04c8b9b",
+              "problem": "unfinished"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 6,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "22222",
+              "score": 0,
+              "phase": "end",
+              "report_sha": "a4f6568d797ca31a198768ebda59ff9e979019cd210da1d54668b9c28109eacb",
+              "played": "22222"
+            },
+            {
+              "input": "22221",
+              "score": 1,
+              "phase": "end",
+              "report_sha": "8139183553759875388d0abdfaf4b6a1b162a1dd39af52eebc36dd986275ef69",
+              "played": "22221"
+            },
+            {
+              "input": "21221",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "06b37443faa27a72c6f685e8503800bc8b1718e8c546f36b5784edb4a0a11802",
+              "played": "21221"
+            },
+            {
+              "input": "21221",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "3ccc7fc9c420292df2a12fc2cff28bf16c68389ec2b01b65888d28823d5a3f4f",
+              "played": "21221"
+            }
+          ]
+        }
+      },
+      "mobile": {
+        "order": [
+          "control",
+          "search"
+        ],
+        "attempts": 1,
+        "control": {
+          "status": "not_found",
+          "best": 0,
+          "improved": false,
+          "optimum": false,
+          "pages": 1,
+          "trials": [
+            {
+              "input": "22222",
+              "score": 0,
+              "phase": "end",
+              "report_sha": "8a6f3225670ae307851a2b308840cf677a8a7fff5a1157a6d27c693d4835baad",
+              "played": "22222"
+            }
+          ]
+        },
+        "search": {
+          "status": "confirmed",
+          "best": 6,
+          "improved": true,
+          "optimum": false,
+          "pages": 4,
+          "trials": [
+            {
+              "input": "22222",
+              "score": 0,
+              "phase": "end",
+              "report_sha": "27d1ef9059539d6a1b8ab0f8ac06e3098b71941f986bde6fad9d927fa9a36b94",
+              "played": "22222"
+            },
+            {
+              "input": "22221",
+              "score": 1,
+              "phase": "end",
+              "report_sha": "1d352d1f24b7cac620e8aaf2dada383b6d8daaece96a865a0c595b26c9bdee71",
+              "played": "22221"
+            },
+            {
+              "input": "21221",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "a75280cbc3574420fd6b312728c52e612f09030c27a481e38f06d49b59260ad7",
+              "played": "21221"
+            },
+            {
+              "input": "21221",
+              "score": 6,
+              "phase": "end",
+              "report_sha": "72f6740a1b2b422b54e598d67a050d23f87b9f5fbefd42bf7caaabd7e02fbb81",
+              "played": "21221"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

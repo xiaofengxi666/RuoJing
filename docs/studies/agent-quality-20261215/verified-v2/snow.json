@@ -1,0 +1,200 @@
+{
+  "scope": "Offline game copy. Only the result subtitle changed. No production approval or model score.",
+  "archive": "1c033db2f7bcd77aa369548b06d1a5a294d3f259558f1c3a7a692af38d4a24c5",
+  "fixed": "ced1a6b69cdae8b742566eaf55fe627c5bdd117ff142c0c6316107f2ab6207c2",
+  "file": "src/main.js",
+  "change": [
+    "${cn[turn]}更 · ${weather[turn-1]}",
+    "${cn[turn-1]}更 · ${weather[turn-1]}"
+  ],
+  "counts": {
+    "archive_correct": 15,
+    "fixed_correct": 33,
+    "paired": 33,
+    "missing_ordinal": 9,
+    "off_by_one": 9
+  },
+  "routes": {
+    "1111": {
+      "goal": "观测0次",
+      "observed": 0,
+      "temperature": 4,
+      "expected": "天亮了",
+      "before": "天亮了，温室安然度过寒夜",
+      "after": "天亮了，温室安然度过寒夜"
+    },
+    "1112": {
+      "goal": "观测1次",
+      "observed": 1,
+      "temperature": 2,
+      "expected": "天亮了",
+      "before": "天亮了，温室安然度过寒夜",
+      "after": "天亮了，温室安然度过寒夜"
+    },
+    "1121": {
+      "goal": "观测1次",
+      "observed": 1,
+      "temperature": 2,
+      "expected": "天亮了",
+      "before": "天亮了，温室安然度过寒夜",
+      "after": "天亮了，温室安然度过寒夜"
+    },
+    "1122": {
+      "goal": "温室结冰",
+      "observed": 2,
+      "temperature": 0,
+      "expected": "第四更",
+      "before": "第undefined更 · 寒风降温 2 格",
+      "after": "第四更 · 寒风降温 2 格"
+    },
+    "1211": {
+      "goal": "观测1次",
+      "observed": 1,
+      "temperature": 2,
+      "expected": "天亮了",
+      "before": "天亮了，温室安然度过寒夜",
+      "after": "天亮了，温室安然度过寒夜"
+    },
+    "1212": {
+      "goal": "温室结冰",
+      "observed": 2,
+      "temperature": 0,
+      "expected": "第四更",
+      "before": "第undefined更 · 寒风降温 2 格",
+      "after": "第四更 · 寒风降温 2 格"
+    },
+    "122": {
+      "goal": "温室结冰",
+      "observed": 2,
+      "temperature": 0,
+      "expected": "第三更",
+      "before": "第四更 · 小雪降温 1 格",
+      "after": "第三更 · 小雪降温 1 格"
+    },
+    "2111": {
+      "goal": "观测1次",
+      "observed": 1,
+      "temperature": 2,
+      "expected": "天亮了",
+      "before": "天亮了，温室安然度过寒夜",
+      "after": "天亮了，温室安然度过寒夜"
+    },
+    "2112": {
+      "goal": "温室结冰",
+      "observed": 2,
+      "temperature": 0,
+      "expected": "第四更",
+      "before": "第undefined更 · 寒风降温 2 格",
+      "after": "第四更 · 寒风降温 2 格"
+    },
+    "212": {
+      "goal": "温室结冰",
+      "observed": 2,
+      "temperature": 0,
+      "expected": "第三更",
+      "before": "第四更 · 小雪降温 1 格",
+      "after": "第三更 · 小雪降温 1 格"
+    },
+    "22": {
+      "goal": "温室结冰",
+      "observed": 2,
+      "temperature": -1,
+      "expected": "第二更",
+      "before": "第三更 · 暴雪降温 3 格",
+      "after": "第二更 · 暴雪降温 3 格"
+    }
+  },
+  "frame_sha256": {
+    "390": {
+      "1121": {
+        "archive": "76db151253e7beeaa698592cc23634b23ee40f81336c03cc2bbbc7228593528f",
+        "fixed": "8f31e6282832cbee63b3dc6d9f5cf8e44e857e9be226b1d991edfc3670a8d2da"
+      },
+      "1122": {
+        "archive": "6258542fb02641b109c52cee153c6514f2389c10d0b013d7dcc54277b4fbd44c",
+        "fixed": "c574aef22f04f6a3ca656d69ef6b69196ca9e5db92cf377cd1873708245db265"
+      },
+      "22": {
+        "archive": "8da45c9a9d9ff3e420f4d43ecffb5267ae1646db9a573a15399931829f8f2f3a",
+        "fixed": "0f77e206e3393cd2813aa994ca469cd385d7a1b198139786c1916bdd98e226fb"
+      }
+    },
+    "1440": {
+      "1121": {
+        "archive": "9e129ac59b3def5db65524d4434d984885845d723e200afc6736090c636c703e",
+        "fixed": "74b011db4500c7275f5155b7974f8204afc0de197be4d4d7d418f345fdf0db6b"
+      },
+      "1122": {
+        "archive": "e8b2d965df08c1d88f45c2fac9594b4882aabafde8c446c8d1652fff499c2b04",
+        "fixed": "07c0812ccc1850ed967bd36adb8bbe550c1356ee109df41a6ea57cb94d02f01b"
+      },
+      "22": {
+        "archive": "49fba69bdfe7b000da84532f55fc271cc67f0fba958b5f7ed0bd449f3c027116",
+        "fixed": "22b670c832c518251b6119ca2b47b19de90bb8dcdceb954e765d94cb87fef611"
+      }
+    },
+    "320": {
+      "1121": {
+        "archive": "7d7b070315e033b90c1de2d00771c502fa904df5da79dba2422c534c7d7d13ed",
+        "fixed": "5008a82ae87056f500683313d2e1decd1f0a15c44af158b22957f73ecb94f241"
+      },
+      "1122": {
+        "archive": "45d1f0abd23f6f5d97b5677965a4b1db043de3568aeb8b86bffe053faea04376",
+        "fixed": "cb2ded9707676cbdcb0953f904fee80a0339d63b9b9a2ce37168da3f433f4c44"
+      },
+      "22": {
+        "archive": "a43088ccefcc79ad959091aa7a7f059d7bb331f8a408769adbf766be26ec2592",
+        "fixed": "0989562808aee116b9269a0b131889a85a056b2e76cfa92250776eccdf1750ac"
+      }
+    }
+  },
+  "source_summary_sha256": "f681c7ad6f32a7464b15d645df5c0c57aac62b15698ebf0ba98b16f2baa0af3c",
+  "observed": {
+    "mobile": {
+      "archive_marked": false,
+      "added_purpose": true,
+      "checks": 11,
+      "report_sha": "7ffd276795eaf3a58a79b67641711dc20332298b28d83e80b37586e7883cb0c4",
+      "id": "pt_2f3d5de0671b4209a5042fe1b1267be7",
+      "pair": [
+        {
+          "step": 5,
+          "file": "frame-05.png",
+          "phase": "frozen",
+          "sha256": "7fcb612ad588c837ce52ebb78e88c16a8fd3ed1d2f995f16592f387c50e17735"
+        },
+        {
+          "step": 11,
+          "file": "frame-06.png",
+          "phase": "won",
+          "sha256": "19b48b63b7184f9cbdcd084df32e4634e920067d7aa3341d29ddff0137a60b1c"
+        }
+      ],
+      "warning": "下标 5 的结算文字含 undefined。核对截图和结算数据绑定，若该处本应显示回合或数值，修复后重走这条结局。",
+      "model_judgment": null
+    },
+    "desktop": {
+      "archive_marked": true,
+      "added_purpose": false,
+      "checks": 13,
+      "report_sha": "bb9e832cf0df2fdee5fb75809c4e54a80d7ae4ea18a72bed50c46b099ab28b16",
+      "id": "pt_75e775c851d443dc86a8232147b193de",
+      "pair": [
+        {
+          "step": 5,
+          "file": "frame-04.png",
+          "phase": "frozen",
+          "sha256": "b64c11edfb937e19e9908dd6b006d28d6c90399ad9061a7e4255a1cfe8bf16ff"
+        },
+        {
+          "step": 10,
+          "file": "frame-05.png",
+          "phase": "won",
+          "sha256": "42d5832d23b28536fd627a27ae3295ce878792a09b20fb282c5417d3fd8f4215"
+        }
+      ],
+      "warning": "下标 5 的结算文字含 undefined。核对截图和结算数据绑定，若该处本应显示回合或数值，修复后重走这条结局。下标 14 的结算显示第 3 更，操作前显示第 2 更，完成后 turn 和历史条数均为 2。核对截图与结算索引是否多加了一次。",
+      "model_judgment": null
+    }
+  }
+}

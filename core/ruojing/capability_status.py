@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 from .capabilities import CAPABILITY_SPECS, parse_mcp_capability
 from .engines.base import Engine
 from .llm import is_local_model_host
-from .model_policy import model_profile
+from .model_policy import model_profile, model_vision
 from .providers import game_audio, image, model3d, tts, video
 
 
@@ -163,7 +163,7 @@ def model_capability(services, model=None, *, cfg=None):
     except ValueError:
         configured = False
     return dict(id="llm", name="大语言模型", kind="llm", configured=configured,
-                operations={"chat": True, "tools": profile.get("tools"), "vision": profile.get("vision")},
+                operations={"chat": True, "tools": profile.get("tools"), "vision": model_vision(selected, cfg.get("model_limits"))},
                 **services.operations.view("llm", cfg, remote=True, target=model))
 
 
