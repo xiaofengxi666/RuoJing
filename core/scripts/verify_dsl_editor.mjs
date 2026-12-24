@@ -46,6 +46,7 @@ try {
 
   const created = await api('/api/projects', 'POST', { name: 'DSL 编辑器验收', engine: 'dsl', dimension: '2d' })
   const pid = created.id
+  await writeFile(path.join(data, 'projects', pid, 'game', 'types.rj.ts'), 'export const coins: number = 7\n', { flag: 'wx' })
   mark('创建 DSL 工程')
 
   browser = await openBrowser({ executable: process.argv[2] || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', profile: path.join(output, 'edge'), width: 1440, height: 1100 })
@@ -71,9 +72,17 @@ try {
   await send('Page.navigate', { url: base })
   // 打开 main.rj：文件树行 title 为 "main.rj <size>"
   await waitFor("[...document.querySelectorAll('.tree-row')].some(r=>r.title.startsWith('main.rj'))", 'file tree')
+  const editorResources = () => evaluate(`performance.getEntriesByType('resource')
+    .map(entry => new URL(entry.name).pathname)
+    .filter(path => ['/assets/monaco-', '/assets/editor.api-', '/assets/editor.worker-'].some(prefix => path.startsWith(prefix)))`)
+  assert.deepEqual(await editorResources(), [], 'Monaco should not load with the file tree')
   await evaluate("document.querySelector('[data-tree-click]')?.removeAttribute('data-tree-click');[...document.querySelectorAll('.tree-row')].find(r=>r.title.startsWith('main.rj')).dataset.treeClick='1'")
   await click('[data-tree-click]')
   await waitFor("!!document.querySelector('.monaco-editor')", 'monaco mounted')
+  const loaded = await editorResources()
+  for (const prefix of ['monaco-model-', 'monaco-platform-', 'editor.api-']) {
+    assert(loaded.some(path => path.startsWith('/assets/' + prefix) && path.endsWith('.js')), 'Missing ' + prefix)
+  }
   mark('Monaco 为 .rj 懒加载挂载')
 
   // 格式化：插入乱排版的合法声明，点「格式化」后规范化
@@ -135,6 +144,16 @@ try {
 
   await browser.screenshot(path.join(output, 'dsl-editor.png'))
   mark('截图 dsl-editor.png')
+  const hasTypeScript = "performance.getEntriesByType('resource').some(e => new URL(e.name).pathname.startsWith('/assets/typescript-'))"
+  assert.equal(await evaluate(hasTypeScript), false, 'TypeScript should not load for a plain .rj file')
+  await evaluate("[...document.querySelectorAll('.tree-row')].find(r=>r.title.startsWith('types.rj.ts')).click()")
+  await waitFor(hasTypeScript, 'TypeScript tokenizer loaded for .rj.ts')
+  await waitFor(`(() => {
+    const row = [...document.querySelectorAll('.monaco-editor .view-line')].find(el => el.textContent.includes('coins'))
+    const tokens = row?.querySelectorAll('span[class*="mtk"]') ?? []
+    return new Set([...tokens].map(s => getComputedStyle(s).color)).size > 1
+  })()`, 'TypeScript syntax highlighting')
+  mark('.rj.ts 按需加载 TypeScript 并显示语法高亮')
   passed = true
 } finally {
   await writeFile(path.join(output, 'report.json'), JSON.stringify({ ok: passed, checks, log: log.slice(-2000) }, null, 2))

@@ -23,6 +23,8 @@ export default defineConfig({
     chunkSizeWarningLimit: 1500,
     rollupOptions: {
       output: {
+        // A shared preload helper in a Monaco chunk would load the editor on every page.
+        onlyExplicitManualChunks: true,
         // Keep Monaco behind DslEditor's dynamic import. Cache the model and platform
         // separately from the browser UI and the on-demand TypeScript tokenizer.
         manualChunks(id) {

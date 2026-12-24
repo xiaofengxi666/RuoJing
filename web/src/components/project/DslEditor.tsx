@@ -171,6 +171,8 @@ const DslEditor = forwardRef<DslEditorHandle, Props>(function DslEditor(props, r
       editorRef.current = editor
       modelRef.current = model
       revealSource(editor, latest.current.position)
+      // Let Monaco tokenize the first viewport before the user scrolls or types.
+      editor.handleInitialized?.()
       const sub = model.onDidChangeContent(() => {
         latest.current.onChange(model.getValue())
         if (latest.current.language === 'ruojing-dsl') scheduleChecks()
