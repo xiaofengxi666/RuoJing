@@ -1,0 +1,291 @@
+{
+  "browser": "Edg/159.0.4402.78",
+  "viewport": [
+    640,
+    400
+  ],
+  "pages": 32,
+  "cases": {
+    "early": {
+      "fork": 20,
+      "ticks": 87,
+      "before_side": "left",
+      "centered_before": true,
+      "side": "left",
+      "centered_at_gate": true,
+      "x": -0.6,
+      "later_x": -0.6,
+      "left_value": 8.93333333333332,
+      "squad": 14,
+      "wait": 12,
+      "gain": 2
+    },
+    "middle": {
+      "fork": 50,
+      "ticks": 57,
+      "before_side": "left",
+      "centered_before": true,
+      "side": "left",
+      "centered_at_gate": true,
+      "x": -0.6,
+      "later_x": -0.6,
+      "left_value": 6.9333333333333265,
+      "squad": 12,
+      "wait": 12,
+      "gain": 0
+    },
+    "twelve": {
+      "fork": 95,
+      "ticks": 12,
+      "before_side": "left",
+      "centered_before": false,
+      "side": "left",
+      "centered_at_gate": true,
+      "x": -0.6,
+      "later_x": -0.6,
+      "left_value": 5,
+      "squad": 11,
+      "wait": 12,
+      "gain": -1
+    },
+    "eleven": {
+      "fork": 96,
+      "ticks": 11,
+      "before_side": "left",
+      "centered_before": false,
+      "side": "left",
+      "centered_at_gate": false,
+      "x": -0.57,
+      "later_x": -0.6,
+      "left_value": 5,
+      "squad": 11,
+      "wait": 12,
+      "gain": -1
+    },
+    "seven": {
+      "fork": 100,
+      "ticks": 7,
+      "before_side": "left",
+      "centered_before": false,
+      "side": "left",
+      "centered_at_gate": false,
+      "x": -0.15,
+      "later_x": -0.6,
+      "left_value": 5,
+      "squad": 11,
+      "wait": 12,
+      "gain": -1
+    },
+    "six": {
+      "fork": 101,
+      "ticks": 6,
+      "before_side": "right",
+      "centered_before": false,
+      "side": "left",
+      "centered_at_gate": false,
+      "x": -0.04,
+      "later_x": -0.6,
+      "left_value": 5,
+      "squad": 11,
+      "wait": 12,
+      "gain": -1
+    },
+    "five": {
+      "fork": 102,
+      "ticks": 5,
+      "before_side": "right",
+      "centered_before": false,
+      "side": "right",
+      "centered_at_gate": false,
+      "x": 0.07,
+      "later_x": -0.6,
+      "left_value": 5,
+      "squad": 12,
+      "wait": 12,
+      "gain": 0
+    },
+    "charged": {
+      "fork": 101,
+      "ticks": 6,
+      "before_side": "right",
+      "centered_before": false,
+      "side": "left",
+      "centered_at_gate": false,
+      "x": -0.04,
+      "later_x": -0.6,
+      "left_value": 9.266666666666652,
+      "squad": 15,
+      "wait": 12,
+      "gain": 3
+    }
+  },
+  "main": {
+    "left": 7,
+    "centered": 3,
+    "better": 2,
+    "tied": 2,
+    "worse": 4
+  },
+  "total_pages": 52,
+  "replays": 26,
+  "sweep": {
+    "wait": 12,
+    "trials": 96,
+    "ranges": [
+      {
+        "first": 11,
+        "last": 18,
+        "side": "left",
+        "squad": 15,
+        "gain": 3
+      },
+      {
+        "first": 19,
+        "last": 33,
+        "side": "left",
+        "squad": 14,
+        "gain": 2
+      },
+      {
+        "first": 34,
+        "last": 48,
+        "side": "left",
+        "squad": 13,
+        "gain": 1
+      },
+      {
+        "first": 49,
+        "last": 63,
+        "side": "left",
+        "squad": 12,
+        "gain": 0
+      },
+      {
+        "first": 64,
+        "last": 101,
+        "side": "left",
+        "squad": 11,
+        "gain": -1
+      },
+      {
+        "first": 102,
+        "last": 106,
+        "side": "right",
+        "squad": 12,
+        "gain": 0
+      }
+    ],
+    "transition": {
+      "54": {
+        "x": 0.06666666666666655,
+        "left_value": 5,
+        "gate_hit": false,
+        "horde_gap": 41.72666666666668,
+        "horde_in_range": false
+      },
+      "55": {
+        "x": -0.04000000000000012,
+        "left_value": 5.066666666666666,
+        "gate_hit": true,
+        "horde_gap": 41.34000000000002,
+        "horde_in_range": false
+      },
+      "84": {
+        "x": -0.6,
+        "left_value": 6.999999999999993,
+        "gate_hit": true,
+        "horde_gap": 30.12666666666668,
+        "horde_in_range": false
+      },
+      "85": {
+        "x": -0.6,
+        "left_value": 6.999999999999993,
+        "gate_hit": false,
+        "horde_gap": 29.740000000000013,
+        "horde_in_range": true
+      }
+    },
+    "near_integers": {
+      "19": 8.999999999999986,
+      "34": 7.999999999999989,
+      "49": 6.999999999999993,
+      "64": 5.9999999999999964
+    }
+  },
+  "swap": {
+    "six/left": {
+      "original": 11,
+      "swapped": 15,
+      "original_value": 5,
+      "swapped_value": 9.266666666666652
+    },
+    "six/wait": {
+      "original": 12,
+      "swapped": 12,
+      "original_value": 5,
+      "swapped_value": 9.266666666666652
+    },
+    "charged/left": {
+      "original": 15,
+      "swapped": 11,
+      "original_value": 9.266666666666652,
+      "swapped_value": 5
+    },
+    "charged/wait": {
+      "original": 12,
+      "swapped": 12,
+      "original_value": 9.266666666666652,
+      "swapped_value": 5
+    }
+  },
+  "follow_up": {
+    "early": {
+      "squad": 13,
+      "wait": 7,
+      "gain": 6
+    },
+    "six": {
+      "squad": 4,
+      "wait": 7,
+      "gain": -3
+    },
+    "charged": {
+      "squad": 15,
+      "wait": 7,
+      "gain": 8
+    }
+  },
+  "extra_pages": 12,
+  "edge_cases": {
+    "before-tie": {
+      "fork": 48,
+      "ticks": 59,
+      "before_side": "left",
+      "centered_before": true,
+      "side": "left",
+      "centered_at_gate": true,
+      "x": -0.6,
+      "later_x": -0.6,
+      "left_value": 7.066666666666659,
+      "squad": 13,
+      "wait": 12,
+      "gain": 1
+    },
+    "tie": {
+      "fork": 49,
+      "ticks": 58,
+      "before_side": "left",
+      "centered_before": true,
+      "side": "left",
+      "centered_at_gate": true,
+      "x": -0.6,
+      "later_x": -0.6,
+      "left_value": 6.999999999999993,
+      "squad": 12,
+      "wait": 12,
+      "gain": 0
+    }
+  },
+  "edge_pages": 8,
+  "nonempty_prefixes": 59
+}

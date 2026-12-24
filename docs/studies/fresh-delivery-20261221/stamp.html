@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>错版邮票</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0;background:#153b3e;color:#f4eada;font:16px system-ui,sans-serif;display:grid;place-items:center;min-height:100svh}
+main {width:min(94vw,490px);text-align:center}
+header {display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #57807c;padding:.5em 0;letter-spacing:.12em}
+h1 {font-size:clamp(22px,6vw,34px);margin:0}
+small {color:#d1bf94}
+section {margin:20px auto 14px;padding:12px;width:min(65vw,210px);background:#fff3cf;box-shadow:5px 7px #0d292b;transform:rotate(-3deg);color:#193536}
+svg {display:block;width:100%;background:#8ccac7;border:3px solid #193536}
+p {margin:10px 0}
+#caption {font-size:19px;font-weight:bold;letter-spacing:.08em;margin:6px 0 0}
+nav {display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
+button {font:inherit;background:#f6cf78;color:#122e2d;font-weight:bold;min-height:46px;padding:0 18px;border:0;border-radius:5px;cursor:pointer;touch-action:manipulation}
+button:active {transform:translateY(2px)}
+button:disabled {opacity:.45}
+#skip {background:#b7ded0}
+#summary {font-weight:600;min-height:1.5em;color:#f6cf78}
+[hidden] {display:none}
+</style>
+<main>
+<header><h1>错版邮票</h1><small>海岬邮局 · 04</small></header>
+<section>
+<svg viewBox="0 0 168 132" role="img" aria-label="双桅帆船">
+<circle cx="124" cy="32" r="21" fill="#f7cf76"/>
+<path d="M0 88 Q38 78 86 90 T168 86 V132 H0Z" fill="#388487"/>
+<path d="M28 86 L138 86 L119 103 H47Z" fill="#132f32"/>
+<path d="M55 83V27 M101 83V14" stroke="#153b3e" stroke-width="4"/>
+<path d="M60 32L89 77H60Z M49 42L23 78H49Z M106 21L140 77H106Z" fill="#fff6dd"/>
+<path d="M20 110h26m14 9h38m15-8h34" stroke="#b7ded0" stroke-width="3"/>
+<text x="8" y="22" font-size="16" fill="#153b3e" font-weight="bold">¥ 1.2</text>
+</svg>
+<p id="caption"></p>
+</section>
+<p id="count"></p>
+<p>画面里有两根船桅。仅给图文一致的邮票盖章。</p>
+<p id="summary" aria-live="polite"></p>
+<nav>
+<button id="begin">开始 · Enter</button>
+<button id="mark">盖章 · A</button>
+<button id="skip">跳过 · S</button>
+<button id="again">再来 · R</button>
+</nav>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+const issues=['双桅帆船','独桅帆船','独桅帆船','双桅帆船'];
+let phase='ready', count=0, score=0;
+function render(){
+  el('caption').textContent=issues[Math.min(count,3)];
+  el('count').textContent='已检查 '+count+' / 4　正确 '+score+' 枚';
+  el('summary').textContent=phase==='done'?'本批结束，得分 '+score+' / 4':phase==='playing'?'核对帆船下的文字':'今天有四枚邮票等你检查';
+  el('begin').hidden=phase!=='ready';
+  el('again').hidden=phase!=='done';
+  el('mark').hidden=el('skip').hidden=phase!=='playing';
+}
+function start(){
+  phase='playing'; count=score=0; render();
+}
+function check(mark){
+  if(phase!=='playing')return;
+  if(mark===(issues[count]==='双桅帆船'))score++;
+  if(++count===4)phase='done';
+  render();
+}
+el('begin').onclick=el('again').onclick=start;
+el('mark').onclick=()=>check(true);
+el('skip').onclick=()=>check(false);
+window.addEventListener('keydown',e=>{
+  const key={Enter:'begin',KeyA:'mark',KeyS:'skip',KeyR:'again'}[e.code];
+  if(key && !el(key).hidden){ e.preventDefault(); if(!e.repeat)el(key).click(); }
+});
+window.__ruojingInspect=()=>({phase,count,score,caption:issues[Math.min(count,3)]});
+render();
+</script>
+</html>

@@ -1,0 +1,346 @@
+{
+  "loom/before/maker": {
+    "phase": "repair",
+    "remaining": 14880,
+    "calibration": 1.182,
+    "minimum_output": 256,
+    "tools": [
+      "read_project",
+      "read_file",
+      "write_file",
+      "edit_file",
+      "lookup_api",
+      "engine_validate",
+      "engine_run",
+      "read_runtime_errors",
+      "play_game",
+      "review_playtest",
+      "ask_user",
+      "check_production_quality",
+      "read_tool_output",
+      "discover_tools"
+    ],
+    "images": [
+      "fddcdd232126a0d7e85b4621291d20058cbfd32b141e8b7b5a32293c0a5930f7",
+      "5d2f5c78e59e7090e8553ac9e332764891908f35c8906039995370766e63c1b5"
+    ],
+    "original": {
+      "input_estimate": 24224,
+      "admission": "RunBudgetPause",
+      "output_limit": 0,
+      "verified_review": false,
+      "files_folded": 0
+    },
+    "revised": {
+      "input_estimate": 24224,
+      "admission": "RunBudgetPause",
+      "output_limit": 0,
+      "verified_review": false,
+      "files_folded": 0
+    }
+  },
+  "wind/before/maker": {
+    "phase": "verify",
+    "remaining": 43552,
+    "calibration": 1.092,
+    "minimum_output": 256,
+    "tools": [
+      "read_project",
+      "list_files",
+      "read_file",
+      "search_files",
+      "list_assets",
+      "check_model_delivery",
+      "engine_validate",
+      "engine_run",
+      "read_runtime_errors",
+      "check_game_rules",
+      "play_game",
+      "review_playtest",
+      "goto_definition",
+      "goto_references",
+      "read_tool_output"
+    ],
+    "images": [],
+    "original": {
+      "input_estimate": 22672,
+      "admission": "build_budget",
+      "output_limit": 0,
+      "verified_review": false,
+      "files_folded": 0
+    },
+    "revised": {
+      "input_estimate": 12598,
+      "admission": "Admitted",
+      "output_limit": 954,
+      "verified_review": false,
+      "files_folded": 5
+    }
+  },
+  "radio/before/maker": {
+    "phase": "verify",
+    "remaining": 47827,
+    "calibration": 1.161,
+    "minimum_output": 256,
+    "tools": [
+      "read_project",
+      "list_files",
+      "read_file",
+      "search_files",
+      "list_assets",
+      "check_model_delivery",
+      "engine_validate",
+      "engine_run",
+      "read_runtime_errors",
+      "check_game_rules",
+      "play_game",
+      "review_playtest",
+      "goto_definition",
+      "goto_references",
+      "read_tool_output"
+    ],
+    "images": [],
+    "original": {
+      "input_estimate": 29704,
+      "admission": "build_budget",
+      "output_limit": 0,
+      "verified_review": false,
+      "files_folded": 0
+    },
+    "revised": {
+      "input_estimate": 11705,
+      "admission": "Admitted",
+      "output_limit": 6122,
+      "verified_review": false,
+      "files_folded": 2
+    }
+  },
+  "stamp/before/maker": {
+    "phase": "verify",
+    "remaining": 41477,
+    "calibration": 1.162,
+    "minimum_output": 256,
+    "tools": [
+      "read_project",
+      "list_files",
+      "read_file",
+      "search_files",
+      "list_assets",
+      "check_model_delivery",
+      "engine_validate",
+      "engine_run",
+      "read_runtime_errors",
+      "check_game_rules",
+      "play_game",
+      "review_playtest",
+      "goto_definition",
+      "goto_references",
+      "read_tool_output"
+    ],
+    "images": [
+      "b9bd8ee69f74b5463db2c69cc9f87b7c4cc6111e01ec922686671aed1c2fdf28",
+      "61ac994c0e494afe3a54de49cb5ce5a2dbef1dd62c3a34ad6108f783035f4e34"
+    ],
+    "original": {
+      "input_estimate": 33779,
+      "admission": "build_budget",
+      "output_limit": 0,
+      "verified_review": false,
+      "files_folded": 0
+    },
+    "revised": {
+      "input_estimate": 22987,
+      "admission": "build_budget",
+      "output_limit": 0,
+      "verified_review": false,
+      "files_folded": 1
+    }
+  },
+  "loom/after/maker": {
+    "phase": "verify",
+    "remaining": 54452,
+    "calibration": 1.232,
+    "minimum_output": 256,
+    "tools": [
+      "read_project",
+      "list_files",
+      "read_file",
+      "search_files",
+      "list_assets",
+      "check_model_delivery",
+      "engine_validate",
+      "engine_run",
+      "read_runtime_errors",
+      "check_game_rules",
+      "play_game",
+      "review_playtest",
+      "goto_definition",
+      "goto_references",
+      "read_tool_output"
+    ],
+    "images": [
+      "362126f3f3faaa1c2c129821ac1cc3dd54e75ba0b251af44582f53da5078fd7f"
+    ],
+    "original": {
+      "input_estimate": 30693,
+      "admission": "build_budget",
+      "output_limit": 0,
+      "verified_review": false,
+      "files_folded": 0
+    },
+    "revised": {
+      "input_estimate": 17534,
+      "admission": "Admitted",
+      "output_limit": 6918,
+      "verified_review": false,
+      "files_folded": 3
+    }
+  },
+  "wind/after/maker": {
+    "phase": "verify",
+    "remaining": 36069,
+    "calibration": 1.108,
+    "minimum_output": 256,
+    "tools": [
+      "read_project",
+      "list_files",
+      "read_file",
+      "search_files",
+      "list_assets",
+      "check_model_delivery",
+      "engine_validate",
+      "engine_run",
+      "read_runtime_errors",
+      "check_game_rules",
+      "play_game",
+      "review_playtest",
+      "goto_definition",
+      "goto_references",
+      "read_tool_output"
+    ],
+    "images": [],
+    "original": {
+      "input_estimate": 29151,
+      "admission": "build_budget",
+      "output_limit": 0,
+      "verified_review": false,
+      "files_folded": 0
+    },
+    "revised": {
+      "input_estimate": 13092,
+      "admission": "build_budget",
+      "output_limit": 0,
+      "verified_review": false,
+      "files_folded": 4
+    }
+  },
+  "radio/after/maker": {
+    "phase": "verify",
+    "remaining": 47559,
+    "calibration": 1.172,
+    "minimum_output": 256,
+    "tools": [
+      "read_project",
+      "list_files",
+      "read_file",
+      "search_files",
+      "list_assets",
+      "check_model_delivery",
+      "engine_validate",
+      "engine_run",
+      "read_runtime_errors",
+      "check_game_rules",
+      "play_game",
+      "review_playtest",
+      "goto_definition",
+      "goto_references",
+      "read_tool_output"
+    ],
+    "images": [
+      "7ad3cedc1db409b55cf8233fc33884e1986b8bf00cacc072360a5a3e32cfb5e2",
+      "91499990e84984f72f91db987a540334777f2efebaeb697a78116d9fa906ac6e"
+    ],
+    "original": {
+      "input_estimate": 25799,
+      "admission": "build_budget",
+      "output_limit": 0,
+      "verified_review": false,
+      "files_folded": 0
+    },
+    "revised": {
+      "input_estimate": 17193,
+      "admission": "Admitted",
+      "output_limit": 366,
+      "verified_review": false,
+      "files_folded": 3
+    }
+  },
+  "stamp/after/review": {
+    "phase": "verify",
+    "remaining": 30506,
+    "calibration": 1,
+    "minimum_output": 256,
+    "tools": [],
+    "images": [
+      "dafc0d845bc2b0fcba4c629464348dfb7ba38945e22128c710cc9d434c82b272",
+      "43af423822e3563fd6104adfa94d3ae7c462f8e600c832af02d5ff9ce67672f1",
+      "0ec959107ff803cd51051919e2d520a8742f25e423b0e6134653b3b65e7e0fea",
+      "a71f9ef96bfb2d1bed696ac4b9dd4df6255b547e486403c2d4fa5510f72ae75c"
+    ],
+    "original": {
+      "input_estimate": 7931,
+      "admission": "build_budget",
+      "output_limit": 0,
+      "verified_review": false,
+      "files_folded": 0
+    },
+    "revised": {
+      "input_estimate": 7931,
+      "admission": "Admitted",
+      "output_limit": 4000,
+      "verified_review": true,
+      "files_folded": 0
+    }
+  },
+  "stamp/after/maker": {
+    "phase": "verify",
+    "remaining": 30506,
+    "calibration": 1.164,
+    "minimum_output": 256,
+    "tools": [
+      "read_project",
+      "list_files",
+      "read_file",
+      "search_files",
+      "list_assets",
+      "check_model_delivery",
+      "engine_validate",
+      "engine_run",
+      "read_runtime_errors",
+      "check_game_rules",
+      "play_game",
+      "review_playtest",
+      "goto_definition",
+      "goto_references",
+      "read_tool_output"
+    ],
+    "images": [
+      "b2f21384c24e50a452082b2cc902a491eb5b1014b562119d57d1b30bafbff805",
+      "3933140a8b3eb3a91a113cce54fad226cf9e72d486748bc1fc17352ec004a9f3"
+    ],
+    "original": {
+      "input_estimate": 29602,
+      "admission": "build_budget",
+      "output_limit": 0,
+      "verified_review": false,
+      "files_folded": 0
+    },
+    "revised": {
+      "input_estimate": 22218,
+      "admission": "build_budget",
+      "output_limit": 0,
+      "verified_review": false,
+      "files_folded": 1
+    }
+  }
+}

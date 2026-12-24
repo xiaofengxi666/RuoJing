@@ -1,0 +1,5 @@
+# Keep the frozen inputs and verification scripts byte-identical on Windows.
+*.py text eol=lf
+*.json text eol=lf
+*.html text eol=lf
+*.webp binary

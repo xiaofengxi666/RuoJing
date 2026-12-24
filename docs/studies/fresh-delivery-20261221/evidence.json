@@ -1,0 +1,952 @@
+{
+  "model": "deepseek-v4.1-flash-1017",
+  "sources": {
+    "before": "c38398f0cd3882a1660735e21b90c50cca1a9fc62974a35e2a28f23bc10de52b",
+    "after": "9fef90d0da636c1806197e3d700cdb71b3828589b4bca48c693370b0ee6316cb"
+  },
+  "plan": {
+    "cases.json": "ff3c06a97009f88d48a1a15a2159d4ce6f62805524904beb1168c7319b349fe7",
+    "stamp.html": "e9fa2cf47931237fb5cdbce774343602947a2f968f8736944b0d832da732899a",
+    "routes.json": "13d3f5b7e291eee10cab1a59048e4e63c7857ccee3e64ae447793bc17b4d0889",
+    "worker.py": "862a66827fd21b58e2dbd0afeff6a67abe647fd2d9d84a87a91e27777916aca1"
+  },
+  "verifier": "f5c74e41d70bec680fd8f76d5f14e5961798f46fa08d47b9020af24225e0a339",
+  "frozen": "1fcd79cea1e5ff9cfd4f9cc5788909b47d82882d41ce49c6a3f2663a0371c5ab",
+  "samples": {
+    "loom/before": {
+      "status": "interrupted",
+      "stop": "run_token_budget",
+      "verified": false,
+      "initial": "0f3f5bf7bb3327c42ede3c7786d143cf1efe1ab723442515674da720ee1d8be4",
+      "final": "dd0bfd8e901b042e2bf9096cc2de902f816d6367e2118601478ea692046bedb0",
+      "profile": "default",
+      "first_input": 7817,
+      "calls": 6,
+      "seconds": 290.3,
+      "first_entry_try": 1,
+      "first_entry": 1,
+      "first_script": 2,
+      "focus": null,
+      "play_calls": [
+        [
+          3,
+          false
+        ],
+        [
+          4,
+          true
+        ],
+        [
+          6,
+          true
+        ]
+      ],
+      "preview": false,
+      "review_denials": 0,
+      "raw": 185120,
+      "remaining": 14880,
+      "phase_used": {
+        "build": 130178,
+        "verify": 27399,
+        "repair": 27543
+      },
+      "input": 147850,
+      "output": 37270,
+      "usage": [
+        [
+          7817,
+          17577,
+          0
+        ],
+        [
+          25434,
+          6826,
+          7808
+        ],
+        [
+          32283,
+          3726,
+          25344
+        ],
+        [
+          36045,
+          470,
+          32256
+        ],
+        [
+          24620,
+          2779,
+          384
+        ],
+        [
+          21651,
+          5892,
+          0
+        ]
+      ],
+      "trial_checks": [
+        [
+          "desktop",
+          false,
+          4
+        ],
+        [
+          "desktop",
+          true,
+          0
+        ]
+      ],
+      "audit": {
+        "ok": true,
+        "rows": {
+          "desktop/active": [
+            9,
+            9,
+            true
+          ],
+          "desktop/idle": [
+            6,
+            6,
+            true
+          ],
+          "mobile/active": [
+            9,
+            9,
+            true
+          ],
+          "mobile/idle": [
+            6,
+            6,
+            true
+          ]
+        }
+      }
+    },
+    "loom/after": {
+      "status": "incomplete",
+      "stop": "build_budget",
+      "verified": false,
+      "initial": "0f3f5bf7bb3327c42ede3c7786d143cf1efe1ab723442515674da720ee1d8be4",
+      "final": "37678c4a72c7e0974ebf214490fdfb583cd5928233e8ac58f8d96c17481bf5ce",
+      "profile": "default",
+      "first_input": 4206,
+      "calls": 7,
+      "seconds": 254.78,
+      "first_entry_try": 3,
+      "first_entry": 3,
+      "first_script": 4,
+      "focus": {
+        "step": 3,
+        "read_turns": 2
+      },
+      "play_calls": [
+        [
+          7,
+          true
+        ]
+      ],
+      "preview": false,
+      "review_denials": 0,
+      "raw": 145548,
+      "remaining": 54452,
+      "phase_used": {
+        "build": 108436,
+        "verify": 37112,
+        "repair": 0
+      },
+      "input": 114107,
+      "output": 31441,
+      "usage": [
+        [
+          4206,
+          10603,
+          0
+        ],
+        [
+          10618,
+          289,
+          256
+        ],
+        [
+          11764,
+          3019,
+          256
+        ],
+        [
+          16186,
+          5839,
+          0
+        ],
+        [
+          22048,
+          878,
+          16128
+        ],
+        [
+          22950,
+          36,
+          22016
+        ],
+        [
+          26335,
+          10777,
+          0
+        ]
+      ],
+      "trial_checks": [
+        [
+          "desktop",
+          true,
+          9
+        ]
+      ],
+      "audit": {
+        "ok": true,
+        "rows": {
+          "desktop/active": [
+            9,
+            9,
+            true
+          ],
+          "desktop/idle": [
+            6,
+            6,
+            true
+          ],
+          "mobile/active": [
+            9,
+            9,
+            true
+          ],
+          "mobile/idle": [
+            6,
+            6,
+            true
+          ]
+        }
+      }
+    },
+    "wind/after": {
+      "status": "incomplete",
+      "stop": "build_budget",
+      "verified": false,
+      "initial": "61754b8badfd85b97e3c3b69590fdcc6ba98818edddcc396bd65b8a5d29445eb",
+      "final": "50319ce899e0cbea1206335157e9c133b947eacfdcfc9d4ca5daad6c29a6c440",
+      "profile": "mind",
+      "first_input": 6134,
+      "calls": 6,
+      "seconds": 270.36,
+      "first_entry_try": 3,
+      "first_entry": 3,
+      "first_script": 4,
+      "focus": {
+        "step": 3,
+        "read_turns": 2
+      },
+      "play_calls": [],
+      "preview": true,
+      "review_denials": 0,
+      "raw": 163931,
+      "remaining": 36069,
+      "phase_used": {
+        "build": 129480,
+        "verify": 34451,
+        "repair": 0
+      },
+      "input": 127102,
+      "output": 36829,
+      "usage": [
+        [
+          6134,
+          59,
+          0
+        ],
+        [
+          7063,
+          142,
+          0
+        ],
+        [
+          12062,
+          21118,
+          0
+        ],
+        [
+          33944,
+          9611,
+          0
+        ],
+        [
+          33522,
+          5825,
+          1024
+        ],
+        [
+          34377,
+          74,
+          10880
+        ]
+      ],
+      "trial_checks": [],
+      "audit": {
+        "ok": false,
+        "rows": {
+          "desktop/immediate": [
+            10,
+            15,
+            false
+          ],
+          "desktop/save": [
+            8,
+            15,
+            false
+          ],
+          "desktop/exhausted": [
+            11,
+            16,
+            false
+          ],
+          "mobile/immediate": [
+            8,
+            15,
+            false
+          ],
+          "mobile/save": [
+            6,
+            15,
+            false
+          ],
+          "mobile/exhausted": [
+            9,
+            16,
+            false
+          ]
+        }
+      },
+      "recheck": {
+        "ok": true,
+        "rows": {
+          "desktop/immediate": [
+            15,
+            15,
+            true
+          ],
+          "desktop/save": [
+            15,
+            15,
+            true
+          ],
+          "desktop/exhausted": [
+            16,
+            16,
+            true
+          ],
+          "mobile/immediate": [
+            15,
+            15,
+            true
+          ],
+          "mobile/save": [
+            15,
+            15,
+            true
+          ],
+          "mobile/exhausted": [
+            16,
+            16,
+            true
+          ]
+        }
+      }
+    },
+    "wind/before": {
+      "status": "incomplete",
+      "stop": "build_budget",
+      "verified": false,
+      "initial": "61754b8badfd85b97e3c3b69590fdcc6ba98818edddcc396bd65b8a5d29445eb",
+      "final": "9a7e8c7a79487ebb5441fc19753d04eb3d40cc05c80b7719aa9eb357051dc4ce",
+      "profile": "mind",
+      "first_input": 7168,
+      "calls": 4,
+      "seconds": 277.58,
+      "first_entry_try": 1,
+      "first_entry": 1,
+      "first_script": 3,
+      "focus": null,
+      "play_calls": [],
+      "preview": true,
+      "review_denials": 0,
+      "raw": 156448,
+      "remaining": 43552,
+      "phase_used": {
+        "build": 126011,
+        "verify": 30437,
+        "repair": 0
+      },
+      "input": 113783,
+      "output": 42665,
+      "usage": [
+        [
+          7168,
+          31999,
+          896
+        ],
+        [
+          39332,
+          466,
+          5632
+        ],
+        [
+          39823,
+          7223,
+          39296
+        ],
+        [
+          27460,
+          2977,
+          7168
+        ]
+      ],
+      "trial_checks": [],
+      "audit": {
+        "ok": true,
+        "rows": {
+          "desktop/immediate": [
+            15,
+            15,
+            true
+          ],
+          "desktop/save": [
+            15,
+            15,
+            true
+          ],
+          "desktop/exhausted": [
+            16,
+            16,
+            true
+          ],
+          "mobile/immediate": [
+            15,
+            15,
+            true
+          ],
+          "mobile/save": [
+            15,
+            15,
+            true
+          ],
+          "mobile/exhausted": [
+            16,
+            16,
+            true
+          ]
+        }
+      },
+      "recheck": {
+        "ok": true,
+        "rows": {
+          "desktop/immediate": [
+            15,
+            15,
+            true
+          ],
+          "desktop/save": [
+            15,
+            15,
+            true
+          ],
+          "desktop/exhausted": [
+            16,
+            16,
+            true
+          ],
+          "mobile/immediate": [
+            15,
+            15,
+            true
+          ],
+          "mobile/save": [
+            15,
+            15,
+            true
+          ],
+          "mobile/exhausted": [
+            16,
+            16,
+            true
+          ]
+        }
+      }
+    },
+    "radio/after": {
+      "status": "incomplete",
+      "stop": "build_budget",
+      "verified": false,
+      "initial": "b568d1efef60bdcb948dce06bd1028727c36c7734b6452759afa6d4444f400c6",
+      "final": "f7e968eb75ee239109cd7f6dc2902f984fc1c1c3765784efcde8b2ed08462dae",
+      "profile": "default",
+      "first_input": 4283,
+      "calls": 7,
+      "seconds": 192.16,
+      "first_entry_try": 1,
+      "first_entry": 1,
+      "first_script": 3,
+      "focus": null,
+      "play_calls": [
+        [
+          4,
+          false
+        ],
+        [
+          5,
+          true
+        ],
+        [
+          7,
+          true
+        ]
+      ],
+      "preview": false,
+      "review_denials": 0,
+      "raw": 152441,
+      "remaining": 47559,
+      "phase_used": {
+        "build": 130090,
+        "verify": 22351,
+        "repair": 0
+      },
+      "input": 125803,
+      "output": 26638,
+      "usage": [
+        [
+          4283,
+          14520,
+          0
+        ],
+        [
+          19898,
+          2616,
+          4352
+        ],
+        [
+          22535,
+          3022,
+          19840
+        ],
+        [
+          25579,
+          1590,
+          22528
+        ],
+        [
+          13780,
+          526,
+          896
+        ],
+        [
+          18077,
+          3664,
+          3968
+        ],
+        [
+          21651,
+          700,
+          7296
+        ]
+      ],
+      "trial_checks": [
+        [
+          "desktop",
+          true,
+          7
+        ],
+        [
+          "mobile",
+          true,
+          7
+        ]
+      ],
+      "audit": {
+        "ok": true,
+        "rows": {
+          "desktop/repair": [
+            12,
+            12,
+            true
+          ],
+          "desktop/halt": [
+            12,
+            12,
+            true
+          ],
+          "desktop/broadcast": [
+            12,
+            12,
+            true
+          ],
+          "desktop/silence": [
+            12,
+            12,
+            true
+          ],
+          "mobile/repair": [
+            12,
+            12,
+            true
+          ],
+          "mobile/halt": [
+            12,
+            12,
+            true
+          ],
+          "mobile/broadcast": [
+            12,
+            12,
+            true
+          ],
+          "mobile/silence": [
+            12,
+            12,
+            true
+          ]
+        }
+      }
+    },
+    "radio/before": {
+      "status": "incomplete",
+      "stop": "build_budget",
+      "verified": false,
+      "initial": "b568d1efef60bdcb948dce06bd1028727c36c7734b6452759afa6d4444f400c6",
+      "final": "23ff2fe731bb7c7737ceb2fcfd909ec7fd3035349b47454c76936ff0b370858a",
+      "profile": "default",
+      "first_input": 7893,
+      "calls": 5,
+      "seconds": 180.98,
+      "first_entry_try": 3,
+      "first_entry": 3,
+      "first_script": null,
+      "focus": null,
+      "play_calls": [],
+      "preview": false,
+      "review_denials": 0,
+      "raw": 152173,
+      "remaining": 47827,
+      "phase_used": {
+        "build": 116002,
+        "verify": 36171,
+        "repair": 0
+      },
+      "input": 125366,
+      "output": 26807,
+      "usage": [
+        [
+          7893,
+          4186,
+          3072
+        ],
+        [
+          18207,
+          828,
+          7808
+        ],
+        [
+          27169,
+          13474,
+          18176
+        ],
+        [
+          40664,
+          3581,
+          27136
+        ],
+        [
+          31433,
+          4738,
+          7296
+        ]
+      ],
+      "trial_checks": [],
+      "audit": {
+        "ok": false,
+        "rows": {
+          "desktop/repair": [
+            0,
+            12,
+            false
+          ],
+          "desktop/halt": [
+            0,
+            12,
+            false
+          ],
+          "desktop/broadcast": [
+            0,
+            12,
+            false
+          ],
+          "desktop/silence": [
+            0,
+            12,
+            false
+          ],
+          "mobile/repair": [
+            0,
+            12,
+            false
+          ],
+          "mobile/halt": [
+            0,
+            12,
+            false
+          ],
+          "mobile/broadcast": [
+            0,
+            12,
+            false
+          ],
+          "mobile/silence": [
+            0,
+            12,
+            false
+          ]
+        }
+      }
+    },
+    "stamp/before": {
+      "status": "incomplete",
+      "stop": "build_budget",
+      "verified": false,
+      "initial": "7ad43690f70b3dd092f2f17861334c4497a516a352e8043ef37fa5f9ea0f06bb",
+      "final": "c67ba691486cca50691794e20fcda1196bcd163d0ce20d0eede1ae501e6c49f8",
+      "profile": "incremental",
+      "first_input": 4839,
+      "calls": 8,
+      "seconds": 232.69,
+      "first_entry_try": 6,
+      "first_entry": 6,
+      "first_script": null,
+      "focus": null,
+      "play_calls": [
+        [
+          5,
+          true
+        ],
+        [
+          8,
+          true
+        ]
+      ],
+      "preview": false,
+      "review_denials": 0,
+      "raw": 158523,
+      "remaining": 41477,
+      "phase_used": {
+        "build": 102386,
+        "verify": 56137,
+        "repair": 0
+      },
+      "input": 133479,
+      "output": 25044,
+      "usage": [
+        [
+          4839,
+          114,
+          512
+        ],
+        [
+          7921,
+          171,
+          4736
+        ],
+        [
+          10694,
+          3656,
+          7808
+        ],
+        [
+          13418,
+          182,
+          1024
+        ],
+        [
+          13996,
+          12373,
+          13312
+        ],
+        [
+          29779,
+          5243,
+          384
+        ],
+        [
+          26187,
+          45,
+          8832
+        ],
+        [
+          26645,
+          3260,
+          26112
+        ]
+      ],
+      "trial_checks": [
+        [
+          "desktop",
+          true,
+          3
+        ],
+        [
+          "desktop",
+          true,
+          21
+        ]
+      ],
+      "audit": {
+        "ok": true,
+        "rows": {
+          "desktop/revise": [
+            52,
+            52,
+            true
+          ],
+          "desktop/original": [
+            24,
+            24,
+            true
+          ],
+          "mobile/revise": [
+            52,
+            52,
+            true
+          ],
+          "mobile/original": [
+            24,
+            24,
+            true
+          ]
+        }
+      }
+    },
+    "stamp/after": {
+      "status": "incomplete",
+      "stop": "build_budget",
+      "verified": false,
+      "initial": "7ad43690f70b3dd092f2f17861334c4497a516a352e8043ef37fa5f9ea0f06bb",
+      "final": "99e09b9eb4f0d35724f803417788890608856b1cdafb0d5eb6100ad5fb0dfc02",
+      "profile": "incremental",
+      "first_input": 4839,
+      "calls": 9,
+      "seconds": 167.19,
+      "first_entry_try": 5,
+      "first_entry": 5,
+      "first_script": null,
+      "focus": null,
+      "play_calls": [
+        [
+          7,
+          true
+        ],
+        [
+          8,
+          true
+        ]
+      ],
+      "preview": false,
+      "review_denials": 1,
+      "raw": 169494,
+      "remaining": 30506,
+      "phase_used": {
+        "build": 113200,
+        "verify": 56294,
+        "repair": 0
+      },
+      "input": 151441,
+      "output": 18053,
+      "usage": [
+        [
+          4839,
+          50,
+          4736
+        ],
+        [
+          7842,
+          112,
+          4736
+        ],
+        [
+          10556,
+          2844,
+          7808
+        ],
+        [
+          11534,
+          6606,
+          4864
+        ],
+        [
+          18349,
+          2933,
+          11520
+        ],
+        [
+          21956,
+          36,
+          2816
+        ],
+        [
+          22396,
+          3147,
+          21888
+        ],
+        [
+          24445,
+          1865,
+          7296
+        ],
+        [
+          29524,
+          460,
+          24320
+        ]
+      ],
+      "trial_checks": [
+        [
+          "desktop",
+          true,
+          21
+        ],
+        [
+          "mobile",
+          true,
+          15
+        ]
+      ],
+      "audit": {
+        "ok": true,
+        "rows": {
+          "desktop/revise": [
+            52,
+            52,
+            true
+          ],
+          "desktop/original": [
+            24,
+            24,
+            true
+          ],
+          "mobile/revise": [
+            52,
+            52,
+            true
+          ],
+          "mobile/original": [
+            24,
+            24,
+            true
+          ]
+        }
+      }
+    }
+  }
+}

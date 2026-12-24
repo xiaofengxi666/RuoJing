@@ -1,0 +1,50 @@
+{
+  "current/light": [
+    [["read_file",{"path":"vendor/ruojing-ui.js"}],["read_file",{"path":"vendor/ruojing-ui.css"}],["read_file",{"path":"vendor/ruojing-synth.js"}],["read_file",{"path":"vendor/ruojing-juice.js"}],["read_file",{"path":"vendor/ruojing-production.js"}]],
+    [["read_file",{"path":"vendor/ruojing-ui.js","offset":198}],["read_file",{"path":"vendor/ruojing-synth.js","offset":196}]]
+  ],
+  "current/parcel": [
+    [["read_file",{"path":"vendor/ruojing-ui.js"}],["read_file",{"path":"vendor/ruojing-ui.css"}],["read_file",{"path":"vendor/ruojing-synth.js"}],["read_file",{"path":"vendor/ruojing-production.js"}],["read_file",{"path":"vendor/ruojing-juice.js"}]],
+    [["read_file",{"path":"vendor/ruojing-ui.js","offset":198,"limit":40}],["read_file",{"path":"vendor/ruojing-synth.js","offset":196,"limit":40}]]
+  ],
+  "current/bell": [
+    [["read_file",{"path":"vendor/ruojing-ui.js"}],["read_file",{"path":"vendor/ruojing-synth.js"}],["read_file",{"path":"vendor/ruojing-juice.js"}],["read_file",{"path":"vendor/ruojing-production.js"}]],
+    [["read_file",{"path":"vendor/ruojing-ui.js","offset":198}],["read_file",{"path":"vendor/ruojing-ui.css"}],["read_file",{"path":"vendor/ruojing-synth.js","offset":196}]]
+  ],
+  "current/garden": [
+    [["read_file",{"path":"vendor/ruojing-ui.js"}],["read_file",{"path":"vendor/ruojing-ui.css"}],["read_file",{"path":"vendor/ruojing-synth.js"}],["read_file",{"path":"vendor/ruojing-juice.js"}],["read_file",{"path":"vendor/ruojing-production.js"}]],
+    [["read_file",{"path":"vendor/ruojing-ui.js","offset":198}],["read_file",{"path":"vendor/ruojing-synth.js","offset":196}],["read_file",{"path":"vendor/ruojing-movement.js"}]]
+  ],
+  "mind/light": [
+    [["read_file",{"path":"vendor/ruojing-ui.js"}],["read_file",{"path":"vendor/ruojing-ui.css"}],["read_file",{"path":"vendor/ruojing-synth.js"}],["read_file",{"path":"vendor/ruojing-production.js"}],["read_file",{"path":"vendor/ruojing-juice.js"}]],
+    [["read_file",{"path":"vendor/ruojing-ui.js","offset":198}],["read_file",{"path":"vendor/ruojing-synth.js","offset":198}],["read_file",{"path":"vendor/ruojing-movement.js"}]]
+  ],
+  "mind/parcel": [
+    [["read_file",{"path":"vendor/ruojing-ui.js"}],["read_file",{"path":"vendor/ruojing-synth.js"}],["read_file",{"path":"vendor/ruojing-juice.js"}],["read_file",{"path":"vendor/ruojing-production.js"}]],
+    [["read_file",{"path":"vendor/ruojing-ui.js","offset":198}],["read_file",{"path":"vendor/ruojing-ui.css"}],["read_file",{"path":"vendor/ruojing-synth.js","offset":195}]]
+  ],
+  "mind/bell": [
+    [["read_file",{"path":"vendor/ruojing-synth.js"}],["read_file",{"path":"vendor/ruojing-juice.js"}],["read_file",{"path":"vendor/ruojing-production.js"}]],
+    [["read_file",{"path":"vendor/ruojing-synth.js","offset":190}],["read_file",{"path":"vendor/ruojing-ui.js"}],["read_file",{"path":"vendor/ruojing-ui.css"}]]
+  ],
+  "mind/garden": [
+    [["read_file",{"path":"vendor/ruojing-ui.js"}],["read_file",{"path":"vendor/ruojing-ui.css"}],["read_file",{"path":"vendor/ruojing-synth.js"}],["read_file",{"path":"vendor/ruojing-juice.js"}],["read_file",{"path":"vendor/ruojing-production.js"}]],
+    [["read_file",{"path":"vendor/ruojing-ui.js","offset":198}],["read_file",{"path":"vendor/ruojing-synth.js","offset":196}]]
+  ],
+  "compact/light": [
+    [["discover_tools",{"query":"lookup_api"}]],
+    [["lookup_api",{"query":"web"}]]
+  ],
+  "compact/parcel": [
+    [["discover_tools",{"query":"lookup_api"}]],
+    [["lookup_api",{"query":"web"}]]
+  ],
+  "compact/bell": [
+    [["discover_tools",{"query":"list_files"}]],
+    [["list_files",{}]]
+  ],
+  "compact/garden": [
+    [["discover_tools",{"query":"lookup_api"}]],
+    [["lookup_api",{"query":"web"}]]
+  ]
+}

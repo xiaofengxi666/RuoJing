@@ -1,0 +1,114 @@
+{
+  "loom": {
+    "revision": "6751efafc69c896bf64d527aeb10bd5fba5d2aeef96f9219749269d2336b66b8",
+    "traces": {
+      "desktop": [
+        {
+          "action": "begin",
+          "phase": "playing",
+          "hits": 0,
+          "inGolden": false
+        },
+        {
+          "action": "weave",
+          "phase": "playing",
+          "hits": 1,
+          "inGolden": true
+        }
+      ],
+      "mobile": [
+        {
+          "action": "begin",
+          "phase": "playing",
+          "hits": 0,
+          "inGolden": false
+        },
+        {
+          "action": "weave",
+          "phase": "playing",
+          "hits": 1,
+          "inGolden": true
+        }
+      ]
+    }
+  },
+  "wind": {
+    "revision": "735a09b9284189445f2741fbe95113cffc13f48222925e8964b1c4038864c67a",
+    "traces": {
+      "desktop": [
+        {
+          "action": "begin",
+          "phase": "playing",
+          "power": 1,
+          "score": 0,
+          "busy": false
+        },
+        {
+          "action": "send",
+          "phase": "playing",
+          "power": 0,
+          "score": 2,
+          "busy": true
+        },
+        {
+          "action": "charge",
+          "phase": "playing",
+          "power": 0,
+          "score": 2,
+          "busy": true
+        },
+        {
+          "action": "wait",
+          "phase": "playing",
+          "power": 0,
+          "score": 2,
+          "busy": false
+        },
+        {
+          "action": "retry",
+          "phase": "playing",
+          "power": 1,
+          "score": 2,
+          "busy": true
+        }
+      ],
+      "mobile": [
+        {
+          "action": "begin",
+          "phase": "playing",
+          "power": 1,
+          "score": 0,
+          "busy": false
+        },
+        {
+          "action": "send",
+          "phase": "playing",
+          "power": 0,
+          "score": 2,
+          "busy": true
+        },
+        {
+          "action": "charge",
+          "phase": "playing",
+          "power": 0,
+          "score": 2,
+          "busy": true
+        },
+        {
+          "action": "wait",
+          "phase": "playing",
+          "power": 0,
+          "score": 2,
+          "busy": false
+        },
+        {
+          "action": "retry",
+          "phase": "playing",
+          "power": 1,
+          "score": 2,
+          "busy": true
+        }
+      ]
+    }
+  }
+}

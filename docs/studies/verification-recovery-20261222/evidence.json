@@ -1,0 +1,68 @@
+{
+  "loom": {
+    "step": 7,
+    "before_tools": 15,
+    "after_tools": [
+      "play_game"
+    ],
+    "preserved_chars": 2363,
+    "available": 36109,
+    "original_cap": 25660,
+    "revised_cap": 28703,
+    "input_estimate": 7406,
+    "focused": true,
+    "control_input": 10458,
+    "control_cap": 25651
+  },
+  "stamp": {
+    "step": 9,
+    "before_tools": 15,
+    "after_tools": [
+      "play_game"
+    ],
+    "preserved_chars": 10131,
+    "available": 54924,
+    "original_cap": 32768,
+    "revised_cap": 32768,
+    "input_estimate": 15618,
+    "focused": true,
+    "control_input": 18434,
+    "control_cap": 32768
+  },
+  "damaged": {
+    "step": 7,
+    "before_tools": 15,
+    "after_tools": [
+      "read_project",
+      "list_files",
+      "read_file",
+      "search_files",
+      "list_assets",
+      "check_model_delivery",
+      "engine_validate",
+      "engine_run",
+      "read_runtime_errors",
+      "check_game_rules",
+      "play_game",
+      "review_playtest",
+      "goto_definition",
+      "goto_references",
+      "read_tool_output"
+    ],
+    "preserved_chars": 2363,
+    "available": 36109,
+    "original_cap": 25660,
+    "revised_cap": 25651,
+    "input_estimate": 10458,
+    "focused": false
+  },
+  "finalization": {
+    "original_revision": "7ad43690f70b3dd092f2f17861334c4497a516a352e8043ef37fa5f9ea0f06bb",
+    "retained_revision": "2d96d749c8d62495e4ba8eccdf1a5f7983ad80469041e6011f211bdda4699b2f",
+    "previous_checks": 0,
+    "status": "incomplete",
+    "previous_rollback": true,
+    "revised_rollback": false,
+    "delivery": false
+  }
+}

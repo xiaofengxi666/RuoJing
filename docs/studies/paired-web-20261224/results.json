@@ -1,0 +1,1562 @@
+{
+  "overall": {
+    "pairs": 24,
+    "first_input_order": {
+      "missing": 16,
+      "after_earlier": 6,
+      "before_earlier": 2
+    },
+    "before": {
+      "started": 24,
+      "official": 3,
+      "independent": 15,
+      "qualified": 3,
+      "missed": 0,
+      "held": 12,
+      "held_stops": {
+        "run_token_budget": 2,
+        "build_budget": 8,
+        "model_connection": 2
+      },
+      "held_phase_limits": {
+        "repair": 2,
+        "verify": 6
+      },
+      "held_evidence": {
+        "older_version_only": 1,
+        "both_devices": 6,
+        "missing_device": 1,
+        "no_play": 2,
+        "nonpassing_report": 2
+      },
+      "unchanged": 1,
+      "routes": 140,
+      "passed_routes": 100,
+      "measured_routes": 111,
+      "regressions": 0,
+      "rule_runs": 12,
+      "required_routes": 56,
+      "rule_passed": 31,
+      "rule_failed": 2,
+      "rule_unverified": 23,
+      "rule_runs_complete": 5,
+      "rule_delivered": 3,
+      "delivered_with_unverified": 0,
+      "delivered_with_failed": 0,
+      "scheduled": 9,
+      "during_build": 0,
+      "repair": 3,
+      "replays": {
+        "passed": 1
+      },
+      "valid_input": 13,
+      "no_play": 5,
+      "captured_input": 18,
+      "first_input_start_median_s": 181.4,
+      "first_input_end_median_s": 193.9,
+      "first_input_final_revision": 10,
+      "raw_tokens": 3657980,
+      "incomplete_usage": 4,
+      "missing_usage": 4,
+      "resumed": 1,
+      "requests": 197,
+      "responses": 193,
+      "tokens_per_qualified": 1219326.7,
+      "stops": {
+        "build_budget": 12,
+        "model_connection": 2,
+        "run_token_budget": 6,
+        "verified_delivery": 3,
+        "worker_interrupted": 1
+      },
+      "median_generation_s": 220.7
+    },
+    "after": {
+      "started": 24,
+      "official": 5,
+      "independent": 12,
+      "qualified": 4,
+      "missed": 1,
+      "held": 8,
+      "held_stops": {
+        "build_budget": 4,
+        "model_connection": 1,
+        "run_token_budget": 3
+      },
+      "held_phase_limits": {
+        "repair": 1,
+        "verify": 3
+      },
+      "held_evidence": {
+        "nonpassing_report": 5,
+        "both_devices": 1,
+        "missing_device": 1,
+        "no_play": 1
+      },
+      "unchanged": 7,
+      "routes": 140,
+      "passed_routes": 71,
+      "measured_routes": 84,
+      "regressions": 0,
+      "rule_runs": 12,
+      "required_routes": 56,
+      "rule_passed": 22,
+      "rule_failed": 1,
+      "rule_unverified": 33,
+      "rule_runs_complete": 4,
+      "rule_delivered": 2,
+      "delivered_with_unverified": 0,
+      "delivered_with_failed": 0,
+      "scheduled": 7,
+      "during_build": 7,
+      "repair": 3,
+      "replays": {
+        "passed": 1
+      },
+      "valid_input": 10,
+      "no_play": 9,
+      "captured_input": 14,
+      "first_input_start_median_s": 143.4,
+      "first_input_end_median_s": 151.6,
+      "first_input_final_revision": 5,
+      "raw_tokens": 3223490,
+      "incomplete_usage": 7,
+      "missing_usage": 7,
+      "resumed": 1,
+      "requests": 179,
+      "responses": 172,
+      "tokens_per_qualified": 805872.5,
+      "stops": {
+        "build_budget": 8,
+        "model_connection": 3,
+        "run_token_budget": 5,
+        "verified_delivery": 5,
+        "worker_interrupted": 3
+      },
+      "median_generation_s": 218.6
+    },
+    "outcomes": {
+      "official": {
+        "before_only": 2,
+        "after_only": 4,
+        "both": 1,
+        "neither": 17
+      },
+      "independent": {
+        "before_only": 6,
+        "after_only": 3,
+        "both": 9,
+        "neither": 6
+      },
+      "qualified": {
+        "before_only": 3,
+        "after_only": 4,
+        "both": 0,
+        "neither": 17
+      }
+    }
+  },
+  "groups": {
+    "实时": {
+      "pairs": 6,
+      "first_input_order": {
+        "missing": 5,
+        "before_earlier": 1
+      },
+      "before": {
+        "started": 6,
+        "official": 0,
+        "independent": 2,
+        "qualified": 0,
+        "missed": 0,
+        "held": 2,
+        "held_stops": {
+          "run_token_budget": 1,
+          "build_budget": 1
+        },
+        "held_phase_limits": {
+          "verify": 1
+        },
+        "held_evidence": {
+          "older_version_only": 1,
+          "no_play": 1
+        },
+        "unchanged": 0,
+        "routes": 36,
+        "passed_routes": 22,
+        "measured_routes": 27,
+        "regressions": 0,
+        "rule_runs": 6,
+        "required_routes": 24,
+        "rule_passed": 5,
+        "rule_failed": 2,
+        "rule_unverified": 17,
+        "rule_runs_complete": 0,
+        "rule_delivered": 0,
+        "delivered_with_unverified": 0,
+        "delivered_with_failed": 0,
+        "scheduled": 4,
+        "during_build": 0,
+        "repair": 1,
+        "replays": {},
+        "valid_input": 4,
+        "no_play": 2,
+        "captured_input": 4,
+        "first_input_start_median_s": 176.3,
+        "first_input_end_median_s": 195.5,
+        "first_input_final_revision": 3,
+        "raw_tokens": 961027,
+        "incomplete_usage": 1,
+        "missing_usage": 1,
+        "resumed": 1,
+        "requests": 42,
+        "responses": 41,
+        "tokens_per_qualified": null,
+        "stops": {
+          "build_budget": 4,
+          "run_token_budget": 2
+        },
+        "median_generation_s": 272.6
+      },
+      "after": {
+        "started": 6,
+        "official": 1,
+        "independent": 2,
+        "qualified": 1,
+        "missed": 0,
+        "held": 1,
+        "held_stops": {
+          "build_budget": 1
+        },
+        "held_phase_limits": {
+          "verify": 1
+        },
+        "held_evidence": {
+          "nonpassing_report": 1
+        },
+        "unchanged": 2,
+        "routes": 36,
+        "passed_routes": 12,
+        "measured_routes": 12,
+        "regressions": 0,
+        "rule_runs": 6,
+        "required_routes": 24,
+        "rule_passed": 6,
+        "rule_failed": 1,
+        "rule_unverified": 17,
+        "rule_runs_complete": 1,
+        "rule_delivered": 1,
+        "delivered_with_unverified": 0,
+        "delivered_with_failed": 0,
+        "scheduled": 3,
+        "during_build": 3,
+        "repair": 0,
+        "replays": {},
+        "valid_input": 2,
+        "no_play": 3,
+        "captured_input": 2,
+        "first_input_start_median_s": 191.9,
+        "first_input_end_median_s": 221.0,
+        "first_input_final_revision": 1,
+        "raw_tokens": 1010630,
+        "incomplete_usage": 0,
+        "missing_usage": 0,
+        "resumed": 0,
+        "requests": 48,
+        "responses": 48,
+        "tokens_per_qualified": 1010630.0,
+        "stops": {
+          "build_budget": 3,
+          "run_token_budget": 2,
+          "verified_delivery": 1
+        },
+        "median_generation_s": 284.1
+      },
+      "outcomes": {
+        "official": {
+          "before_only": 0,
+          "after_only": 1,
+          "both": 0,
+          "neither": 5
+        },
+        "independent": {
+          "before_only": 1,
+          "after_only": 1,
+          "both": 1,
+          "neither": 3
+        },
+        "qualified": {
+          "before_only": 0,
+          "after_only": 1,
+          "both": 0,
+          "neither": 5
+        }
+      }
+    },
+    "回合": {
+      "pairs": 6,
+      "first_input_order": {
+        "after_earlier": 4,
+        "before_earlier": 1,
+        "missing": 1
+      },
+      "before": {
+        "started": 6,
+        "official": 3,
+        "independent": 5,
+        "qualified": 3,
+        "missed": 0,
+        "held": 2,
+        "held_stops": {
+          "build_budget": 1,
+          "model_connection": 1
+        },
+        "held_phase_limits": {
+          "repair": 1
+        },
+        "held_evidence": {
+          "both_devices": 2
+        },
+        "unchanged": 0,
+        "routes": 32,
+        "passed_routes": 28,
+        "measured_routes": 28,
+        "regressions": 0,
+        "rule_runs": 6,
+        "required_routes": 32,
+        "rule_passed": 26,
+        "rule_failed": 0,
+        "rule_unverified": 6,
+        "rule_runs_complete": 5,
+        "rule_delivered": 3,
+        "delivered_with_unverified": 0,
+        "delivered_with_failed": 0,
+        "scheduled": 5,
+        "during_build": 0,
+        "repair": 1,
+        "replays": {
+          "passed": 1
+        },
+        "valid_input": 6,
+        "no_play": 0,
+        "captured_input": 6,
+        "first_input_start_median_s": 169.4,
+        "first_input_end_median_s": 179.2,
+        "first_input_final_revision": 5,
+        "raw_tokens": 920111,
+        "incomplete_usage": 1,
+        "missing_usage": 1,
+        "resumed": 0,
+        "requests": 48,
+        "responses": 47,
+        "tokens_per_qualified": 306703.7,
+        "stops": {
+          "build_budget": 1,
+          "model_connection": 1,
+          "run_token_budget": 1,
+          "verified_delivery": 3
+        },
+        "median_generation_s": 269.6
+      },
+      "after": {
+        "started": 6,
+        "official": 1,
+        "independent": 2,
+        "qualified": 0,
+        "missed": 1,
+        "held": 2,
+        "held_stops": {
+          "build_budget": 1,
+          "model_connection": 1
+        },
+        "held_phase_limits": {
+          "repair": 1
+        },
+        "held_evidence": {
+          "nonpassing_report": 1,
+          "both_devices": 1
+        },
+        "unchanged": 1,
+        "routes": 32,
+        "passed_routes": 13,
+        "measured_routes": 25,
+        "regressions": 0,
+        "rule_runs": 6,
+        "required_routes": 32,
+        "rule_passed": 16,
+        "rule_failed": 0,
+        "rule_unverified": 16,
+        "rule_runs_complete": 3,
+        "rule_delivered": 1,
+        "delivered_with_unverified": 0,
+        "delivered_with_failed": 0,
+        "scheduled": 4,
+        "during_build": 4,
+        "repair": 2,
+        "replays": {
+          "passed": 1
+        },
+        "valid_input": 5,
+        "no_play": 1,
+        "captured_input": 5,
+        "first_input_start_median_s": 137.1,
+        "first_input_end_median_s": 143.5,
+        "first_input_final_revision": 1,
+        "raw_tokens": 775021,
+        "incomplete_usage": 2,
+        "missing_usage": 2,
+        "resumed": 0,
+        "requests": 39,
+        "responses": 37,
+        "tokens_per_qualified": null,
+        "stops": {
+          "build_budget": 3,
+          "model_connection": 1,
+          "verified_delivery": 1,
+          "worker_interrupted": 1
+        },
+        "median_generation_s": 255.1
+      },
+      "outcomes": {
+        "official": {
+          "before_only": 2,
+          "after_only": 0,
+          "both": 1,
+          "neither": 3
+        },
+        "independent": {
+          "before_only": 3,
+          "after_only": 0,
+          "both": 2,
+          "neither": 1
+        },
+        "qualified": {
+          "before_only": 3,
+          "after_only": 0,
+          "both": 0,
+          "neither": 3
+        }
+      }
+    },
+    "叙事": {
+      "pairs": 6,
+      "first_input_order": {
+        "after_earlier": 2,
+        "missing": 4
+      },
+      "before": {
+        "started": 6,
+        "official": 0,
+        "independent": 3,
+        "qualified": 0,
+        "missed": 0,
+        "held": 3,
+        "held_stops": {
+          "build_budget": 3
+        },
+        "held_phase_limits": {
+          "verify": 2,
+          "repair": 1
+        },
+        "held_evidence": {
+          "missing_device": 1,
+          "both_devices": 1,
+          "nonpassing_report": 1
+        },
+        "unchanged": 1,
+        "routes": 48,
+        "passed_routes": 28,
+        "measured_routes": 32,
+        "regressions": 0,
+        "rule_runs": 0,
+        "required_routes": 0,
+        "rule_passed": 0,
+        "rule_failed": 0,
+        "rule_unverified": 0,
+        "rule_runs_complete": 0,
+        "rule_delivered": 0,
+        "delivered_with_unverified": 0,
+        "delivered_with_failed": 0,
+        "scheduled": 0,
+        "during_build": 0,
+        "repair": 1,
+        "replays": {},
+        "valid_input": 3,
+        "no_play": 2,
+        "captured_input": 3,
+        "first_input_start_median_s": 194.8,
+        "first_input_end_median_s": 201.2,
+        "first_input_final_revision": 2,
+        "raw_tokens": 863670,
+        "incomplete_usage": 1,
+        "missing_usage": 1,
+        "resumed": 0,
+        "requests": 45,
+        "responses": 44,
+        "tokens_per_qualified": null,
+        "stops": {
+          "build_budget": 4,
+          "run_token_budget": 1,
+          "worker_interrupted": 1
+        },
+        "median_generation_s": 214.4
+      },
+      "after": {
+        "started": 6,
+        "official": 1,
+        "independent": 3,
+        "qualified": 1,
+        "missed": 0,
+        "held": 2,
+        "held_stops": {
+          "run_token_budget": 2
+        },
+        "held_phase_limits": {},
+        "held_evidence": {
+          "nonpassing_report": 2
+        },
+        "unchanged": 3,
+        "routes": 48,
+        "passed_routes": 24,
+        "measured_routes": 24,
+        "regressions": 0,
+        "rule_runs": 0,
+        "required_routes": 0,
+        "rule_passed": 0,
+        "rule_failed": 0,
+        "rule_unverified": 0,
+        "rule_runs_complete": 0,
+        "rule_delivered": 0,
+        "delivered_with_unverified": 0,
+        "delivered_with_failed": 0,
+        "scheduled": 0,
+        "during_build": 0,
+        "repair": 1,
+        "replays": {},
+        "valid_input": 3,
+        "no_play": 3,
+        "captured_input": 3,
+        "first_input_start_median_s": 133.9,
+        "first_input_end_median_s": 142.0,
+        "first_input_final_revision": 3,
+        "raw_tokens": 581685,
+        "incomplete_usage": 3,
+        "missing_usage": 3,
+        "resumed": 0,
+        "requests": 34,
+        "responses": 31,
+        "tokens_per_qualified": 581685.0,
+        "stops": {
+          "model_connection": 1,
+          "run_token_budget": 2,
+          "verified_delivery": 1,
+          "worker_interrupted": 2
+        },
+        "median_generation_s": 206.7
+      },
+      "outcomes": {
+        "official": {
+          "before_only": 0,
+          "after_only": 1,
+          "both": 0,
+          "neither": 5
+        },
+        "independent": {
+          "before_only": 1,
+          "after_only": 1,
+          "both": 2,
+          "neither": 2
+        },
+        "qualified": {
+          "before_only": 0,
+          "after_only": 1,
+          "both": 0,
+          "neither": 5
+        }
+      }
+    },
+    "改版": {
+      "pairs": 6,
+      "first_input_order": {
+        "missing": 6
+      },
+      "before": {
+        "started": 6,
+        "official": 0,
+        "independent": 5,
+        "qualified": 0,
+        "missed": 0,
+        "held": 5,
+        "held_stops": {
+          "model_connection": 1,
+          "build_budget": 3,
+          "run_token_budget": 1
+        },
+        "held_phase_limits": {
+          "verify": 3
+        },
+        "held_evidence": {
+          "no_play": 1,
+          "both_devices": 3,
+          "nonpassing_report": 1
+        },
+        "unchanged": 0,
+        "routes": 24,
+        "passed_routes": 22,
+        "measured_routes": 24,
+        "regressions": 0,
+        "rule_runs": 0,
+        "required_routes": 0,
+        "rule_passed": 0,
+        "rule_failed": 0,
+        "rule_unverified": 0,
+        "rule_runs_complete": 0,
+        "rule_delivered": 0,
+        "delivered_with_unverified": 0,
+        "delivered_with_failed": 0,
+        "scheduled": 0,
+        "during_build": 0,
+        "repair": 0,
+        "replays": {},
+        "valid_input": 0,
+        "no_play": 1,
+        "captured_input": 5,
+        "first_input_start_median_s": null,
+        "first_input_end_median_s": null,
+        "first_input_final_revision": 0,
+        "raw_tokens": 913172,
+        "incomplete_usage": 1,
+        "missing_usage": 1,
+        "resumed": 0,
+        "requests": 62,
+        "responses": 61,
+        "tokens_per_qualified": null,
+        "stops": {
+          "build_budget": 3,
+          "model_connection": 1,
+          "run_token_budget": 2
+        },
+        "median_generation_s": 128.2
+      },
+      "after": {
+        "started": 6,
+        "official": 2,
+        "independent": 5,
+        "qualified": 2,
+        "missed": 0,
+        "held": 3,
+        "held_stops": {
+          "build_budget": 2,
+          "run_token_budget": 1
+        },
+        "held_phase_limits": {
+          "verify": 2
+        },
+        "held_evidence": {
+          "missing_device": 1,
+          "no_play": 1,
+          "nonpassing_report": 1
+        },
+        "unchanged": 1,
+        "routes": 24,
+        "passed_routes": 22,
+        "measured_routes": 23,
+        "regressions": 0,
+        "rule_runs": 0,
+        "required_routes": 0,
+        "rule_passed": 0,
+        "rule_failed": 0,
+        "rule_unverified": 0,
+        "rule_runs_complete": 0,
+        "rule_delivered": 0,
+        "delivered_with_unverified": 0,
+        "delivered_with_failed": 0,
+        "scheduled": 0,
+        "during_build": 0,
+        "repair": 0,
+        "replays": {},
+        "valid_input": 0,
+        "no_play": 2,
+        "captured_input": 4,
+        "first_input_start_median_s": null,
+        "first_input_end_median_s": null,
+        "first_input_final_revision": 0,
+        "raw_tokens": 856154,
+        "incomplete_usage": 2,
+        "missing_usage": 2,
+        "resumed": 1,
+        "requests": 58,
+        "responses": 56,
+        "tokens_per_qualified": 428077.0,
+        "stops": {
+          "build_budget": 2,
+          "model_connection": 1,
+          "run_token_budget": 1,
+          "verified_delivery": 2
+        },
+        "median_generation_s": 125.8
+      },
+      "outcomes": {
+        "official": {
+          "before_only": 0,
+          "after_only": 2,
+          "both": 0,
+          "neither": 4
+        },
+        "independent": {
+          "before_only": 1,
+          "after_only": 1,
+          "both": 4,
+          "neither": 0
+        },
+        "qualified": {
+          "before_only": 0,
+          "after_only": 2,
+          "both": 0,
+          "neither": 4
+        }
+      }
+    }
+  },
+  "cases": {
+    "bell": {
+      "official": {
+        "before_only": 0,
+        "after_only": 0,
+        "both": 0,
+        "neither": 2
+      },
+      "independent": {
+        "before_only": 0,
+        "after_only": 1,
+        "both": 0,
+        "neither": 1
+      },
+      "qualified": {
+        "before_only": 0,
+        "after_only": 0,
+        "both": 0,
+        "neither": 2
+      }
+    },
+    "kiln": {
+      "official": {
+        "before_only": 0,
+        "after_only": 0,
+        "both": 0,
+        "neither": 2
+      },
+      "independent": {
+        "before_only": 0,
+        "after_only": 0,
+        "both": 0,
+        "neither": 2
+      },
+      "qualified": {
+        "before_only": 0,
+        "after_only": 0,
+        "both": 0,
+        "neither": 2
+      }
+    },
+    "star": {
+      "official": {
+        "before_only": 0,
+        "after_only": 1,
+        "both": 0,
+        "neither": 1
+      },
+      "independent": {
+        "before_only": 1,
+        "after_only": 0,
+        "both": 1,
+        "neither": 0
+      },
+      "qualified": {
+        "before_only": 0,
+        "after_only": 1,
+        "both": 0,
+        "neither": 1
+      }
+    },
+    "dew": {
+      "official": {
+        "before_only": 1,
+        "after_only": 0,
+        "both": 0,
+        "neither": 1
+      },
+      "independent": {
+        "before_only": 1,
+        "after_only": 0,
+        "both": 1,
+        "neither": 0
+      },
+      "qualified": {
+        "before_only": 1,
+        "after_only": 0,
+        "both": 0,
+        "neither": 1
+      }
+    },
+    "freight": {
+      "official": {
+        "before_only": 1,
+        "after_only": 0,
+        "both": 1,
+        "neither": 0
+      },
+      "independent": {
+        "before_only": 2,
+        "after_only": 0,
+        "both": 0,
+        "neither": 0
+      },
+      "qualified": {
+        "before_only": 2,
+        "after_only": 0,
+        "both": 0,
+        "neither": 0
+      }
+    },
+    "vault": {
+      "official": {
+        "before_only": 0,
+        "after_only": 0,
+        "both": 0,
+        "neither": 2
+      },
+      "independent": {
+        "before_only": 0,
+        "after_only": 0,
+        "both": 1,
+        "neither": 1
+      },
+      "qualified": {
+        "before_only": 0,
+        "after_only": 0,
+        "both": 0,
+        "neither": 2
+      }
+    },
+    "stage": {
+      "official": {
+        "before_only": 0,
+        "after_only": 1,
+        "both": 0,
+        "neither": 1
+      },
+      "independent": {
+        "before_only": 0,
+        "after_only": 1,
+        "both": 1,
+        "neither": 0
+      },
+      "qualified": {
+        "before_only": 0,
+        "after_only": 1,
+        "both": 0,
+        "neither": 1
+      }
+    },
+    "dive": {
+      "official": {
+        "before_only": 0,
+        "after_only": 0,
+        "both": 0,
+        "neither": 2
+      },
+      "independent": {
+        "before_only": 1,
+        "after_only": 0,
+        "both": 1,
+        "neither": 0
+      },
+      "qualified": {
+        "before_only": 0,
+        "after_only": 0,
+        "both": 0,
+        "neither": 2
+      }
+    },
+    "seed": {
+      "official": {
+        "before_only": 0,
+        "after_only": 0,
+        "both": 0,
+        "neither": 2
+      },
+      "independent": {
+        "before_only": 0,
+        "after_only": 0,
+        "both": 0,
+        "neither": 2
+      },
+      "qualified": {
+        "before_only": 0,
+        "after_only": 0,
+        "both": 0,
+        "neither": 2
+      }
+    },
+    "ink": {
+      "official": {
+        "before_only": 0,
+        "after_only": 1,
+        "both": 0,
+        "neither": 1
+      },
+      "independent": {
+        "before_only": 1,
+        "after_only": 0,
+        "both": 1,
+        "neither": 0
+      },
+      "qualified": {
+        "before_only": 0,
+        "after_only": 1,
+        "both": 0,
+        "neither": 1
+      }
+    },
+    "tea": {
+      "official": {
+        "before_only": 0,
+        "after_only": 0,
+        "both": 0,
+        "neither": 2
+      },
+      "independent": {
+        "before_only": 0,
+        "after_only": 0,
+        "both": 2,
+        "neither": 0
+      },
+      "qualified": {
+        "before_only": 0,
+        "after_only": 0,
+        "both": 0,
+        "neither": 2
+      }
+    },
+    "snow": {
+      "official": {
+        "before_only": 0,
+        "after_only": 1,
+        "both": 0,
+        "neither": 1
+      },
+      "independent": {
+        "before_only": 0,
+        "after_only": 1,
+        "both": 1,
+        "neither": 0
+      },
+      "qualified": {
+        "before_only": 0,
+        "after_only": 1,
+        "both": 0,
+        "neither": 1
+      }
+    }
+  },
+  "repeats": {
+    "1": {
+      "pairs": 12,
+      "first_input_order": {
+        "missing": 7,
+        "after_earlier": 4,
+        "before_earlier": 1
+      },
+      "before": {
+        "started": 12,
+        "official": 1,
+        "independent": 9,
+        "qualified": 1,
+        "missed": 0,
+        "held": 8,
+        "held_stops": {
+          "run_token_budget": 1,
+          "build_budget": 5,
+          "model_connection": 2
+        },
+        "held_phase_limits": {
+          "repair": 1,
+          "verify": 4
+        },
+        "held_evidence": {
+          "older_version_only": 1,
+          "both_devices": 5,
+          "missing_device": 1,
+          "no_play": 1
+        },
+        "unchanged": 0,
+        "routes": 70,
+        "passed_routes": 52,
+        "measured_routes": 57,
+        "regressions": 0,
+        "rule_runs": 6,
+        "required_routes": 28,
+        "rule_passed": 17,
+        "rule_failed": 1,
+        "rule_unverified": 10,
+        "rule_runs_complete": 3,
+        "rule_delivered": 1,
+        "delivered_with_unverified": 0,
+        "delivered_with_failed": 0,
+        "scheduled": 5,
+        "during_build": 0,
+        "repair": 1,
+        "replays": {
+          "passed": 1
+        },
+        "valid_input": 7,
+        "no_play": 2,
+        "captured_input": 9,
+        "first_input_start_median_s": 160.0,
+        "first_input_end_median_s": 178.7,
+        "first_input_final_revision": 4,
+        "raw_tokens": 1828647,
+        "incomplete_usage": 3,
+        "missing_usage": 3,
+        "resumed": 1,
+        "requests": 99,
+        "responses": 96,
+        "tokens_per_qualified": 1828647.0,
+        "stops": {
+          "build_budget": 6,
+          "model_connection": 2,
+          "run_token_budget": 3,
+          "verified_delivery": 1
+        },
+        "median_generation_s": 242.5
+      },
+      "after": {
+        "started": 12,
+        "official": 2,
+        "independent": 6,
+        "qualified": 1,
+        "missed": 1,
+        "held": 5,
+        "held_stops": {
+          "build_budget": 3,
+          "model_connection": 1,
+          "run_token_budget": 1
+        },
+        "held_phase_limits": {
+          "repair": 1,
+          "verify": 2
+        },
+        "held_evidence": {
+          "nonpassing_report": 2,
+          "both_devices": 1,
+          "missing_device": 1,
+          "no_play": 1
+        },
+        "unchanged": 4,
+        "routes": 70,
+        "passed_routes": 36,
+        "measured_routes": 43,
+        "regressions": 0,
+        "rule_runs": 6,
+        "required_routes": 28,
+        "rule_passed": 12,
+        "rule_failed": 1,
+        "rule_unverified": 15,
+        "rule_runs_complete": 2,
+        "rule_delivered": 1,
+        "delivered_with_unverified": 0,
+        "delivered_with_failed": 0,
+        "scheduled": 4,
+        "during_build": 4,
+        "repair": 1,
+        "replays": {},
+        "valid_input": 5,
+        "no_play": 5,
+        "captured_input": 6,
+        "first_input_start_median_s": 133.9,
+        "first_input_end_median_s": 142.0,
+        "first_input_final_revision": 2,
+        "raw_tokens": 1644492,
+        "incomplete_usage": 4,
+        "missing_usage": 4,
+        "resumed": 1,
+        "requests": 92,
+        "responses": 88,
+        "tokens_per_qualified": 1644492.0,
+        "stops": {
+          "build_budget": 5,
+          "model_connection": 3,
+          "run_token_budget": 2,
+          "verified_delivery": 2
+        },
+        "median_generation_s": 206.7
+      },
+      "outcomes": {
+        "official": {
+          "before_only": 0,
+          "after_only": 1,
+          "both": 1,
+          "neither": 10
+        },
+        "independent": {
+          "before_only": 3,
+          "after_only": 0,
+          "both": 6,
+          "neither": 3
+        },
+        "qualified": {
+          "before_only": 1,
+          "after_only": 1,
+          "both": 0,
+          "neither": 10
+        }
+      }
+    },
+    "2": {
+      "pairs": 12,
+      "first_input_order": {
+        "before_earlier": 1,
+        "missing": 9,
+        "after_earlier": 2
+      },
+      "before": {
+        "started": 12,
+        "official": 2,
+        "independent": 6,
+        "qualified": 2,
+        "missed": 0,
+        "held": 4,
+        "held_stops": {
+          "build_budget": 3,
+          "run_token_budget": 1
+        },
+        "held_phase_limits": {
+          "verify": 2,
+          "repair": 1
+        },
+        "held_evidence": {
+          "no_play": 1,
+          "nonpassing_report": 2,
+          "both_devices": 1
+        },
+        "unchanged": 1,
+        "routes": 70,
+        "passed_routes": 48,
+        "measured_routes": 54,
+        "regressions": 0,
+        "rule_runs": 6,
+        "required_routes": 28,
+        "rule_passed": 14,
+        "rule_failed": 1,
+        "rule_unverified": 13,
+        "rule_runs_complete": 2,
+        "rule_delivered": 2,
+        "delivered_with_unverified": 0,
+        "delivered_with_failed": 0,
+        "scheduled": 4,
+        "during_build": 0,
+        "repair": 2,
+        "replays": {},
+        "valid_input": 6,
+        "no_play": 3,
+        "captured_input": 9,
+        "first_input_start_median_s": 191.6,
+        "first_input_end_median_s": 197.5,
+        "first_input_final_revision": 6,
+        "raw_tokens": 1829333,
+        "incomplete_usage": 1,
+        "missing_usage": 1,
+        "resumed": 0,
+        "requests": 98,
+        "responses": 97,
+        "tokens_per_qualified": 914666.5,
+        "stops": {
+          "build_budget": 6,
+          "run_token_budget": 3,
+          "verified_delivery": 2,
+          "worker_interrupted": 1
+        },
+        "median_generation_s": 197.7
+      },
+      "after": {
+        "started": 12,
+        "official": 3,
+        "independent": 6,
+        "qualified": 3,
+        "missed": 0,
+        "held": 3,
+        "held_stops": {
+          "build_budget": 1,
+          "run_token_budget": 2
+        },
+        "held_phase_limits": {
+          "verify": 1
+        },
+        "held_evidence": {
+          "nonpassing_report": 3
+        },
+        "unchanged": 3,
+        "routes": 70,
+        "passed_routes": 35,
+        "measured_routes": 41,
+        "regressions": 0,
+        "rule_runs": 6,
+        "required_routes": 28,
+        "rule_passed": 10,
+        "rule_failed": 0,
+        "rule_unverified": 18,
+        "rule_runs_complete": 2,
+        "rule_delivered": 1,
+        "delivered_with_unverified": 0,
+        "delivered_with_failed": 0,
+        "scheduled": 3,
+        "during_build": 3,
+        "repair": 2,
+        "replays": {
+          "passed": 1
+        },
+        "valid_input": 5,
+        "no_play": 4,
+        "captured_input": 8,
+        "first_input_start_median_s": 176.4,
+        "first_input_end_median_s": 188.2,
+        "first_input_final_revision": 3,
+        "raw_tokens": 1578998,
+        "incomplete_usage": 3,
+        "missing_usage": 3,
+        "resumed": 0,
+        "requests": 87,
+        "responses": 84,
+        "tokens_per_qualified": 526332.7,
+        "stops": {
+          "build_budget": 3,
+          "run_token_budget": 3,
+          "verified_delivery": 3,
+          "worker_interrupted": 3
+        },
+        "median_generation_s": 229.4
+      },
+      "outcomes": {
+        "official": {
+          "before_only": 2,
+          "after_only": 3,
+          "both": 0,
+          "neither": 7
+        },
+        "independent": {
+          "before_only": 3,
+          "after_only": 3,
+          "both": 3,
+          "neither": 3
+        },
+        "qualified": {
+          "before_only": 2,
+          "after_only": 3,
+          "both": 0,
+          "neither": 7
+        }
+      }
+    }
+  },
+  "compiled": {
+    "pairs": 12,
+    "first_input_order": {
+      "missing": 6,
+      "after_earlier": 4,
+      "before_earlier": 2
+    },
+    "before": {
+      "started": 12,
+      "official": 3,
+      "independent": 7,
+      "qualified": 3,
+      "missed": 0,
+      "held": 4,
+      "held_stops": {
+        "run_token_budget": 1,
+        "build_budget": 2,
+        "model_connection": 1
+      },
+      "held_phase_limits": {
+        "repair": 1,
+        "verify": 1
+      },
+      "held_evidence": {
+        "older_version_only": 1,
+        "both_devices": 2,
+        "no_play": 1
+      },
+      "unchanged": 0,
+      "routes": 68,
+      "passed_routes": 50,
+      "measured_routes": 55,
+      "regressions": 0,
+      "rule_runs": 12,
+      "required_routes": 56,
+      "rule_passed": 31,
+      "rule_failed": 2,
+      "rule_unverified": 23,
+      "rule_runs_complete": 5,
+      "rule_delivered": 3,
+      "delivered_with_unverified": 0,
+      "delivered_with_failed": 0,
+      "scheduled": 9,
+      "during_build": 0,
+      "repair": 2,
+      "replays": {
+        "passed": 1
+      },
+      "valid_input": 10,
+      "no_play": 2,
+      "captured_input": 10,
+      "first_input_start_median_s": 176.3,
+      "first_input_end_median_s": 189.8,
+      "first_input_final_revision": 8,
+      "raw_tokens": 1881138,
+      "incomplete_usage": 2,
+      "missing_usage": 2,
+      "resumed": 1,
+      "requests": 90,
+      "responses": 88,
+      "tokens_per_qualified": 627046.0,
+      "stops": {
+        "build_budget": 5,
+        "model_connection": 1,
+        "run_token_budget": 3,
+        "verified_delivery": 3
+      },
+      "median_generation_s": 269.6
+    },
+    "after": {
+      "started": 12,
+      "official": 2,
+      "independent": 4,
+      "qualified": 1,
+      "missed": 1,
+      "held": 3,
+      "held_stops": {
+        "build_budget": 2,
+        "model_connection": 1
+      },
+      "held_phase_limits": {
+        "repair": 1,
+        "verify": 1
+      },
+      "held_evidence": {
+        "nonpassing_report": 2,
+        "both_devices": 1
+      },
+      "unchanged": 3,
+      "routes": 68,
+      "passed_routes": 25,
+      "measured_routes": 37,
+      "regressions": 0,
+      "rule_runs": 12,
+      "required_routes": 56,
+      "rule_passed": 22,
+      "rule_failed": 1,
+      "rule_unverified": 33,
+      "rule_runs_complete": 4,
+      "rule_delivered": 2,
+      "delivered_with_unverified": 0,
+      "delivered_with_failed": 0,
+      "scheduled": 7,
+      "during_build": 7,
+      "repair": 2,
+      "replays": {
+        "passed": 1
+      },
+      "valid_input": 7,
+      "no_play": 4,
+      "captured_input": 7,
+      "first_input_start_median_s": 176.4,
+      "first_input_end_median_s": 188.2,
+      "first_input_final_revision": 2,
+      "raw_tokens": 1785651,
+      "incomplete_usage": 2,
+      "missing_usage": 2,
+      "resumed": 0,
+      "requests": 87,
+      "responses": 85,
+      "tokens_per_qualified": 1785651.0,
+      "stops": {
+        "build_budget": 6,
+        "model_connection": 1,
+        "run_token_budget": 2,
+        "verified_delivery": 2,
+        "worker_interrupted": 1
+      },
+      "median_generation_s": 255.1
+    },
+    "outcomes": {
+      "official": {
+        "before_only": 2,
+        "after_only": 1,
+        "both": 1,
+        "neither": 8
+      },
+      "independent": {
+        "before_only": 4,
+        "after_only": 1,
+        "both": 3,
+        "neither": 4
+      },
+      "qualified": {
+        "before_only": 3,
+        "after_only": 1,
+        "both": 0,
+        "neither": 8
+      }
+    }
+  },
+  "without_interrupted_pairs": {
+    "pairs": 16,
+    "first_input_order": {
+      "missing": 9,
+      "after_earlier": 5,
+      "before_earlier": 2
+    },
+    "before": {
+      "started": 16,
+      "official": 3,
+      "independent": 11,
+      "qualified": 3,
+      "missed": 0,
+      "held": 8,
+      "held_stops": {
+        "run_token_budget": 2,
+        "build_budget": 6
+      },
+      "held_phase_limits": {
+        "repair": 1,
+        "verify": 5
+      },
+      "held_evidence": {
+        "older_version_only": 1,
+        "both_devices": 4,
+        "missing_device": 1,
+        "no_play": 1,
+        "nonpassing_report": 1
+      },
+      "unchanged": 0,
+      "routes": 92,
+      "passed_routes": 76,
+      "measured_routes": 83,
+      "regressions": 0,
+      "rule_runs": 10,
+      "required_routes": 44,
+      "rule_passed": 25,
+      "rule_failed": 2,
+      "rule_unverified": 17,
+      "rule_runs_complete": 4,
+      "rule_delivered": 3,
+      "delivered_with_unverified": 0,
+      "delivered_with_failed": 0,
+      "scheduled": 8,
+      "during_build": 0,
+      "repair": 2,
+      "replays": {
+        "passed": 1
+      },
+      "valid_input": 10,
+      "no_play": 2,
+      "captured_input": 14,
+      "first_input_start_median_s": 176.3,
+      "first_input_end_median_s": 189.8,
+      "first_input_final_revision": 7,
+      "raw_tokens": 2631443,
+      "incomplete_usage": 1,
+      "missing_usage": 1,
+      "resumed": 1,
+      "requests": 138,
+      "responses": 137,
+      "tokens_per_qualified": 877147.7,
+      "stops": {
+        "build_budget": 9,
+        "run_token_budget": 4,
+        "verified_delivery": 3
+      },
+      "median_generation_s": 257.4
+    },
+    "after": {
+      "started": 16,
+      "official": 5,
+      "independent": 9,
+      "qualified": 4,
+      "missed": 1,
+      "held": 5,
+      "held_stops": {
+        "build_budget": 3,
+        "run_token_budget": 2
+      },
+      "held_phase_limits": {
+        "repair": 1,
+        "verify": 2
+      },
+      "held_evidence": {
+        "nonpassing_report": 4,
+        "missing_device": 1
+      },
+      "unchanged": 2,
+      "routes": 92,
+      "passed_routes": 53,
+      "measured_routes": 65,
+      "regressions": 0,
+      "rule_runs": 10,
+      "required_routes": 44,
+      "rule_passed": 16,
+      "rule_failed": 1,
+      "rule_unverified": 27,
+      "rule_runs_complete": 3,
+      "rule_delivered": 2,
+      "delivered_with_unverified": 0,
+      "delivered_with_failed": 0,
+      "scheduled": 6,
+      "during_build": 6,
+      "repair": 2,
+      "replays": {
+        "passed": 1
+      },
+      "valid_input": 8,
+      "no_play": 3,
+      "captured_input": 12,
+      "first_input_start_median_s": 155.1,
+      "first_input_end_median_s": 165.1,
+      "first_input_final_revision": 4,
+      "raw_tokens": 2664957,
+      "incomplete_usage": 1,
+      "missing_usage": 1,
+      "resumed": 1,
+      "requests": 140,
+      "responses": 139,
+      "tokens_per_qualified": 666239.2,
+      "stops": {
+        "build_budget": 7,
+        "run_token_budget": 4,
+        "verified_delivery": 5
+      },
+      "median_generation_s": 224.0
+    },
+    "outcomes": {
+      "official": {
+        "before_only": 2,
+        "after_only": 4,
+        "both": 1,
+        "neither": 9
+      },
+      "independent": {
+        "before_only": 4,
+        "after_only": 2,
+        "both": 7,
+        "neither": 3
+      },
+      "qualified": {
+        "before_only": 3,
+        "after_only": 4,
+        "both": 0,
+        "neither": 9
+      }
+    }
+  }
+}

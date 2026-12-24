@@ -487,6 +487,22 @@ type ExperienceReport = {
 
 事件序号不连续时不推断新增事件。使用[协作式模型加载器](asset-delivery-contracts.md)后，同一步已观测到挂载且绘制过、摘要与工程文件一致的模型，且片段名唯一时，才核对事件名和片段毫秒时刻。标记状态分别为 `matched`、`mismatch`、`unlinked`。标记一致仅说明声明和游戏上报值吻合，实际表现仍需检查画面。
 
+### Web 多参数联合推演
+
+`POST /api/projects/{pid}/game-mind/forecast` 使用创作端鉴权，输入为本版工程、画布和 1–24 个配表 ID。每项接受单个数值或有序闭区间，两端均要符合配表范围和步长，至少一个参数发生变化。
+
+```json
+{
+  "expected_revision": "<工程的 64 位摘要>",
+  "expected_canvas_revision": null,
+  "values": {"jump_speed": [450, 500], "gravity": 800}
+}
+```
+
+返回 `proposed` 将单值规范为相同上下界。最多返回 80 个表达式 `rows`，每项提供脚本行列、参数、读取和计算位置 `hops`、规则与状态字段。比较的 `status` 为 `changed`、`possible`、`unchanged` 或 `unknown`，分别表示按配表代入后真假确定变化、区间可能跨越、区间未见跨越、信息不足。`before`、`after` 为布尔或 `null`。非比较的直接赋值看 `before_range`、`after_range`，不可估算的范围为 `null`。区间按连续包围计算，重复变量和离散步长可能使估计偏宽。没有执行游戏，不能据此认定实际进入分支。
+
+`design`、`checks` 和 `warnings` 分别列出画布关联、建议复测的体验锁及限制。只有确定翻转且匹配字段才标记 `threshold_changed`。缺少静态分析器时仍返回警告和可核对的画布信息。请求结构不合法返回 422。工程忙、工程或画布失效、参数非法、分析期间基线变化等返回 409。此接口不生成审批用的 `snapshot`，不写入配表或创建任务。
+
 ### Web 调参影响预查与计划确认
 
 创作端向 `POST /api/projects/{pid}/game-mind/impact` 提交以下四个字段。两个版本取自同一次 GameMind 概览或世界模型。没有设计画布时显式传 `null`。参数 ID 和范围来自 `GET /api/projects/{pid}/game-tuning`。
@@ -551,26 +567,117 @@ type ExperienceReport = {
 | --- | --- |
 | `revision`、`canvas_revision` | 工程内容摘要和独立的画布修订；无可用画布时后者为 `null` |
 | `nodes` | `id`、`name`、`detail`、`canvas_id` 和 `kind`（`entity`、`level`、`rule`、`parameter`、`input`、`state`、`baseline`） |
-| `links` | `source` → `target` 为节点 ID，`kind` 区分 `design`、`binding`、`observed`、`requirement`。实测 `count` 是操作后该字段变化的次数，不是尝试次数或成功率。`samples` 含 `route`、从 1 开始的报告 `step`、`duration_ms`、`before`、`after` 和用于对照的操作前字段 `context` |
-| `routes` | 按 `id` 查找样本的 `source`、场景名、设备、种子和 `report_url`；`preview` 是时光机预演，`exploration` 是复现过的探索对照，均不能替代交付证据 |
+| `action_stats` | 按操作节点 ID 汇总。每次输入只计一次 `attempt_count`。`outcome_counts` 记录各结果的次数，合计等于尝试次数。`no_op_count` 对应 `outcome_counts.no_op`，缺省频次为 0。`samples` 每类保留一个代表步骤，包含报告、步号、输入时长、结果类型和操作前上下文 |
+| `action_stats[id].numeric_deltas` | 资源及断言数值按路径、变化量字符串、频次分组，例如 `{"hp":{"0":8,"-1":2}}`。只计前后都有可比数值的步骤，排除布尔值、未知结果和可识别的实体替换 |
+| `links` | `source` → `target` 为节点 ID，`kind` 区分 `design`、`binding`、`observed`、`requirement`。实测 `count` 统计操作后该字段的变化次数。`samples` 按 `outcome_type` 各保留最多 4 条，含 `route`、从 1 开始的报告 `step`、`duration_ms`、`before`、`after` 和用于对照的操作前字段 `context` |
+| `routes` | 按 `id` 查找样本的 `source`、场景名、设备、种子和 `report_url`。`diagnostic` 是普通试玩，`preview` 是时光机预演，`exploration` 是复现过的探索对照，均不能替代交付证据 |
+| `routes[].observations` | 仅在有裁剪、集合摘要或读取错误时附加。`step=0` 指初始帧，之后按含等待的报告步号索引。`truncated` 与 `dropped_paths` 指明裁剪，`enemies.*` 表示列表按摘要展示，`$` 表示整份状态超出采集上限。`collections` 按路径给出数量、状态频次和最多三个最近目标的索引、距离及相对坐标。`error` 记录读取异常 |
 | `lab` | 本版最近一次自主探索的 `LabResult`，没有记录、版本不匹配或原件无法核对时为 `null`。仅 `confirmed` 的起点与候选进入图谱，不混入时光机 `decision` |
+| `native_available`、`native` | 前者表示原生 Godot 工程可请求观测，不保证本机已安装引擎。后者是最近可核对的本版原生逻辑观测，缺失时为 `null`。图中用 `godot:` 前缀和 `binding` 关联步骤及节点属性，不计入 `routes` 或 `action_stats` |
+| `rule_differences` | 最多 4 条可核对的画布输入规则差异，每条含画布规则 ID `rule`、状态路径 `field`、报告 ID `route`、从 1 开始的 `step`、`before`、`expected` 和 `actual`。按规则保留首个差异，空列表不表示设计已验证 |
 | `decision` | 最近可核对的时光机对照；`original` / `alternate` 为操作节点 ID，`fork_step` / `first_difference` 为从 1 开始的输入序号（不含等待），`outcomes` 为至多 6 个结尾状态差异。无可用对照时为 `null` |
 | `warnings` | 缺少观测、来源失效、达到采样或图谱上限等提示。图谱最多 400 个节点、1000 条关系 |
 
-智能体已有工具 `read_project` 接受可选 `world_focus`（最长 256 字符）：`*` 取概览，节点 ID 精确查询，名称或路径可部分匹配。`world_model` 返回最多 4 个焦点和 14 条关系，含直接上游和最多 3 层下游；查无匹配时提供可用 ID 示例。运行中的智能体使用本轮冻结的画布，可纳入当前任务已核实的 `play_game` 记录。查询不改变验收状态。
+**原生 Godot 逻辑观测**　`POST /api/projects/{pid}/world-model/godot` 只接收 `expected_revision`。服务端从该版本工程根目录读取 `ruojing-playtest.json`，每步由 `expect` 指定场景内节点、公开属性与标量期望值。1–64 步，按键可按住 1–180 帧，另可等待 0–300 帧。在临时副本中以固定 60 帧/秒运行。仅完整通过且前后节点实例相同的路线可记录。响应 `scope=native_logic`，附引擎版本、场景、版本与构建、路线、运行器、报告摘要，以及逐步动作、起止帧和属性前后值。读取时核对原件与本版，失效则不展示。无原生画面，不产生交付凭据。无程序、无合法路线或运行失败返回 400，工程冲突返回 409，请求额外参数返回 422。
+
+**从试玩定位源码**　`POST /api/projects/{pid}/world-model/source` 接收 `expected_revision`、`route_id`、从 1 开始的 `step` 和已观测的 `field`。两次独立重放比较操作与原地等待，返回 `matched`、`also_idle` 或 `no_match`。Web 使用普通网页入口。DSL 要求有效的本版构建回执和 `export/web/index.html` 路线，诊断页只加载构建清单中的公开文件。`dsl=true` 时，候选函数、写入与引用保留生成位置，有源映射才附带 `author` 的工程相对路径与 1 基行列。私有映射文件不提供给页面。定时输入、重载、受控场景和不能核对的实体不做定位。改版或构建失效返回 409。
+
+键盘、点击、触控和持续按键均计入尝试。纯等待和只读检查只更新比较起点。结果互斥，分为进入胜利 `win`、进入失败 `loss`、可见字段或实体等结构变化 `boundary`、其他变化 `changed`、未见变化 `no_op` 和无法判断 `unknown`。页面重载、缺少可对照的状态或读取出错归入 `unknown`。统计覆盖本次纳入的报告，独立复跑和预演可重复同一操作。不能直接推断真人胜率、命中率或因果关系。
+
+`POST /api/projects/{pid}/playtests` 和智能体的 `play_game` 为普通试玩保存独立的诊断索引，最多保留最近 24 份符合条件的报告摘要。图谱按当前工程版本复核原件、截图和操作序列，优先保留已有来源，再按时间倒序补入最多 4 份 `diagnostic`，按报告 ID 去重，总数仍受 12 份起点报告的限制。诊断索引不作为验收或基线的证据来源。浏览图谱不会扫描未登记的报告，也不会自动复跑。
+
+智能体工具 `read_project` 接受可选 `world_focus`（最长 256 字符）。`*` 取概览，节点 ID 精确查询，名称或路径可部分匹配。`world_model` 返回最多 4 个焦点和 14 条关系，含直接上游和最多 3 层下游。操作焦点附带统计和各类代表步骤。有裁剪时附带 `truncated`、裁剪步数和路径示例。查无匹配时提供可用 ID 示例。运行中的智能体使用本轮冻结的画布，可纳入当前任务已核实的 `play_game` 记录。查询不改变验收状态。
+
+#### 规则推演的工程参数
+
+创作端可对 Web 项目调用 `POST /api/projects/{pid}/world-model/rules`。请求只接受上一次世界模型给出的 `expected_revision` 和 `expected_canvas_revision`，无画布时后者显式传 `null`。读取前后核对版本，变化返回 409。接口只读配表和静态脚本，不执行游戏，不保存试算值，不产生验收证据。
+
+响应包含 `revision`、`canvas_revision`、`sources` 和 `warnings`。来源仅为按名称和单位筛选的建议。缺少 Node.js 或 TypeScript 时仍可读取配表，脚本未解析或位置达到上限时查看警告。
+
+| 来源字段 | 含义 |
+| --- | --- |
+| `slot` | 跳跃使用 `lift`、`gravity`、`vx`，战斗使用 `hp`、`power`、`armor`、`interval`、`delay`，资源使用 `stock`、`cost`、`uses`。 |
+| `symbol`、`value`、`factor` | 参数 ID 或常量名、原始值和显示换算系数。秒换毫秒时乘 1000，其余为 1。源码比较和调参预查始终使用原单位。 |
+| `tuning` | 对应的配表项，含允许范围和步长。静态读取的顶层数值常量为 `null`。 |
+| `sites` | 每个来源最多 12 个声明或读取位置，含文件路径、从 1 开始的行列号。直接与数值字面量比较时，`comparison` 给出 `operator`、`limit` 和 `reversed`。后者为真表示字面量在左侧。 |
+
+图表和[三类规则推演](iteration-workflow.md#用规则推演比较两组参数)在客户端按用户选择的假设计算。源码中识别出的条件和试玩报告中的状态变化分别展示。
+
+#### 源码关联与条件分组
+
+创作端对 Web 项目调用 `POST /api/projects/{pid}/world-model/bindings`，提交前次世界模型响应的 `expected_revision`、`expected_canvas_revision`（无画布传 `null`）和 `node_id`。支持 `state:`、`tuning:`、`key:`、`hold:`、`click:` 和 `touch:`。版本不符、节点不存在或分析过程中工程、画布、基线发生变化时返回 409。接口不执行游戏脚本，不启动浏览器，不把候选位置写成实测关系。
+
+| 返回字段 | 含义 |
+| --- | --- |
+| `sites` | 最多 32 个静态位置。配置值为 `config`，参数读取为 `read`，状态导出和写入为 `expose` 与 `write`，输入判断为 `key`、`selector` 或仅能匹配事件类型的 `listener`。位置指向原文件，行列从 1 开始，列按 UTF-16 计数。`symbol` 提供可识别的所属函数或参数名。 |
+| `sites[].fields`、`rules` | 参数读取可能影响的状态和规则。写入位置的 `fields` 列出右值、分支或提前返回条件涉及的可见字段。 |
+| `comparable_count`、`unknown_count` | 仅查询状态时统计。遍历已核对的原始报告，含目标字段未变的输入。无法进行前后比较的输入单列。 |
+| `transitions` | 按操作、设备、时长、字段原值和可读的操作前条件分组。阶段和关卡之外最多选 8 个代码读取字段。`missing` 标出未观测到的条件。`outcomes` 记录各结果次数和代表报告、步号。优先显示分叉和变化，最多 12 组。 |
+| `contrast` | 可选复验建议。`first`、`second` 为分组的零基索引，`field` 是唯一不同的已知分组条件。代表步骤须同入口、同设备、同视口配置、同种子、同操作、同时长、同字段原值。两个分组分别只有一种结果且结局不同。 |
+| `experiments` | 状态节点最多提供 8 个[自动边界对照方案](iteration-workflow.md#运行自动边界对照)。`id` 绑定版本、画布、源码位置、输入和原始观测。`field` 是要调整的数值，`control_value`、`test_value` 为两组输入前的值。`target` 为观察目标，`before`、`original` 为原报告中操作前后的值。`result` 为最近一次可核对的诊断或 `null`。 |
+| `warnings` | 包含解析环境缺失、源码范围超限、动态读取和分组分叉等提示。没有静态位置时仍可查看已观测的状态转移。 |
+
+精确节点查询 `read_project(world_focus="state:phase")` 在 `world_model.bindings` 返回按任务读取权限过滤的摘要，最多列出 6 个位置、3 个分组及每组 3 种结果。若有建议复验，摘要优先返回对应的两组。普通查询、概览和非 Web 引擎保持原有读取范围。
+
+#### 自动边界对照
+
+创作端调用 `POST /api/projects/{pid}/world-model/experiment`。请求体沿用 `/world-model/bindings` 的三个字段，另传 `plan_id`，取自该节点的 `experiments[].id`。可选布尔值 `compare_idle` 默认为 `false`。服务端重新核对当前版本并生成方案。请求不能指定脚本、变量值、操作步骤或结论。查询绑定、刷新图谱和读取诊断不会启动游戏。
+
+方案的 `condition` 使用公开字段名。若阈值来自另一个公开字段，`limit_field`、`limit_value` 给出该字段和本步实测值，干预只改左侧数值。字面量条件的这两个字段为 `null`。`path`、`line`、`column` 定位入口比较。能唯一关联到 `src/rules.js` 的同一动作和比较时，方案的 `rule` 另给 `action` 和该处的文件、行、列，否则为 `null`。静态位置不能证明执行。
+
+每个方案在临时 Web 副本中执行四次操作对照。返回的 `control` 和 `variant` 各有两条记录，含目标值 `after`、入口比较计数 `true_count` 和 `false_count`、完整公开状态摘要 `state_sha`。每条记录的 `rule` 独立给出规则比较的同名计数，两个零表示该处未执行，`null` 表示没有匹配位置。诊断中保留 `plan_id` 和 `created_at`，按下表解释操作组的 `status`。
+
+| 状态 | 含义 |
+| --- | --- |
+| `changed` | 同组两次结果一致，条件在两组间稳定翻转，目标值不同。 |
+| `same` | 条件稳定翻转，目标值相同。 |
+| `not_reached` | 至少一组没有执行该比较。 |
+| `not_crossed` | 两组判定相同，或一次输入期间同时出现真和假。 |
+| `unstable` | 同组重复执行的完整状态或判定计数不一致。 |
+
+`compare_idle=true` 时另用四页，以等请求时长的等待替代最后一次操作，保留前序步骤。返回的 `idle.before` 是操作前的目标值，`idle.control` 和 `idle.variant` 各有两条同结构记录。未请求时 `idle` 为 `null`。下表按优先级说明 `idle.status`。
+
+| 状态 | 含义 |
+| --- | --- |
+| `unstable` | 操作或等待的任一组复跑不一致。 |
+| `also_idle` | 至少一个条件值下，仅等待时目标也改变。 |
+| `inconclusive` | 操作时未执行或未稳定翻转入口判断，或仅等待时也执行了入口或规则比较。 |
+| `supported` | 入口判断翻转，操作后的目标不同，两组仅等待都保持原目标值。仅支持该输入窗口内的局部影响。 |
+| `counterexample` | 入口判断翻转，操作后的目标相同，两组仅等待都保持原目标值。 |
+
+工程或画布变化、方案失效、项目忙时返回 409。回放受阻、环境或实际输入不符、操作前状态偏移、其他公开字段随干预改变、动态比较的操作数漂移、原值操作组未复现原结果等情况返回 400，不写入本次结果。项目独立保存最近 16 个方案的诊断，不纳入试玩报告、操作统计或验收。精确状态查询在 `world_model.bindings.boundary_experiments` 中最多提供两条稳定跨越边界的摘要，`control` 和 `variant` 均为 `[操作前条件值, 操作后目标值]`。摘要按可用情况附带阈值、规则计数和等待结论。[复核实例](studies/world-rule-evidence-20261222/README.md)另以专用脚本运行 QuickJS，通用对照接口只运行浏览器。
 
 ### 自主探索
 
-`POST /api/projects/{pid}/play-lab` 使用创作端鉴权。请求 `{expected_revision, route_id?, goal?, budget?}`，不接受调用方指定步骤、报告路径或结论。仅 Web 和已导出网页的 DSL 支持。`route_id` 可取世界模型中非 `exploration` 的本版已核对路线；省略时优先从失败局开始，指定提分时优先选有得分字段的记录。`budget` 为 3–6 的整数，默认 5，包含起点及预留的一次复跑。目标如下：
+`POST /api/projects/{pid}/play-lab` 使用创作端鉴权。请求 `{expected_revision, route_id?, hint_id?, goal?, budget?, ordering?, prefer_previous?}`，不接受调用方指定步骤、报告路径或结论。仅支持 Web 和已导出网页的 DSL。`route_id` 可取世界模型中非 `exploration` 的本版已核对路线。`hint_id` 只能取下方复测清单中的编号。两者互斥，均省略时按原策略从本版实测中选择，优先考虑失败局，提分时优先选有得分的记录。`budget` 为 3–6 的整数，默认 5，包含起点及预留的一次复跑。
+
+#### 复测输入
+
+- `GET /api/projects/{pid}/play-lab/hints` 返回 `{revision, can_trace, items}`。每项给出 `id`、`source`、`kind`、`source_revision`、`device`、`seed`、`steps`、`check_path` 和 `reason`。最多显示 6 项。`failed_check` 是本版普通试玩或正式回归首个可复核的状态断言差异，步号从 1 开始。`previous_inputs` 是上一份有登记的其他版本中通过且依赖完整的普通 Web 输入。只在改动局限于当时没有请求的局部文件时提示。新增、删除、改动已请求的文件、HTML、CSS、配表或无法核对导入来源均不推荐。
+- `POST /api/projects/{pid}/playtests?trace_dependencies=true` 可为一次普通 Web 试玩采集依赖。默认关闭。需要固定种子、标准入口、非定时、无受控预设的短路线，排除录制、连拍、音频补测与允许阻止输入的操作。清单上限 1,024 个文件。返回摘要中的 `dependencies_complete` 表示采集是否完整，文件清单和实际请求保存在原始报告。开启 Chromium 脚本覆盖率可能影响时序，旧报告不能事后补采。
+- `POST /api/projects/{pid}/play-lab/trace` 接收 `{expected_revision, route_id}`。创作者明确选择本版普通 Web 路线后，可另用一页重放输入并记录依赖。移除原断言，无种子时使用 123。返回 `{seed, dependencies_complete, report_url}`。只发起普通诊断，不直接修改基线或交付状态。
+- 选取 `hint_id` 后，服务端持有工程运行锁，再次核对版本、工作区、登记来源、回执、报告、截图、输入和回归基线修订。无法复核时返回 409，不会自动改选其他路线。本版第一页只执行输入，失败前缀截止于该步，移除原断言和标签。起点不完整即停止。本局实测独立判断胜负，旧结果不参与判断。
+
+#### 候选顺序
+
+`ordering` 默认 `off`，保持原策略。`shadow` 只记录建议。`rank` 可调整下一页的候选。精确拼接优先，每次最多比较 6 个去重候选。专用规则按真实配置和已观测的起点路线校准，关键字段不一致、输入不支持或超时则沿用原顺序。其他工程可使用本版同条件的一步观测，按完整状态和动作匹配，提分或获胜需要至少两份不同报告支持。只有在本版起点启用排序且显式传入 `prefer_previous=true` 时，才允许在观测不足且无冲突时优先试同环境、相同完整操作序列的历史输入。
+
+`LabResult.ordering` 和 `decisions` 记录模式及各页的候选数量、建议序号（从 1 开始）、操作摘要、是否换序、依据、样本与分歧。专用适配器另给映射版本、逻辑步频和种子、规则及适用时的配表摘要。预测只决定先试哪条路线，不能写入通过状态、生成证据编号或取代最后一页独立复跑。关闭排序即可恢复默认行为。
+
+#### 探索目标与复跑
 
 - `auto`（默认）：按当前起点和世界模型选择 `win`、`score` 或 `explore`。
-- `win`：终态的字符串字段 `phase`、`status`、`result`、`outcome`、`screen`、`mode`、`state` 中识别到 `won`、`win`、`victory`、`cleared`、`clear`、`胜利` 或 `通关`。
+- `win` 要求本局明确获胜。优先核对 `phase` 和 `status`。处于 `playing`、`paused`、`ready` 等非结算阶段时，忽略上一局残留的胜负。支持直接的 `phase="won"`、分开的 `phase="over", result="win"` 和只有 `result="win"` 的状态。也识别 `outcome`、`screen`、`mode` 和 `state` 中的结局标签。明确的相反胜负视为未知。
 - `score`：比较 `score`、`points`、`coins`、`collected`、`fish`、`stars`、`progress` 中首个数值字段的终值。失败局不算提分；若起点获胜则候选也需获胜。
-- `explore`：比较去除顶层时钟和事件后的逐步标量字段组合，相对于本次重放的起点路线计算新状态。
+- `explore` 相对于本次重放的起点路线计算新状态。探索复跑和历史路径拼接按原始 JSON 比较，保留空值、空容器、类型和集合尾部。默认忽略顶层 `time`、`events` 和 `event_seq`，对这些字段的断言只保留明确指定的路径。
 
 返回 `LabResult`：`revision`、`source_name`、`device`、`seed`、实际 `goal`、`metric`、`budget`、`status`、`best_index`、`detail`、`suggestion`、`trials`。`trials[0]` 是本次重放的参照；`best_index` 是从 0 开始的候选索引或 `null`。每页提供 `id`、`report_url`、`frame_url`、`actions`、`change`、`phase`、`score`、`new_states`、`discovery`、`signals`、`problem`。`confirmed` 表示独立复跑逐步一致，`unstable` 表示无法可靠对比或复现，`not_found` 表示未找到达标候选，`already_won` 表示寻路起点已获胜。无法选取起点、缺少观测或分数时返回 400；项目被占用或工程变化返回 409。
 
 `POST /api/projects/{pid}/play-lab/pin` 接收 `{expected_revision, evidence_id}`，编号必须为本版最近一次 `confirmed` 获胜或提分结果的 `trials[best_index].id`。复核报告和截图，重新独立试玩验证终态等值断言，成功返回 201 和 `{item, verification, scenario}`。不覆盖已有基线。预演原件为 `choice_preview`，带 `preview_source=play_lab`，不作为交付证据。只读 `read_project(world_focus="*")` 的 `world_model.exploration` 可提供探索摘要与复跑编号，不会启动浏览器。
+
+自动获胜锁的 `expect.win_guard` 在同一次观测上核对本局胜负和结算阶段。例如 `{"area":"ending","path":"result","value":"win","win_guard":{"phase":"over"}}` 要求阶段和结果同时相符。空对象仍要求当局获胜。缺省或 `null` 沿用普通断言的语义。已保存的手工断言不会被改写。回归记录中的 `observed_guard` 和 `observed_phase` 分别列出实际阶段字段与解析后的标签。
+
+离线工具 `rehearse_route` 对无目标、未映射的输入和无法完整评估的样本返回 `verdict="abstain"`、`pass_rate=null`。查看 `sample_counts` 中的 `evaluated`、`passed`、`failed`、`no_goal`、`unmapped` 和 `unmodeled` 可以区分原因。中位时序样本无法评估时 `median_passed` 为 `null`。时长扫描的 `sweep.abstained` 记录弃权组合数，这些组合不进入 `stable` 和 `best`。排练结果不能替代浏览器证据。
 
 ### 自进化：参数对照
 
@@ -777,9 +884,13 @@ type Event = { seq: number; ts: string; project_id: string; run_id: string|null;
 - `agent.agent_goal_loop`：布尔实验开关，默认 `false`，按运行冻结。仅原生单智能体的完整 Web 游戏在硬门禁通过后发起无工具的 QA 请求（`purpose=goal_review`），最多两轮目标修复。任务 `diagnostics.goal_review` 携带 `status`、`evidence`、`gap`、`repairs`、`no_progress`、`stop_reason` 等适用字段。阻塞时 `termination_reason` 为 `goal_` 加原因，例如 `goal_missing_evidence`、`goal_needs_user_input`、`goal_no_progress`、`goal_repair_limit`。原有暂停、预算和工具熔断仍有效。[范围与证据规则](expert-runtime.md#单智能体独立目标验收)。
 - `agent.deferred_mcp_tools`：实验开关，默认 `false`，按运行冻结，旧快照缺键时关闭。开启后原生模型通过 `mcp_list_tools(server_id, query, offset)` 查找扩展参数，下一轮才能调用已加载的服务与工具组合。独立于 `agent.on_demand_tools`，不改变 MCP Apps 确认流程。[工具发现与失效规则](expert-runtime.md#按需加载-mcp-工具参数)。
 - `agent.task_continuity`：实验开关，默认 `false`，按运行冻结，旧快照缺键按关闭处理。为原生专家提供当前会话的 `history_search`、`history_read` 和 `task_note`，并在成功压缩后建立本地索引。`agent.compacted` 事件可含 `history_sources`（写入条数）或 `history_error`（索引失败类型）。[使用示例与范围](expert-runtime.md#任务历史检索与工作便签)。
-- `agent.context_budget`：模型请求的字符预算（包括消息、工具参数和工具定义），默认 160000，范围 16000–2000000；不是 Token 数。
+- `agent.auto_compact_token_limit` 控制大窗口模型的历史整理阈值，默认 320000 Token，可设为 0–2000000 的整数。已知窗口达到 200000 Token 时生效，实际阈值取设置值和扣除安全余量、预留输出后可用输入量的较小值。估算包含消息、工具参数、工具定义和图片。正常整理争取降至阈值的 80%，序列化请求另有 200 万字符保护上限。设置为 0 可切回字符预算。新运行冻结此值，缺少这个字段的历史运行继续沿用字符预算。
+- `agent.context_budget` 为备用字符预算，默认 160000，范围 16000–2000000。小窗口、未知模型以及关闭 Token 阈值的运行使用它。旧配置自定义过字符预算时，升级后保留原限制。修改设置后启动新任务生效。
 - `agent.tool_output_synopsis` 在新运行中默认 `true`，随 `runtime_settings` 冻结；旧快照缺键按关闭处理。长工具输出归档及历史裁剪时，用本地规则提取日志位置、试玩失败项和文件结构，保留首尾与原文回读引用。关闭后使用原首尾策略，不影响 `agent.quality_report_preview`、原文授权、分页格式或模型预算。详见[长工具输出结构摘要](expert-runtime.md)。
-- `agent.window_scaled_limits`：对照实验开关，默认 `false`。开启后，模型窗口已知时字符预算取 `agent.context_budget` 与「半个窗口、最多 20 万 Token，按每 Token 3 字符换算」中的较大者（128K 窗口为 192000，200K 为 300000，1M 为 600000），窗口未知或更小时不变；单条工具结果的字符上限在窗口不小于 20 万 Token 时为 24000，不小于 100 万 Token 时为 36000，其余仍为 12000，模型能力表的 `tool_output_tokens` 和窗口四分之一的 Token 上限照常生效。按 Token 计的窗口上限不变。开关随运行冻结在 `runtime_settings`。Web 基准支持 `--compare-agent-setting window_scaled_limits=true`。
+- `agent.window_scaled_limits` 是独立的实验开关，默认 `false`。开启后，20 万和 100 万 Token 以上的模型窗口分别将单条工具结果的字符上限从 12000 放宽到 24000 和 36000。模型能力表的 `tool_output_tokens` 和窗口四分之一的 Token 上限照常生效。仅在使用备用字符预算时，额外将字符预算放宽到半个已知窗口，按每 Token 3 字符换算，放宽值最高 60 万字符且不会降低手动设置值。开关随运行冻结在 `runtime_settings`。Web 基准支持 `--compare-agent-setting window_scaled_limits=true`。
+- 原生 Web 单 Agent 制作时，已读索引最多保留 24 个文件的历史版本、读取范围、部分导出名和可识别的函数参数名。摘要和索引不授予修改权限。只有同路径、同版本、相同行内容仍在当前请求前文时，才会折叠重复页。连续 3 轮重复查阅时提示推进，连续每 5 轮把工程概览、目录列表、文件搜索与归档翻页暂停一轮，保留原有权限内的按行读取、修改和试玩。文件新版本、新行、工具失败或非查阅操作会重置连续计数。[离线回放与输入估算](studies/context-budget-20261224/README.md)
+- 新建原创 2D Web 游戏时，原生单 Agent 的开工预读只登记 `index.html`、`style.css` 和 `src/main.js` 三个文件。默认制作指南提供内置库速查。用 `lookup_api(query="vendor")` 查看模块索引，传 `createSynthAudio`、`synth` 或 `vendor/ruojing-synth.js` 可单查用法。速查描述随软件提供的版本，不读取当前工程，也不授予写入权限。工程内的定制版本用 `read_file` 核对。完整冻结指南仍可用 `lookup_api(query="web")` 查阅。
+- 首次原创 Web 创建在第一步因模型请求失败时，若没有产出或有效进展，且工程仍是原始脚手架，紧接着提交的合格创建任务可以恢复开工预读和创建保护。不会再次安装模板或组件。用户修改过工程后按已有工程处理。
 - `agent.status_line`：对照实验开关，默认 `false`。开启后，原生运行时在每步最后一条工具结果末尾追加一行 `[运行状态] 第 N/M 步 | 上下文约 X / 窗口 Token | 本任务输入 A（缓存命中 P%）、输出 B / 单任务输出预算 | 整次运行预算 U / L | 已用 T / 上限 分钟`。窗口未知、服务商未上报缓存或未设运行预算时省略对应部分。只陈述事实，不带指令；只追加在尚未发送过的最新工具结果上，不改写更早的历史。Web 基准支持 `--compare-agent-setting status_line=true`。
 - `agent.max_parallel_tools`：每任务独立读取工具的并行上限，默认 4，范围 1–16；修改工具仍按顺序执行。模型流式输出时，排在第一个修改工具之前的只读调用会提前开始执行（预热），数量同受此上限约束。预热结果只有在模型最终给出的工具名与参数和预热时完全一致时才采用，否则丢弃后按最终参数重新执行；预热期间 `read_file` 记下的文件版本先暂存，结果被采用后才生效，因此推理被补充要求打断、重试或参数改变时，不会被当成“已读取”而绕过修改前必须读取的检查。
 - `llm.explicit_cache`：显式提示词缓存，默认 `false`。只对阿里云百炼上文档列出的千问模型（`qwen-plus`、`qwen-flash`、`qwen3.5/3.6/3.7-plus`、`qwen3.5–3.8-flash`、`qwen3.7/3.8-max`、`qwen3-coder-flash`、`qwen3-vl-plus` 及其日期快照）和 OpenRouter 的 `anthropic/*` 生效；同一服务托管的 DeepSeek、Kimi、GLM 等不受影响。开启后最多加 2 个 `cache_control: {type: "ephemeral"}` 断点：System 中角色说明与引擎指南这段稳定内容的末尾，以及多步循环中最后一条消息；只有 system + user 的一次性请求（摘要、路由）不在尾部写缓存。百炼的显式缓存与隐式缓存互斥，缓存写入、命中价格与有效期应按实际账户和模型的服务商约定确认，因此默认关闭；可在「用量与成本」对比开启前后的 `cached_tokens` 与 `cache_creation_tokens` 再决定。无论是否开启，System 中的内部分界标记 `<!-- ruojing:dynamic-context -->` 都会在发送前替换为空行。
@@ -801,6 +912,7 @@ type Event = { seq: number; ts: string; project_id: string; run_id: string|null;
 - 有限预算的单智能体和团队运行默认分配 65% 制作、20% 验证、15% 修复。`agent.verification_reserve` 和 `agent.repair_reserve` 各在 0–0.5 之间。制作人规划与制作共享制作额度，体验官和 QA 请求使用验证额度，修复轮使用修复额度。制作超限只结束制作任务。单智能体可在原会话内切到只读验证，发现问题后进入修复并复验。各段用量见 `phase_used`。
   - 团队运行：制作或修复任务触及预留时以 `incomplete/build_budget` 结束并保留成果，运行不暂停；依赖它的验收任务照常执行，但该任务未完成，所以运行仍不算完整交付。
   - 单智能体运行：新版账本先只读验证，发现问题才进入修复并复验。旧版账本仍先修复再验证。交付判定只认最终版本证据。
+  - Web 单智能体进入只读验证后，若正常验证额度不足，当前版本的工程检查、桌面和手机试玩均有通过证据，且修复尚未使用，则每次运行最多有一次 `review_playtest` 可使用部分闲置修复额度。仍保护初始修复预留的一半，向上取整，原始与计价额度分别计算。账本记录 `verified_review=true`，费用归入 `verify`。详见[评图预算条件](visual-review.md#单-agent-的评审预算)。
   - 单智能体 Web A/B 任务：新版账本在本版四路报告已核实但交付未通过、由验证进入修复时，主模型修复请求可用部分闲置验证额度。继续保护的验证额度为 `min(尚未用掉的验证预留, 初始验证预留的一半向上取整)`。例如原预留 340,000、已用 30,000，则仍保护 170,000，最多释放 140,000。原始与计价上限分别计算，不更改总额度，也不转给制作、可选请求、团队或独立阶段。`diagnostics.budget_phases[].verified_repair` 记录触发修复的工程版本，账本相应请求仍记入 `repair`。
   - 准入时，同一会话上次请求已报告缓存命中的，本次输入的 90% 按缓存价格比例预估；回复到达后以服务商实际用量为准。
   - `token_budget.verification_reserve`、`repair_reserve` 给出预留的 Token 数，`phase_used` 给出三段各自的已用额度。

@@ -1,0 +1,79 @@
+{
+ "source": "pt_826e2b6a1c9c4d0ebbd7aaaebc61876c",
+ "diagnosis": {
+  "step": 3,
+  "path": "power",
+  "operator": "equals",
+  "value": 1.0,
+  "previous": 0,
+  "actual": 0,
+  "id": "pt_826e2b6a1c9c4d0ebbd7aaaebc61876c",
+  "device": "desktop",
+  "action": {
+   "action": "key",
+   "duration_ms": 150,
+   "key": "KeyC"
+  },
+  "previous_action": {
+   "action": "key",
+   "duration_ms": 150,
+   "key": "KeyF"
+  },
+  "registration": {
+   "path": "src/main.js",
+   "line": 278,
+   "column": 10,
+   "symbol": "bindEvents",
+   "definition_line": 265
+  }
+ },
+ "variants": {
+  "original": {
+   "revision": "b4241a62de2f2f87",
+   "ok": false,
+   "passed": 5,
+   "total": 8,
+   "first_failure": {
+    "step": 3,
+    "path": "power",
+    "value": 1.0,
+    "actual": 0
+   },
+   "gate": "原失败路线尚未按原操作和断言复验通过：desktop pt_826e2b6a1c9c4d0ebbd7aaaebc61876c"
+  },
+  "style": {
+   "revision": "c31c02b26196589a",
+   "ok": false,
+   "passed": 5,
+   "total": 8,
+   "first_failure": {
+    "step": 3,
+    "path": "power",
+    "value": 1.0,
+    "actual": 0
+   },
+   "gate": "原失败路线尚未按原操作和断言复验通过：desktop pt_826e2b6a1c9c4d0ebbd7aaaebc61876c"
+  },
+  "partial": {
+   "revision": "12325df0da94ba8e",
+   "ok": false,
+   "passed": 6,
+   "total": 8,
+   "first_failure": {
+    "step": 5,
+    "path": "phase",
+    "value": "done",
+    "actual": "playing"
+   },
+   "gate": "原失败路线尚未按原操作和断言复验通过：desktop pt_826e2b6a1c9c4d0ebbd7aaaebc61876c"
+  },
+  "logic": {
+   "revision": "7eabc2213257a637",
+   "ok": true,
+   "passed": 8,
+   "total": 8,
+   "first_failure": null,
+   "gate": "passed"
+  }
+ }
+}

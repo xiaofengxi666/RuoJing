@@ -1,0 +1,146 @@
+{
+  "model": "deepseek-v4.1-flash-1017",
+  "limit": 200000,
+  "repair_reserve": 30000,
+  "samples": {
+    "loom": {
+      "revision": "6751efafc69c896bf64d527aeb10bd5fba5d2aeef96f9219749269d2336b66b8",
+      "step": 6,
+      "read": "index.html",
+      "page_chars": 1124,
+      "available": 30710,
+      "calibration": 1.154,
+      "candidates": [
+        "按钮 #begin #weave #again",
+        "phase 值 ready",
+        "键码 Space Enter KeyR",
+        "__ruojingInspect 字段 phase hits elapsed pass progress inGolden totalPasses lanesCaught",
+        "phase 值 ready playing done"
+      ],
+      "recorded": {
+        "uncalibrated_input": 10350,
+        "actual_input": 12372,
+        "output_limit": 18766,
+        "tools": [
+          "read_project",
+          "list_files",
+          "read_file",
+          "search_files",
+          "list_assets",
+          "check_model_delivery",
+          "engine_validate",
+          "engine_run",
+          "read_runtime_errors",
+          "check_game_rules",
+          "play_game",
+          "review_playtest",
+          "goto_definition",
+          "goto_references",
+          "read_tool_output"
+        ]
+      },
+      "control": {
+        "input_estimate": 11989,
+        "output_limit": 18721,
+        "tools": [
+          "read_project",
+          "list_files",
+          "read_file",
+          "search_files",
+          "list_assets",
+          "check_model_delivery",
+          "engine_validate",
+          "engine_run",
+          "read_runtime_errors",
+          "check_game_rules",
+          "play_game",
+          "review_playtest",
+          "goto_definition",
+          "goto_references",
+          "read_tool_output"
+        ],
+        "focus": false,
+        "page_preserved": true
+      },
+      "focused": {
+        "input_estimate": 9034,
+        "output_limit": 21676,
+        "tools": [
+          "play_game"
+        ],
+        "focus": true,
+        "page_preserved": true
+      }
+    },
+    "wind": {
+      "revision": "735a09b9284189445f2741fbe95113cffc13f48222925e8964b1c4038864c67a",
+      "step": 5,
+      "read": "src/main.js",
+      "page_chars": 8423,
+      "available": 40127,
+      "calibration": 1.047,
+      "candidates": [
+        "按钮 #send #charge #mute #begin #again",
+        "键码 Enter KeyR KeyF KeyC",
+        "__ruojingInspect 字段 phase score power maxPower round currentLoad planeLoads results busy totalBags",
+        "phase 值 ready idle playing done enter exit"
+      ],
+      "recorded": {
+        "uncalibrated_input": 13458,
+        "actual_input": 16027,
+        "output_limit": 26041,
+        "tools": [
+          "read_project",
+          "list_files",
+          "read_file",
+          "search_files",
+          "list_assets",
+          "check_model_delivery",
+          "engine_validate",
+          "engine_run",
+          "read_runtime_errors",
+          "check_game_rules",
+          "play_game",
+          "review_playtest",
+          "goto_definition",
+          "goto_references",
+          "read_tool_output"
+        ]
+      },
+      "control": {
+        "input_estimate": 14110,
+        "output_limit": 26017,
+        "tools": [
+          "read_project",
+          "list_files",
+          "read_file",
+          "search_files",
+          "list_assets",
+          "check_model_delivery",
+          "engine_validate",
+          "engine_run",
+          "read_runtime_errors",
+          "check_game_rules",
+          "play_game",
+          "review_playtest",
+          "goto_definition",
+          "goto_references",
+          "read_tool_output"
+        ],
+        "focus": false,
+        "page_preserved": true
+      },
+      "focused": {
+        "input_estimate": 11566,
+        "output_limit": 28561,
+        "tools": [
+          "engine_validate",
+          "engine_run",
+          "play_game"
+        ],
+        "focus": true,
+        "page_preserved": true
+      }
+    }
+  }
+}

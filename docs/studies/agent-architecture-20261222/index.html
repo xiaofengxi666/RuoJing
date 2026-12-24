@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>若境 · 游戏开发 Agent 的自研边界</title>
+<style>
+:root{color-scheme:light;--paper:#f6f5ef;--ink:#132f2e;--teal:#096751;--rule:#ccd4ca;--light:#e2ebe4;--red:#993b2d;--amber:#875300}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.65 "Microsoft YaHei UI","PingFang SC",system-ui,sans-serif}
+main,footer{max-width:1152px;margin:auto;padding:0 38px}
+header{border-bottom:2px solid var(--ink);padding:26px 0 18px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+header b{letter-spacing:.08em;font-size:18px}
+header span,small,footer,figcaption,.sub{color:#4e6660;font-size:14px}
+header b:before{content:"";display:inline-block;width:12px;height:12px;border:4px solid var(--teal);transform:rotate(45deg);vertical-align:-2px;margin:0 14px 0 4px}
+h1,h2,h3,p,figure{margin:0}
+h1{font-size:clamp(30px,4vw,48px);letter-spacing:-.04em;line-height:1.25;margin:34px 0 14px}
+h2{font-size:clamp(23px,2.7vw,30px);line-height:1.43}
+h2 b{font:600 16px/1.3 Consolas,monospace;color:var(--teal);letter-spacing:.04em;vertical-align:4px;margin-right:16px}
+h1,h2,h3{text-wrap:balance}h3{font-size:21px;line-height:1.4}
+.intro{font-size:18px;max-width:925px}
+section{padding:32px 0 38px;border-top:1px solid #adbbb3}
+.intro+section{border:0;padding-top:24px}
+.sub{margin:8px 0 19px}
+button{font:inherit;cursor:pointer;color:inherit;background:none;border:0}
+button:focus-visible,a:focus-visible{outline:3px solid #b8562f;outline-offset:2px}
+a{color:var(--teal);text-decoration-thickness:1px;text-underline-offset:.18em}
+.flow{display:grid;grid-template-columns:1fr 1.95fr;align-items:stretch;border:1px solid var(--rule);background:#fffefa}
+.menu{display:flex;flex-direction:column}
+.menu button{text-align:left;flex:1;padding:13px 18px;border-bottom:1px solid var(--rule);border-right:1px solid var(--rule);font-weight:bold}
+.menu button:last-child{border-bottom:0}
+.menu span{font:600 14px/1 Consolas,monospace;display:inline-block;margin-right:16px;color:var(--teal)}
+.menu button:hover,.seg button:hover{background:var(--light)}
+.menu button[aria-pressed=true],.seg button[aria-pressed=true]{background:var(--ink);color:white}
+.menu button[aria-pressed=true] span{color:#99e2be}
+#decision{padding:24px 28px;min-height:250px}
+#decision h3{margin-bottom:12px}
+#decision p{font-size:15px;margin-top:10px}
+#decision strong{color:var(--teal);margin-right:12px}
+#decision small{display:block;border-top:1px solid var(--rule);padding-top:12px;margin-top:16px}
+.bound{display:grid;grid-template-columns:1fr 1fr;gap:18px;font-size:15px;padding-top:14px}
+.bound b{margin-right:8px}
+.duo{display:grid;grid-template-columns:1.4fr 1fr;gap:28px}
+#matrix{display:grid;grid-template-columns:1.35fr repeat(4,1fr);gap:6px;align-items:center;text-align:center;font-size:14px}
+#matrix strong{text-align:left}
+#matrix button{border-radius:3px;font-size:14px;padding:15px 3px;font-weight:600}
+#matrix [aria-pressed=true]{box-shadow:inset 0 0 0 2px currentColor}
+#matrix button:hover{outline:1px solid currentColor}
+.yes{background:#d8eadf;color:#135843}
+.gap{background:#fae8c7;color:var(--amber)}
+.fail{background:#f4ded6;color:var(--red)}
+#detail{background:#fcfcf8;border-top:3px solid var(--teal);padding:18px 20px}
+#detail h3{margin:6px 0 10px}
+#detail p{font-size:15px}
+#detail small{display:block;margin-top:14px;overflow-wrap:anywhere}
+.num{font:600 28px/1.2 Consolas,monospace;margin:0 5px 0 0;color:var(--teal)}
+.totals{display:flex;gap:20px;flex-wrap:wrap;margin:22px 0 0}
+.totals div{font-size:15px}
+figcaption{margin-top:14px}
+.actions{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:20px 0 14px}
+.seg{display:flex;border:1px solid var(--rule);background:#fffefa;padding:3px;border-radius:5px}
+.seg button{padding:5px 13px;font-size:14px;border-radius:3px}
+table{width:100%;border-collapse:collapse;table-layout:fixed;background:#fffefa;font-variant-numeric:tabular-nums;text-align:center}
+th,td{padding:12px 4px;border-bottom:1px solid var(--rule)}
+th{font-size:14px;color:#506460;font-weight:500}
+td{font-weight:600}
+th:first-child,td:first-child{text-align:left;width:25%;padding-left:16px}
+td small{display:block;font-weight:normal;font-size:12px}
+tfoot{font-size:14px}
+.rail{position:relative;height:66px;margin:0 2px 10px;font-size:13px;color:#4b645c}
+.lane{position:absolute;left:0;right:0;top:28px;height:10px;background:linear-gradient(to right,#d9dfd6 33.333%,#eab650 33.333%,#eab650 66.666%,#d9dfd6 66.666%);border-radius:4px}
+.lane i{position:absolute;top:-3px;width:4px;height:16px;background:var(--ink)}
+.lane i:before{content:attr(data-ms);font:600 14px/1.5 Consolas,monospace;position:absolute;left:2px;bottom:19px;transform:translateX(-50%)}
+.rail span{position:absolute;top:42px}
+.rail span:nth-child(3){left:50%;transform:translateX(-50%)}
+.rail span:last-child{right:0}
+.next{display:grid;grid-template-columns:1fr 1fr;gap:36px}
+.next p{margin-top:10px;font-size:15px}
+footer{padding-bottom:38px;border-top:1px solid var(--rule);padding-top:18px}
+footer a{display:inline-block;margin-right:18px}
+@media(max-width:840px){main,footer{padding-left:22px;padding-right:22px}.flow{grid-template-columns:1fr 1.5fr}.menu button{font-size:14px;padding:12px}.menu span{margin-right:8px}.duo{grid-template-columns:1fr;gap:16px}#decision{padding:20px}}
+@media(max-width:650px){main,footer{padding-left:15px;padding-right:15px}.intro{font-size:16px}h1{margin-top:24px}header b{font-size:15px}header span{font-size:12px}.flow,.next,.bound{grid-template-columns:1fr;gap:10px}.flow{gap:0}.menu{display:grid;grid-template-columns:1fr 1fr}.menu button{padding:10px 7px;font-size:13px}#matrix button{min-height:44px}.menu span{font-size:12px;margin-right:5px}.menu button:last-child{border-bottom:1px solid var(--rule)}#decision{padding:16px}#matrix{font-size:12px;gap:4px}#matrix button{font-size:12px;padding:13px 0}.totals{gap:8px 6px;display:grid;grid-template-columns:1fr 1.2fr}.num{font-size:21px}.totals div{font-size:14px}th,td{font-size:13px}th:first-child,td:first-child{padding-left:6px}th:last-child,td:last-child{width:19%}td small{font-size:11px}.next{gap:20px}h2 b{margin-right:9px;font-size:14px;vertical-align:2px}.sub{margin-bottom:14px}}
+#wind .seg{display:grid;grid-template-columns:repeat(5,1fr)}
+#wind .seg button,#threshold button{padding:8px 12px}
+#wind td,#wind th{width:auto}
+#wind td:first-child,#wind th:first-child{width:22%}
+#wind td:last-child,#wind th:last-child{width:34%}
+#wind td strong{color:var(--teal);font:600 18px/1 Consolas,monospace}
+#wind .sub{max-width:880px}
+#wind figcaption b{color:var(--red)}
+.distribution{border:1px solid var(--rule);background:#fffefa;padding:18px 20px;display:grid;gap:9px}
+.distribution div{display:grid;grid-template-columns:42px 1fr 78px;align-items:center;gap:12px;font-size:14px}
+.distribution b{text-align:right;font-weight:500}
+.distribution span{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+.distribution i{height:18px;background:#c6cec8;border-radius:2px}
+.distribution .win i{background:var(--teal)}
+.distribution .win b{font-weight:600;color:var(--teal)}
+#prediction{border-top:3px solid var(--teal);padding:18px 20px;background:#fcfcf8;font-size:15px}
+#prediction p{margin-top:12px}
+#prediction small{display:block;margin-top:12px}
+@media(max-width:650px){#wind .seg{grid-template-columns:repeat(2,1fr);width:100%}#wind .seg button,#threshold button{min-height:42px}#wind .seg button:first-child{grid-column:span 2}#wind td strong{font-size:16px}.distribution{padding:14px 12px}.distribution div{gap:6px;grid-template-columns:33px 1fr 73px}}
+</style>
+</head>
+<body>
+<main>
+<header><b>若境 / RuoJing</b><span>架构研究　2026.12.22</span></header>
+<h1>游戏开发 Agent，哪些能力值得自研？</h1>
+<p class="intro">先让若境能把一句玩法要求变成可复现的操作，知道何时该试、该改、该交付。主创负责制作，GameMind 提供项目事实，独立验收决定本版是否通过。</p>
+<section>
+<div class="flow"><div class="menu" id="choices" role="group" aria-label="选择自研能力"></div><article id="decision" aria-live="polite"></article></div>
+<div class="bound">
+<p><b>优先接入</b>基础模型、编程工具、引擎接口与媒体生成服务。</p>
+<p><b>暂缓自研</b>通用多 Agent 框架、生成式世界模型。</p>
+</div>
+</section>
+<section>
+<h2><b>01</b>作品能玩，为什么没交付？</h2>
+<div class="totals"><div><span class="num">16</span>次制作</div><div><span class="num">11</span>次固定路线全过</div><div><span class="num">5</span>次正式交付</div><div><span class="num">6</span>次全过未交付</div></div>
+<p class="sub">选择格子查看当轮详情。“只过复测”表示最终版通过了独立固定路线，运行时未正式交付。</p>
+<div class="duo"><div id="matrix" role="group" aria-label="按题目和轮次选择"></div><article id="detail" aria-live="polite"></article></div>
+<figcaption>6 次仅复测通过的记录里，3 次缺少最终版的成功试玩报告，2 次只有一端，1 次两端都有。四道题重复使用，运行时代码有变化。这组数据用于诊断流程，无法推算总体交付率。</figcaption>
+</section>
+<section>
+<h2><b>02</b>正常玩得满分，连按会怎样？</h2>
+<p class="sub">《织毯接梭》每趟两秒，只有中间三分之一可以得分，同一趟最多一分。两个临时副本各取消一项限制。原有的正常操作和静置路线全都通过了。</p>
+<div class="actions"><b>首趟内连续三次操作</b><div id="device" class="seg" role="group" aria-label="输入设备"><button data-id="desktop">桌面键盘</button><button data-id="mobile">模拟触控</button></div></div>
+<figure>
+<div class="rail"><div class="lane"><i style="left:15%" data-ms="300"></i><i style="left:42.5%" data-ms="850"></i><i style="left:57.5%" data-ms="1150"></i></div><span>0 毫秒</span><span>可得分区间</span><span>2,000 毫秒</span></div>
+<table><thead><tr><th>实测副本</th><th>提前按</th><th>命中</th><th>再按</th><th>判定</th></tr></thead><tbody id="scores" aria-live="polite"></tbody></table>
+<figcaption>上图为计划时刻。表中大字为累计得分，小字为实际派发时刻。第三个版本在三次操作后仍得一分，逐步核对才发现它提前计分了。补测路线由人工设计，错误仅存在于实验副本。</figcaption>
+</figure>
+</section>
+<section id="wind">
+<h2><b>03</b>先放行一架，最多还能送到多少袋？</h2>
+<p class="sub">《云端风闸》的四架邮机依次运送 2、5、1、4 袋信。初始 1 格电，上限 2 格。放行耗 1 格电，补电会放弃当前邮机。系统根据题面算出每步结果，再用原游戏实测。</p>
+<div class="actions"><b>选择一条实测路线</b><div id="strategy" class="seg" role="group" aria-label="选择风闸路线">
+<button data-path="opening">先放行最优</button><button data-path="main">先补电最优</button><button data-path="alternative">交替操作</button><button data-path="empty">零电再按</button><button data-path="full">连续补电</button></div></div>
+<figure aria-live="polite">
+<table><thead><tr><th>操作</th><th>剩余电量</th><th>累计送达</th><th>判定</th></tr></thead><tbody id="windRows"></tbody></table>
+<figcaption id="windNote"></figcaption>
+</figure>
+<p class="sub">规则推演覆盖 10 种合法的四回合走法。浏览器另选 5 组策略和边界操作，各跑键盘与模拟触控，原版 10 条路线、163 个断言全部通过。主创由本地脚本模拟，未提供路线。实验独立于上面的 16 次历史制作。<a href="strategies.json">查看逐步记录</a>　<a href="../verification-play-live-20261222/wind.html">试玩原版</a></p>
+</section>
+<section id="balance">
+<h2><b>04</b>胜利门槛改一分，多少种走法能赢？</h2>
+<p class="sub">四回合采集游戏从零分开始。每回合可采集得一分，也可跳过。图中每一格代表一种操作顺序，按最终分数分组。改动仅用于推演。</p>
+<div class="actions"><b>选择获胜所需的最低分</b><div id="threshold" class="seg" role="group" aria-label="胜利门槛"><button data-target="2">2 分</button><button data-target="3">3 分 · 原题</button><button data-target="4">4 分</button></div></div>
+<figure>
+<div class="duo"><div id="ways" class="distribution"></div><article id="prediction" aria-live="polite"></article></div>
+<figcaption>这里统计所有向前推进的合法操作顺序。不同玩家选择这些走法的概率未知，走法数量不能换算成真人胜率。</figcaption>
+</figure>
+</section>
+<section class="next">
+<div><h3>已接入的能力</h3><p>首次制作原创 Web 游戏时，运行时可从明确的中文要求生成计分与回合检查。对部分回合规则，还能找出最短通关路线、比较不同首步，并在预算允许时双端试玩。发现失败时把操作和首个差异交还主创。</p></div>
+<div><h3>如何判断有效</h3><p>固定模型和总预算，用未参与调试的新题测正式交付且独立复测通过的比例。另报漏检、旧功能退化与每份合格成品的成本。趣味性由真人匿名试玩判断。</p></div>
+</section>
+</main>
+<footer>本地研究资料　<a href="README.md">架构研究与来源</a><a href="runs.csv">16 次制作明细</a><a href="probes.json">18 次浏览器记录</a><a href="../verification-play-live-20261222/loom.html">试玩参考原版</a></footer>
+<script>
+const runs=[[6,"loom","1329e2d1a3f8",0,1,4,4,0,8,157738],[6,"wind","267adc6d4a15",0,0,0,6,1,8,164916],[6,"radio","e4eb7c6d7f0e",1,1,8,8,2,10,170413],[6,"stamp","7ad43690f70b",0,0,2,4,0,10,150863],[7,"loom","8ce611c21faf",0,1,4,4,1,9,167286],[7,"wind","d870270e4fdd",0,0,0,6,0,10,184075],[7,"radio","855a2e7c24d4",1,1,8,8,2,9,170669],[7,"stamp","26a89f667b27",0,1,4,4,0,10,156699],[8,"loom","05a21f47db24",0,1,4,4,0,11,157985],[8,"wind","f215d5dacb73",0,0,0,6,0,7,157217],[8,"radio","415e8278e312",1,1,8,8,2,9,171290],[8,"stamp","b7fb8d9220a7",0,1,4,4,2,10,165862],[9,"loom","f53c19ddff25",0,1,4,4,1,9,155500],[9,"wind","4b73a0bd39ce",0,0,0,6,0,9,158250],[9,"radio","ea073786d966",1,1,8,8,2,11,166569],[9,"stamp","05b94a3dec51",1,1,4,4,2,12,176473]];
+const scores=[["desktop","original",[315,856,1163],[0,1,1]],["mobile","original",[301,859,1165],[0,1,1]],["desktop","repeat_scores",[310,861,1166],[0,1,2]],["mobile","repeat_scores",[301,859,1161],[0,1,2]],["desktop","early_scores",[302,855,1159],[1,1,1]],["mobile","early_scores",[301,858,1163],[1,1,1]]];
+const decisions=[
+["P0","玩法要求","把玩法规则变成可执行的测试","已有重开和撤回等专项验收。下一步记录动作前提、时机、预期结果和保留项。","“每趟至多一分”需要在同一趟内连续命中两次，并核对第二次没有加分。","漏检率与误报率。"],
+["P0","自主试玩","让运行时在预算用完前安排下一步","复用已有输入线索、双端试玩和预算预留。主创一旦完成核心逻辑，就尝试一次实际操作。缺少信息时再定点读取。","桌面已有当前版本的有效记录，手机缺少触控证据时，优先跑同一玩法的手机路线。","首次有效输入时间、双端覆盖率、同预算正式交付率。"],
+["P0","修复与回归","修复首个错误，再用原操作验证","保存第一次出错的动作、预期、实际结果和代码位置。改版后复跑原输入、原节奏、原断言和已锁定的体验。","过场中按键失效时，额外等待只用于诊断。原始节奏的错误仍然需要解释。","按原路线修好的比例、旧功能退化数、错误放行数。"],
+["P1","机制与关卡","把玩法机制和测试一起复用","按体验目标组合机制、组件和关卡。给每种机制登记可调参数、触发条件、状态与验证输入。","收集印记后延迟两回合开门，分别试未取得、刚取得与等待足够回合后的结果。","在新题材中真实触发机制的比例，以及改版成本。"],
+["P1","项目理解","预测改动会触及哪些旧体验","用项目版本连接规则、参数、源码、场景、资产和实测。让 GameMind 推荐回归顺序，最终结果由真实操作核对。","跳跃初速度提高后，除了测高度，还要测原本应当失败的首跳是否意外通关。","受影响行为的漏报数、旧版本证据误用数。"],
+["P1","体验评估","判断选择是否有意义，反馈是否清楚","比较固定策略、主动换策略和静置的结果。把动作与同一步画面、声音及延迟对齐，再用真人首次试玩校准。","第二关若宣称需要改变策略，就找一条沿用第一关操作仍能满分的反例。","通吃策略出现率、首次判断与实际结果的偏差、真人盲选。"]
+];
+const reasons={
+loom:["验证时连续读文件和归档，没有发起正式试玩。","桌面试玩通过，验证余额不足以完成手机验证。","写入后局部编辑，首玩提示未触发，随后连续读取文件。","桌面通过，手机请求已发出，验证额度在报告入账前耗尽。"],
+wind:["过场期间忽略输入。每步多等一秒后另测通过，原始路线保持失败。","输入时机与过场冲突，修复只改了样式，随后预算暂停。","未在制作期试玩。原始路线失败，每步多等一秒后另测通过。","已经写了页面和素材，游戏仍运行初始示例脚本，缺少放行与补电逻辑。"],
+radio:Array(4).fill("桌面与模拟触控均通过四种结局和重开检查。可用来观察调度改动是否影响已有成功案例。"),
+stamp:["自动回退保住原版，最终工程缺少新增撤回功能。","改版保留，未能完成新版的制作期试玩。","两端各有 16 项通过断言，仍因验证额度不足没能交稿。","双端试玩通过，并用已有的简短交稿机制完成了交付。"]};
+const games={loom:"织毯接梭",wind:"云端风闸",radio:"山谷译电",stamp:"错版邮票"};
+const byId=id=>document.getElementById(id);
+function select(btn){for(const peer of btn.parentNode.querySelectorAll("button")) peer.setAttribute("aria-pressed",String(peer===btn))}
+for(const [priority,title,summary,idea,example,measure] of decisions){
+ const btn=document.createElement("button");
+ btn.innerHTML='<span>'+priority+'</span>'+title;
+ btn.onclick=()=>{select(btn);byId("decision").innerHTML='<h3>'+summary+'</h3><p>'+idea+'</p><p><strong>例如</strong>'+example+'</p><small>试点指标　'+measure+'</small>'};
+ byId("choices").append(btn);
+}
+byId("choices").firstElementChild.click();
+const grid=byId("matrix");
+grid.innerHTML="<span></span>"+[6,7,8,9].map(v=>"<span>第 "+v+" 轮</span>").join("");
+for(const [id,title] of Object.entries(games)){
+ const label=document.createElement("strong");label.textContent=title;grid.append(label);
+ for(const [round,game,rev,done,pass,n,den,devices,calls,tokens] of runs.filter(r=>r[1]===id)){
+  const b=document.createElement("button");
+  b.textContent=done?"已交付":pass?"只过复测":"复测未过";
+  b.className=done?"yes":pass?"gap":"fail";
+  b.setAttribute("aria-label",title+" 第"+round+"轮 "+b.textContent);
+  b.onclick=()=>{
+   select(b);
+   byId("detail").innerHTML='<small>第 '+round+' 轮　/　'+title+'</small><h3>独立路线 '+n+'/'+den+'　'+(done?'已交付':'未交付')+'</h3><p>'+reasons[game][round-6]+'</p><small>制作期成功报告覆盖 '+devices+' 端　·　'+calls+' 次请求<br>'+tokens.toLocaleString('en-US')+' 原始 Token　·　版本 '+rev+'</small>';
+  };grid.append(b);
+ }
+}
+grid.querySelectorAll("button")[3].click();
+const names={original:"原版",repeat_scores:"允许重复得分",early_scores:"忽略命中区间"};
+for(const btn of byId("device").querySelectorAll("button")){
+ btn.onclick=()=>{
+  select(btn);
+  byId("scores").innerHTML=scores.filter(r=>r[0]===btn.dataset.id).map(([,variant,times,points])=>{
+   const bad=points.map((v,i)=>v!==[0,1,1][i]);
+   return '<tr><td>'+names[variant]+'</td>'+points.map((value,i)=>'<td class="'+(bad[i]?'fail':'')+'">'+value+'<small>'+times[i]+' ms</small></td>').join("")+(bad.includes(true)?'<td class="fail">检出</td>':'<td class="yes">通过</td>')+'</tr>';
+  }).join("");
+ };
+}
+byId("device").firstElementChild.click();
+// Compact view of the paired original observations in strategies.json, in input order.
+const windPaths={
+ opening:[["放行",0,2,"送达 2 袋"],["补电",1,2,"放弃 5 袋"],["补电",2,2,"放弃 1 袋"],["放行",1,6,"结算 6 袋"]],
+ empty:[["放行",0,2,"送达 2 袋"],["再次放行",0,2,"无电，操作无效"],["补电",1,2,"放弃 5 袋"],["放行",0,3,"送达 1 袋"],["补电",1,3,"结算 3 袋"]],
+ main:[["补电",2,0,"放弃 2 袋"],["放行",1,5,"送达 5 袋"],["补电",2,5,"放弃 1 袋"],["放行",1,9,"结算 9 袋"],["重开",1,0,"恢复初始值"]],
+ alternative:[["放行",0,2,"送达 2 袋"],["补电",1,2,"放弃 5 袋"],["放行",0,3,"送达 1 袋"],["补电",1,3,"结算 3 袋"]],
+ full:[["补电",2,0,"放弃 2 袋"],["补电",2,0,"已满，放弃 5 袋"],["补电",2,0,"已满，放弃 1 袋"],["补电",2,0,"结算 0 袋"]]
+};
+const windNotes={
+ opening:"先放行后，第二架只能放弃。第三架也选择补电，便能留电给最后的 4 袋。先放行最多送达 6 袋，比交替操作多 3 袋，比最优开局少 3 袋。",
+ empty:"<b>故障副本在第二次放行时出错。</b> 桌面实测送达量从 2 袋跳到 7 袋，电量降到 −1。原版保持 2 袋和 0 格电，下一架仍能正常处理。",
+ main:"先补电，放行第二架和第四架，共 9 袋。规则推演中只有这一条路线能达到最高分。故障副本也通过这条路线，因为没有尝试零电放行。",
+ alternative:"交替操作把电量用在第三架的 1 袋信上，错过了最后的 4 袋。保留第一步，改为连续补电两次，结算可以从 3 袋提高到 6 袋。",
+ full:"从第二次起电量保持在上限。四次补电后正常结算，说明满电时补电仍然消耗回合。"
+};
+for(const btn of byId("strategy").querySelectorAll("button")){
+ btn.onclick=()=>{
+  select(btn);
+  const path=btn.dataset.path;
+  byId("windRows").innerHTML=windPaths[path].map(([action,power,total,note],i)=>
+   '<tr'+(path==="empty"&&i===1?' class="yes"':'')+'><td>'+action+'</td><td>'+power+' 格</td><td><strong>'+total+'</strong> 袋</td><td>'+note+'</td></tr>').join("");
+  byId("windNote").innerHTML=windNotes[path];
+ };
+}
+byId("strategy").firstElementChild.click();
+const counts=[1,4,6,4,1];
+for(const btn of byId("threshold").querySelectorAll("button")){
+ btn.onclick=()=>{
+  select(btn);
+  const target=Number(btn.dataset.target);
+  const n=counts.slice(target).reduce((a,b)=>a+b,0);
+  byId("ways").innerHTML=counts.map((v,i)=>
+   '<div class="'+(i>=target?"win":"")+'">'+i+' 分<span aria-hidden="true">'+'<i></i>'.repeat(v)+'</span><b>'+v+' 种 · '+(i>=target?'胜':'负')+'</b></div>').join("");
+  const notes={2:"只需采集两次就能获胜，比原题多出 6 种获胜走法。",3:"可以跳过任意一回合。跳过两次便拿不到第三分。",4:"一次都不能跳过，唯一的获胜走法是连续采集四次。"};
+  byId("prediction").innerHTML='<h3><span class="num">'+n+' / 16</span> 种走法获胜</h3><p>'+notes[target]+'</p><small>三个门槛下，连续采集四次都能独占最高分。仅调整胜利门槛无法改变最优操作。</small>';
+ };
+}
+byId("threshold").querySelector('[data-target="3"]').click();
+</script>
+</body>
+</html>

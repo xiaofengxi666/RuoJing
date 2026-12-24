@@ -1,0 +1,12 @@
+{
+  "seed": 123,
+  "hit_window_ms": [667, 1333],
+  "steps": [
+    {"mark":"start", "label":"开局", "key":"Enter", "touch":"#begin", "at_ms":0, "value":"playing"},
+    {"mark":"core", "label":"第一趟接梭", "key":"Space", "touch":"#weave", "at_ms":1000, "path":"hits", "value":1},
+    {"mark":"peak", "label":"第二趟接梭", "key":"Space", "touch":"#weave", "at_ms":3000, "path":"hits", "value":2},
+    {"mark":"climax", "label":"第三趟接梭", "key":"Space", "touch":"#weave", "at_ms":5000, "path":"hits", "value":3},
+    {"mark":"ending", "label":"三趟后结算", "wait":1400, "value":"done"},
+    {"mark":"restart", "label":"重新开始", "key":"KeyR", "touch":"#again", "value":"playing"}
+  ]
+}

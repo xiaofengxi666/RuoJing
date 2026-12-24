@@ -1,0 +1,726 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <meta name="theme-color" content="#0a0e16">
+  <title>山谷译电</title>
+  <style>:root{
+  --bg:#0a0e16;
+  --ink:#e9eff7;
+  --muted:#9fb1c6;
+  --amber:#f2b45c;
+  --cyan:#7ad3cd;
+  --panel:rgba(15,21,33,0.84);
+  --line:rgba(120,150,190,0.22);
+  --serif:"Noto Serif SC","Songti SC","STSong","SimSun",serif;
+  --mono:"SFMono-Regular","Menlo","Consolas","Courier New",monospace;
+}
+
+*{ box-sizing:border-box; }
+
+html,body{
+  margin:0;
+  height:100%;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  overflow:hidden;
+  -webkit-tap-highlight-color:transparent;
+  touch-action:manipulation;
+}
+
+#sky{
+  position:fixed;
+  inset:0;
+  width:100%;
+  height:100%;
+  display:block;
+  z-index:0;
+  pointer-events:none;
+}
+
+#app{
+  position:relative;
+  z-index:1;
+  height:100%;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:clamp(14px,4vw,40px);
+  overflow-y:auto;
+}
+
+.screen{
+  display:none;
+  width:100%;
+  max-width:680px;
+}
+.screen.is-active{
+  display:block;
+  animation:fade-up .55s cubic-bezier(.2,.7,.2,1) both;
+}
+@keyframes fade-up{
+  from{ opacity:0; transform:translateY(14px); }
+  to{ opacity:1; transform:none; }
+}
+
+.panel{
+  background:var(--panel);
+  border:1px solid var(--line);
+  border-radius:22px;
+  padding:clamp(22px,4.4vw,42px);
+  -webkit-backdrop-filter:blur(10px);
+  backdrop-filter:blur(10px);
+  box-shadow:0 40px 90px -50px #000, inset 0 1px 0 rgba(255,255,255,0.05);
+}
+
+.kicker{
+  margin:0 0 10px;
+  font-family:var(--mono);
+  font-size:clamp(11px,2.6vw,13px);
+  letter-spacing:.28em;
+  color:var(--cyan);
+  text-transform:uppercase;
+}
+
+.title{
+  margin:0 0 18px;
+  font-size:clamp(38px,11vw,66px);
+  line-height:1.02;
+  letter-spacing:.06em;
+  font-weight:800;
+  text-shadow:0 0 34px rgba(242,180,92,0.22);
+}
+
+.lede{
+  margin:0 0 26px;
+  font-size:clamp(15px,3.6vw,19px);
+  line-height:1.9;
+  color:var(--muted);
+}
+
+/* ---- 局内 ---- */
+.topbar{
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:12px;
+  flex-wrap:wrap;
+}
+.chapter{
+  font-family:var(--mono);
+  font-size:clamp(11px,2.6vw,13px);
+  letter-spacing:.24em;
+  color:var(--cyan);
+}
+.water{
+  font-family:var(--mono);
+  font-size:clamp(11px,2.6vw,13px);
+  letter-spacing:.08em;
+  color:var(--amber);
+}
+
+.gauge{
+  position:relative;
+  height:10px;
+  border-radius:999px;
+  background:rgba(120,150,190,0.14);
+  border:1px solid var(--line);
+  overflow:hidden;
+  margin:12px 0 clamp(18px,3.4vw,26px);
+}
+.gauge-fill{
+  height:100%;
+  width:0;
+  border-radius:999px;
+  background:linear-gradient(90deg,#2b6f8f,#7ad3cd 55%,#f2b45c);
+  box-shadow:0 0 18px rgba(122,211,205,0.55);
+  transition:width 1.1s cubic-bezier(.2,.7,.2,1);
+}
+
+.narrative{
+  margin:0 0 clamp(20px,3.6vw,28px);
+  font-size:clamp(16px,4vw,21px);
+  line-height:1.95;
+  color:var(--ink);
+  min-height:3.9em;
+}
+
+.prompt{
+  margin:0 0 14px;
+  font-size:clamp(13px,3vw,15px);
+  color:var(--muted);
+  letter-spacing:.04em;
+}
+.prompt-key{ opacity:.85; }
+
+.choices{
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+}
+
+.btn{
+  font-family:inherit;
+  color:var(--ink);
+  border:1px solid var(--line);
+  background:rgba(28,38,56,0.6);
+  border-radius:16px;
+  cursor:pointer;
+  -webkit-user-select:none;
+  user-select:none;
+  transition:transform .12s ease, border-color .18s ease, background .18s ease, box-shadow .18s ease;
+}
+.btn:active{ transform:translateY(1px) scale(.995); }
+
+.btn-primary{
+  display:block;
+  width:100%;
+  margin-top:10px;
+  padding:clamp(14px,3.4vw,17px) 20px;
+  font-size:clamp(16px,3.8vw,18px);
+  font-weight:700;
+  letter-spacing:.14em;
+  color:#141008;
+  background:linear-gradient(180deg,#f7c976,#eda94a);
+  border-color:rgba(255,220,150,0.6);
+  box-shadow:0 14px 34px -18px rgba(242,180,92,0.9), inset 0 1px 0 rgba(255,255,255,0.5);
+}
+.btn-primary:hover{ box-shadow:0 18px 40px -16px rgba(242,180,92,0.95), inset 0 1px 0 rgba(255,255,255,0.6); }
+
+.choice{
+  display:flex;
+  align-items:center;
+  gap:clamp(12px,3vw,18px);
+  width:100%;
+  padding:clamp(13px,3vw,18px) clamp(14px,3.2vw,20px);
+  text-align:left;
+}
+.choice:hover{
+  border-color:rgba(122,211,205,0.7);
+  background:rgba(34,52,72,0.72);
+  box-shadow:0 0 0 1px rgba(122,211,205,0.25), 0 18px 40px -28px rgba(122,211,205,0.8);
+}
+.choice .num{
+  flex:0 0 auto;
+  display:grid;
+  place-items:center;
+  width:clamp(34px,8vw,42px);
+  height:clamp(34px,8vw,42px);
+  border-radius:12px;
+  font-family:var(--mono);
+  font-size:clamp(16px,4vw,20px);
+  font-weight:700;
+  color:var(--cyan);
+  background:rgba(122,211,205,0.1);
+  border:1px solid rgba(122,211,205,0.35);
+}
+.choice .ctext{
+  display:flex;
+  flex-direction:column;
+  gap:3px;
+  min-width:0;
+}
+.choice .clabel{
+  font-size:clamp(16px,4.2vw,20px);
+  font-weight:700;
+  letter-spacing:.05em;
+}
+.choice .chint{
+  font-size:clamp(12px,2.9vw,14px);
+  color:var(--muted);
+  letter-spacing:.02em;
+}
+
+.hint-key{
+  margin:18px 0 4px;
+  font-family:var(--mono);
+  font-size:clamp(12px,2.8vw,13px);
+  color:var(--muted);
+  letter-spacing:.06em;
+}
+
+kbd{
+  display:inline-block;
+  min-width:1.7em;
+  padding:2px 7px;
+  border-radius:7px;
+  border:1px solid var(--line);
+  border-bottom-width:2px;
+  background:rgba(255,255,255,0.05);
+  font-family:var(--mono);
+  font-size:.92em;
+  color:var(--ink);
+  text-align:center;
+}
+
+/* ---- 结算 ---- */
+.ending-tag{
+  margin:0 0 10px;
+  font-family:var(--mono);
+  font-size:clamp(11px,2.6vw,13px);
+  letter-spacing:.26em;
+  color:var(--cyan);
+}
+.ending-title{
+  margin:0 0 16px;
+  font-size:clamp(26px,6.6vw,40px);
+  line-height:1.2;
+  letter-spacing:.03em;
+  font-weight:800;
+}
+.ending-text{
+  margin:0 0 20px;
+  font-size:clamp(15px,3.6vw,18px);
+  line-height:1.9;
+  color:var(--ink);
+}
+.consequence{
+  margin:0 0 18px;
+  padding:clamp(14px,3.2vw,18px) clamp(16px,3.4vw,20px);
+  border-radius:14px;
+  background:linear-gradient(180deg,rgba(122,211,205,0.08),rgba(242,180,92,0.06));
+  border:1px solid rgba(122,211,205,0.22);
+}
+.consequence-head{
+  margin:0 0 8px;
+  font-family:var(--mono);
+  font-size:clamp(11px,2.6vw,13px);
+  letter-spacing:.24em;
+  color:var(--amber);
+}
+.consequence-body{
+  margin:0;
+  font-size:clamp(15px,3.7vw,18px);
+  line-height:1.85;
+  color:var(--ink);
+}
+
+/* 手机竖屏微调 */
+@media (max-width:460px){
+  .lede br{ display:none; }
+  .panel{ border-radius:18px; }
+}
+
+@media (prefers-reduced-motion:reduce){
+  .screen.is-active{ animation:none; }
+  .gauge-fill{ transition:none; }
+}
+</style>
+</head>
+<body>
+  <canvas id="sky" aria-hidden="true"></canvas>
+
+  <main id="app">
+    <!-- 首页 / ready -->
+    <section id="screen-ready" class="screen is-active" aria-label="首页">
+      <div class="panel">
+        <p class="kicker">雷雨夜 · 山谷译电站</p>
+        <h1 class="title">山谷译电</h1>
+        <p class="lede">河水正在上涨。线只有一条，电只有一格——<br>今夜，你只能先联系一个地方。</p>
+        <div class="hint-key">按 <kbd>Enter</kbd> 开始</div>
+        <button id="begin" class="btn btn-primary" type="button">接通电源 · 开始</button>
+      </div>
+    </section>
+
+    <!-- 局内 / playing -->
+    <section id="screen-play" class="screen" aria-label="局内">
+      <div class="panel">
+        <div class="topbar">
+          <span id="chapter" class="chapter"></span>
+          <span id="water" class="water"></span>
+        </div>
+        <div class="gauge" aria-hidden="true"><div id="gauge-fill" class="gauge-fill"></div></div>
+        <p id="narrative" class="narrative"></p>
+        <p class="prompt">此刻，你要——<span class="prompt-key">（按 <kbd>1</kbd> / <kbd>2</kbd> 选择）</span></p>
+        <div class="choices">
+          <button id="one" class="btn choice" type="button">
+            <span class="num">1</span>
+            <span class="ctext"><span class="clabel"></span><span class="chint"></span></span>
+          </button>
+          <button id="two" class="btn choice" type="button">
+            <span class="num">2</span>
+            <span class="ctext"><span class="clabel"></span><span class="chint"></span></span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 结算 / done -->
+    <section id="screen-done" class="screen" aria-label="结算">
+      <div class="panel">
+        <p id="ending-tag" class="ending-tag"></p>
+        <h2 id="ending-title" class="ending-title"></h2>
+        <p id="ending-text" class="ending-text"></p>
+        <div class="consequence">
+          <p class="consequence-head">村民的结果</p>
+          <p id="ending-result" class="consequence-body"></p>
+        </div>
+        <div class="hint-key">按 <kbd>R</kbd> 再来一次</div>
+        <button id="again" class="btn btn-primary" type="button">再来一局</button>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">// 山谷译电 —— 短篇互动叙事
+// 状态机：ready -> playing(第一幕/第二幕) -> done -> playing ...
+
+const state = {
+  phase: 'ready', // ready | playing | done
+  act: 0,         // 0 首页, 1 第一幕, 2 第二幕
+  route: '',      // '' | 'bridge' | 'radio'（第二幕起有值）
+  ending: ''      // '' | 'repair' | 'halt' | 'broadcast' | 'silence'（结算时有值）
+};
+
+// ---------- 文本数据 ----------
+const DATA = {
+  act1: {
+    chapter: '第一幕 · 断线',
+    water: '水情 危急 · 河位上涨 1.8 米',
+    gauge: 38,
+    narrative:
+      '暴雨敲打着铁皮屋顶，山谷译电站只亮着一盏煤油灯。桥工班和山外电台，两条线路同时在闪。你的手按在交换台上——先接哪一头？只有一格电。',
+    choices: [
+      { label: '联系桥工', hint: '让守桥的工班先知道水情' },
+      { label: '联系电台', hint: '让山外的电台替你传话' }
+    ]
+  },
+  act2bridge: {
+    chapter: '第二幕 · 桥头',
+    water: '水情 危急 · 河位上涨 2.6 米',
+    gauge: 66,
+    narrative:
+      '老周抓起话筒，背景是雨打铁皮的声音：“旧木桥在河心直响。”桥那头还有没撤走的人。你要桥工班——',
+    choices: [
+      { label: '修桥', hint: '抢在洪峰前加固桥墩' },
+      { label: '停渡', hint: '立刻封桥，不许任何人过河' }
+    ]
+  },
+  act2radio: {
+    chapter: '第二幕 · 电波',
+    water: '水情 危急 · 河位上涨 2.6 米',
+    gauge: 66,
+    narrative:
+      '电台接线的女声裹着杂音：“只要你说一句，全山谷的收音机都会响。”可这格电，只够做一件事。你要她——',
+    choices: [
+      { label: '播报', hint: '把洪水警报播出去' },
+      { label: '静默', hint: '保持静默，留电等山外回信' }
+    ]
+  }
+};
+
+const ENDINGS = {
+  repair: {
+    tag: '结局 · 桥工线 · 修桥',
+    title: '天亮时，桥还站着',
+    text:
+      '桥工班在暴雨里泡了一整夜，把桥墩一根根加固。洪峰在凌晨四点冲下来，旧桥吱呀作响，却没有塌。',
+    result:
+      '天蒙蒙亮，村民挑着灯从桥上撤到后山高处，一个也没落水。老周他们回村时，三个人发着高烧，被人抬进了屋。'
+  },
+  halt: {
+    tag: '结局 · 桥工线 · 停渡',
+    title: '桥头拦下的那盏灯',
+    text:
+      '你让老周立刻封桥。铁门上了锁，桥头挂起马灯，夜里再没人靠近河岸。',
+    result:
+      '三个想连夜过河买药的村民被你拦在桥头，药没买成，病人捱到了天亮。可这一夜，河里没有捞起任何人。'
+  },
+  broadcast: {
+    tag: '结局 · 电台线 · 播报',
+    title: '每一台收音机都响了',
+    text:
+      '你把警报交给电台。女声穿过杂音，一遍遍念着：“洪水将至，撤上后山。”山谷里的灯一盏盏亮了起来。',
+    result:
+      '山谷村的人在洪水漫堤前全部撤到了高处。天亮时，房子塌了七间，人一个没少。'
+  },
+  silence: {
+    tag: '结局 · 电台线 · 静默',
+    title: '你保住了最后一点电',
+    text:
+      '你按下话筒，保持静默，把仅剩的电留给山外——一份求援的坐标，在暴雨里慢慢发了出去。',
+    result:
+      '村里的人仍照常睡去。洪水来时，东头五户人家没能跑出来；可天亮后，救援队循着坐标赶到了。'
+  }
+};
+
+// ---------- DOM ----------
+const el = {
+  screens: {
+    ready: document.getElementById('screen-ready'),
+    play: document.getElementById('screen-play'),
+    done: document.getElementById('screen-done')
+  },
+  chapter: document.getElementById('chapter'),
+  water: document.getElementById('water'),
+  gaugeFill: document.getElementById('gauge-fill'),
+  narrative: document.getElementById('narrative'),
+  one: document.getElementById('one'),
+  two: document.getElementById('two'),
+  endingTag: document.getElementById('ending-tag'),
+  endingTitle: document.getElementById('ending-title'),
+  endingText: document.getElementById('ending-text'),
+  endingResult: document.getElementById('ending-result'),
+  begin: document.getElementById('begin'),
+  again: document.getElementById('again')
+};
+
+// ---------- 简易电报音效（无外部资源，纯合成） ----------
+let actx = null;
+function tone(freq, dur, when, gain) {
+  try {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+    const t = actx.currentTime + (when || 0);
+    const o = actx.createOscillator();
+    const g = actx.createGain();
+    o.type = 'sine';
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain || 0.05, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + (dur || 0.08));
+    o.connect(g);
+    g.connect(actx.destination);
+    o.start(t);
+    o.stop(t + (dur || 0.08) + 0.03);
+  } catch (e) {
+    /* 音频不可用时静默降级 */
+  }
+}
+function beepChoice() {
+  tone(660, 0.07, 0);
+  tone(880, 0.07, 0.09);
+}
+function beepStart() {
+  tone(523.25, 0.1, 0);
+  tone(783.99, 0.12, 0.11);
+}
+
+// ---------- 渲染 ----------
+function showScreen(name) {
+  for (const key in el.screens) {
+    el.screens[key].classList.toggle('is-active', key === name);
+  }
+}
+
+function setChoice(btn, num, choice) {
+  btn.querySelector('.clabel').textContent = choice.label;
+  btn.querySelector('.chint').textContent = choice.hint;
+  btn.setAttribute('aria-label', num + '. ' + choice.label + '，' + choice.hint);
+}
+
+function renderPlay() {
+  const d =
+    state.act === 1
+      ? DATA.act1
+      : state.route === 'bridge'
+      ? DATA.act2bridge
+      : DATA.act2radio;
+
+  el.chapter.textContent = d.chapter;
+  el.water.textContent = d.water;
+  el.narrative.textContent = d.narrative;
+  // 触发水情刻度动画
+  el.gaugeFill.style.width = '0%';
+  requestAnimationFrame(() => {
+    el.gaugeFill.style.width = d.gauge + '%';
+  });
+
+  setChoice(el.one, 1, d.choices[0]);
+  setChoice(el.two, 2, d.choices[1]);
+}
+
+function renderDone(endingKey) {
+  const e = ENDINGS[endingKey];
+  el.endingTag.textContent = e.tag;
+  el.endingTitle.textContent = e.title;
+  el.endingText.textContent = e.text;
+  el.endingResult.textContent = e.result;
+}
+
+// ---------- 状态迁移 ----------
+function startGame() {
+  state.phase = 'playing';
+  state.act = 1;
+  state.route = '';
+  state.ending = '';
+  renderPlay();
+  showScreen('play');
+  beepStart();
+}
+
+function choose(n) {
+  if (state.phase !== 'playing') return;
+
+  if (state.act === 1) {
+    state.route = n === 1 ? 'bridge' : 'radio';
+    state.act = 2;
+    beepChoice();
+    renderPlay();
+    return;
+  }
+
+  // 第二幕
+  let endingKey;
+  if (state.route === 'bridge') {
+    endingKey = n === 1 ? 'repair' : 'halt';
+  } else {
+    endingKey = n === 1 ? 'broadcast' : 'silence';
+  }
+  finish(endingKey);
+}
+
+function finish(endingKey) {
+  state.ending = endingKey;
+  state.phase = 'done';
+  beepChoice();
+  renderDone(endingKey);
+  showScreen('done');
+}
+
+// ---------- 输入 ----------
+function onKeyDown(e) {
+  const key = e.key;
+
+  if (state.phase === 'ready') {
+    if (key === 'Enter' || key === ' ' || key === 'Spacebar') {
+      e.preventDefault();
+      startGame();
+    }
+    return;
+  }
+
+  if (state.phase === 'playing') {
+    if (e.repeat) return;
+    if (key === '1' || e.code === 'Digit1' || e.code === 'Numpad1') {
+      e.preventDefault();
+      choose(1);
+    } else if (key === '2' || e.code === 'Digit2' || e.code === 'Numpad2') {
+      e.preventDefault();
+      choose(2);
+    }
+    return;
+  }
+
+  if (state.phase === 'done') {
+    if (key === 'r' || key === 'R') {
+      e.preventDefault();
+      startGame();
+    }
+  }
+}
+
+el.begin.addEventListener('click', () => {
+  if (state.phase === 'ready') startGame();
+});
+el.one.addEventListener('click', () => choose(1));
+el.two.addEventListener('click', () => choose(2));
+el.again.addEventListener('click', () => {
+  if (state.phase === 'done') startGame();
+});
+
+window.addEventListener('keydown', onKeyDown);
+
+// ---------- 观测（无副作用，纯读取拷贝） ----------
+window.__ruojingInspect = function () {
+  return {
+    phase: state.phase,
+    act: state.act,
+    route: state.route,
+    ending: state.ending
+  };
+};
+
+// ---------- 雷雨 / 闪电 背景 ----------
+(function sky() {
+  const canvas = document.getElementById('sky');
+  const ctx = canvas.getContext('2d');
+  let W = 0, H = 0, dpr = 1;
+  const drops = [];
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = canvas.clientWidth || window.innerWidth;
+    H = canvas.clientHeight || window.innerHeight;
+    canvas.width = Math.floor(W * dpr);
+    canvas.height = Math.floor(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    buildDrops();
+  }
+
+  function buildDrops() {
+    drops.length = 0;
+    const count = Math.min(320, Math.max(60, Math.round((W * H) / 13000)));
+    for (let i = 0; i < count; i++) {
+      drops.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        len: 8 + Math.random() * 16,
+        speed: 7 + Math.random() * 9,
+        drift: 1.4 + Math.random() * 1.6
+      });
+    }
+  }
+
+  let last = performance.now();
+  let elapsed = 0;
+  let flashTimer = 0;
+  let flashAlpha = 0;
+  let nextFlashAt = 1800 + Math.random() * 2600;
+
+  function loop(now) {
+    const dt = Math.min(48, now - last);
+    last = now;
+    elapsed += dt;
+
+    ctx.clearRect(0, 0, W, H);
+
+    // 雨丝
+    ctx.strokeStyle = 'rgba(150,190,230,0.32)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    const k = dt / 16;
+    for (let i = 0; i < drops.length; i++) {
+      const d = drops[i];
+      ctx.moveTo(d.x, d.y);
+      ctx.lineTo(d.x - d.drift, d.y + d.len);
+      d.y += d.speed * k;
+      d.x -= d.drift * k;
+      if (d.y > H) {
+        d.y = -d.len;
+        d.x = Math.random() * W;
+      }
+      if (d.x < -4) d.x = W;
+    }
+    ctx.stroke();
+
+    // 闪电
+    if (elapsed > nextFlashAt && flashAlpha <= 0.001 && flashTimer <= 0) {
+      flashTimer = 170;
+      nextFlashAt = elapsed + 3200 + Math.random() * 5200;
+    }
+    if (flashTimer > 0) {
+      flashTimer -= dt;
+      flashAlpha = Math.max(0, flashTimer / 170) * 0.5;
+    } else {
+      flashAlpha = 0;
+    }
+    if (flashAlpha > 0) {
+      ctx.fillStyle = 'rgba(200,220,255,' + flashAlpha + ')';
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+  requestAnimationFrame(loop);
+})();
+
+// 初始化
+showScreen('ready');
+</script>
+</body>
+</html>

@@ -1,0 +1,615 @@
+{
+  "model": "deepseek-v4.1-flash-1017",
+  "baseline": "9da64384b90c098b9e248b9fcf2abd717b66211cdb914209dc591ef200b01f70",
+  "driver": "6e0080ff5808bf572acd84a74ade897b0c16292034b36912080e588ed0af0c0f",
+  "frozen": "44fa512ca81fcae4f70dea48d669d479c0fe07b32f1639e89cf4392acccd5969",
+  "prior": "9fef90d0da636c1806197e3d700cdb71b3828589b4bca48c693370b0ee6316cb",
+  "source": "5eab4e5db77ab8bda5897e63a8988f0fa07459ab4942c00612e933086930b083",
+  "modules": {
+    "runtime/agent.py": {
+      "before": "2fb3bc39ea51b407c850ef76ecd5dee614c934b1c74cf1455214bb31c320858f",
+      "after": "5e60b58866a2d3ee85cb980c7500a7e8c39755dafc759d2d2980f4cbaa731aea"
+    },
+    "runtime/budget.py": {
+      "before": "fa5c4df1135e545c2b605882e8bf579fde2f2619145116ff0b13553f0cc2cfd5",
+      "after": "e2a9a944ced46094d473208343488b2016b3f23f137ee12bc81112fb4d543775"
+    },
+    "runtime/draft_context.py": {
+      "before": "9dc7bec5e94ea9e36a411374f407ba9accd1effc0505b36a869b47da16fe897b",
+      "after": "fdaa41e2d62d617f40c306f1680bcbc1269f13ed02db02bffcd6c2b98df22680"
+    },
+    "runtime/tools.py": {
+      "before": "5521549278fd7f362869b3660cc227baa906ad85fc44624e0ac4bf6ab5c655d5",
+      "after": "45357a036326954f239159c736a8bfd1dae1f96916f25b76148eecab7928fbf8"
+    },
+    "tools/playtest.py": {
+      "before": "fa56038ec32494daa7789d2b0d40ee26379d9f573cb0b4bcbe0f46fe2082dd88",
+      "after": "e77e0f4d995570e8ffdd749258a836d5564b2f665e197fa155ccb1baa08a3742"
+    }
+  },
+  "samples": {
+    "loom": {
+      "status": "incomplete",
+      "stop": "build_budget",
+      "verified": false,
+      "initial": "0f3f5bf7bb3327c42ede3c7786d143cf1efe1ab723442515674da720ee1d8be4",
+      "final": "9e44f0a31851d6913e7e73ac21bb027c34eaa64945ce3a269970a0875aebb62a",
+      "profile": "default",
+      "first_input": 4206,
+      "calls": 9,
+      "seconds": 222.53,
+      "first_entry": 1,
+      "first_script": 3,
+      "play_calls": [],
+      "reviews": [],
+      "preview": false,
+      "phases": [
+        {
+          "phase": "verify",
+          "step": 7
+        }
+      ],
+      "folded": 3,
+      "transfers": [],
+      "raw": 167690,
+      "remaining": 32310,
+      "phase_used": {
+        "build": 131799,
+        "verify": 35891,
+        "repair": 0
+      },
+      "input": 139133,
+      "output": 28557,
+      "usage": [
+        [
+          4206,
+          14193,
+          0
+        ],
+        [
+          19494,
+          1854,
+          0
+        ],
+        [
+          21369,
+          7617,
+          19456
+        ],
+        [
+          29008,
+          54,
+          21248
+        ],
+        [
+          15722,
+          36,
+          896
+        ],
+        [
+          16166,
+          2080,
+          15616
+        ],
+        [
+          9480,
+          2435,
+          384
+        ],
+        [
+          10388,
+          64,
+          9344
+        ],
+        [
+          13300,
+          224,
+          10240
+        ]
+      ],
+      "call_phases": [
+        "build",
+        "build",
+        "build",
+        "build",
+        "build",
+        "build",
+        "verify",
+        "verify",
+        "verify"
+      ],
+      "trial_checks": [],
+      "audit": {
+        "ok": true,
+        "rows": {
+          "desktop/active": [
+            9,
+            9,
+            true
+          ],
+          "desktop/idle": [
+            6,
+            6,
+            true
+          ],
+          "mobile/active": [
+            9,
+            9,
+            true
+          ],
+          "mobile/idle": [
+            6,
+            6,
+            true
+          ]
+        }
+      }
+    },
+    "wind": {
+      "status": "incomplete",
+      "stop": "build_budget",
+      "verified": false,
+      "initial": "61754b8badfd85b97e3c3b69590fdcc6ba98818edddcc396bd65b8a5d29445eb",
+      "final": "61754b8badfd85b97e3c3b69590fdcc6ba98818edddcc396bd65b8a5d29445eb",
+      "profile": "mind",
+      "first_input": 6134,
+      "calls": 5,
+      "seconds": 258.98,
+      "first_entry": null,
+      "first_script": null,
+      "play_calls": [],
+      "reviews": [],
+      "preview": false,
+      "phases": [
+        {
+          "phase": "verify",
+          "step": 4
+        }
+      ],
+      "folded": 0,
+      "transfers": [],
+      "raw": 169437,
+      "remaining": 30563,
+      "phase_used": {
+        "build": 122994,
+        "verify": 46443,
+        "repair": 0
+      },
+      "input": 135626,
+      "output": 33811,
+      "usage": [
+        [
+          6134,
+          31479,
+          0
+        ],
+        [
+          40442,
+          141,
+          1024
+        ],
+        [
+          44413,
+          385,
+          40320
+        ],
+        [
+          21703,
+          711,
+          384
+        ],
+        [
+          22934,
+          1095,
+          21632
+        ]
+      ],
+      "call_phases": [
+        "build",
+        "build",
+        "build",
+        "verify",
+        "verify"
+      ],
+      "trial_checks": [],
+      "audit": {
+        "ok": false,
+        "rows": {
+          "desktop/immediate": [
+            0,
+            15,
+            false
+          ],
+          "desktop/save": [
+            0,
+            15,
+            false
+          ],
+          "desktop/exhausted": [
+            0,
+            16,
+            false
+          ],
+          "mobile/immediate": [
+            0,
+            15,
+            false
+          ],
+          "mobile/save": [
+            0,
+            15,
+            false
+          ],
+          "mobile/exhausted": [
+            0,
+            16,
+            false
+          ]
+        }
+      },
+      "recheck": {
+        "ok": false,
+        "rows": {
+          "desktop/immediate": [
+            0,
+            15,
+            false
+          ],
+          "desktop/save": [
+            0,
+            15,
+            false
+          ],
+          "desktop/exhausted": [
+            0,
+            16,
+            false
+          ],
+          "mobile/immediate": [
+            0,
+            15,
+            false
+          ],
+          "mobile/save": [
+            0,
+            15,
+            false
+          ],
+          "mobile/exhausted": [
+            0,
+            16,
+            false
+          ]
+        }
+      }
+    },
+    "radio": {
+      "status": "incomplete",
+      "stop": "build_budget",
+      "verified": false,
+      "initial": "b568d1efef60bdcb948dce06bd1028727c36c7734b6452759afa6d4444f400c6",
+      "final": "46d29399abe780aa415ebafea0fe07d8b82a52d8dd4d6183b387ab0ff56a0e60",
+      "profile": "default",
+      "first_input": 4283,
+      "calls": 10,
+      "seconds": 178.62,
+      "first_entry": 2,
+      "first_script": 4,
+      "play_calls": [
+        [
+          7,
+          false
+        ],
+        [
+          8,
+          true
+        ],
+        [
+          9,
+          true
+        ],
+        [
+          9,
+          true
+        ],
+        [
+          10,
+          true
+        ]
+      ],
+      "reviews": [],
+      "preview": false,
+      "phases": [
+        {
+          "phase": "verify",
+          "step": 9
+        }
+      ],
+      "folded": 3,
+      "transfers": [],
+      "raw": 156624,
+      "remaining": 43376,
+      "phase_used": {
+        "build": 120781,
+        "verify": 35843,
+        "repair": 0
+      },
+      "input": 137678,
+      "output": 18946,
+      "usage": [
+        [
+          4283,
+          92,
+          1920
+        ],
+        [
+          6499,
+          7753,
+          896
+        ],
+        [
+          14264,
+          2973,
+          3072
+        ],
+        [
+          17258,
+          2685,
+          14208
+        ],
+        [
+          19965,
+          149,
+          17152
+        ],
+        [
+          13217,
+          36,
+          896
+        ],
+        [
+          13661,
+          1758,
+          13184
+        ],
+        [
+          15480,
+          708,
+          13568
+        ],
+        [
+          13319,
+          2226,
+          0
+        ],
+        [
+          19732,
+          566,
+          13184
+        ]
+      ],
+      "call_phases": [
+        "build",
+        "build",
+        "build",
+        "build",
+        "build",
+        "build",
+        "build",
+        "build",
+        "verify",
+        "verify"
+      ],
+      "trial_checks": [
+        [
+          "desktop",
+          true,
+          8
+        ],
+        [
+          "mobile",
+          true,
+          8
+        ],
+        [
+          "desktop",
+          true,
+          7
+        ],
+        [
+          "desktop",
+          true,
+          4
+        ]
+      ],
+      "audit": {
+        "ok": true,
+        "rows": {
+          "desktop/repair": [
+            12,
+            12,
+            true
+          ],
+          "desktop/halt": [
+            12,
+            12,
+            true
+          ],
+          "desktop/broadcast": [
+            12,
+            12,
+            true
+          ],
+          "desktop/silence": [
+            12,
+            12,
+            true
+          ],
+          "mobile/repair": [
+            12,
+            12,
+            true
+          ],
+          "mobile/halt": [
+            12,
+            12,
+            true
+          ],
+          "mobile/broadcast": [
+            12,
+            12,
+            true
+          ],
+          "mobile/silence": [
+            12,
+            12,
+            true
+          ]
+        }
+      }
+    },
+    "stamp": {
+      "status": "incomplete",
+      "stop": "build_budget",
+      "verified": false,
+      "initial": "7ad43690f70b3dd092f2f17861334c4497a516a352e8043ef37fa5f9ea0f06bb",
+      "final": "3bda16dd42ff0fce5061b98cd3214cf801bd3b4da6ec29a57f5e6ff3946576cb",
+      "profile": "incremental",
+      "first_input": 4839,
+      "calls": 9,
+      "seconds": 175.91,
+      "first_entry": 4,
+      "first_script": null,
+      "play_calls": [
+        [
+          6,
+          true
+        ],
+        [
+          7,
+          true
+        ]
+      ],
+      "reviews": [
+        {
+          "turn": 8,
+          "ok": true,
+          "error_code": null
+        }
+      ],
+      "preview": false,
+      "phases": [
+        {
+          "phase": "verify",
+          "step": 8
+        }
+      ],
+      "folded": 1,
+      "transfers": [],
+      "raw": 157082,
+      "remaining": 42918,
+      "phase_used": {
+        "build": 124033,
+        "verify": 33049,
+        "repair": 0
+      },
+      "input": 137883,
+      "output": 19199,
+      "usage": [
+        [
+          4839,
+          50,
+          0
+        ],
+        [
+          7842,
+          111,
+          4736
+        ],
+        [
+          10555,
+          6637,
+          7808
+        ],
+        [
+          17343,
+          2032,
+          10496
+        ],
+        [
+          20137,
+          41,
+          1024
+        ],
+        [
+          20584,
+          4125,
+          20096
+        ],
+        [
+          28405,
+          1332,
+          1024
+        ],
+        [
+          19628,
+          871,
+          6272
+        ],
+        [
+          8550,
+          4000,
+          0
+        ]
+      ],
+      "call_phases": [
+        "build",
+        "build",
+        "build",
+        "build",
+        "build",
+        "build",
+        "build",
+        "verify",
+        "verify"
+      ],
+      "trial_checks": [
+        [
+          "desktop",
+          true,
+          16
+        ],
+        [
+          "mobile",
+          true,
+          11
+        ]
+      ],
+      "audit": {
+        "ok": true,
+        "rows": {
+          "desktop/revise": [
+            52,
+            52,
+            true
+          ],
+          "desktop/original": [
+            24,
+            24,
+            true
+          ],
+          "mobile/revise": [
+            52,
+            52,
+            true
+          ],
+          "mobile/original": [
+            24,
+            24,
+            true
+          ]
+        }
+      }
+    }
+  }
+}

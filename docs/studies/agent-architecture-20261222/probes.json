@@ -1,0 +1,605 @@
+{
+  "source": "a5bfbd169fe09b5f404469e6ec9cafc827a16458177d88d610c7d32262ad5d6e",
+  "seed": 123,
+  "boundary": [
+    {
+      "key": "begin",
+      "at_ms": 0,
+      "state": {
+        "phase": "playing",
+        "hits": 0
+      }
+    },
+    {
+      "key": "weave",
+      "at_ms": 300,
+      "state": {
+        "hits": 0
+      }
+    },
+    {
+      "key": "weave",
+      "at_ms": 850,
+      "state": {
+        "hits": 1
+      }
+    },
+    {
+      "key": "weave",
+      "at_ms": 1150,
+      "state": {
+        "hits": 1
+      }
+    }
+  ],
+  "results": [
+    {
+      "variant": "original",
+      "device": "desktop",
+      "route": "active",
+      "ok": true,
+      "observed": [
+        {
+          "phase": "playing",
+          "hits": 0
+        },
+        {
+          "hits": 1
+        },
+        {
+          "hits": 2
+        },
+        {
+          "hits": 3
+        },
+        {
+          "phase": "done",
+          "hits": 3
+        },
+        {
+          "phase": "playing",
+          "hits": 0
+        }
+      ],
+      "dispatch_ms": [
+        0,
+        1015,
+        3001,
+        5014,
+        7198
+      ],
+      "failed": []
+    },
+    {
+      "variant": "original",
+      "device": "desktop",
+      "route": "idle",
+      "ok": true,
+      "observed": [
+        {
+          "phase": "playing",
+          "hits": 0
+        },
+        {
+          "phase": "done",
+          "hits": 0
+        },
+        {
+          "phase": "playing",
+          "hits": 0
+        }
+      ],
+      "dispatch_ms": [
+        0,
+        7250
+      ],
+      "failed": []
+    },
+    {
+      "variant": "original",
+      "device": "desktop",
+      "route": "boundary",
+      "ok": true,
+      "observed": [
+        {
+          "phase": "playing",
+          "hits": 0
+        },
+        {
+          "hits": 0
+        },
+        {
+          "hits": 1
+        },
+        {
+          "hits": 1
+        }
+      ],
+      "dispatch_ms": [
+        0,
+        315,
+        856,
+        1163
+      ],
+      "failed": []
+    },
+    {
+      "variant": "original",
+      "device": "mobile",
+      "route": "active",
+      "ok": true,
+      "observed": [
+        {
+          "phase": "playing",
+          "hits": 0
+        },
+        {
+          "hits": 1
+        },
+        {
+          "hits": 2
+        },
+        {
+          "hits": 3
+        },
+        {
+          "phase": "done",
+          "hits": 3
+        },
+        {
+          "phase": "playing",
+          "hits": 0
+        }
+      ],
+      "dispatch_ms": [
+        0,
+        1004,
+        3009,
+        5015,
+        7067
+      ],
+      "failed": []
+    },
+    {
+      "variant": "original",
+      "device": "mobile",
+      "route": "idle",
+      "ok": true,
+      "observed": [
+        {
+          "phase": "playing",
+          "hits": 0
+        },
+        {
+          "phase": "done",
+          "hits": 0
+        },
+        {
+          "phase": "playing",
+          "hits": 0
+        }
+      ],
+      "dispatch_ms": [
+        0,
+        7149
+      ],
+      "failed": []
+    },
+    {
+      "variant": "original",
+      "device": "mobile",
+      "route": "boundary",
+      "ok": true,
+      "observed": [
+        {
+          "phase": "playing",
+          "hits": 0
+        },
+        {
+          "hits": 0
+        },
+        {
+          "hits": 1
+        },
+        {
+          "hits": 1
+        }
+      ],
+      "dispatch_ms": [
+        0,
+        301,
+        859,
+        1165
+      ],
+      "failed": []
+    },
+    {
+      "variant": "repeat_scores",
+      "device": "desktop",
+      "route": "active",
+      "ok": true,
+      "observed": [
+        {
+          "phase": "playing",
+          "hits": 0
+        },
+        {
+          "hits": 1
+        },
+        {
+          "hits": 2
+        },
+        {
+          "hits": 3
+        },
+        {
+          "phase": "done",
+          "hits": 3
+        },
+        {
+          "phase": "playing",
+          "hits": 0
+        }
+      ],
+      "dispatch_ms": [
+        0,
+        1013,
+        3011,
+        5004,
+        7164
+      ],
+      "failed": []
+    },
+    {
+      "variant": "repeat_scores",
+      "device": "desktop",
+      "route": "idle",
+      "ok": true,
+      "observed": [
+        {
+          "phase": "playing",
+          "hits": 0
+        },
+        {
+          "phase": "done",
+          "hits": 0
+        },
+        {
+          "phase": "playing",
+          "hits": 0
+        }
+      ],
+      "dispatch_ms": [
+        0,
+        7205
+      ],
+      "failed": []
+    },
+    {
+      "variant": "repeat_scores",
+      "device": "desktop",
+      "route": "boundary",
+      "ok": false,
+      "observed": [
+        {
+          "phase": "playing",
+          "hits": 0
+        },
+        {
+          "hits": 0
+        },
+        {
+          "hits": 1
+        },
+        {
+          "hits": 2
+        }
+      ],
+      "dispatch_ms": [
+        0,
+        310,
+        861,
+        1166
+      ],
+      "failed": [
+        [
+          4,
+          "hits",
+          1,
+          2
+        ]
+      ]
+    },
+    {
+      "variant": "repeat_scores",
+      "device": "mobile",
+      "route": "active",
+      "ok": true,
+      "observed": [
+        {
+          "phase": "playing",
+          "hits": 0
+        },
+        {
+          "hits": 1
+        },
+        {
+          "hits": 2
+        },
+        {
+          "hits": 3
+        },
+        {
+          "phase": "done",
+          "hits": 3
+        },
+        {
+          "phase": "playing",
+          "hits": 0
+        }
+      ],
+      "dispatch_ms": [
+        0,
+        1016,
+        3015,
+        5008,
+        7017
+      ],
+      "failed": []
+    },
+    {
+      "variant": "repeat_scores",
+      "device": "mobile",
+      "route": "idle",
+      "ok": true,
+      "observed": [
+        {
+          "phase": "playing",
+          "hits": 0
+        },
+        {
+          "phase": "done",
+          "hits": 0
+        },
+        {
+          "phase": "playing",
+          "hits": 0
+        }
+      ],
+      "dispatch_ms": [
+        0,
+        7149
+      ],
+      "failed": []
+    },
+    {
+      "variant": "repeat_scores",
+      "device": "mobile",
+      "route": "boundary",
+      "ok": false,
+      "observed": [
+        {
+          "phase": "playing",
+          "hits": 0
+        },
+        {
+          "hits": 0
+        },
+        {
+          "hits": 1
+        },
+        {
+          "hits": 2
+        }
+      ],
+      "dispatch_ms": [
+        0,
+        301,
+        859,
+        1161
+      ],
+      "failed": [
+        [
+          4,
+          "hits",
+          1,
+          2
+        ]
+      ]
+    },
+    {
+      "variant": "early_scores",
+      "device": "desktop",
+      "route": "active",
+      "ok": true,
+      "observed": [
+        {
+          "phase": "playing",
+          "hits": 0
+        },
+        {
+          "hits": 1
+        },
+        {
+          "hits": 2
+        },
+        {
+          "hits": 3
+        },
+        {
+          "phase": "done",
+          "hits": 3
+        },
+        {
+          "phase": "playing",
+          "hits": 0
+        }
+      ],
+      "dispatch_ms": [
+        0,
+        1014,
+        3013,
+        5002,
+        7175
+      ],
+      "failed": []
+    },
+    {
+      "variant": "early_scores",
+      "device": "desktop",
+      "route": "idle",
+      "ok": true,
+      "observed": [
+        {
+          "phase": "playing",
+          "hits": 0
+        },
+        {
+          "phase": "done",
+          "hits": 0
+        },
+        {
+          "phase": "playing",
+          "hits": 0
+        }
+      ],
+      "dispatch_ms": [
+        0,
+        7263
+      ],
+      "failed": []
+    },
+    {
+      "variant": "early_scores",
+      "device": "desktop",
+      "route": "boundary",
+      "ok": false,
+      "observed": [
+        {
+          "phase": "playing",
+          "hits": 0
+        },
+        {
+          "hits": 1
+        },
+        {
+          "hits": 1
+        },
+        {
+          "hits": 1
+        }
+      ],
+      "dispatch_ms": [
+        0,
+        302,
+        855,
+        1159
+      ],
+      "failed": [
+        [
+          2,
+          "hits",
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "variant": "early_scores",
+      "device": "mobile",
+      "route": "active",
+      "ok": true,
+      "observed": [
+        {
+          "phase": "playing",
+          "hits": 0
+        },
+        {
+          "hits": 1
+        },
+        {
+          "hits": 2
+        },
+        {
+          "hits": 3
+        },
+        {
+          "phase": "done",
+          "hits": 3
+        },
+        {
+          "phase": "playing",
+          "hits": 0
+        }
+      ],
+      "dispatch_ms": [
+        0,
+        1002,
+        3013,
+        5011,
+        7001
+      ],
+      "failed": []
+    },
+    {
+      "variant": "early_scores",
+      "device": "mobile",
+      "route": "idle",
+      "ok": true,
+      "observed": [
+        {
+          "phase": "playing",
+          "hits": 0
+        },
+        {
+          "phase": "done",
+          "hits": 0
+        },
+        {
+          "phase": "playing",
+          "hits": 0
+        }
+      ],
+      "dispatch_ms": [
+        0,
+        7147
+      ],
+      "failed": []
+    },
+    {
+      "variant": "early_scores",
+      "device": "mobile",
+      "route": "boundary",
+      "ok": false,
+      "observed": [
+        {
+          "phase": "playing",
+          "hits": 0
+        },
+        {
+          "hits": 1
+        },
+        {
+          "hits": 1
+        },
+        {
+          "hits": 1
+        }
+      ],
+      "dispatch_ms": [
+        0,
+        301,
+        858,
+        1163
+      ],
+      "failed": [
+        [
+          2,
+          "hits",
+          0,
+          1
+        ]
+      ]
+    }
+  ]
+}

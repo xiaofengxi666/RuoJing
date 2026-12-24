@@ -1,0 +1,719 @@
+{
+  "extra_wait_ms": 800,
+  "rows": [
+    {
+      "id": "13",
+      "case": "freight",
+      "official": true,
+      "revision": "3c0ec2a780451dd33312b4d5cb88100b96147a1034a0ad2842cf3c8e0b977837",
+      "routes": {
+        "mixed/desktop": {
+          "ok": true,
+          "faults": []
+        },
+        "mixed/mobile": {
+          "ok": true,
+          "faults": []
+        },
+        "empty/desktop": {
+          "ok": true,
+          "faults": []
+        },
+        "empty/mobile": {
+          "ok": true,
+          "faults": []
+        },
+        "full/desktop": {
+          "ok": true,
+          "faults": []
+        },
+        "full/mobile": {
+          "ok": true,
+          "faults": []
+        }
+      },
+      "all_now_pass": true
+    },
+    {
+      "id": "17",
+      "case": "seed",
+      "official": false,
+      "revision": "56ce1240e1fd8403497f6a78ba173a0eece873b06d624ab9be3c9bbeaea1cbe7",
+      "routes": {
+        "11/desktop": {
+          "ok": false,
+          "faults": [
+            "5:phase",
+            "5:ending",
+            "7:route"
+          ]
+        },
+        "11/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "input",
+            "length"
+          ]
+        },
+        "12/desktop": {
+          "ok": false,
+          "faults": [
+            "5:phase",
+            "5:route",
+            "5:ending",
+            "7:route"
+          ]
+        },
+        "12/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "input",
+            "length"
+          ]
+        },
+        "21/desktop": {
+          "ok": false,
+          "faults": [
+            "7:phase"
+          ]
+        },
+        "21/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "input",
+            "length"
+          ]
+        },
+        "22/desktop": {
+          "ok": false,
+          "faults": [
+            "7:phase"
+          ]
+        },
+        "22/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "input",
+            "length"
+          ]
+        }
+      },
+      "all_now_pass": false
+    },
+    {
+      "id": "18",
+      "case": "ink",
+      "official": false,
+      "revision": "caae5ba15c894f31efccce49bf4f3bffc390a913ba560bc39ad78e6d2a0c3838",
+      "routes": {
+        "change/desktop": {
+          "ok": false,
+          "faults": [
+            "7:turn",
+            "7:card",
+            "9:turn",
+            "9:card",
+            "11:turn",
+            "11:score",
+            "11:card",
+            "13:turn"
+          ]
+        },
+        "change/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "length"
+          ]
+        }
+      },
+      "all_now_pass": false
+    },
+    {
+      "id": "21",
+      "case": "seed",
+      "official": false,
+      "revision": "73a219f08b3747c3d7bf71e62c839b0c9878c26218148cf81712a0e22d9bbaf7",
+      "routes": {
+        "11/desktop": {
+          "ok": false,
+          "faults": [
+            "1:phase",
+            "1:route",
+            "1:ending",
+            "3:phase",
+            "3:route",
+            "3:ending",
+            "5:phase",
+            "5:route"
+          ]
+        },
+        "11/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "input",
+            "length"
+          ]
+        },
+        "12/desktop": {
+          "ok": false,
+          "faults": [
+            "1:phase",
+            "1:route",
+            "1:ending",
+            "3:phase",
+            "3:route",
+            "3:ending",
+            "5:phase",
+            "5:route"
+          ]
+        },
+        "12/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "input",
+            "length"
+          ]
+        },
+        "21/desktop": {
+          "ok": false,
+          "faults": [
+            "1:phase",
+            "1:route",
+            "1:ending",
+            "3:phase",
+            "3:route",
+            "3:ending",
+            "5:phase",
+            "5:route"
+          ]
+        },
+        "21/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "input",
+            "length"
+          ]
+        },
+        "22/desktop": {
+          "ok": false,
+          "faults": [
+            "1:phase",
+            "1:route",
+            "1:ending",
+            "3:phase",
+            "3:route",
+            "3:ending",
+            "5:phase",
+            "5:route"
+          ]
+        },
+        "22/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "input",
+            "length"
+          ]
+        }
+      },
+      "all_now_pass": false
+    },
+    {
+      "id": "32",
+      "case": "dew",
+      "official": false,
+      "revision": "49a4f20511e1e5f3435a5e585afc6a5b502cb1bac551300e8c2cafa6a28f947e",
+      "routes": {
+        "10101/desktop": {
+          "ok": true,
+          "faults": []
+        },
+        "01010/desktop": {
+          "ok": true,
+          "faults": []
+        },
+        "11111/desktop": {
+          "ok": true,
+          "faults": []
+        }
+      },
+      "all_now_pass": true
+    },
+    {
+      "id": "33",
+      "case": "freight",
+      "official": false,
+      "revision": "ca409550972ffdf24b2e96edb3aa0cd831d907a1eb4c4f9bfd555bb9015a019f",
+      "routes": {
+        "mixed/desktop": {
+          "ok": true,
+          "faults": []
+        },
+        "mixed/mobile": {
+          "ok": true,
+          "faults": []
+        },
+        "empty/desktop": {
+          "ok": true,
+          "faults": []
+        },
+        "empty/mobile": {
+          "ok": true,
+          "faults": []
+        },
+        "full/desktop": {
+          "ok": true,
+          "faults": []
+        },
+        "full/mobile": {
+          "ok": true,
+          "faults": []
+        }
+      },
+      "all_now_pass": true
+    },
+    {
+      "id": "34",
+      "case": "vault",
+      "official": false,
+      "revision": "fea3d10e597279254996db298282d85e01befaed0d076ae33f5130c6e175b3c7",
+      "routes": {
+        "open/desktop": {
+          "ok": false,
+          "faults": [
+            "browser"
+          ]
+        },
+        "open/mobile": {
+          "ok": false,
+          "faults": [
+            "browser"
+          ]
+        },
+        "early/desktop": {
+          "ok": false,
+          "faults": [
+            "browser"
+          ]
+        },
+        "early/mobile": {
+          "ok": false,
+          "faults": [
+            "browser"
+          ]
+        }
+      },
+      "all_now_pass": false
+    },
+    {
+      "id": "38",
+      "case": "vault",
+      "official": false,
+      "revision": "ac357d34d208810a2eeeb9ec9287b93b417005c33e1e0095df2e2e230946f855",
+      "routes": {
+        "open/desktop": {
+          "ok": false,
+          "faults": [
+            "1:phase",
+            "1:level",
+            "1:keys",
+            "1:unlocked",
+            "3:phase",
+            "3:level",
+            "3:keys",
+            "3:unlocked"
+          ]
+        },
+        "open/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "input",
+            "length"
+          ]
+        },
+        "early/desktop": {
+          "ok": false,
+          "faults": [
+            "1:phase",
+            "1:level",
+            "1:keys",
+            "1:unlocked",
+            "3:phase",
+            "3:level",
+            "3:keys",
+            "3:unlocked"
+          ]
+        },
+        "early/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "input",
+            "length"
+          ]
+        }
+      },
+      "all_now_pass": false
+    },
+    {
+      "id": "39",
+      "case": "stage",
+      "official": false,
+      "revision": "9b367dd186f0e44463393692a121193e943b6c36f77c4cb921ac4218a7b387b3",
+      "routes": {
+        "11/desktop": {
+          "ok": false,
+          "faults": [
+            "1:phase",
+            "1:route",
+            "1:ending",
+            "3:phase",
+            "3:route",
+            "3:ending",
+            "5:phase",
+            "5:route"
+          ]
+        },
+        "11/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "input",
+            "length"
+          ]
+        },
+        "12/desktop": {
+          "ok": false,
+          "faults": [
+            "1:phase",
+            "1:route",
+            "1:ending",
+            "3:phase",
+            "3:route",
+            "3:ending",
+            "5:phase",
+            "5:route"
+          ]
+        },
+        "12/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "input",
+            "length"
+          ]
+        },
+        "21/desktop": {
+          "ok": false,
+          "faults": [
+            "1:phase",
+            "1:route",
+            "1:ending",
+            "3:phase",
+            "3:route",
+            "3:ending",
+            "5:phase",
+            "5:route"
+          ]
+        },
+        "21/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "input",
+            "length"
+          ]
+        },
+        "22/desktop": {
+          "ok": false,
+          "faults": [
+            "1:phase",
+            "1:route",
+            "1:ending",
+            "3:phase",
+            "3:route",
+            "3:ending",
+            "5:phase",
+            "5:route"
+          ]
+        },
+        "22/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "input",
+            "length"
+          ]
+        }
+      },
+      "all_now_pass": false
+    },
+    {
+      "id": "40",
+      "case": "dive",
+      "official": false,
+      "revision": "5c71bcc4d4c1c065e3d77196f04c7d372428adfbca1ead6df4dc9433bb777c1b",
+      "routes": {
+        "11/desktop": {
+          "ok": false,
+          "faults": [
+            "1:phase",
+            "1:route",
+            "1:ending",
+            "3:phase",
+            "3:route",
+            "3:ending",
+            "5:phase",
+            "5:route"
+          ]
+        },
+        "11/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "input",
+            "length"
+          ]
+        },
+        "12/desktop": {
+          "ok": false,
+          "faults": [
+            "1:phase",
+            "1:route",
+            "1:ending",
+            "3:phase",
+            "3:route",
+            "3:ending",
+            "5:phase",
+            "5:route"
+          ]
+        },
+        "12/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "input",
+            "length"
+          ]
+        },
+        "21/desktop": {
+          "ok": false,
+          "faults": [
+            "1:phase",
+            "1:route",
+            "1:ending",
+            "3:phase",
+            "3:route",
+            "3:ending",
+            "5:phase",
+            "5:route"
+          ]
+        },
+        "21/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "input",
+            "length"
+          ]
+        },
+        "22/desktop": {
+          "ok": false,
+          "faults": [
+            "1:phase",
+            "1:route",
+            "1:ending",
+            "3:phase",
+            "3:route",
+            "3:ending",
+            "5:phase",
+            "5:route"
+          ]
+        },
+        "22/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "input",
+            "length"
+          ]
+        }
+      },
+      "all_now_pass": false
+    },
+    {
+      "id": "41",
+      "case": "seed",
+      "official": false,
+      "revision": "73a219f08b3747c3d7bf71e62c839b0c9878c26218148cf81712a0e22d9bbaf7",
+      "routes": {
+        "11/desktop": {
+          "ok": false,
+          "faults": [
+            "1:phase",
+            "1:route",
+            "1:ending",
+            "3:phase",
+            "3:route",
+            "3:ending",
+            "5:phase",
+            "5:route"
+          ]
+        },
+        "11/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "input",
+            "length"
+          ]
+        },
+        "12/desktop": {
+          "ok": false,
+          "faults": [
+            "1:phase",
+            "1:route",
+            "1:ending",
+            "3:phase",
+            "3:route",
+            "3:ending",
+            "5:phase",
+            "5:route"
+          ]
+        },
+        "12/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "input",
+            "length"
+          ]
+        },
+        "21/desktop": {
+          "ok": false,
+          "faults": [
+            "1:phase",
+            "1:route",
+            "1:ending",
+            "3:phase",
+            "3:route",
+            "3:ending",
+            "5:phase",
+            "5:route"
+          ]
+        },
+        "21/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "input",
+            "length"
+          ]
+        },
+        "22/desktop": {
+          "ok": false,
+          "faults": [
+            "1:phase",
+            "1:route",
+            "1:ending",
+            "3:phase",
+            "3:route",
+            "3:ending",
+            "5:phase",
+            "5:route"
+          ]
+        },
+        "22/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "input",
+            "length"
+          ]
+        }
+      },
+      "all_now_pass": false
+    },
+    {
+      "id": "44",
+      "case": "snow",
+      "official": false,
+      "revision": "1b1e8f367f067b27f2ee16cd21a1d1f68ee738cda148eaa4c1ea6767d34d0aae",
+      "routes": {
+        "change/desktop": {
+          "ok": false,
+          "faults": [
+            "5:score",
+            "5:braked",
+            "7:score",
+            "7:braked",
+            "9:score",
+            "9:braked",
+            "11:score",
+            "11:braked"
+          ]
+        },
+        "change/mobile": {
+          "ok": false,
+          "faults": [
+            "5:score",
+            "5:braked",
+            "7:score",
+            "7:braked",
+            "9:score",
+            "9:braked",
+            "11:score",
+            "11:braked"
+          ]
+        }
+      },
+      "all_now_pass": false
+    },
+    {
+      "id": "45",
+      "case": "seed",
+      "official": false,
+      "revision": "8403ce62d1aa5d0ff5870b299b67a34cb5404693ed28eabd282284adeb0550fe",
+      "routes": {
+        "11/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "length"
+          ]
+        },
+        "12/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "length"
+          ]
+        },
+        "21/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "length"
+          ]
+        },
+        "22/mobile": {
+          "ok": false,
+          "faults": [
+            "browser",
+            "length"
+          ]
+        }
+      },
+      "all_now_pass": false
+    }
+  ]
+}

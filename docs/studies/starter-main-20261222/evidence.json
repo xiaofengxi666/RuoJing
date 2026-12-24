@@ -1,0 +1,199 @@
+{
+ "round8/loom": {
+  "trace": [
+   {
+    "step": 4,
+    "paths": [
+     "index.html",
+     "style.css"
+    ],
+    "reminder": true
+   },
+   {
+    "step": 5,
+    "paths": [
+     "src/main.js"
+    ],
+    "reminder": false
+   },
+   {
+    "step": 7,
+    "paths": [
+     "src/main.js"
+    ],
+    "reminder": false
+   }
+  ],
+  "reminders": 1,
+  "events": [
+   "starter_main"
+  ],
+  "main_written": true,
+  "reminder_step": 4,
+  "loads_main": true
+ },
+ "round8/radio": {
+  "trace": [
+   {
+    "step": 2,
+    "paths": [
+     "index.html",
+     "style.css",
+     "src/main.js"
+    ],
+    "reminder": false
+   }
+  ],
+  "reminders": 0,
+  "events": [],
+  "main_written": true,
+  "reminder_step": null,
+  "loads_main": true
+ },
+ "round8/stamp": {
+  "trace": [
+   {
+    "step": 6,
+    "paths": [
+     "index.html"
+    ],
+    "reminder": false
+   }
+  ],
+  "reminders": 0,
+  "events": [],
+  "main_written": false,
+  "reminder_step": null,
+  "loads_main": false
+ },
+ "round8/wind": {
+  "trace": [
+   {
+    "step": 3,
+    "paths": [
+     "index.html",
+     "style.css",
+     "tuning.json",
+     "assets/plane.svg"
+    ],
+    "reminder": true
+   },
+   {
+    "step": 4,
+    "paths": [
+     "src/main.js"
+    ],
+    "reminder": false
+   }
+  ],
+  "reminders": 1,
+  "events": [
+   "starter_main"
+  ],
+  "main_written": true,
+  "reminder_step": 3,
+  "loads_main": true
+ },
+ "round9/loom": {
+  "trace": [
+   {
+    "step": 4,
+    "paths": [
+     "index.html",
+     "style.css"
+    ],
+    "reminder": true
+   },
+   {
+    "step": 5,
+    "paths": [
+     "src/main.js"
+    ],
+    "reminder": false
+   }
+  ],
+  "reminders": 1,
+  "events": [
+   "starter_main"
+  ],
+  "main_written": true,
+  "reminder_step": 4,
+  "loads_main": true
+ },
+ "round9/radio": {
+  "trace": [
+   {
+    "step": 2,
+    "paths": [
+     "index.html",
+     "style.css"
+    ],
+    "reminder": true
+   },
+   {
+    "step": 3,
+    "paths": [
+     "src/main.js"
+    ],
+    "reminder": false
+   },
+   {
+    "step": 4,
+    "paths": [
+     "src/main.js"
+    ],
+    "reminder": false
+   }
+  ],
+  "reminders": 1,
+  "events": [
+   "starter_main"
+  ],
+  "main_written": true,
+  "reminder_step": 2,
+  "loads_main": true
+ },
+ "round9/stamp": {
+  "trace": [
+   {
+    "step": 6,
+    "paths": [
+     "index.html"
+    ],
+    "reminder": false
+   }
+  ],
+  "reminders": 0,
+  "events": [],
+  "main_written": false,
+  "reminder_step": null,
+  "loads_main": false
+ },
+ "round9/wind": {
+  "trace": [
+   {
+    "step": 4,
+    "paths": [
+     "assets/plane.svg",
+     "tuning.json"
+    ],
+    "reminder": true
+   },
+   {
+    "step": 5,
+    "paths": [
+     "index.html",
+     "style.css"
+    ],
+    "reminder": false
+   }
+  ],
+  "reminders": 1,
+  "events": [
+   "starter_main"
+  ],
+  "main_written": false,
+  "reminder_step": 4,
+  "loads_main": true
+ }
+}

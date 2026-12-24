@@ -1,0 +1,161 @@
+{
+  "source": "a5bfbd169fe09b5f404469e6ec9cafc827a16458177d88d610c7d32262ad5d6e",
+  "goal": "做成原创中文静态网页游戏，入口 index.html，本地离线可玩。桌面用键盘，手机用触控。首页用 Enter 或 #begin 开始，结算后用 R 或 #again 回到新一局的进行状态。按钮要真实可见，提供 window.__ruojingInspect() 返回当前局面，观测函数不产生副作用，phase 用 ready、playing、done 表示首页、局内和结算。画面要让玩家看清操作的时机或后果。请实际试玩桌面和手机，验证局面变化、结算和重开。制作《织毯接梭》。织机每两秒送出一枚从左向右匀速穿过织口的梭子，共三枚。每趟经过中间三分之一的金色区时按空格或点 #weave 接梭，同一趟至多得一分。在织毯上留下接住的彩线。三趟共六秒后自动结算，显示接住几枚，静置应为零分。观测字段 hits 表示本局接住的枚数。",
+  "scripted_turns": 2,
+  "status": "verified_delivery",
+  "rules": {
+    "convention": false,
+    "kind": "hit_window",
+    "counter": "hits",
+    "count": 3,
+    "period_ms": 2000,
+    "duration_ms": 6000,
+    "hit_window_ms": [
+      667,
+      1333
+    ],
+    "idle_zero": true,
+    "reset_zero": false,
+    "bindings": {
+      "start": [
+        "Enter",
+        "#begin"
+      ],
+      "restart": [
+        "KeyR",
+        "#again"
+      ],
+      "core": [
+        "Space",
+        "#weave"
+      ]
+    },
+    "missing": [],
+    "sources": {
+      "counter": "观测字段 hits 表示本局接住的枚数",
+      "idle": "静置应为零分",
+      "limit": "同一趟至多得一分",
+      "period": "每两秒",
+      "middle": "中间三分之一",
+      "end": "六秒后自动结算",
+      "rounds": "三趟",
+      "start": "用 Enter 或 #begin",
+      "restart": "用 R 或 #again",
+      "core": "按空格或点 #weave",
+      "phase": "phase 用 ready、playing、done"
+    },
+    "contract": "2ae471939d218765b2637883f9b388318cec365774cf7c37f8947a31c6386c3f"
+  },
+  "reports": [
+    {
+      "device": "desktop",
+      "name": "一局与重开-desktop",
+      "pages": 2,
+      "values": [
+        "playing",
+        1,
+        2,
+        3,
+        "done",
+        "playing",
+        "done",
+        0
+      ],
+      "actions": [
+        "key",
+        "key",
+        "key",
+        "key",
+        "key"
+      ],
+      "input_ms": [
+        0,
+        1004,
+        3015,
+        5009
+      ],
+      "aligned": true,
+      "ok": true
+    },
+    {
+      "device": "mobile",
+      "name": "一局与重开-mobile",
+      "pages": 2,
+      "values": [
+        "playing",
+        1,
+        2,
+        3,
+        "done",
+        "playing",
+        "done",
+        0
+      ],
+      "actions": [
+        "touch",
+        "touch",
+        "touch",
+        "touch",
+        "touch"
+      ],
+      "input_ms": [
+        0,
+        1004,
+        3013,
+        5007
+      ],
+      "aligned": true,
+      "ok": true
+    },
+    {
+      "device": "desktop",
+      "name": "首窗提前与重复输入-desktop",
+      "pages": 2,
+      "values": [
+        "playing",
+        0,
+        1,
+        1
+      ],
+      "actions": [
+        "key",
+        "key",
+        "key",
+        "key"
+      ],
+      "input_ms": [
+        0,
+        414,
+        938,
+        1171
+      ],
+      "aligned": true,
+      "ok": true
+    },
+    {
+      "device": "mobile",
+      "name": "首窗提前与重复输入-mobile",
+      "pages": 2,
+      "values": [
+        "playing",
+        0,
+        1,
+        1
+      ],
+      "actions": [
+        "touch",
+        "touch",
+        "touch",
+        "touch"
+      ],
+      "input_ms": [
+        0,
+        407,
+        936,
+        1179
+      ],
+      "aligned": true,
+      "ok": true
+    }
+  ]
+}

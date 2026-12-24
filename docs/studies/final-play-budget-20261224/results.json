@@ -1,0 +1,293 @@
+[
+  {
+    "id": "25",
+    "revision": "9fc792dcc29549c48a80473ddfdf3e33bdfebf7d38e05f33b6a51a794d644c57",
+    "scripted_turns": 5,
+    "pages": 12,
+    "before_final": 4,
+    "final_checks": {
+      "rule_main_desktop": "passed",
+      "rule_main_mobile": "passed",
+      "rule_window_desktop": "passed",
+      "rule_window_mobile": "passed"
+    },
+    "windows": [
+      {
+        "device": "desktop",
+        "status": "passed",
+        "timing": true,
+        "input_lag_ms": [
+          0,
+          5,
+          5,
+          13
+        ],
+        "capture_lag_ms": [
+          0,
+          4,
+          6,
+          69
+        ],
+        "hits": [
+          0,
+          1,
+          1
+        ]
+      },
+      {
+        "device": "mobile",
+        "status": "passed",
+        "timing": true,
+        "input_lag_ms": [
+          0,
+          11,
+          16,
+          60
+        ],
+        "capture_lag_ms": [
+          0,
+          14,
+          3,
+          50
+        ],
+        "hits": [
+          0,
+          1,
+          1
+        ]
+      }
+    ],
+    "replay": [],
+    "short_text": false,
+    "short_from": null,
+    "decisions": [
+      {
+        "phase": "build",
+        "on_final": false,
+        "pages_left": 8,
+        "pages_missing": 4,
+        "available": 56962,
+        "estimated": 22061
+      },
+      {
+        "phase": "build",
+        "on_final": true,
+        "pages_left": 8,
+        "pages_missing": 8,
+        "available": 24405,
+        "estimated": 23301
+      },
+      {
+        "phase": "verify",
+        "on_final": true,
+        "pages_left": 0,
+        "pages_missing": 0,
+        "available": 64405,
+        "estimated": 27155
+      }
+    ],
+    "short_available": null,
+    "phase_tokens": {
+      "build": 105595,
+      "verify": 15,
+      "repair": 0
+    },
+    "accepted": true,
+    "independent_prior": [
+      6,
+      6
+    ]
+  },
+  {
+    "id": "29",
+    "revision": "a946b1f3c2b349a54d6eeb99dcf276651c8e57859562f6aab7cad818da84ecb0",
+    "scripted_turns": 8,
+    "pages": 5,
+    "before_final": 0,
+    "final_checks": {
+      "rule_main_desktop": "passed",
+      "rule_main_mobile": "passed",
+      "rule_window_desktop": "failed",
+      "rule_window_mobile": "unverified"
+    },
+    "windows": [
+      {
+        "device": "desktop",
+        "status": "failed",
+        "timing": false,
+        "input_lag_ms": [
+          0,
+          8,
+          14,
+          3
+        ],
+        "capture_lag_ms": [],
+        "hits": [
+          0,
+          0,
+          0
+        ]
+      }
+    ],
+    "replay": [],
+    "short_text": false,
+    "short_from": null,
+    "decisions": [
+      {
+        "phase": "build",
+        "on_final": true,
+        "pages_left": 8,
+        "pages_missing": 4,
+        "available": 1175,
+        "estimated": 20189
+      },
+      {
+        "phase": "verify",
+        "on_final": true,
+        "pages_left": 7,
+        "pages_missing": 4,
+        "available": 41175,
+        "estimated": 23606
+      }
+    ],
+    "short_available": null,
+    "phase_tokens": {
+      "build": 128825,
+      "verify": 0,
+      "repair": 30
+    },
+    "accepted": false,
+    "independent_prior": [
+      4,
+      6
+    ]
+  },
+  {
+    "id": "08",
+    "revision": "c638c3e1cfd7edcf57a17143b8917d18a1a53a66b7edaeb1a81e425553db4132",
+    "scripted_turns": 8,
+    "pages": 7,
+    "before_final": 3,
+    "final_checks": {
+      "rule_main_desktop": "passed",
+      "rule_main_mobile": "passed",
+      "rule_loss_desktop": "passed",
+      "rule_loss_mobile": "passed"
+    },
+    "windows": [],
+    "replay": [
+      "passed"
+    ],
+    "short_text": true,
+    "short_from": "repair",
+    "decisions": [
+      {
+        "phase": "build",
+        "on_final": false,
+        "pages_left": 11,
+        "pages_missing": 4,
+        "available": 72904,
+        "estimated": 14162
+      },
+      {
+        "phase": "build",
+        "on_final": false,
+        "pages_left": 10,
+        "pages_missing": 4,
+        "available": 16491,
+        "estimated": 19351
+      },
+      {
+        "phase": "verify",
+        "on_final": false,
+        "pages_left": 9,
+        "pages_missing": 4,
+        "available": 56491,
+        "estimated": 22911
+      },
+      {
+        "phase": "repair",
+        "on_final": true,
+        "pages_left": 5,
+        "pages_missing": 0,
+        "available": 17930,
+        "estimated": 20528
+      }
+    ],
+    "short_available": 56491,
+    "phase_tokens": {
+      "build": 113509,
+      "verify": 15,
+      "repair": 28561
+    },
+    "accepted": true,
+    "independent_prior": [
+      6,
+      6
+    ]
+  },
+  {
+    "id": "32",
+    "revision": "49a4f20511e1e5f3435a5e585afc6a5b502cb1bac551300e8c2cafa6a28f947e",
+    "scripted_turns": 7,
+    "pages": 8,
+    "before_final": 4,
+    "final_checks": {
+      "rule_main_desktop": "passed",
+      "rule_main_mobile": "passed",
+      "rule_loss_desktop": "passed",
+      "rule_loss_mobile": "passed"
+    },
+    "windows": [],
+    "replay": [
+      "passed"
+    ],
+    "short_text": true,
+    "short_from": "repair",
+    "decisions": [
+      {
+        "phase": "build",
+        "on_final": false,
+        "pages_left": 10,
+        "pages_missing": 3,
+        "available": 58194,
+        "estimated": 24594
+      },
+      {
+        "phase": "build",
+        "on_final": false,
+        "pages_left": 10,
+        "pages_missing": 4,
+        "available": 25706,
+        "estimated": 27249
+      },
+      {
+        "phase": "verify",
+        "on_final": false,
+        "pages_left": 8,
+        "pages_missing": 3,
+        "available": 65706,
+        "estimated": 31044
+      },
+      {
+        "phase": "repair",
+        "on_final": true,
+        "pages_left": 4,
+        "pages_missing": 0,
+        "available": 19295,
+        "estimated": 27973
+      }
+    ],
+    "short_available": 59295,
+    "phase_tokens": {
+      "build": 104294,
+      "verify": 15,
+      "repair": 36411
+    },
+    "accepted": true,
+    "independent_prior": [
+      3,
+      6
+    ]
+  }
+]

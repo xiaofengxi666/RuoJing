@@ -1,0 +1,160 @@
+{
+  "revision": "2b839d51c5bbe8f74e73867158a2322eaea5806b800be7fa8bed38471934f611",
+  "guards": [
+    "repeat",
+    "ending",
+    "restart"
+  ],
+  "archive": {
+    "desktop": {
+      "old_target": true,
+      "current_target": false,
+      "restart": "passed",
+      "undo": "unverified",
+      "details": [
+        "desktop 只验证了第一步撤回，请先取得进度，再做一次操作并撤回，排除整局重置"
+      ],
+      "checks": 13,
+      "checks_passed": true
+    },
+    "mobile": {
+      "old_target": true,
+      "current_target": false,
+      "restart": "passed",
+      "undo": "unverified",
+      "details": [
+        "mobile 只验证了第一步撤回，请先取得进度，再做一次操作并撤回，排除整局重置"
+      ],
+      "checks": 12,
+      "checks_passed": true
+    }
+  },
+  "unchanged": {
+    "desktop": {
+      "old_target": true,
+      "current_target": true,
+      "restart": "passed",
+      "undo": "passed",
+      "details": [],
+      "checks": 13,
+      "checks_passed": true,
+      "before_change": {
+        "phase": "playing",
+        "count": 2,
+        "score": 2,
+        "caption": "独桅帆船",
+        "canUndo": true
+      },
+      "after_change": {
+        "phase": "playing",
+        "count": 3,
+        "score": 3,
+        "caption": "双桅帆船",
+        "canUndo": true
+      },
+      "after_undo": {
+        "phase": "playing",
+        "count": 2,
+        "score": 2,
+        "caption": "独桅帆船",
+        "canUndo": false
+      }
+    },
+    "mobile": {
+      "old_target": true,
+      "current_target": true,
+      "restart": "passed",
+      "undo": "passed",
+      "details": [],
+      "checks": 10,
+      "checks_passed": true,
+      "before_change": {
+        "phase": "playing",
+        "count": 2,
+        "score": 2,
+        "caption": "独桅帆船",
+        "canUndo": true
+      },
+      "after_change": {
+        "phase": "playing",
+        "count": 3,
+        "score": 3,
+        "caption": "双桅帆船",
+        "canUndo": true
+      },
+      "after_undo": {
+        "phase": "playing",
+        "count": 2,
+        "score": 2,
+        "caption": "独桅帆船",
+        "canUndo": false
+      }
+    }
+  },
+  "wrong_score": {
+    "desktop": {
+      "old_target": true,
+      "current_target": false,
+      "restart": "passed",
+      "undo": "failed",
+      "details": [
+        "desktop 第 4 步撤回后 score 不符，实际 3，预期 2"
+      ],
+      "checks": 13,
+      "checks_passed": true,
+      "before_change": {
+        "phase": "playing",
+        "count": 2,
+        "score": 2,
+        "caption": "独桅帆船",
+        "canUndo": true
+      },
+      "after_change": {
+        "phase": "playing",
+        "count": 3,
+        "score": 3,
+        "caption": "双桅帆船",
+        "canUndo": true
+      },
+      "after_undo": {
+        "phase": "playing",
+        "count": 2,
+        "score": 3,
+        "caption": "独桅帆船",
+        "canUndo": false
+      }
+    },
+    "mobile": {
+      "old_target": true,
+      "current_target": false,
+      "restart": "passed",
+      "undo": "failed",
+      "details": [
+        "mobile 第 4 步撤回后 score 不符，实际 3，预期 2"
+      ],
+      "checks": 10,
+      "checks_passed": true,
+      "before_change": {
+        "phase": "playing",
+        "count": 2,
+        "score": 2,
+        "caption": "独桅帆船",
+        "canUndo": true
+      },
+      "after_change": {
+        "phase": "playing",
+        "count": 3,
+        "score": 3,
+        "caption": "双桅帆船",
+        "canUndo": true
+      },
+      "after_undo": {
+        "phase": "playing",
+        "count": 2,
+        "score": 3,
+        "caption": "独桅帆船",
+        "canUndo": false
+      }
+    }
+  }
+}

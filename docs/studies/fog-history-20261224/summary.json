@@ -1,0 +1,235 @@
+{
+  "browser": "Edg/159.0.4402.78",
+  "pages": 32,
+  "replays": 16,
+  "probe_pages": 16,
+  "nonempty_prefixes": 38,
+  "histories": 8,
+  "saved_checked": true,
+  "totals": {
+    "covered": 8,
+    "abstained": 0,
+    "current_exact": 8,
+    "settled_exact": 16,
+    "side_exact": 16,
+    "squad_exact": 16,
+    "gain_exact": 8,
+    "frozen_gain_exact": 6
+  },
+  "cases": {
+    "plain": {
+      "tick": 100,
+      "left_value": 5,
+      "squad": 11,
+      "wait": 12,
+      "gain": -1,
+      "arms": {
+        "left": {
+          "side": "left",
+          "left_value": 5,
+          "settled_exact": true,
+          "side_exact": true,
+          "squad_exact": true
+        },
+        "wait": {
+          "side": "right",
+          "left_value": 5,
+          "settled_exact": true,
+          "side_exact": true,
+          "squad_exact": true
+        }
+      },
+      "current_exact": true,
+      "predicted_gain": -1,
+      "frozen_gain": -1
+    },
+    "prior": {
+      "tick": 100,
+      "left_value": 8.666666666666654,
+      "squad": 14,
+      "wait": 12,
+      "gain": 2,
+      "arms": {
+        "left": {
+          "side": "left",
+          "left_value": 8.666666666666654,
+          "settled_exact": true,
+          "side_exact": true,
+          "squad_exact": true
+        },
+        "wait": {
+          "side": "right",
+          "left_value": 8.666666666666654,
+          "settled_exact": true,
+          "side_exact": true,
+          "squad_exact": true
+        }
+      },
+      "current_exact": true,
+      "predicted_gain": 2,
+      "frozen_gain": 2
+    },
+    "late": {
+      "tick": 102,
+      "left_value": 8.666666666666654,
+      "squad": 12,
+      "wait": 12,
+      "gain": 0,
+      "arms": {
+        "left": {
+          "side": "right",
+          "left_value": 8.666666666666654,
+          "settled_exact": true,
+          "side_exact": true,
+          "squad_exact": true
+        },
+        "wait": {
+          "side": "right",
+          "left_value": 8.666666666666654,
+          "settled_exact": true,
+          "side_exact": true,
+          "squad_exact": true
+        }
+      },
+      "current_exact": true,
+      "predicted_gain": 0,
+      "frozen_gain": 0
+    },
+    "grow": {
+      "tick": 38,
+      "left_value": 5,
+      "squad": 13,
+      "wait": 12,
+      "gain": 1,
+      "arms": {
+        "left": {
+          "side": "left",
+          "left_value": 7.733333333333324,
+          "settled_exact": true,
+          "side_exact": true,
+          "squad_exact": true
+        },
+        "wait": {
+          "side": "right",
+          "left_value": 5,
+          "settled_exact": true,
+          "side_exact": true,
+          "squad_exact": true
+        }
+      },
+      "current_exact": true,
+      "predicted_gain": 1,
+      "frozen_gain": -1
+    },
+    "edge": {
+      "tick": 93,
+      "left_value": 6.999999999999993,
+      "squad": 12,
+      "wait": 12,
+      "gain": 0,
+      "arms": {
+        "left": {
+          "side": "left",
+          "left_value": 6.999999999999993,
+          "settled_exact": true,
+          "side_exact": true,
+          "squad_exact": true
+        },
+        "wait": {
+          "side": "right",
+          "left_value": 6.999999999999993,
+          "settled_exact": true,
+          "side_exact": true,
+          "squad_exact": true
+        }
+      },
+      "current_exact": true,
+      "predicted_gain": 0,
+      "frozen_gain": 0
+    },
+    "boost": {
+      "tick": 93,
+      "left_value": 8.26666666666667,
+      "squad": 14,
+      "wait": 12,
+      "gain": 2,
+      "arms": {
+        "left": {
+          "side": "left",
+          "left_value": 8.26666666666667,
+          "settled_exact": true,
+          "side_exact": true,
+          "squad_exact": true
+        },
+        "wait": {
+          "side": "right",
+          "left_value": 8.26666666666667,
+          "settled_exact": true,
+          "side_exact": true,
+          "squad_exact": true
+        }
+      },
+      "current_exact": true,
+      "predicted_gain": 2,
+      "frozen_gain": 2
+    },
+    "turns": {
+      "tick": 99,
+      "left_value": 7.066666666666659,
+      "squad": 13,
+      "wait": 12,
+      "gain": 1,
+      "arms": {
+        "left": {
+          "side": "left",
+          "left_value": 7.066666666666659,
+          "settled_exact": true,
+          "side_exact": true,
+          "squad_exact": true
+        },
+        "wait": {
+          "side": "right",
+          "left_value": 7.066666666666659,
+          "settled_exact": true,
+          "side_exact": true,
+          "squad_exact": true
+        }
+      },
+      "current_exact": true,
+      "predicted_gain": 1,
+      "frozen_gain": 1
+    },
+    "active": {
+      "tick": 56,
+      "left_value": 5,
+      "squad": 14,
+      "wait": 12,
+      "gain": 2,
+      "arms": {
+        "left": {
+          "side": "left",
+          "left_value": 8.066666666666675,
+          "settled_exact": true,
+          "side_exact": true,
+          "squad_exact": true
+        },
+        "wait": {
+          "side": "right",
+          "left_value": 5,
+          "settled_exact": true,
+          "side_exact": true,
+          "squad_exact": true
+        }
+      },
+      "current_exact": true,
+      "predicted_gain": 2,
+      "frozen_gain": -1
+    }
+  },
+  "identical_public_starts": [
+    [
+      "plain",
+      "prior"
+    ]
+  ]
+}

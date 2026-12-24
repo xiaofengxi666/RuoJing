@@ -1,0 +1,633 @@
+{
+  "baseline": false,
+  "runs": [
+    {
+      "archive": "f22",
+      "revision": "1329e2d1a3f8e4876b9d0010145f487f15fed44432837b80de3300e0a259414d",
+      "status": "completed",
+      "accepted": true,
+      "termination": "verified_delivery",
+      "scripted_turns": 2,
+      "seconds": 81.2,
+      "rules": {
+        "rule_main_desktop": "passed",
+        "rule_main_mobile": "passed",
+        "rule_window_desktop": "passed",
+        "rule_window_mobile": "passed"
+      },
+      "reports": [
+        {
+          "name": "一局与重开-desktop",
+          "device": "desktop",
+          "ok": true,
+          "pages": 2,
+          "effective": true,
+          "values": [
+            "playing",
+            1,
+            2,
+            3,
+            "done",
+            "playing",
+            "done",
+            0
+          ],
+          "targets": [
+            0,
+            1000,
+            3000,
+            5000
+          ],
+          "input_ms": [
+            0,
+            1013,
+            3011,
+            5012
+          ],
+          "capture_ms": [
+            0,
+            1003,
+            3014,
+            5007
+          ],
+          "aligned": true,
+          "timing_confirmed": true
+        },
+        {
+          "name": "一局与重开-mobile",
+          "device": "mobile",
+          "ok": true,
+          "pages": 2,
+          "effective": true,
+          "values": [
+            "playing",
+            1,
+            2,
+            3,
+            "done",
+            "playing",
+            "done",
+            0
+          ],
+          "targets": [
+            0,
+            1000,
+            3000,
+            5000
+          ],
+          "input_ms": [
+            0,
+            1003,
+            3002,
+            5002
+          ],
+          "capture_ms": [
+            0,
+            1014,
+            3000,
+            5003
+          ],
+          "aligned": true,
+          "timing_confirmed": true
+        },
+        {
+          "name": "首窗提前与重复输入-desktop",
+          "device": "desktop",
+          "ok": true,
+          "pages": 2,
+          "effective": true,
+          "values": [
+            "playing",
+            0,
+            1,
+            1
+          ],
+          "targets": [
+            0,
+            400,
+            933,
+            1167
+          ],
+          "input_ms": [
+            0,
+            412,
+            936,
+            1181
+          ],
+          "capture_ms": [
+            0,
+            416,
+            938,
+            1168
+          ],
+          "aligned": true,
+          "timing_confirmed": true
+        },
+        {
+          "name": "首窗提前与重复输入-mobile",
+          "device": "mobile",
+          "ok": true,
+          "pages": 2,
+          "effective": true,
+          "values": [
+            "playing",
+            0,
+            1,
+            1
+          ],
+          "targets": [
+            0,
+            400,
+            933,
+            1167
+          ],
+          "input_ms": [
+            0,
+            414,
+            948,
+            1195
+          ],
+          "capture_ms": [
+            0,
+            416,
+            943,
+            1203
+          ],
+          "aligned": true,
+          "timing_confirmed": true
+        }
+      ]
+    },
+    {
+      "archive": "f22b",
+      "revision": "8ce611c21faf982353c5473e63a5210e43177394f595cd6b45eeb808eb117b39",
+      "status": "completed",
+      "accepted": true,
+      "termination": "verified_delivery",
+      "scripted_turns": 2,
+      "seconds": 82.1,
+      "rules": {
+        "rule_main_desktop": "passed",
+        "rule_main_mobile": "passed",
+        "rule_window_desktop": "passed",
+        "rule_window_mobile": "passed"
+      },
+      "reports": [
+        {
+          "name": "一局与重开-desktop",
+          "device": "desktop",
+          "ok": true,
+          "pages": 2,
+          "effective": true,
+          "values": [
+            "playing",
+            1,
+            2,
+            3,
+            "done",
+            "playing",
+            "done",
+            0
+          ],
+          "targets": [
+            0,
+            1000,
+            3000,
+            5000
+          ],
+          "input_ms": [
+            0,
+            1005,
+            3009,
+            5004
+          ],
+          "capture_ms": [
+            0,
+            1003,
+            3013,
+            5007
+          ],
+          "aligned": true,
+          "timing_confirmed": true
+        },
+        {
+          "name": "一局与重开-mobile",
+          "device": "mobile",
+          "ok": true,
+          "pages": 2,
+          "effective": true,
+          "values": [
+            "playing",
+            1,
+            2,
+            3,
+            "done",
+            "playing",
+            "done",
+            0
+          ],
+          "targets": [
+            0,
+            1000,
+            3000,
+            5000
+          ],
+          "input_ms": [
+            0,
+            1014,
+            3001,
+            5003
+          ],
+          "capture_ms": [
+            0,
+            1007,
+            3011,
+            5006
+          ],
+          "aligned": true,
+          "timing_confirmed": true
+        },
+        {
+          "name": "首窗提前与重复输入-desktop",
+          "device": "desktop",
+          "ok": true,
+          "pages": 2,
+          "effective": true,
+          "values": [
+            "playing",
+            0,
+            1,
+            1
+          ],
+          "targets": [
+            0,
+            400,
+            933,
+            1167
+          ],
+          "input_ms": [
+            0,
+            407,
+            948,
+            1177
+          ],
+          "capture_ms": [
+            0,
+            411,
+            935,
+            1180
+          ],
+          "aligned": true,
+          "timing_confirmed": true
+        },
+        {
+          "name": "首窗提前与重复输入-mobile",
+          "device": "mobile",
+          "ok": true,
+          "pages": 2,
+          "effective": true,
+          "values": [
+            "playing",
+            0,
+            1,
+            1
+          ],
+          "targets": [
+            0,
+            400,
+            933,
+            1167
+          ],
+          "input_ms": [
+            0,
+            413,
+            935,
+            1176
+          ],
+          "capture_ms": [
+            0,
+            414,
+            942,
+            1197
+          ],
+          "aligned": true,
+          "timing_confirmed": true
+        }
+      ]
+    },
+    {
+      "archive": "f22c",
+      "revision": "05a21f47db24ee304d06e36d0666dfe3f18de5299173a8a09ef45cab66c06839",
+      "status": "completed",
+      "accepted": true,
+      "termination": "verified_delivery",
+      "scripted_turns": 2,
+      "seconds": 78.9,
+      "rules": {
+        "rule_main_desktop": "passed",
+        "rule_main_mobile": "passed",
+        "rule_window_desktop": "passed",
+        "rule_window_mobile": "passed"
+      },
+      "reports": [
+        {
+          "name": "一局与重开-desktop",
+          "device": "desktop",
+          "ok": true,
+          "pages": 2,
+          "effective": true,
+          "values": [
+            "playing",
+            1,
+            2,
+            3,
+            "done",
+            "playing",
+            "done",
+            0
+          ],
+          "targets": [
+            0,
+            1000,
+            3000,
+            5000
+          ],
+          "input_ms": [
+            0,
+            1015,
+            3010,
+            5013
+          ],
+          "capture_ms": [
+            0,
+            1007,
+            3006,
+            5014
+          ],
+          "aligned": true,
+          "timing_confirmed": true
+        },
+        {
+          "name": "一局与重开-mobile",
+          "device": "mobile",
+          "ok": true,
+          "pages": 2,
+          "effective": true,
+          "values": [
+            "playing",
+            1,
+            2,
+            3,
+            "done",
+            "playing",
+            "done",
+            0
+          ],
+          "targets": [
+            0,
+            1000,
+            3000,
+            5000
+          ],
+          "input_ms": [
+            0,
+            1013,
+            3003,
+            5002
+          ],
+          "capture_ms": [
+            0,
+            1014,
+            3013,
+            5010
+          ],
+          "aligned": true,
+          "timing_confirmed": true
+        },
+        {
+          "name": "首窗提前与重复输入-desktop",
+          "device": "desktop",
+          "ok": true,
+          "pages": 2,
+          "effective": true,
+          "values": [
+            "playing",
+            0,
+            1,
+            1
+          ],
+          "targets": [
+            0,
+            400,
+            933,
+            1167
+          ],
+          "input_ms": [
+            0,
+            403,
+            940,
+            1171
+          ],
+          "capture_ms": [
+            0,
+            407,
+            944,
+            1173
+          ],
+          "aligned": true,
+          "timing_confirmed": true
+        },
+        {
+          "name": "首窗提前与重复输入-mobile",
+          "device": "mobile",
+          "ok": true,
+          "pages": 2,
+          "effective": true,
+          "values": [
+            "playing",
+            0,
+            1,
+            1
+          ],
+          "targets": [
+            0,
+            400,
+            933,
+            1167
+          ],
+          "input_ms": [
+            0,
+            402,
+            940,
+            1170
+          ],
+          "capture_ms": [
+            0,
+            402,
+            939,
+            1168
+          ],
+          "aligned": true,
+          "timing_confirmed": true
+        }
+      ]
+    },
+    {
+      "archive": "f22d",
+      "revision": "f53c19ddff2519acb51b03e07f9d0c02bb6196d5b937112b35c70906a85928b7",
+      "status": "completed",
+      "accepted": true,
+      "termination": "verified_delivery",
+      "scripted_turns": 2,
+      "seconds": 82.6,
+      "rules": {
+        "rule_main_desktop": "passed",
+        "rule_main_mobile": "passed",
+        "rule_window_desktop": "passed",
+        "rule_window_mobile": "passed"
+      },
+      "reports": [
+        {
+          "name": "一局与重开-desktop",
+          "device": "desktop",
+          "ok": true,
+          "pages": 2,
+          "effective": true,
+          "values": [
+            "playing",
+            1,
+            2,
+            3,
+            "done",
+            "playing",
+            "done",
+            0
+          ],
+          "targets": [
+            0,
+            1000,
+            3000,
+            5000
+          ],
+          "input_ms": [
+            0,
+            1008,
+            3014,
+            5009
+          ],
+          "capture_ms": [
+            0,
+            1002,
+            3004,
+            5006
+          ],
+          "aligned": true,
+          "timing_confirmed": true
+        },
+        {
+          "name": "一局与重开-mobile",
+          "device": "mobile",
+          "ok": true,
+          "pages": 2,
+          "effective": true,
+          "values": [
+            "playing",
+            1,
+            2,
+            3,
+            "done",
+            "playing",
+            "done",
+            0
+          ],
+          "targets": [
+            0,
+            1000,
+            3000,
+            5000
+          ],
+          "input_ms": [
+            0,
+            1002,
+            3015,
+            5002
+          ],
+          "capture_ms": [
+            0,
+            1005,
+            3006,
+            5011
+          ],
+          "aligned": true,
+          "timing_confirmed": true
+        },
+        {
+          "name": "首窗提前与重复输入-desktop",
+          "device": "desktop",
+          "ok": true,
+          "pages": 2,
+          "effective": true,
+          "values": [
+            "playing",
+            0,
+            1,
+            1
+          ],
+          "targets": [
+            0,
+            400,
+            933,
+            1167
+          ],
+          "input_ms": [
+            0,
+            403,
+            940,
+            1171
+          ],
+          "capture_ms": [
+            0,
+            412,
+            935,
+            1181
+          ],
+          "aligned": true,
+          "timing_confirmed": true
+        },
+        {
+          "name": "首窗提前与重复输入-mobile",
+          "device": "mobile",
+          "ok": true,
+          "pages": 2,
+          "effective": true,
+          "values": [
+            "playing",
+            0,
+            1,
+            1
+          ],
+          "targets": [
+            0,
+            400,
+            933,
+            1167
+          ],
+          "input_ms": [
+            0,
+            404,
+            941,
+            1214
+          ],
+          "capture_ms": [
+            0,
+            408,
+            940,
+            1170
+          ],
+          "aligned": true,
+          "timing_confirmed": true
+        }
+      ]
+    }
+  ]
+}

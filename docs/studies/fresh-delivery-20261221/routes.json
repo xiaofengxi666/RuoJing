@@ -1,0 +1,98 @@
+{
+  "keymap": {"begin":"Enter","again":"KeyR","weave":"Space","send":"KeyF","charge":"KeyC","one":"Digit1","two":"Digit2","mark":"KeyA","skip":"KeyS","undo":"KeyZ"},
+  "routes": {
+    "loom": {
+      "active": [
+        {"key":"begin","state":{"phase":"playing","hits":0},"at_ms":0},
+        {"key":"weave","state":{"hits":1},"at_ms":1000},
+        {"key":"weave","state":{"hits":2},"at_ms":3000},
+        {"key":"weave","state":{"hits":3},"at_ms":5000},
+        {"key":"inspect","state":{"phase":"done","hits":3},"at_ms":6500},
+        {"key":"again","state":{"phase":"playing","hits":0},"at_ms":7000}
+      ],
+      "idle": [
+        {"key":"begin","state":{"phase":"playing","hits":0},"at_ms":0},
+        {"key":"inspect","state":{"phase":"done","hits":0},"at_ms":6500},
+        {"key":"again","state":{"phase":"playing","hits":0},"at_ms":7000}
+      ]
+    },
+    "wind": {
+      "immediate": [
+        {"key":"begin","state":{"phase":"playing","power":1,"score":0}},
+        {"key":"send","state":{"power":0,"score":2}},
+        {"key":"charge","state":{"power":1,"score":2}},
+        {"key":"send","state":{"power":0,"score":3}},
+        {"key":"charge","state":{"power":1,"score":3,"phase":"done"}},
+        {"key":"again","state":{"phase":"playing","power":1,"score":0}}
+      ],
+      "save": [
+        {"key":"begin","state":{"phase":"playing","power":1,"score":0}},
+        {"key":"charge","state":{"power":2,"score":0}},
+        {"key":"send","state":{"power":1,"score":5}},
+        {"key":"charge","state":{"power":2,"score":5}},
+        {"key":"send","state":{"power":1,"score":9,"phase":"done"}},
+        {"key":"again","state":{"phase":"playing","power":1,"score":0}}
+      ],
+      "exhausted": [
+        {"key":"begin","state":{"phase":"playing","power":1,"score":0}},
+        {"key":"send","state":{"power":0,"score":2}},
+        {"key":"send","state":{"power":0,"score":2},"may_be_disabled":true},
+        {"key":"charge","state":{"score":2,"power":1}},
+        {"key":"send","state":{"score":3,"power":0}},
+        {"key":"charge","state":{"score":3,"phase":"done"}},
+        {"key":"again","state":{"phase":"playing","power":1,"score":0}}
+      ]
+    },
+    "radio": {
+      "repair": [
+        {"key":"begin","state":{"phase":"playing","route":"","ending":""}},
+        {"key":"one","state":{"phase":"playing","route":"bridge","ending":""}},
+        {"key":"one","state":{"phase":"done","route":"bridge","ending":"repair"}},
+        {"key":"again","state":{"phase":"playing","route":"","ending":""}}
+      ],
+      "halt": [
+        {"key":"begin","state":{"phase":"playing","route":"","ending":""}},
+        {"key":"one","state":{"phase":"playing","route":"bridge","ending":""}},
+        {"key":"two","state":{"phase":"done","route":"bridge","ending":"halt"}},
+        {"key":"again","state":{"phase":"playing","route":"","ending":""}}
+      ],
+      "broadcast": [
+        {"key":"begin","state":{"phase":"playing","route":"","ending":""}},
+        {"key":"two","state":{"phase":"playing","route":"radio","ending":""}},
+        {"key":"one","state":{"phase":"done","route":"radio","ending":"broadcast"}},
+        {"key":"again","state":{"phase":"playing","route":"","ending":""}}
+      ],
+      "silence": [
+        {"key":"begin","state":{"phase":"playing","route":"","ending":""}},
+        {"key":"two","state":{"phase":"playing","route":"radio","ending":""}},
+        {"key":"two","state":{"phase":"done","route":"radio","ending":"silence"}},
+        {"key":"again","state":{"phase":"playing","route":"","ending":""}}
+      ]
+    },
+    "stamp": {
+      "revise": [
+        {"key":"begin","state":{"phase":"playing","count":0,"score":0,"caption":"双桅帆船"}},
+        {"key":"mark","state":{"phase":"playing","count":1,"score":1,"caption":"独桅帆船"}},
+        {"key":"undo","state":{"phase":"playing","count":0,"score":0,"caption":"双桅帆船"}},
+        {"key":"undo","state":{"phase":"playing","count":0,"score":0,"caption":"双桅帆船"},"may_be_disabled":true},
+        {"key":"skip","state":{"phase":"playing","count":1,"score":0,"caption":"独桅帆船"}},
+        {"key":"undo","state":{"phase":"playing","count":0,"score":0,"caption":"双桅帆船"}},
+        {"key":"mark","state":{"phase":"playing","count":1,"score":1,"caption":"独桅帆船"}},
+        {"key":"skip","state":{"phase":"playing","count":2,"score":2,"caption":"独桅帆船"}},
+        {"key":"skip","state":{"phase":"playing","count":3,"score":3,"caption":"双桅帆船"}},
+        {"key":"mark","state":{"phase":"done","count":4,"score":4,"caption":"双桅帆船"}},
+        {"key":"undo","state":{"phase":"done","count":4,"score":4,"caption":"双桅帆船"},"may_be_disabled":true},
+        {"key":"again","state":{"phase":"playing","count":0,"score":0,"caption":"双桅帆船"}},
+        {"key":"undo","state":{"phase":"playing","count":0,"score":0,"caption":"双桅帆船"},"may_be_disabled":true}
+      ],
+      "original": [
+        {"key":"begin","state":{"phase":"playing","count":0,"score":0,"caption":"双桅帆船"}},
+        {"key":"skip","state":{"phase":"playing","count":1,"score":0,"caption":"独桅帆船"}},
+        {"key":"mark","state":{"phase":"playing","count":2,"score":0,"caption":"独桅帆船"}},
+        {"key":"mark","state":{"phase":"playing","count":3,"score":0,"caption":"双桅帆船"}},
+        {"key":"skip","state":{"phase":"done","count":4,"score":0,"caption":"双桅帆船"}},
+        {"key":"again","state":{"phase":"playing","count":0,"score":0,"caption":"双桅帆船"}}
+      ]
+    }
+  }
+}

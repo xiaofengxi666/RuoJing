@@ -1,0 +1,418 @@
+{
+  "source": "a5bfbd169fe09b5f404469e6ec9cafc827a16458177d88d610c7d32262ad5d6e",
+  "walk": {
+    "seed": 123,
+    "hit_window_ms": [
+      667,
+      1333
+    ],
+    "steps": [
+      {
+        "mark": "start",
+        "label": "开局",
+        "key": "Enter",
+        "touch": "#begin",
+        "at_ms": 0,
+        "value": "playing"
+      },
+      {
+        "mark": "core",
+        "label": "第一趟接梭",
+        "key": "Space",
+        "touch": "#weave",
+        "at_ms": 1000,
+        "path": "hits",
+        "value": 1
+      },
+      {
+        "mark": "peak",
+        "label": "第二趟接梭",
+        "key": "Space",
+        "touch": "#weave",
+        "at_ms": 3000,
+        "path": "hits",
+        "value": 2
+      },
+      {
+        "mark": "climax",
+        "label": "第三趟接梭",
+        "key": "Space",
+        "touch": "#weave",
+        "at_ms": 5000,
+        "path": "hits",
+        "value": 3
+      },
+      {
+        "mark": "ending",
+        "label": "三趟后结算",
+        "wait": 1400,
+        "value": "done"
+      },
+      {
+        "mark": "restart",
+        "label": "重新开始",
+        "key": "KeyR",
+        "touch": "#again",
+        "value": "playing"
+      }
+    ]
+  },
+  "results": [
+    {
+      "variant": "original",
+      "device": "desktop",
+      "route": "main",
+      "targets_ms": [
+        0,
+        1000,
+        3000,
+        5000
+      ],
+      "dispatch_ms": [
+        0,
+        1014,
+        3001,
+        5004
+      ],
+      "capture_dispatch_ms": [
+        0,
+        1010,
+        3001,
+        5015
+      ],
+      "actual": [
+        "playing",
+        1,
+        2,
+        3,
+        "done",
+        "playing"
+      ],
+      "failed_steps": [],
+      "in_zone": [
+        true,
+        true,
+        true
+      ],
+      "game_ms": [
+        882,
+        2868.5,
+        4869.7
+      ],
+      "status": "passed",
+      "pages": 2,
+      "aligned": true
+    },
+    {
+      "variant": "original",
+      "device": "mobile",
+      "route": "main",
+      "targets_ms": [
+        0,
+        1000,
+        3000,
+        5000
+      ],
+      "dispatch_ms": [
+        0,
+        1016,
+        3010,
+        5009
+      ],
+      "capture_dispatch_ms": [
+        0,
+        1001,
+        3004,
+        5001
+      ],
+      "actual": [
+        "playing",
+        1,
+        2,
+        3,
+        "done",
+        "playing"
+      ],
+      "failed_steps": [],
+      "in_zone": [
+        true,
+        true,
+        true
+      ],
+      "game_ms": [
+        844.4,
+        2842.7,
+        4841.8
+      ],
+      "status": "passed",
+      "pages": 2,
+      "aligned": true
+    },
+    {
+      "variant": "original",
+      "device": "desktop",
+      "route": "boundary",
+      "targets_ms": [
+        0,
+        400,
+        933,
+        1167
+      ],
+      "dispatch_ms": [
+        0,
+        414,
+        936,
+        1179
+      ],
+      "capture_dispatch_ms": [
+        0,
+        404,
+        938,
+        1181
+      ],
+      "actual": [
+        "playing",
+        0,
+        1,
+        1
+      ],
+      "failed_steps": [],
+      "in_zone": [
+        false,
+        true,
+        true
+      ],
+      "game_ms": [
+        312.4,
+        841.9,
+        1075
+      ],
+      "status": "passed",
+      "pages": 2,
+      "aligned": true
+    },
+    {
+      "variant": "original",
+      "device": "mobile",
+      "route": "boundary",
+      "targets_ms": [
+        0,
+        400,
+        933,
+        1167
+      ],
+      "dispatch_ms": [
+        0,
+        436,
+        947,
+        1236
+      ],
+      "capture_dispatch_ms": [
+        0,
+        409,
+        945,
+        1186
+      ],
+      "actual": [
+        "playing",
+        0,
+        1,
+        1
+      ],
+      "failed_steps": [],
+      "in_zone": [
+        false,
+        true,
+        true
+      ],
+      "game_ms": [
+        191.8,
+        730,
+        988.2
+      ],
+      "status": "passed",
+      "pages": 2,
+      "aligned": true
+    },
+    {
+      "variant": "repeat_scores",
+      "device": "desktop",
+      "route": "boundary",
+      "targets_ms": [
+        0,
+        400,
+        933,
+        1167
+      ],
+      "dispatch_ms": [
+        0,
+        416,
+        940,
+        1170
+      ],
+      "capture_dispatch_ms": [
+        0,
+        404,
+        939,
+        1183
+      ],
+      "actual": [
+        "playing",
+        0,
+        1,
+        2
+      ],
+      "failed_steps": [
+        3
+      ],
+      "in_zone": [
+        false,
+        true,
+        true
+      ],
+      "game_ms": [
+        315.1,
+        845.8,
+        1079.3
+      ],
+      "status": "failed",
+      "pages": 2,
+      "aligned": true
+    },
+    {
+      "variant": "repeat_scores",
+      "device": "mobile",
+      "route": "boundary",
+      "targets_ms": [
+        0,
+        400,
+        933,
+        1167
+      ],
+      "dispatch_ms": [
+        0,
+        401,
+        939,
+        1173
+      ],
+      "capture_dispatch_ms": [
+        0,
+        406,
+        942,
+        1182
+      ],
+      "actual": [
+        "playing",
+        0,
+        1,
+        2
+      ],
+      "failed_steps": [
+        3
+      ],
+      "in_zone": [
+        false,
+        true,
+        true
+      ],
+      "game_ms": [
+        224.6,
+        774.7,
+        1007.8
+      ],
+      "status": "failed",
+      "pages": 2,
+      "aligned": true
+    },
+    {
+      "variant": "early_scores",
+      "device": "desktop",
+      "route": "boundary",
+      "targets_ms": [
+        0,
+        400,
+        933,
+        1167
+      ],
+      "dispatch_ms": [
+        0,
+        407,
+        942,
+        1169
+      ],
+      "capture_dispatch_ms": [
+        0,
+        409,
+        946,
+        1178
+      ],
+      "actual": [
+        "playing",
+        1,
+        1,
+        1
+      ],
+      "failed_steps": [
+        1
+      ],
+      "in_zone": [
+        false,
+        true,
+        true
+      ],
+      "game_ms": [
+        308.4,
+        845.9,
+        1073.9
+      ],
+      "status": "failed",
+      "pages": 2,
+      "aligned": true
+    },
+    {
+      "variant": "early_scores",
+      "device": "mobile",
+      "route": "boundary",
+      "targets_ms": [
+        0,
+        400,
+        933,
+        1167
+      ],
+      "dispatch_ms": [
+        0,
+        413,
+        937,
+        1259
+      ],
+      "capture_dispatch_ms": [
+        0,
+        414,
+        968,
+        1259
+      ],
+      "actual": [
+        "playing",
+        1,
+        1,
+        1
+      ],
+      "failed_steps": [
+        1
+      ],
+      "in_zone": [
+        false,
+        true,
+        true
+      ],
+      "game_ms": [
+        238.8,
+        752.7,
+        1069.4
+      ],
+      "status": "failed",
+      "pages": 2,
+      "aligned": true
+    }
+  ]
+}

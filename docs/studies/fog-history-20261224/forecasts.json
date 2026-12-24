@@ -1,0 +1,154 @@
+{
+  "plain": {
+    "tick": 100,
+    "left_value": 5,
+    "right_multiplier": 2,
+    "history_sha256": "e80319b5627afef2b251ec8555b9f1fb612e5c752d28b31e8d4611347353462b",
+    "trace_sha256": "a2bf39631040266bc4e45a9397c6540a23e457ecaa013f31302b14d285a324a5",
+    "outcomes": [
+      {
+        "side": "left",
+        "left_value": 5,
+        "squad": 11
+      },
+      {
+        "side": "right",
+        "left_value": 5,
+        "squad": 12
+      }
+    ]
+  },
+  "prior": {
+    "tick": 100,
+    "left_value": 8.666666666666654,
+    "right_multiplier": 2,
+    "history_sha256": "bcb4e4dca50a30f4da1f3fb7321f7b3cbe737e1761a1c65b3d05d4a2cf905113",
+    "trace_sha256": "75f4231ad70af75b05477c32070e93afbce4d77f362178c2f3f0d4e0e0dccee6",
+    "outcomes": [
+      {
+        "side": "left",
+        "left_value": 8.666666666666654,
+        "squad": 14
+      },
+      {
+        "side": "right",
+        "left_value": 8.666666666666654,
+        "squad": 12
+      }
+    ]
+  },
+  "late": {
+    "tick": 102,
+    "left_value": 8.666666666666654,
+    "right_multiplier": 2,
+    "history_sha256": "79a4a766f61cc93e0f4d7e8b610f1da2389459006a954bc3b69e8ad351f99de9",
+    "trace_sha256": "2efa20eac1539fff79233da09d75e78f08acb4f5e78fd5ad1be26f8cbd23cf41",
+    "outcomes": [
+      {
+        "side": "right",
+        "left_value": 8.666666666666654,
+        "squad": 12
+      },
+      {
+        "side": "right",
+        "left_value": 8.666666666666654,
+        "squad": 12
+      }
+    ]
+  },
+  "grow": {
+    "tick": 38,
+    "left_value": 5,
+    "right_multiplier": 2,
+    "history_sha256": "5169fbf0aadf6ee4441f30d54ab15d75e65389caa544ba75f75dfced45edf9c5",
+    "trace_sha256": "a59ac1a5d6207676fcc0382d24cf6ca26ff5da31b16445d981d2feacd3bc9e90",
+    "outcomes": [
+      {
+        "side": "left",
+        "left_value": 7.733333333333324,
+        "squad": 13
+      },
+      {
+        "side": "right",
+        "left_value": 5,
+        "squad": 12
+      }
+    ]
+  },
+  "edge": {
+    "tick": 93,
+    "left_value": 6.999999999999993,
+    "right_multiplier": 2,
+    "history_sha256": "ece3921b1b279d413a3aa9818be4f39ff961fcdc679f469cacee6d21b4a3db8a",
+    "trace_sha256": "9b3b118b310f3cf9b7568a257c217a339e520b54706e38c37b4fca198738b416",
+    "outcomes": [
+      {
+        "side": "left",
+        "left_value": 6.999999999999993,
+        "squad": 12
+      },
+      {
+        "side": "right",
+        "left_value": 6.999999999999993,
+        "squad": 12
+      }
+    ]
+  },
+  "boost": {
+    "tick": 93,
+    "left_value": 8.26666666666667,
+    "right_multiplier": 2,
+    "history_sha256": "c61f9fc9a056e0e56bc4d35ff07a1bbb2cb157f1063fcca4c24836bc702f65b6",
+    "trace_sha256": "7367ec28455f73ab30cc07ec3d9b14acc1ae52994a7b4ea9b65991107d909e80",
+    "outcomes": [
+      {
+        "side": "left",
+        "left_value": 8.26666666666667,
+        "squad": 14
+      },
+      {
+        "side": "right",
+        "left_value": 8.26666666666667,
+        "squad": 12
+      }
+    ]
+  },
+  "turns": {
+    "tick": 99,
+    "left_value": 7.066666666666659,
+    "right_multiplier": 2,
+    "history_sha256": "51e95a251372d31e4e20b8277ef6441dd67d346c757df971ac4942c42b4f2b75",
+    "trace_sha256": "c642586c163310cd71838da18e0fce870011b62a66058f9b340cc3385574cc51",
+    "outcomes": [
+      {
+        "side": "left",
+        "left_value": 7.066666666666659,
+        "squad": 13
+      },
+      {
+        "side": "right",
+        "left_value": 7.066666666666659,
+        "squad": 12
+      }
+    ]
+  },
+  "active": {
+    "tick": 56,
+    "left_value": 5,
+    "right_multiplier": 2,
+    "history_sha256": "9f54479cb5c4e16796459f59c928d63a481bf891009445b802be6b45a3af3f12",
+    "trace_sha256": "2157dc10f480cc00d4dc06a542f28da160716cef1e9f7a8b1a439671857375c7",
+    "outcomes": [
+      {
+        "side": "left",
+        "left_value": 8.066666666666675,
+        "squad": 14
+      },
+      {
+        "side": "right",
+        "left_value": 5,
+        "squad": 12
+      }
+    ]
+  }
+}

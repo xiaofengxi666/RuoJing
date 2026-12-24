@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>错版邮票</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0;background:#153b3e;color:#f4eada;font:16px system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;display:grid;place-items:center;min-height:100svh;min-height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);-webkit-text-size-adjust:100%}
+main {width:min(94vw,490px);text-align:center;padding:8px 0}
+header {display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid #57807c;padding:.4em 0;letter-spacing:.12em}
+.brand {text-align:left;display:flex;flex-direction:column;line-height:1.08}
+h1 {font-size:clamp(22px,6vw,34px);margin:0}
+small {color:#d1bf94;letter-spacing:.06em}
+#sound {min-height:44px;min-width:44px;padding:0 12px;background:#245355;color:#f4eada;font-size:14px;border-radius:9px;letter-spacing:.02em}
+.card {margin:16px auto 12px;padding:12px;width:min(65vw,210px);background:#fff3cf;box-shadow:5px 7px #0d292b;transform:rotate(-3deg);color:#193536;transition:box-shadow .18s ease}
+.card.ok {box-shadow:5px 7px #0d292b,0 0 0 3px #3fd08a}
+.card.bad {box-shadow:5px 7px #0d292b,0 0 0 3px #e0685a}
+svg {display:block;width:100%;background:#8ccac7;border:3px solid #193536}
+p {margin:8px 0}
+#caption {font-size:19px;font-weight:bold;letter-spacing:.08em;margin:6px 0 0;min-height:1.4em}
+#count {font-weight:600}
+#rule {color:#d8cba8;font-size:14px;line-height:1.45}
+#history {display:flex;justify-content:center;gap:8px;margin:10px 0 4px}
+.slot {width:38px;height:38px;border-radius:9px;display:grid;place-items:center;font-weight:bold;background:#1d4a4c;color:#8fb7b3;border:2px solid #2f6361;font-size:16px;transition:background .15s,border-color .15s}
+.slot.ok {background:#1f8a5a;border-color:#3fd08a;color:#eafff3}
+.slot.bad {background:#a23333;border-color:#e0685a;color:#ffe9e5}
+#feedback {font-weight:600;min-height:1.5em;font-size:15px;line-height:1.35}
+#feedback.ok {color:#8ff0b6}
+#feedback.bad {color:#ffb3a6}
+#feedback.undo {color:#e7c7ed}
+#feedback.hint {color:#d8cba8}
+#summary {font-weight:600;min-height:1.5em;color:#f6cf78;font-size:15px}
+nav {display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:4px}
+button {font:inherit;background:#f6cf78;color:#122e2d;font-weight:bold;min-height:46px;padding:0 18px;border:0;border-radius:6px;cursor:pointer;touch-action:manipulation;letter-spacing:.04em}
+button:active {transform:translateY(2px)}
+button:disabled {opacity:.42;cursor:default;transform:none}
+#skip {background:#b7ded0}
+#begin {background:#f6cf78}
+#undo {background:#e7c7ed}
+#again {background:#f6cf78}
+[hidden] {display:none !important}
+@media (prefers-reduced-motion: reduce){ *{transition:none!important;animation:none!important} .card{transform:none} }
+</style>
+<main>
+<header>
+  <div class="brand"><h1>错版邮票</h1><small>海岬邮局 · 04</small></div>
+  <button id="sound" type="button" aria-pressed="true" aria-label="音效开关">🔊 音效</button>
+</header>
+<section id="card" class="card">
+<svg viewBox="0 0 168 132" role="img" aria-label="双桅帆船">
+<circle cx="124" cy="32" r="21" fill="#f7cf76"/>
+<path d="M0 88 Q38 78 86 90 T168 86 V132 H0Z" fill="#388487"/>
+<path d="M28 86 L138 86 L119 103 H47Z" fill="#132f32"/>
+<path d="M55 83V27 M101 83V14" stroke="#153b3e" stroke-width="4"/>
+<path d="M60 32L89 77H60Z M49 42L23 78H49Z M106 21L140 77H106Z" fill="#fff6dd"/>
+<path d="M20 110h26m14 9h38m15-8h34" stroke="#b7ded0" stroke-width="3"/>
+<text x="8" y="22" font-size="16" fill="#153b3e" font-weight="bold">¥ 1.2</text>
+</svg>
+<p id="caption"></p>
+</section>
+<p id="count"></p>
+<div id="history" aria-hidden="true"></div>
+<p id="rule">画面里有两根船桅。仅给图文一致的邮票盖章。</p>
+<p id="feedback" class="hint" aria-live="polite"></p>
+<p id="summary" aria-live="polite"></p>
+<nav>
+<button id="begin" type="button">开始 · Enter</button>
+<button id="mark" type="button">盖章 · A</button>
+<button id="skip" type="button">跳过 · S</button>
+<button id="undo" type="button">撤回 · Z</button>
+<button id="again" type="button">再来 · R</button>
+</nav>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const issues = ['双桅帆船','独桅帆船','独桅帆船','双桅帆船'];
+const TOTAL = issues.length;
+const GAME_KEYS = {Enter:'begin', KeyA:'mark', KeyS:'skip', KeyR:'again', KeyZ:'undo'};
+
+let phase = 'ready';       // ready | playing | done
+let results = [];          // 已处理的邮票：[{action:'mark'|'skip', correct:bool, caption}]
+let canUndo = false;       // 本次决定是否还能撤回（一次决定仅可撤回一步）
+let lastAction = null;     // 最近一次决定：'mark' | 'skip'（撤回后清空）
+let feedback = {tone:'hint', text:''};
+let flash = null;          // 'ok' | 'bad'
+let flashTimer = 0;
+
+const isConsistent = i => issues[i] === '双桅帆船'; // 图固定画两根船桅
+const countOf = () => results.length;
+const scoreOf = () => results.reduce((n,r)=>n + (r.correct?1:0), 0);
+
+/* ---------- 音效（首次交互后启动，失败静音继续） ---------- */
+let audioCtx = null, soundOn = true;
+try { const v = localStorage.getItem('stamp.sound'); if (v === '0') soundOn = false; else if (v === '1') soundOn = true; } catch (e) {}
+function ensureAudio(){
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(()=>{});
+  } catch (e) { audioCtx = null; }
+}
+function tone(freq, delay, dur, type, gain){
+  if (!soundOn || !audioCtx) return;
+  try {
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type || 'sine'; o.frequency.value = freq;
+    const t = audioCtx.currentTime + delay;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain || 0.12, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(audioCtx.destination);
+    o.start(t); o.stop(t + dur + 0.03);
+  } catch (e) {}
+}
+function audioFeedback(kind){
+  if (!soundOn) return;
+  ensureAudio();
+  if (!audioCtx) return;
+  if (kind === 'ok') { tone(660,0,.12,'sine'); tone(880,.1,.14,'sine'); }
+  else if (kind === 'bad') { tone(150,0,.22,'sawtooth',.1); }
+  else if (kind === 'undo') { tone(520,0,.1,'triangle'); tone(360,.08,.15,'triangle'); }
+  else if (kind === 'done') { tone(523,0,.14,'sine'); tone(659,.12,.14,'sine'); tone(784,.24,.2,'sine'); }
+}
+function updateSoundBtn(){
+  const b = el('sound');
+  b.textContent = soundOn ? '🔊 音效' : '🔇 静音';
+  b.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
+}
+el('sound').addEventListener('click', () => {
+  soundOn = !soundOn;
+  if (soundOn) ensureAudio();
+  updateSoundBtn();
+  try { localStorage.setItem('stamp.sound', soundOn ? '1' : '0'); } catch (e) {}
+});
+
+/* ---------- 结果历史条 ---------- */
+const slots = [];
+for (let i = 0; i < TOTAL; i++) {
+  const s = document.createElement('div');
+  s.className = 'slot'; s.textContent = String(i + 1);
+  el('history').appendChild(s); slots.push(s);
+}
+
+/* ---------- 反馈与渲染 ---------- */
+function describe(action, correct, cap){
+  const isMark = action === 'mark';
+  if (correct) {
+    return isMark
+      ? {tone:'ok', text:`✓ ${cap}：图文一致，盖章正确，+1 枚`}
+      : {tone:'ok', text:`✓ ${cap}：图文不一致，跳过正确`};
+  }
+  return isMark
+    ? {tone:'bad', text:`✗ ${cap}：图文不一致，不该盖章，本枚不计分`}
+    : {tone:'bad', text:`✗ ${cap}：图文一致，不该跳过，本枚不计分`};
+}
+
+function render(){
+  const count = countOf(), score = scoreOf();
+  el('caption').textContent = issues[Math.min(count, TOTAL - 1)];
+  el('count').textContent = '已检查 ' + count + ' / ' + TOTAL + '　正确 ' + score + ' 枚';
+  el('rule').hidden = false;
+
+  // 结果历史条
+  for (let i = 0; i < TOTAL; i++) {
+    const r = results[i];
+    if (r) {
+      slots[i].className = 'slot ' + (r.correct ? 'ok' : 'bad');
+      slots[i].textContent = r.correct ? '✓' : '✗';
+    } else {
+      slots[i].className = 'slot';
+      slots[i].textContent = String(i + 1);
+    }
+  }
+
+  // 阶段提示
+  el('summary').textContent = phase === 'done'
+    ? '本批结束，得分 ' + score + ' / ' + TOTAL + '　按 R 开启新一批'
+    : phase === 'playing' ? '核对帆船下的文字' : '今天有四枚邮票等你检查';
+
+  // 操作后果反馈
+  el('feedback').className = feedback.tone;
+  el('feedback').textContent = feedback.text;
+
+  // 按钮可见性与可用性
+  el('begin').hidden = phase !== 'ready';
+  el('again').hidden = phase !== 'done';
+  el('mark').hidden = el('skip').hidden = el('undo').hidden = phase !== 'playing';
+  el('undo').disabled = !(phase === 'playing' && canUndo);
+
+  // 卡片后果高亮
+  el('card').className = 'card' + (flash ? ' ' + flash : '');
+}
+
+function scheduleClearFlash(){
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => { flash = null; el('card').className = 'card'; }, 650);
+}
+
+/* ---------- 游戏动作 ---------- */
+function start(){
+  phase = 'playing';
+  results = [];
+  canUndo = false;
+  lastAction = null;
+  flash = null;
+  clearTimeout(flashTimer);
+  feedback = {tone:'hint', text:'看图与文字是否一致：一致→盖章，不一致→跳过'};
+  render();
+}
+
+function decide(action){
+  if (phase !== 'playing') return;
+  const idx = results.length;
+  const cap = issues[idx];
+  const correct = (action === 'mark') === isConsistent(idx);
+  results.push({action, correct, caption: cap});
+  canUndo = true;           // 新的决定 → 允许撤回一步
+  lastAction = action;
+  feedback = describe(action, correct, cap);
+  flash = correct ? 'ok' : 'bad';
+  scheduleClearFlash();
+  const finished = results.length >= TOTAL;
+  if (finished) phase = 'done';
+  audioFeedback(finished ? 'done' : (correct ? 'ok' : 'bad'));
+  render();
+}
+
+function doUndo(){
+  if (phase !== 'playing') return;          // 已结算不能撤回
+  if (!canUndo || results.length === 0) return; // 连续撤回 / 无可撤回 → 无效
+  const removed = results.pop();            // 精确恢复：弹出最后一步
+  canUndo = false;                          // 撤回后必须再做新决定才能再撤
+  lastAction = null;
+  flash = null;
+  clearTimeout(flashTimer);
+  const nowCap = issues[Math.min(results.length, TOTAL - 1)];
+  feedback = {tone:'undo', text:`↶ 已撤回上一步（${removed.action === 'mark' ? '盖章' : '跳过'} ${removed.caption}），回到第 ${results.length + 1} 枚（${nowCap}）`};
+  audioFeedback('undo');
+  render();
+}
+
+el('begin').addEventListener('click', start);
+el('again').addEventListener('click', start);
+el('mark').addEventListener('click', () => decide('mark'));
+el('skip').addEventListener('click', () => decide('skip'));
+el('undo').addEventListener('click', doUndo);
+
+/* ---------- 键盘（仅对游戏操作键 preventDefault） ---------- */
+window.addEventListener('keydown', e => {
+  ensureAudio();
+  const id = GAME_KEYS[e.code];
+  if (!id) return;
+  const btn = el(id);
+  if (btn.hidden) return;
+  e.preventDefault();
+  if (e.repeat) return;
+  btn.click();
+});
+
+/* 首次交互启动音频上下文 */
+window.addEventListener('pointerdown', ensureAudio, {passive:true});
+window.addEventListener('keydown', ensureAudio);
+
+/* ---------- 只读观测（无副作用） ---------- */
+window.__ruojingInspect = () => {
+  const count = countOf(), score = scoreOf();
+  return {
+    phase,
+    count,
+    score,
+    caption: issues[Math.min(count, TOTAL - 1)],
+    canUndo: phase === 'playing' && canUndo,
+    lastAction
+  };
+};
+
+updateSoundBtn();
+render();
+window.__ruojingReady = true;
+</script>
+</html>

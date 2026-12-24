@@ -1,0 +1,46 @@
+{
+  "control": {
+    "step": 10,
+    "tools": [
+      "read_project",
+      "list_files",
+      "read_file",
+      "search_files",
+      "list_assets",
+      "check_model_delivery",
+      "engine_validate",
+      "engine_run",
+      "read_runtime_errors",
+      "check_game_rules",
+      "play_game",
+      "review_playtest",
+      "goto_definition",
+      "goto_references",
+      "read_tool_output"
+    ],
+    "focused": false,
+    "hints": [],
+    "old_tools": 15,
+    "old_estimate": 10692,
+    "estimate": 10701,
+    "original_next": [
+      "read_file"
+    ]
+  },
+  "current": {
+    "step": 10,
+    "tools": [
+      "play_game"
+    ],
+    "focused": true,
+    "hints": [
+      "已写入 src/main.js（7635 字符）\n验证时省略了写入正文。\n源码候选，仅供 play_game 实测，不能作验收结论。\n键码 Space Enter KeyR\n__ruojingInspect 字段 phase hits trips tripIndex shuttleX inZone result\nphase 值 ready playing done"
+    ],
+    "old_tools": 15,
+    "old_estimate": 10692,
+    "estimate": 8204,
+    "original_next": [
+      "read_file"
+    ]
+  }
+}

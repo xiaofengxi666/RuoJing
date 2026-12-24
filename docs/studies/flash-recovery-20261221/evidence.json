@@ -1,0 +1,105 @@
+{
+  "requests": {
+    "loom": {
+      "available": 2310,
+      "prior_input": 15368,
+      "revised_input": 12771,
+      "minimum_output": 256,
+      "missing": 10717,
+      "admission": "build_budget",
+      "images": 0
+    },
+    "wind": {
+      "available": 563,
+      "prior_input": 23883,
+      "revised_input": 23883,
+      "minimum_output": 256,
+      "missing": 23576,
+      "admission": "build_budget",
+      "images": 0
+    },
+    "radio": {
+      "available": 13376,
+      "prior_input": 24488,
+      "revised_input": 24488,
+      "minimum_output": 256,
+      "missing": 11368,
+      "admission": "build_budget",
+      "images": 4
+    },
+    "stamp": {
+      "available": 12918,
+      "prior_input": 20471,
+      "revised_input": 20471,
+      "minimum_output": 256,
+      "missing": 7809,
+      "admission": "build_budget",
+      "images": 2
+    }
+  },
+  "steps": {
+    "loom": [
+      {
+        "step": 7,
+        "hints": 2,
+        "shortened_pages": 0,
+        "candidates": [
+          "按钮 #begin #again #weave",
+          "键码 Space Enter KeyR",
+          "__ruojingInspect 字段 phase hits maxHits caught threads pass passNumber progress inGolden canCatch elapsedMs totalMs",
+          "phase 值 ready playing done"
+        ]
+      },
+      {
+        "step": 8,
+        "hints": 2,
+        "shortened_pages": 0
+      },
+      {
+        "step": 9,
+        "hints": 2,
+        "shortened_pages": 1
+      },
+      {
+        "step": 10,
+        "hints": 2,
+        "shortened_pages": 2
+      }
+    ],
+    "wind": [
+      {
+        "step": 1,
+        "used": 0,
+        "read_turns": 0,
+        "sources": [
+          "game",
+          "quality"
+        ]
+      },
+      {
+        "step": 2,
+        "used": 37613,
+        "read_turns": 1
+      },
+      {
+        "step": 3,
+        "used": 78196,
+        "read_turns": 2,
+        "tools": [
+          "edit_file",
+          "play_game",
+          "write_file"
+        ]
+      }
+    ]
+  },
+  "review": {
+    "effort": "off",
+    "model": "deepseek-v4.1-flash-1017",
+    "available": 25468,
+    "input_estimate": 14038,
+    "output_limit": 4000,
+    "images": 8,
+    "prior_effort": "auto"
+  }
+}

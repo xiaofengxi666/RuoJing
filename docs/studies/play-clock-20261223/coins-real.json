@@ -1,0 +1,42 @@
+{
+  "case": "coins",
+  "clock": "real",
+  "revision": "e50a6d4d39efcf9258c0b773d5d285fc5d08f1f8cf4d40ec67ee96f32741cfc9",
+  "seed": 0,
+  "device": "desktop",
+  "browser": "Edg/159.0.4402.78",
+  "ranked_inputs": "f4c17c805e7b33d27e34bd59f31b54f5929734ad95cc4e137a78fad33cbd7b4a",
+  "route": [
+    {
+      "key": "ArrowRight",
+      "duration_ms": 750
+    },
+    {
+      "key": "ArrowUp",
+      "duration_ms": 500
+    }
+  ],
+  "inputs": "7fc3ac83e68ed9e38a3756c54c827c98f8b390b580aab79ae725c3056223cb02",
+  "states": "b3e7c9ce7683d5bc95e6722165fc3d095ad0a64bb0211bd032c0d651778b61c1",
+  "final": {
+    "ready": true,
+    "runtime": "dsl-web2d",
+    "phase": "over",
+    "result": "win",
+    "time": 1.4224000000119201,
+    "states": {
+      "score": 1
+    },
+    "entities": [
+      {
+        "type": "Player",
+        "pos": {
+          "x": 3.000000000000001,
+          "y": 1.2003999999999997,
+          "z": 0
+        }
+      }
+    ]
+  },
+  "target": true
+}

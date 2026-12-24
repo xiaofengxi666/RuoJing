@@ -1,0 +1,138 @@
+{
+  "loom": {
+    "previous": {
+      "first_write": 1,
+      "first_entry": 1,
+      "first_script": 3,
+      "first_play": null,
+      "reads_before_play": 3,
+      "through_first_play": null,
+      "reasoning_tokens": 18105
+    },
+    "current": {
+      "first_write": 3,
+      "first_entry": 3,
+      "first_script": 4,
+      "first_play": null,
+      "reads_before_play": 6,
+      "through_first_play": null,
+      "reasoning_tokens": 42492,
+      "visual": [],
+      "tool_requests": [],
+      "reconstructed_hints": {
+        "index.html": [
+          "按钮 #begin #weave #again",
+          "phase 值 ready"
+        ],
+        "src/main.js": [
+          "phase 值 ready playing done"
+        ]
+      }
+    }
+  },
+  "wind": {
+    "previous": {
+      "first_write": null,
+      "first_entry": null,
+      "first_script": null,
+      "first_play": null,
+      "reads_before_play": 8,
+      "through_first_play": null,
+      "reasoning_tokens": 33185
+    },
+    "current": {
+      "first_write": 1,
+      "first_entry": 2,
+      "first_script": 3,
+      "first_play": null,
+      "reads_before_play": 3,
+      "through_first_play": null,
+      "reasoning_tokens": 27636,
+      "visual": [],
+      "tool_requests": [],
+      "reconstructed_hints": {
+        "src/main.js": [
+          "按钮 #send #charge #mute #begin #again",
+          "phase 值 ready idle playing done enter exit"
+        ]
+      }
+    }
+  },
+  "radio": {
+    "previous": {
+      "first_write": 2,
+      "first_entry": 2,
+      "first_script": 4,
+      "first_play": 8,
+      "reads_before_play": 1,
+      "through_first_play": 120781,
+      "reasoning_tokens": 9693
+    },
+    "current": {
+      "first_write": 1,
+      "first_entry": 1,
+      "first_script": 2,
+      "first_play": 3,
+      "reads_before_play": 0,
+      "through_first_play": 73127,
+      "reasoning_tokens": 19289,
+      "visual": [
+        {
+          "device": "desktop",
+          "error": "BUILD_BUDGET",
+          "saved": false,
+          "issues": []
+        },
+        {
+          "device": "mobile",
+          "error": null,
+          "saved": true,
+          "issues": [
+            "minor",
+            "minor"
+          ]
+        }
+      ],
+      "tool_requests": [
+        {
+          "request": 8,
+          "estimate": 13886
+        }
+      ]
+    }
+  },
+  "stamp": {
+    "previous": {
+      "first_write": 4,
+      "first_entry": 4,
+      "first_script": null,
+      "first_play": 6,
+      "reads_before_play": 4,
+      "through_first_play": 94296,
+      "reasoning_tokens": 14793
+    },
+    "current": {
+      "first_write": 3,
+      "first_entry": 3,
+      "first_script": null,
+      "first_play": 6,
+      "reads_before_play": 3,
+      "through_first_play": 106090,
+      "reasoning_tokens": 12293,
+      "visual": [
+        {
+          "device": "desktop",
+          "error": null,
+          "saved": true,
+          "issues": []
+        }
+      ],
+      "tool_requests": [
+        {
+          "request": 9,
+          "estimate": 14033
+        }
+      ]
+    }
+  }
+}

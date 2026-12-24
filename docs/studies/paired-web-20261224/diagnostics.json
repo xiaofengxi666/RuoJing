@@ -1,0 +1,743 @@
+[
+  {
+    "id": "01",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "validate": "unverified",
+      "run": "unverified",
+      "gameplay": "failed",
+      "rule_main_mobile": "failed",
+      "rule_window_desktop": "unverified",
+      "rule_window_mobile": "unverified",
+      "production_input": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 6198
+  },
+  {
+    "id": "02",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "gameplay": "unverified",
+      "rule_main_desktop": "unverified",
+      "rule_main_mobile": "unverified",
+      "rule_window_desktop": "unverified",
+      "rule_window_mobile": "unverified",
+      "production_scaffold": "failed",
+      "production_input": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 43100
+  },
+  {
+    "id": "03",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "validate": "unverified",
+      "run": "unverified",
+      "gameplay": "unverified",
+      "rule_main_desktop": "unverified",
+      "rule_main_mobile": "unverified",
+      "rule_window_desktop": "unverified",
+      "rule_window_mobile": "unverified",
+      "production_input": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 307
+  },
+  {
+    "id": "04",
+    "early": [
+      {
+        "on_final": false,
+        "status": "passed",
+        "source": "requirement",
+        "device": "desktop"
+      },
+      {
+        "on_final": false,
+        "status": "passed",
+        "source": "requirement",
+        "device": "mobile"
+      },
+      {
+        "on_final": false,
+        "status": "passed",
+        "source": "requirement",
+        "device": "desktop"
+      },
+      {
+        "on_final": false,
+        "status": "passed",
+        "source": "requirement",
+        "device": "mobile"
+      },
+      {
+        "on_final": false,
+        "status": "passed",
+        "source": "requirement",
+        "device": "desktop"
+      },
+      {
+        "on_final": false,
+        "status": "passed",
+        "source": "requirement",
+        "device": "mobile"
+      }
+    ],
+    "limits": [],
+    "unmet": {
+      "gameplay": "failed",
+      "rule_main_desktop": "unverified",
+      "rule_main_mobile": "unverified",
+      "rule_loss_desktop": "unverified",
+      "rule_loss_mobile": "unverified",
+      "production_input": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 23439
+  },
+  {
+    "id": "05",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "gameplay": "unverified",
+      "rule_main_desktop": "unverified",
+      "rule_main_mobile": "unverified",
+      "rule_window_desktop": "unverified",
+      "rule_window_mobile": "unverified",
+      "production_scaffold": "failed",
+      "production_input": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 45982
+  },
+  {
+    "id": "06",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "gameplay": "unverified",
+      "rule_main_desktop": "unverified",
+      "rule_main_mobile": "unverified",
+      "rule_window_desktop": "unverified",
+      "rule_window_mobile": "unverified",
+      "production_scaffold": "failed",
+      "production_input": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 28619
+  },
+  {
+    "id": "07",
+    "early": [
+      {
+        "on_final": true,
+        "status": "failed",
+        "source": "requirement",
+        "device": "desktop"
+      }
+    ],
+    "limits": [],
+    "unmet": {
+      "validate": "unverified",
+      "run": "unverified",
+      "gameplay": "failed",
+      "rule_main_desktop": "failed",
+      "rule_main_mobile": "unverified",
+      "rule_window_desktop": "unverified",
+      "rule_window_mobile": "unverified",
+      "production_input": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 8378
+  },
+  {
+    "id": "08",
+    "early": [],
+    "limits": [],
+    "unmet": {},
+    "confirmed_candidate": false,
+    "remaining_tokens": 57930
+  },
+  {
+    "id": "09",
+    "early": [],
+    "limits": [],
+    "unmet": {},
+    "confirmed_candidate": true,
+    "remaining_tokens": 40253
+  },
+  {
+    "id": "10",
+    "early": [
+      {
+        "on_final": false,
+        "status": "passed",
+        "source": "requirement",
+        "device": "desktop"
+      },
+      {
+        "on_final": false,
+        "status": "failed",
+        "source": "requirement",
+        "device": "mobile"
+      }
+    ],
+    "limits": [],
+    "unmet": {
+      "validate": "unverified",
+      "run": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 30000
+  },
+  {
+    "id": "11",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "gameplay": "unverified",
+      "production_input": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 39154
+  },
+  {
+    "id": "12",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "validate": "unverified",
+      "run": "unverified",
+      "gameplay": "failed"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 9372
+  },
+  {
+    "id": "13",
+    "early": [
+      {
+        "on_final": false,
+        "status": "passed",
+        "source": "requirement",
+        "device": "desktop"
+      },
+      {
+        "on_final": false,
+        "status": "failed",
+        "source": "requirement",
+        "device": "mobile"
+      }
+    ],
+    "limits": [
+      {
+        "route": "换首步后争取最高收益-desktop",
+        "available": 2,
+        "page_cost": 1,
+        "reserved": 3
+      }
+    ],
+    "unmet": {},
+    "confirmed_candidate": true,
+    "remaining_tokens": 43326
+  },
+  {
+    "id": "14",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "validate": "unverified",
+      "run": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 30000
+  },
+  {
+    "id": "15",
+    "early": [],
+    "limits": [],
+    "unmet": {},
+    "confirmed_candidate": true,
+    "remaining_tokens": 38594
+  },
+  {
+    "id": "16",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "gameplay": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 36552
+  },
+  {
+    "id": "17",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "validate": "unverified",
+      "run": "unverified",
+      "gameplay": "unverified",
+      "production_input": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 331
+  },
+  {
+    "id": "18",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "validate": "unverified",
+      "run": "unverified",
+      "target": "unverified",
+      "undo": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 131529
+  },
+  {
+    "id": "19",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "validate": "unverified",
+      "run": "unverified",
+      "target": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 111771
+  },
+  {
+    "id": "20",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "target": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 42462
+  },
+  {
+    "id": "21",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "validate": "unverified",
+      "run": "unverified",
+      "gameplay": "unverified",
+      "production_scaffold": "failed",
+      "production_input": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 145201
+  },
+  {
+    "id": "22",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "target": "unverified",
+      "undo": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 46514
+  },
+  {
+    "id": "23",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "target": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 29352
+  },
+  {
+    "id": "24",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "target": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 30492
+  },
+  {
+    "id": "25",
+    "early": [
+      {
+        "on_final": false,
+        "status": "passed",
+        "source": "requirement",
+        "device": "desktop"
+      },
+      {
+        "on_final": false,
+        "status": "passed",
+        "source": "requirement",
+        "device": "mobile"
+      },
+      {
+        "on_final": false,
+        "status": "unverified",
+        "source": "requirement",
+        "device": "desktop"
+      }
+    ],
+    "limits": [
+      {
+        "route": "首窗提前与重复输入-desktop",
+        "available": 2,
+        "page_cost": 2,
+        "reserved": 4
+      }
+    ],
+    "unmet": {
+      "gameplay": "unverified",
+      "rule_window_desktop": "unverified",
+      "rule_window_mobile": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 31192
+  },
+  {
+    "id": "26",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "gameplay": "failed",
+      "rule_window_desktop": "failed",
+      "rule_window_mobile": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 68436
+  },
+  {
+    "id": "27",
+    "early": [
+      {
+        "on_final": true,
+        "status": "passed",
+        "source": "requirement",
+        "device": "desktop"
+      },
+      {
+        "on_final": true,
+        "status": "passed",
+        "source": "requirement",
+        "device": "mobile"
+      },
+      {
+        "on_final": true,
+        "status": "passed",
+        "source": "requirement",
+        "device": "desktop"
+      },
+      {
+        "on_final": true,
+        "status": "passed",
+        "source": "requirement",
+        "device": "mobile"
+      }
+    ],
+    "limits": [],
+    "unmet": {},
+    "confirmed_candidate": true,
+    "remaining_tokens": 51725
+  },
+  {
+    "id": "28",
+    "early": [],
+    "limits": [],
+    "unmet": {},
+    "confirmed_candidate": true,
+    "remaining_tokens": 25215
+  },
+  {
+    "id": "29",
+    "early": [],
+    "limits": [
+      {
+        "route": "首窗提前与重复输入-desktop",
+        "available": 3,
+        "page_cost": 2,
+        "reserved": 4
+      }
+    ],
+    "unmet": {
+      "rule_window_desktop": "unverified",
+      "rule_window_mobile": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 49533
+  },
+  {
+    "id": "30",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "validate": "unverified",
+      "run": "unverified",
+      "gameplay": "unverified",
+      "rule_main_desktop": "unverified",
+      "rule_main_mobile": "unverified",
+      "rule_window_desktop": "unverified",
+      "rule_window_mobile": "unverified",
+      "production_input": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 8993
+  },
+  {
+    "id": "31",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "gameplay": "unverified",
+      "rule_main_desktop": "unverified",
+      "rule_main_mobile": "unverified",
+      "rule_window_desktop": "unverified",
+      "rule_window_mobile": "unverified",
+      "production_input": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 30537
+  },
+  {
+    "id": "32",
+    "early": [
+      {
+        "on_final": false,
+        "status": "passed",
+        "source": "requirement",
+        "device": "desktop"
+      },
+      {
+        "on_final": false,
+        "status": "failed",
+        "source": "requirement",
+        "device": "mobile"
+      }
+    ],
+    "limits": [],
+    "unmet": {},
+    "confirmed_candidate": false,
+    "remaining_tokens": 59295
+  },
+  {
+    "id": "33",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "gameplay": "unverified",
+      "rule_main_desktop": "unverified",
+      "rule_main_mobile": "unverified",
+      "rule_empty_desktop": "unverified",
+      "rule_empty_mobile": "unverified",
+      "rule_full_desktop": "unverified",
+      "rule_full_mobile": "unverified",
+      "production_input": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 34147
+  },
+  {
+    "id": "34",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "validate": "unverified",
+      "run": "unverified",
+      "gameplay": "failed",
+      "rule_main_desktop": "unverified",
+      "rule_main_mobile": "unverified",
+      "rule_locked_desktop": "unverified",
+      "rule_locked_mobile": "unverified",
+      "rule_early_desktop": "unverified",
+      "rule_early_mobile": "unverified",
+      "production_input": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 36665
+  },
+  {
+    "id": "35",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "validate": "unverified",
+      "run": "unverified",
+      "gameplay": "failed"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 10652
+  },
+  {
+    "id": "36",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "gameplay": "failed",
+      "production_input": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 30992
+  },
+  {
+    "id": "37",
+    "early": [],
+    "limits": [
+      {
+        "route": "换首步后争取最高收益-desktop",
+        "available": 3,
+        "page_cost": 1,
+        "reserved": 3
+      }
+    ],
+    "unmet": {},
+    "confirmed_candidate": true,
+    "remaining_tokens": 49638
+  },
+  {
+    "id": "38",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "validate": "unverified",
+      "run": "unverified",
+      "gameplay": "unverified",
+      "rule_main_desktop": "unverified",
+      "rule_main_mobile": "unverified",
+      "rule_locked_desktop": "unverified",
+      "rule_locked_mobile": "unverified",
+      "rule_early_desktop": "unverified",
+      "rule_early_mobile": "unverified",
+      "production_scaffold": "failed",
+      "production_input": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": null
+  },
+  {
+    "id": "39",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "validate": "unverified",
+      "run": "unverified",
+      "gameplay": "unverified",
+      "production_scaffold": "failed",
+      "production_input": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": null
+  },
+  {
+    "id": "40",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "validate": "unverified",
+      "run": "unverified",
+      "gameplay": "unverified",
+      "production_scaffold": "failed",
+      "production_input": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": null
+  },
+  {
+    "id": "41",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "validate": "unverified",
+      "run": "unverified",
+      "gameplay": "unverified",
+      "production_scaffold": "failed",
+      "production_input": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": null
+  },
+  {
+    "id": "42",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "target": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 29106
+  },
+  {
+    "id": "43",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "validate": "unverified",
+      "run": "unverified",
+      "target": "failed"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 517
+  },
+  {
+    "id": "44",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "validate": "unverified",
+      "run": "unverified",
+      "target": "failed"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 9305
+  },
+  {
+    "id": "45",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "gameplay": "unverified",
+      "production_input": "unverified"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 37667
+  },
+  {
+    "id": "46",
+    "early": [],
+    "limits": [],
+    "unmet": {},
+    "confirmed_candidate": true,
+    "remaining_tokens": 23861
+  },
+  {
+    "id": "47",
+    "early": [],
+    "limits": [],
+    "unmet": {
+      "validate": "unverified",
+      "run": "unverified",
+      "target": "failed"
+    },
+    "confirmed_candidate": false,
+    "remaining_tokens": 11939
+  },
+  {
+    "id": "48",
+    "early": [],
+    "limits": [],
+    "unmet": {},
+    "confirmed_candidate": true,
+    "remaining_tokens": 28562
+  }
+]

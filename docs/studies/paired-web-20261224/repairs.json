@@ -1,0 +1,52 @@
+[
+  {
+    "id": "44",
+    "case": "snow",
+    "original": "1b1e8f367f067b27f2ee16cd21a1d1f68ee738cda148eaa4c1ea6767d34d0aae",
+    "copy": "e767e0302fa3914a76e6c2b1179cc09c3c1385279a1c8d8572836588f66b2ab3",
+    "file": "index.html",
+    "old": "id==='playing'&&id==='brake'",
+    "new": "phase==='playing'&&id==='brake'",
+    "before": {
+      "base/desktop": true,
+      "base/mobile": true,
+      "change/desktop": false,
+      "change/mobile": false
+    },
+    "after": {
+      "base/desktop": true,
+      "base/mobile": true,
+      "change/desktop": true,
+      "change/mobile": true
+    }
+  },
+  {
+    "id": "45",
+    "case": "seed",
+    "original": "8403ce62d1aa5d0ff5870b299b67a34cb5404693ed28eabd282284adeb0550fe",
+    "copy": "9128d8ddf0c51a0cf0165350726db2465cee7c4bdb0acae6474430c0494ca5ea",
+    "file": "style.css",
+    "old": "body:not([data-phase=\"done\"]) .choices",
+    "new": "body:not([data-phase=\"playing\"]) .choices",
+    "before": {
+      "11/desktop": true,
+      "11/mobile": false,
+      "12/desktop": true,
+      "12/mobile": false,
+      "21/desktop": true,
+      "21/mobile": false,
+      "22/desktop": true,
+      "22/mobile": false
+    },
+    "after": {
+      "11/desktop": true,
+      "11/mobile": true,
+      "12/desktop": true,
+      "12/mobile": true,
+      "21/desktop": true,
+      "21/mobile": true,
+      "22/desktop": true,
+      "22/mobile": true
+    }
+  }
+]

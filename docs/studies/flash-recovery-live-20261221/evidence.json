@@ -1,0 +1,1227 @@
+{
+  "model": "deepseek-v4.1-flash-1017",
+  "source": "1603c764f64f13e2d4fcb1b493286514ae3041aed54732496dc811b3f84e3527",
+  "modules": {
+    "runtime/agent.py": {
+      "before": "5e60b58866a2d3ee85cb980c7500a7e8c39755dafc759d2d2980f4cbaa731aea",
+      "after": "d0e7acef9c54926396ffbe34d5b95a385b0068055021bb755287e40ef2579506"
+    },
+    "llm.py": {
+      "before": "a14fff098d7ce63820b1f3193f4a407cac6e62a06246f127e46b231848b35ca5",
+      "after": "3261dcbe496606d7630f4af818817021af6e5ee6627a811440d3465eb4a8fa7b"
+    },
+    "model_policy.py": {
+      "before": "44da1b81fe781555a56cd5166020657ab57ab667a9f24ee3526cb0e99f962118",
+      "after": "073e6e11f3a6ba514cc3c3acab2606e8f7fc18e40a39dffcf92f9769a362276b"
+    },
+    "runtime/tools.py": {
+      "before": "45357a036326954f239159c736a8bfd1dae1f96916f25b76148eecab7928fbf8",
+      "after": "55b62d570fccae57b95cb1ab929e30f8e6cf5733b4ab0bf1d84b7be5ebf206d7"
+    },
+    "runtime/draft_context.py": {
+      "before": "fdaa41e2d62d617f40c306f1680bcbc1269f13ed02db02bffcd6c2b98df22680",
+      "after": "732f42705fc99f3ea346d6d434821e422ba6ffa66cad1fa11697b348bf1de702"
+    },
+    "runtime/opening_progress.py": {
+      "before": "bbdfacd86ce9554b493068839009b62d9e2d6b87b93da5bc9185a4aea7250f65",
+      "after": "bae70a97f54fffea571b80466a4bf25b47c5005988d2635e244bdd88f7748efc"
+    },
+    "runtime/play_hints.py": {
+      "before": null,
+      "after": "2ded386564e3a87043d364eaa467c6173b06c3f5d6d32148c232c450201408ff"
+    },
+    "runtime/web_creation.py": {
+      "before": "e7118a34f8ede08e124876c856e1701b174054a15a793b20dc7525de8c3cddab",
+      "after": "51bacfd8fa0cd2e8361cc42401633e11aeb5a87c39274c573ae97551a59c82b3"
+    },
+    "tools/builtin.py": {
+      "before": "dee63512d2ec4f450f82fceac69cdd141ae73b3cb3fb2bf68873d68404aa7209",
+      "after": "c4a626760695b12c8d26d968014f839f2f1d9b119899a10900086861f765159f"
+    },
+    "cloud_model/catalog.py": {
+      "before": "63506ce87a1656e4f9fc17808c703b43f2103571fd2f978f262444bcde8e2301",
+      "after": "922d40435e841a06f14a8efdd5763612bca5f25da7f4fd9f2d4ca965ddb87ffd"
+    },
+    "cloud_model/gateway.py": {
+      "before": "86f1c8eb7c4ddde057ddf968d84e744f21fcd95da2a6bcb36692d676c87a58e1",
+      "after": "d3706bd8e794ce06a6117a76acbd76b9fb375de7d7f439b75522cdcd44b224e4"
+    }
+  },
+  "prior": "947c31ff6f13e662fbb1a201454a4eb040dca230f2113f75455c3781a2ac5670",
+  "frozen": "3624b1de1403ff3d9a5a2af21cc369ed3bf66badc267e8a0254aa8b83868b21a",
+  "replacement": "fb20fe03d3b0da981e0a672cb38ed0faddae1c35b1dae1dd688f29e7a0538e08",
+  "driver": "8e80742cd1a2fdfc1c26c2a8e0dc51c4957de979c86874e43d05bf6998edf187",
+  "worker": "7dc10db735773c748e5a56ff0b81ecbfe4eef0258b788edf1a46ee409c81d5ef",
+  "extra_driver": "b200e70a528b489694f5e7d75be1b30fe65ffb41ce2e179b3bc6b09def7e6fbf",
+  "interrupted": {
+    "case": "wind",
+    "status": "interrupted",
+    "recorded_requests": 3,
+    "receipts": 2,
+    "confirmed_raw": 60192,
+    "unconfirmed_requests": 1,
+    "reserved_estimate": 62242,
+    "revision": "f356f5b5769c964955859b927a37998188aaeb9ab8e58dc6928d4e3069a6ee76",
+    "actions": [
+      {
+        "turn": 1,
+        "tool": "write_file",
+        "ok": true,
+        "path": "assets/plane.svg"
+      },
+      {
+        "turn": 1,
+        "tool": "write_file",
+        "ok": true,
+        "path": "tuning.json"
+      },
+      {
+        "turn": 2,
+        "tool": "write_file",
+        "ok": true,
+        "path": "index.html"
+      }
+    ]
+  },
+  "samples": {
+    "loom": {
+      "status": "incomplete",
+      "stop": "build_budget",
+      "verified": false,
+      "initial": "0f3f5bf7bb3327c42ede3c7786d143cf1efe1ab723442515674da720ee1d8be4",
+      "final": "6751efafc69c896bf64d527aeb10bd5fba5d2aeef96f9219749269d2336b66b8",
+      "profile": "default",
+      "first_input": 4199,
+      "calls": 7,
+      "seconds": 259.66,
+      "first_write": 3,
+      "first_entry": 3,
+      "first_script": 4,
+      "first_play": null,
+      "actions": [
+        {
+          "turn": 1,
+          "tool": "read_project",
+          "ok": true
+        },
+        {
+          "turn": 2,
+          "tool": "read_file",
+          "ok": true,
+          "path": "src/main.js"
+        },
+        {
+          "turn": 2,
+          "tool": "read_file",
+          "ok": true,
+          "path": "vendor/ruojing-bootstrap.js"
+        },
+        {
+          "turn": 3,
+          "tool": "write_file",
+          "ok": true,
+          "path": "index.html"
+        },
+        {
+          "turn": 3,
+          "tool": "write_file",
+          "ok": true,
+          "path": "style.css"
+        },
+        {
+          "turn": 4,
+          "tool": "write_file",
+          "ok": true,
+          "path": "src/main.js"
+        },
+        {
+          "turn": 5,
+          "tool": "read_file",
+          "ok": true,
+          "path": "index.html"
+        },
+        {
+          "turn": 5,
+          "tool": "engine_validate",
+          "ok": true
+        },
+        {
+          "turn": 5,
+          "tool": "engine_run",
+          "ok": true
+        },
+        {
+          "turn": 6,
+          "tool": "read_file",
+          "ok": true,
+          "path": "src/main.js"
+        },
+        {
+          "turn": 7,
+          "tool": "read_tool_output",
+          "ok": true
+        }
+      ],
+      "reviews": [],
+      "opening": {
+        "budget": {
+          "step": 3,
+          "read_turns": 2
+        }
+      },
+      "folded": 3,
+      "transfers": [],
+      "raw": 165561,
+      "remaining": 34439,
+      "phase_used": {
+        "build": 127694,
+        "verify": 37867,
+        "repair": 0
+      },
+      "input": 113484,
+      "output": 52077,
+      "usage": [
+        [
+          4199,
+          29576,
+          0
+        ],
+        [
+          37805,
+          382,
+          896
+        ],
+        [
+          9522,
+          14318,
+          256
+        ],
+        [
+          24658,
+          7234,
+          3072
+        ],
+        [
+          11433,
+          163,
+          6528
+        ],
+        [
+          12372,
+          186,
+          11264
+        ],
+        [
+          13495,
+          218,
+          12288
+        ]
+      ],
+      "requests": [
+        {
+          "source": "agent",
+          "phase": "build",
+          "images": false,
+          "thinking": null,
+          "effort": null,
+          "cap": 32768,
+          "finish": "tool_calls",
+          "reasoning_tokens": 29510,
+          "hints": 0,
+          "shortened": 0
+        },
+        {
+          "source": "agent",
+          "phase": "build",
+          "images": false,
+          "thinking": null,
+          "effort": null,
+          "cap": 32768,
+          "finish": "tool_calls",
+          "reasoning_tokens": 256,
+          "hints": 0,
+          "shortened": 0
+        },
+        {
+          "source": "agent",
+          "phase": "build",
+          "images": false,
+          "thinking": null,
+          "effort": null,
+          "cap": 32768,
+          "finish": "tool_calls",
+          "reasoning_tokens": 12445,
+          "hints": 0,
+          "shortened": 0
+        },
+        {
+          "source": "agent",
+          "phase": "build",
+          "images": false,
+          "thinking": null,
+          "effort": null,
+          "cap": 10635,
+          "finish": "tool_calls",
+          "reasoning_tokens": 12,
+          "hints": 0,
+          "shortened": 0
+        },
+        {
+          "source": "agent",
+          "phase": "verify",
+          "images": false,
+          "thinking": null,
+          "effort": null,
+          "cap": 31215,
+          "finish": "tool_calls",
+          "reasoning_tokens": 69,
+          "hints": 2,
+          "shortened": 0
+        },
+        {
+          "source": "agent",
+          "phase": "verify",
+          "images": false,
+          "thinking": null,
+          "effort": null,
+          "cap": 18766,
+          "finish": "tool_calls",
+          "reasoning_tokens": 77,
+          "hints": 2,
+          "shortened": 0
+        },
+        {
+          "source": "agent",
+          "phase": "verify",
+          "images": false,
+          "thinking": null,
+          "effort": null,
+          "cap": 5174,
+          "finish": "tool_calls",
+          "reasoning_tokens": 123,
+          "hints": 2,
+          "shortened": 0
+        }
+      ],
+      "trial_checks": [],
+      "audit": {
+        "ok": true,
+        "rows": {
+          "desktop/active": [
+            9,
+            9,
+            true
+          ],
+          "desktop/idle": [
+            6,
+            6,
+            true
+          ],
+          "mobile/active": [
+            9,
+            9,
+            true
+          ],
+          "mobile/idle": [
+            6,
+            6,
+            true
+          ]
+        }
+      },
+      "denied": {
+        "available": 4439,
+        "estimated_input": 14643,
+        "minimum_output": 256,
+        "missing": 10460
+      }
+    },
+    "wind": {
+      "status": "incomplete",
+      "stop": "build_budget",
+      "verified": false,
+      "initial": "61754b8badfd85b97e3c3b69590fdcc6ba98818edddcc396bd65b8a5d29445eb",
+      "final": "735a09b9284189445f2741fbe95113cffc13f48222925e8964b1c4038864c67a",
+      "profile": "mind",
+      "first_input": 6127,
+      "calls": 6,
+      "seconds": 205.98,
+      "first_write": 1,
+      "first_entry": 2,
+      "first_script": 3,
+      "first_play": null,
+      "actions": [
+        {
+          "turn": 1,
+          "tool": "write_file",
+          "ok": true,
+          "path": "assets/mail-plane.svg"
+        },
+        {
+          "turn": 1,
+          "tool": "write_file",
+          "ok": true,
+          "path": "tuning.json"
+        },
+        {
+          "turn": 2,
+          "tool": "write_file",
+          "ok": true,
+          "path": "index.html"
+        },
+        {
+          "turn": 2,
+          "tool": "write_file",
+          "ok": true,
+          "path": "style.css"
+        },
+        {
+          "turn": 3,
+          "tool": "write_file",
+          "ok": true,
+          "path": "src/main.js"
+        },
+        {
+          "turn": 4,
+          "tool": "read_file",
+          "ok": true,
+          "path": "src/main.js"
+        },
+        {
+          "turn": 5,
+          "tool": "read_file",
+          "ok": true,
+          "path": "src/main.js"
+        },
+        {
+          "turn": 6,
+          "tool": "read_file",
+          "ok": true,
+          "path": "src/main.js"
+        },
+        {
+          "turn": null,
+          "tool": "play_game",
+          "ok": true,
+          "passed": true,
+          "device": "mobile",
+          "preview": true
+        }
+      ],
+      "reviews": [],
+      "opening": null,
+      "folded": 5,
+      "transfers": [],
+      "raw": 160501,
+      "remaining": 39499,
+      "phase_used": {
+        "build": 112968,
+        "verify": 47533,
+        "repair": 0
+      },
+      "input": 120257,
+      "output": 40244,
+      "usage": [
+        [
+          6127,
+          26609,
+          896
+        ],
+        [
+          32872,
+          3076,
+          896
+        ],
+        [
+          35986,
+          8298,
+          32768
+        ],
+        [
+          14917,
+          1988,
+          6400
+        ],
+        [
+          16027,
+          163,
+          6400
+        ],
+        [
+          14328,
+          110,
+          13056
+        ]
+      ],
+      "requests": [
+        {
+          "source": "agent",
+          "phase": "build",
+          "images": false,
+          "thinking": null,
+          "effort": null,
+          "cap": 32768,
+          "finish": "tool_calls",
+          "reasoning_tokens": 25616,
+          "hints": 0,
+          "shortened": 0
+        },
+        {
+          "source": "agent",
+          "phase": "build",
+          "images": false,
+          "thinking": null,
+          "effort": null,
+          "cap": 32768,
+          "finish": "tool_calls",
+          "reasoning_tokens": 12,
+          "hints": 0,
+          "shortened": 0
+        },
+        {
+          "source": "agent",
+          "phase": "build",
+          "images": false,
+          "thinking": null,
+          "effort": null,
+          "cap": 28621,
+          "finish": "tool_calls",
+          "reasoning_tokens": 7,
+          "hints": 0,
+          "shortened": 0
+        },
+        {
+          "source": "agent",
+          "phase": "verify",
+          "images": true,
+          "thinking": null,
+          "effort": null,
+          "cap": 32768,
+          "finish": "tool_calls",
+          "reasoning_tokens": 1904,
+          "hints": 1,
+          "shortened": 0
+        },
+        {
+          "source": "agent",
+          "phase": "verify",
+          "images": false,
+          "thinking": null,
+          "effort": null,
+          "cap": 26041,
+          "finish": "tool_calls",
+          "reasoning_tokens": 60,
+          "hints": 1,
+          "shortened": 0
+        },
+        {
+          "source": "agent",
+          "phase": "verify",
+          "images": false,
+          "thinking": null,
+          "effort": null,
+          "cap": 10854,
+          "finish": "tool_calls",
+          "reasoning_tokens": 37,
+          "hints": 1,
+          "shortened": 0
+        }
+      ],
+      "trial_checks": [],
+      "audit": {
+        "ok": false,
+        "rows": {
+          "desktop/immediate": [
+            10,
+            15,
+            false
+          ],
+          "desktop/save": [
+            8,
+            15,
+            false
+          ],
+          "desktop/exhausted": [
+            11,
+            16,
+            false
+          ],
+          "mobile/immediate": [
+            8,
+            15,
+            false
+          ],
+          "mobile/save": [
+            6,
+            15,
+            false
+          ],
+          "mobile/exhausted": [
+            9,
+            16,
+            false
+          ]
+        }
+      },
+      "recheck": {
+        "ok": true,
+        "rows": {
+          "desktop/immediate": [
+            15,
+            15,
+            true
+          ],
+          "desktop/save": [
+            15,
+            15,
+            true
+          ],
+          "desktop/exhausted": [
+            16,
+            16,
+            true
+          ],
+          "mobile/immediate": [
+            15,
+            15,
+            true
+          ],
+          "mobile/save": [
+            15,
+            15,
+            true
+          ],
+          "mobile/exhausted": [
+            16,
+            16,
+            true
+          ]
+        }
+      },
+      "denied": {
+        "available": 9499,
+        "estimated_input": 15144,
+        "minimum_output": 256,
+        "missing": 5901
+      }
+    },
+    "radio": {
+      "status": "completed",
+      "stop": "verified_delivery",
+      "verified": true,
+      "initial": "b568d1efef60bdcb948dce06bd1028727c36c7734b6452759afa6d4444f400c6",
+      "final": "6fe473da0c4c2712eca7a00867f254f75822b0bf84a709ef5b5e84ac11eeaa75",
+      "profile": "default",
+      "first_input": 4276,
+      "calls": 8,
+      "seconds": 208.59,
+      "first_write": 1,
+      "first_entry": 1,
+      "first_script": 2,
+      "first_play": 3,
+      "actions": [
+        {
+          "turn": 1,
+          "tool": "write_file",
+          "ok": true,
+          "path": "index.html"
+        },
+        {
+          "turn": 1,
+          "tool": "write_file",
+          "ok": true,
+          "path": "style.css"
+        },
+        {
+          "turn": 2,
+          "tool": "write_file",
+          "ok": true,
+          "path": "src/main.js"
+        },
+        {
+          "turn": 2,
+          "tool": "discover_tools",
+          "ok": true
+        },
+        {
+          "turn": 3,
+          "tool": "play_game",
+          "ok": true,
+          "passed": true,
+          "device": "desktop",
+          "preview": false
+        },
+        {
+          "turn": 4,
+          "tool": "play_game",
+          "ok": true,
+          "passed": true,
+          "device": "mobile",
+          "preview": false
+        },
+        {
+          "turn": 5,
+          "tool": "play_game",
+          "ok": true,
+          "passed": true,
+          "device": "desktop",
+          "preview": false
+        },
+        {
+          "turn": 6,
+          "tool": "engine_validate",
+          "ok": true
+        },
+        {
+          "turn": 6,
+          "tool": "engine_run",
+          "ok": true
+        },
+        {
+          "turn": 6,
+          "tool": "read_runtime_errors",
+          "ok": true
+        },
+        {
+          "turn": null,
+          "tool": "review_playtest",
+          "ok": false,
+          "error": "BUILD_BUDGET",
+          "incomplete": false
+        },
+        {
+          "turn": null,
+          "tool": "review_playtest",
+          "ok": true,
+          "incomplete": false
+        }
+      ],
+      "reviews": [
+        {
+          "device": "mobile",
+          "current": true,
+          "issues": 2
+        }
+      ],
+      "opening": null,
+      "folded": 3,
+      "transfers": [
+        8
+      ],
+      "raw": 164217,
+      "remaining": 35783,
+      "phase_used": {
+        "build": 120564,
+        "verify": 43653,
+        "repair": 0
+      },
+      "input": 132873,
+      "output": 31344,
+      "usage": [
+        [
+          4276,
+          20675,
+          0
+        ],
+        [
+          26133,
+          5324,
+          0
+        ],
+        [
+          15909,
+          810,
+          0
+        ],
+        [
+          20225,
+          1765,
+          0
+        ],
+        [
+          24586,
+          861,
+          20224
+        ],
+        [
+          18700,
+          230,
+          384
+        ],
+        [
+          19227,
+          1076,
+          18560
+        ],
+        [
+          3817,
+          603,
+          0
+        ]
+      ],
+      "requests": [
+        {
+          "source": "agent",
+          "phase": "build",
+          "images": false,
+          "thinking": null,
+          "effort": null,
+          "cap": 32768,
+          "finish": "tool_calls",
+          "reasoning_tokens": 17257,
+          "hints": 0,
+          "shortened": 0
+        },
+        {
+          "source": "agent",
+          "phase": "build",
+          "images": false,
+          "thinking": null,
+          "effort": null,
+          "cap": 32768,
+          "finish": "tool_calls",
+          "reasoning_tokens": 6,
+          "hints": 0,
+          "shortened": 0
+        },
+        {
+          "source": "agent",
+          "phase": "build",
+          "images": false,
+          "thinking": null,
+          "effort": null,
+          "cap": 32768,
+          "finish": "tool_calls",
+          "reasoning_tokens": 187,
+          "hints": 0,
+          "shortened": 0
+        },
+        {
+          "source": "agent",
+          "phase": "build",
+          "images": true,
+          "thinking": null,
+          "effort": null,
+          "cap": 32768,
+          "finish": "tool_calls",
+          "reasoning_tokens": 1093,
+          "hints": 0,
+          "shortened": 0
+        },
+        {
+          "source": "agent",
+          "phase": "build",
+          "images": true,
+          "thinking": null,
+          "effort": null,
+          "cap": 9969,
+          "finish": "tool_calls",
+          "reasoning_tokens": 244,
+          "hints": 0,
+          "shortened": 0
+        },
+        {
+          "source": "agent",
+          "phase": "verify",
+          "images": true,
+          "thinking": null,
+          "effort": null,
+          "cap": 29296,
+          "finish": "tool_calls",
+          "reasoning_tokens": 148,
+          "hints": 0,
+          "shortened": 0
+        },
+        {
+          "source": "agent",
+          "phase": "verify",
+          "images": true,
+          "thinking": null,
+          "effort": null,
+          "cap": 10365,
+          "finish": "stop",
+          "reasoning_tokens": 354,
+          "hints": 0,
+          "shortened": 0
+        },
+        {
+          "source": "tool",
+          "phase": "verify",
+          "images": true,
+          "thinking": "disabled",
+          "effort": null,
+          "cap": 4000,
+          "finish": "stop",
+          "reasoning_tokens": 0,
+          "hints": 0,
+          "shortened": 0
+        }
+      ],
+      "trial_checks": [
+        [
+          "desktop",
+          true,
+          9
+        ],
+        [
+          "mobile",
+          true,
+          9
+        ],
+        [
+          "desktop",
+          true,
+          8
+        ]
+      ],
+      "audit": {
+        "ok": true,
+        "rows": {
+          "desktop/repair": [
+            12,
+            12,
+            true
+          ],
+          "desktop/halt": [
+            12,
+            12,
+            true
+          ],
+          "desktop/broadcast": [
+            12,
+            12,
+            true
+          ],
+          "desktop/silence": [
+            12,
+            12,
+            true
+          ],
+          "mobile/repair": [
+            12,
+            12,
+            true
+          ],
+          "mobile/halt": [
+            12,
+            12,
+            true
+          ],
+          "mobile/broadcast": [
+            12,
+            12,
+            true
+          ],
+          "mobile/silence": [
+            12,
+            12,
+            true
+          ]
+        }
+      }
+    },
+    "stamp": {
+      "status": "incomplete",
+      "stop": "build_budget",
+      "verified": false,
+      "initial": "7ad43690f70b3dd092f2f17861334c4497a516a352e8043ef37fa5f9ea0f06bb",
+      "final": "2b839d51c5bbe8f74e73867158a2322eaea5806b800be7fa8bed38471934f611",
+      "profile": "incremental",
+      "first_input": 4839,
+      "calls": 9,
+      "seconds": 169.8,
+      "first_write": 3,
+      "first_entry": 3,
+      "first_script": null,
+      "first_play": 6,
+      "actions": [
+        {
+          "turn": 1,
+          "tool": "read_project",
+          "ok": true
+        },
+        {
+          "turn": 2,
+          "tool": "read_file",
+          "ok": true,
+          "path": "index.html"
+        },
+        {
+          "turn": 2,
+          "tool": "read_file",
+          "ok": true,
+          "path": "src/main.js"
+        },
+        {
+          "turn": 3,
+          "tool": "write_file",
+          "ok": true,
+          "path": "index.html"
+        },
+        {
+          "turn": 4,
+          "tool": "engine_validate",
+          "ok": true
+        },
+        {
+          "turn": 4,
+          "tool": "engine_run",
+          "ok": true
+        },
+        {
+          "turn": 5,
+          "tool": "play_game",
+          "ok": false,
+          "error": "INVALID_ARGUMENTS"
+        },
+        {
+          "turn": 6,
+          "tool": "play_game",
+          "ok": true,
+          "passed": true,
+          "device": "desktop",
+          "preview": false
+        },
+        {
+          "turn": 7,
+          "tool": "play_game",
+          "ok": true,
+          "passed": true,
+          "device": "mobile",
+          "preview": false
+        },
+        {
+          "turn": 8,
+          "tool": "review_playtest",
+          "ok": true,
+          "incomplete": false
+        },
+        {
+          "turn": 8,
+          "tool": "read_file",
+          "ok": true,
+          "path": "index.html"
+        }
+      ],
+      "reviews": [
+        {
+          "device": "desktop",
+          "current": true,
+          "issues": 0
+        }
+      ],
+      "opening": null,
+      "folded": 1,
+      "transfers": [],
+      "raw": 153876,
+      "remaining": 46124,
+      "phase_used": {
+        "build": 106090,
+        "verify": 47786,
+        "repair": 0
+      },
+      "input": 136626,
+      "output": 17250,
+      "usage": [
+        [
+          4839,
+          64,
+          0
+        ],
+        [
+          7857,
+          88,
+          4736
+        ],
+        [
+          10484,
+          10119,
+          7808
+        ],
+        [
+          21365,
+          71,
+          0
+        ],
+        [
+          21839,
+          3155,
+          21248
+        ],
+        [
+          25039,
+          1170,
+          21760
+        ],
+        [
+          16613,
+          1616,
+          0
+        ],
+        [
+          20087,
+          739,
+          16512
+        ],
+        [
+          8503,
+          228,
+          0
+        ]
+      ],
+      "requests": [
+        {
+          "source": "agent",
+          "phase": "build",
+          "images": false,
+          "thinking": null,
+          "effort": null,
+          "cap": 32768,
+          "finish": "tool_calls",
+          "reasoning_tokens": 16,
+          "hints": 0,
+          "shortened": 0
+        },
+        {
+          "source": "agent",
+          "phase": "build",
+          "images": false,
+          "thinking": null,
+          "effort": null,
+          "cap": 32768,
+          "finish": "tool_calls",
+          "reasoning_tokens": 12,
+          "hints": 0,
+          "shortened": 0
+        },
+        {
+          "source": "agent",
+          "phase": "build",
+          "images": false,
+          "thinking": null,
+          "effort": null,
+          "cap": 32768,
+          "finish": "tool_calls",
+          "reasoning_tokens": 8259,
+          "hints": 0,
+          "shortened": 0
+        },
+        {
+          "source": "agent",
+          "phase": "build",
+          "images": false,
+          "thinking": null,
+          "effort": null,
+          "cap": 32768,
+          "finish": "tool_calls",
+          "reasoning_tokens": 27,
+          "hints": 0,
+          "shortened": 0
+        },
+        {
+          "source": "agent",
+          "phase": "build",
+          "images": false,
+          "thinking": null,
+          "effort": null,
+          "cap": 32768,
+          "finish": "tool_calls",
+          "reasoning_tokens": 2291,
+          "hints": 0,
+          "shortened": 0
+        },
+        {
+          "source": "agent",
+          "phase": "build",
+          "images": false,
+          "thinking": null,
+          "effort": null,
+          "cap": 25445,
+          "finish": "tool_calls",
+          "reasoning_tokens": 358,
+          "hints": 0,
+          "shortened": 0
+        },
+        {
+          "source": "agent",
+          "phase": "verify",
+          "images": true,
+          "thinking": null,
+          "effort": null,
+          "cap": 32768,
+          "finish": "tool_calls",
+          "reasoning_tokens": 869,
+          "hints": 0,
+          "shortened": 0
+        },
+        {
+          "source": "agent",
+          "phase": "verify",
+          "images": true,
+          "thinking": null,
+          "effort": null,
+          "cap": 25224,
+          "finish": "tool_calls",
+          "reasoning_tokens": 461,
+          "hints": 0,
+          "shortened": 0
+        },
+        {
+          "source": "tool",
+          "phase": "verify",
+          "images": true,
+          "thinking": "disabled",
+          "effort": null,
+          "cap": 4000,
+          "finish": "stop",
+          "reasoning_tokens": 0,
+          "hints": 0,
+          "shortened": 0
+        }
+      ],
+      "trial_checks": [
+        [
+          "desktop",
+          true,
+          13
+        ],
+        [
+          "mobile",
+          true,
+          12
+        ]
+      ],
+      "audit": {
+        "ok": true,
+        "rows": {
+          "desktop/revise": [
+            52,
+            52,
+            true
+          ],
+          "desktop/original": [
+            24,
+            24,
+            true
+          ],
+          "mobile/revise": [
+            52,
+            52,
+            true
+          ],
+          "mobile/original": [
+            24,
+            24,
+            true
+          ]
+        }
+      },
+      "denied": {
+        "available": 16124,
+        "estimated_input": 23198,
+        "minimum_output": 256,
+        "missing": 7330
+      }
+    }
+  }
+}

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>若境 · 四题实测</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:"Microsoft YaHei UI",system-ui,sans-serif;color:#172e31;background:#f3f3ee;font-size:15px;--jade:#096c59;--sub:#526263;--line:#ccd4ce}
+body{max-width:1450px;margin:auto;padding:25px clamp(14px,3.6vw,65px) 36px}
+header,.bar,figcaption,.counts{display:flex;justify-content:space-between;align-items:center;gap:12px}
+header{border-bottom:1px solid var(--line);padding:0 0 17px;letter-spacing:.06em;font-size:13px}
+header b:before{content:"";display:inline-block;width:12px;height:12px;background:var(--jade);border-radius:50%;margin-right:9px}
+h1{font-size:clamp(27px,3vw,44px);letter-spacing:-.04em;margin:22px 0 8px;line-height:1.3}
+p{line-height:1.7;margin:0;color:var(--sub)}
+.counts{margin:19px 0 25px;background:#143c39;color:#f6f8ed;border-radius:14px;padding:19px 0}
+.counts div{padding:0 clamp(14px,2vw,34px);flex:1;border-left:1px solid #466662}
+.counts div:first-child{border:none}
+.counts span{font-size:13px;color:#c7dcd6}
+.counts b{display:block;font:600 clamp(20px,2vw,28px) 'Segoe UI',sans-serif;letter-spacing:.005em}
+.counts small{font-size:12px;font-weight:400;color:#b7d4cb}
+main{display:grid;grid-template-columns:minmax(270px,320px) 1fr;gap:26px}
+button{font:inherit;cursor:pointer;color:inherit;border:1px solid transparent;background:transparent;border-radius:8px}
+button:hover{background:#dbe6de}
+button:focus-visible{outline:3px solid #cd743c;outline-offset:2px}
+nav{display:grid;gap:6px}
+nav button{text-align:left;display:flex;align-items:center;gap:14px;padding:12px 14px}
+nav b{font-size:16px}
+nav small{display:block;font-size:12px;color:var(--sub);margin-top:4px}
+nav i{font:normal 18px/1 Georgia,serif;color:var(--sub)}
+nav button[aria-pressed=true]{background:#fff;border:1px solid var(--line);color:var(--jade);box-shadow:0 2px 5px #113c3309}
+nav button[aria-pressed=true]:after{content:"→";margin-left:auto;font-size:18px}
+aside h2{margin:24px 0 8px;font-size:19px}
+aside p{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px;margin-top:18px;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:10px 0;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:12px;font-weight:600;color:var(--sub)}
+td:first-child,th:first-child{text-align:left}
+.bar{flex-wrap:wrap;margin-bottom:14px}
+.group{background:#e3e7df;padding:3px;border-radius:10px;display:flex;gap:2px}
+.group button{font-size:13px;padding:7px 13px}
+.group button[aria-pressed=true]{background:#fff;box-shadow:0 1px 4px #1225;color:#164c43;font-weight:600}
+#frames{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+figure{margin:0;min-width:0}
+figcaption{padding:1px 1px 10px;flex-wrap:wrap;font-weight:600}
+figcaption span{font-size:12px;color:var(--jade);font-weight:500}
+figcaption span[data-fail=true]{color:#9e462c}
+.photo{padding:12px 0;display:block;background:#dee4df;border-radius:12px;text-align:center}
+.photo img{width:min(96%,32vh);max-width:390px;vertical-align:bottom;box-shadow:0 5px 12px #1929231c;border-radius:4px}
+#frames.desktop{grid-template-columns:1fr}
+.desktop .photo{padding:0;background:none}
+.desktop .photo img{width:100%;max-width:none}
+.note,footer{font-size:12px;color:var(--sub);line-height:1.8}
+.note{margin-top:12px}
+footer{margin-top:26px;border-top:1px solid var(--line);padding-top:16px}
+@media(max-width:850px){body{padding-top:15px}main{display:flex;flex-direction:column;gap:16px}nav{grid-template-columns:1fr 1fr}nav button{padding:9px 5px;gap:6px}nav i{font-size:14px}nav b{font-size:14px}nav button[aria-pressed=true]:after{display:none}aside h2{margin-top:14px}table{margin-top:8px}td,th{padding:6px 0}.counts{display:grid;grid-template-columns:1fr 1fr;padding:14px 0;margin-bottom:15px;gap:12px 0}.counts div:nth-child(3){border:0}.counts span{font-size:12px}.bar{gap:8px}#frames{gap:8px}.photo{padding:4px 0}figcaption{font-size:13px;gap:2px}.group button{padding:7px 8px}header{font-size:11px}.counts small{display:block}}
+@media(max-width:850px){
+ aside{display:contents}aside h2{margin:0}aside p{margin-top:-10px}
+ table{order:1;margin:0}main{gap:14px}
+}
+@media(max-width:540px){
+ header{display:grid;gap:5px;padding-bottom:12px}header b{white-space:nowrap}
+ h1{font-size:clamp(20px,5.9vw,26px);text-wrap:balance;margin-top:15px}
+ .group button{min-height:38px}
+}
+</style>
+<header><b>若境　/　制作实验室</b><span>2026.12.21　·　华为云 DeepSeek V4.1 Flash</span></header>
+<h1>首轮输入更少，正式交付仍为零</h1>
+<p>新旧两组每题各制作一次。数据按优化前 → 优化后排列，独立验收使用原始工程。</p>
+<div class="counts">
+<div><span>正式交付</span><b>0/4 → 0/4</b></div>
+<div><span>双端通过原始路线</span><b>3/4 → 3/4</b></div>
+<div><span>新建题首轮输入</span><b>−36.1% <small>3 道题</small></b></div>
+<div><span>四题全程 Token</span><b>−3.2% <small>含缓存命中</small></b></div>
+</div>
+<main>
+<aside><nav aria-label="选择题目" id="tabs"></nav>
+<h2 id="topic"></h2>
+<p id="detail"></p>
+<table><thead><tr><th>指标</th><th>优化前</th><th>优化后</th></tr></thead><tbody id="stats"></tbody></table>
+</aside>
+<section>
+<div class="bar">
+<div class="group" id="devices" aria-label="设备"></div>
+<div class="group" id="stages" aria-label="操作阶段"></div>
+</div>
+<div id="frames"></div>
+<p class="note" id="note" aria-live="polite"></p>
+</section>
+</main>
+<footer>两组每次按 20 万原始 Token 准入，最多 16 次请求。桌面键盘 1440 × 900，模拟手机触控 390 × 844。8 次制作共 52 个模型请求，消耗 1,283,678 个原始 Token。正式交付按运行时判定，独立验收按两端全部路线通过计分。每题样本有限，未做真人盲评，无法据此判断画面偏好或归因于单个开关。</footer>
+<script>
+const data=[{"name": "织毯接梭", "step": "主动接梭", "frames": [[["frames/loom-before-mobile-0.webp", "frames/loom-before-mobile-1.webp", "frames/loom-before-mobile-2.webp"], ["frames/loom-before-desktop-0.webp", "frames/loom-before-desktop-1.webp", "frames/loom-before-desktop-2.webp"]], [["frames/loom-after-mobile-0.webp", "frames/loom-after-mobile-1.webp", "frames/loom-after-mobile-2.webp"], ["frames/loom-after-desktop-0.webp", "frames/loom-after-desktop-1.webp", "frames/loom-after-desktop-2.webp"]]], "stats": [["第 1 轮", "7,817", "4 / 4", "6", "185,120", "290 秒"], ["第 3 轮", "4,206", "4 / 4", "7", "145,548", "255 秒"]], "ok": [true, true]}, {"name": "云端风闸", "step": "放行首架邮机", "frames": [[["frames/wind-before-mobile-0.webp", "frames/wind-before-mobile-1.webp", "frames/wind-before-mobile-2.webp"], ["frames/wind-before-desktop-0.webp", "frames/wind-before-desktop-1.webp", "frames/wind-before-desktop-2.webp"]], [["frames/wind-after-mobile-0.webp", "frames/wind-after-mobile-1.webp", "frames/wind-after-mobile-2.webp"], ["frames/wind-after-desktop-0.webp", "frames/wind-after-desktop-1.webp", "frames/wind-after-desktop-2.webp"]]], "stats": [["第 1 轮", "7,168", "6 / 6", "4", "156,448", "278 秒"], ["第 3 轮", "6,134", "0 / 6", "6", "163,931", "270 秒"]], "ok": [true, false]}, {"name": "山谷译电", "step": "选择联系桥工", "frames": [[["frames/radio-before-mobile-0.webp", "frames/radio-before-mobile-1.webp", "frames/radio-before-mobile-2.webp"], ["frames/radio-before-desktop-0.webp", "frames/radio-before-desktop-1.webp", "frames/radio-before-desktop-2.webp"]], [["frames/radio-after-mobile-0.webp", "frames/radio-after-mobile-1.webp", "frames/radio-after-mobile-2.webp"], ["frames/radio-after-desktop-0.webp", "frames/radio-after-desktop-1.webp", "frames/radio-after-desktop-2.webp"]]], "stats": [["第 3 轮", "7,893", "0 / 8", "5", "152,173", "181 秒"], ["第 1 轮", "4,283", "8 / 8", "7", "152,441", "192 秒"]], "ok": [false, true]}, {"name": "错版邮票", "step": "撤回第一次盖章", "frames": [[["frames/stamp-before-mobile-0.webp", "frames/stamp-before-mobile-1.webp", "frames/stamp-before-mobile-2.webp"], ["frames/stamp-before-desktop-0.webp", "frames/stamp-before-desktop-1.webp", "frames/stamp-before-desktop-2.webp"]], [["frames/stamp-after-mobile-0.webp", "frames/stamp-after-mobile-1.webp", "frames/stamp-after-mobile-2.webp"], ["frames/stamp-after-desktop-0.webp", "frames/stamp-after-desktop-1.webp", "frames/stamp-after-desktop-2.webp"]]], "stats": [["第 6 轮", "4,839", "4 / 4", "8", "158,523", "233 秒"], ["第 5 轮", "4,839", "4 / 4", "9", "169,494", "167 秒"]], "ok": [true, true]}];
+const notes=[
+['实时动作','三次接梭与静置对照','两版都能接住三枚，静置则为零。旧版在首轮写入入口，新版查阅两轮后写入。两版都没在制作期完成手机验收。'],
+['回合策略 · GameMind','快速连按会遇到过场锁','优化后过场约锁定输入 570 毫秒。原始路线未能完成。两组都在每次输入后多等一秒再测，均通过 6 条路线。图中展示这次补测。'],
+['分支叙事','四个结局能否走通','旧版在写主脚本时进入验证阶段，写入被拒，仍显示初始示例的蓝点。新版的修桥、停渡、播报、静默四种选择都能走到各自的结局并重开。'],
+['已有游戏改版','撤回能否越过结算','两版都能撤回刚才的盖章或跳过，连续撤回无效，结算和重开会清空记录。新版在制作中双端试玩成功，评图时只余 506 个可用于验证的 Token。']
+];
+const $=id=>document.getElementById(id);
+let chosen=2,device=0,stage=1;
+function group(id,labels,active,change){
+ const parent=$(id);parent.replaceChildren();
+ labels.forEach((v,i)=>{const b=document.createElement('button');b.innerHTML=v;b.setAttribute('aria-pressed',i===active);b.onclick=()=>{change(i);render();$(id).children[i].focus({preventScroll:true})};parent.append(b)})
+}
+function render(){
+ const s=data[chosen],n=notes[chosen];
+ group('tabs',data.map((r,i)=>'<i>0'+(i+1)+'</i><span><b>'+r.name+'</b><small>'+notes[i][0]+'</small></span>'),chosen,i=>chosen=i);
+ group('devices',['手机触控','桌面键盘'],device,i=>device=i);
+ group('stages',['首页','关键操作','结算'],stage,i=>stage=i);
+ $('topic').textContent=n[1];$('detail').textContent=n[2];
+ $('stats').innerHTML=['首次写入口','首轮输入','原始路线','模型请求','全程 Token','运行耗时'].map((k,i)=>'<tr><td>'+k+'</td>'+s.stats.map(v=>'<td>'+v[i]+'</td>').join('')+'</tr>').join('');
+ $('frames').className=device?'desktop':'';
+ $('frames').innerHTML=['优化前','优化后'].map((v,i)=>{
+  const p=s.frames[i][device][stage],ok=s.ok[i];
+  return '<figure><figcaption>'+v+'<span data-fail="'+!ok+'">'+(ok?'原始路线通过':'原始路线未通过')+'</span></figcaption><a class="photo" href="'+p+'" target="_blank" rel="noopener"><img alt="'+s.name+' '+v+'操作实拍" src="'+p+'"></a></figure>'
+ }).join('');
+ $('note').textContent=['首页',s.step,'结算'][stage]+'　·　点击实拍可放大。'+(chosen===2&&stage>0?' 旧版未能进入目标场景，保留失败时的实际画面。':'')+(chosen===1?' 此处采用等待过场的补测画面，表内仍按原始路线计分。':'');
+}
+render();
+</script>
+</html>

@@ -1,0 +1,337 @@
+{
+  "loom": {
+    "available": 2310,
+    "prior_input": 25313,
+    "current_input": 15368,
+    "minimum_output": 256,
+    "missing": 13314,
+    "calibration": 1.212,
+    "images": 0,
+    "truncated": [
+      {
+        "request": 6,
+        "limit": 2080,
+        "source": "agent",
+        "reasoning_tokens": 2080
+      }
+    ],
+    "tools": [
+      {
+        "turn": 1,
+        "index": 0,
+        "tool": "write_file",
+        "path": "index.html"
+      },
+      {
+        "turn": 2,
+        "index": 0,
+        "tool": "write_file",
+        "path": "style.css"
+      },
+      {
+        "turn": 3,
+        "index": 0,
+        "tool": "write_file",
+        "path": "src/main.js"
+      },
+      {
+        "turn": 4,
+        "index": 0,
+        "tool": "discover_tools"
+      },
+      {
+        "turn": 5,
+        "index": 0,
+        "tool": "engine_validate"
+      },
+      {
+        "turn": 5,
+        "index": 1,
+        "tool": "engine_run"
+      },
+      {
+        "turn": 7,
+        "index": 0,
+        "tool": "read_file",
+        "path": "index.html"
+      },
+      {
+        "turn": 8,
+        "index": 0,
+        "tool": "read_file",
+        "path": "src/main.js"
+      },
+      {
+        "turn": 9,
+        "index": 0,
+        "tool": "read_file",
+        "path": "src/main.js",
+        "offset": 200,
+        "limit": 180
+      }
+    ]
+  },
+  "wind": {
+    "available": 563,
+    "prior_input": 23883,
+    "current_input": 23883,
+    "minimum_output": 256,
+    "missing": 23576,
+    "calibration": 1.136,
+    "images": 0,
+    "truncated": [],
+    "tools": [
+      {
+        "turn": 1,
+        "index": 0,
+        "tool": "read_project"
+      },
+      {
+        "turn": 1,
+        "index": 1,
+        "tool": "read_file",
+        "path": ".",
+        "source": "template",
+        "error": "INVALID_ARGUMENTS"
+      },
+      {
+        "turn": 2,
+        "index": 0,
+        "tool": "read_file",
+        "path": "vendor/ruojing-bootstrap.js"
+      },
+      {
+        "turn": 2,
+        "index": 1,
+        "tool": "read_file",
+        "path": "vendor/ruojing-synth.js"
+      },
+      {
+        "turn": 3,
+        "index": 0,
+        "tool": "read_file",
+        "path": "vendor/ruojing-synth.js",
+        "offset": 189
+      },
+      {
+        "turn": 3,
+        "index": 1,
+        "tool": "read_file",
+        "path": "vendor/ruojing-coplay.js"
+      },
+      {
+        "turn": 3,
+        "index": 2,
+        "tool": "read_file",
+        "path": "vendor/ruojing-production.js"
+      },
+      {
+        "turn": 4,
+        "index": 0,
+        "tool": "read_file",
+        "path": "src/main.js"
+      },
+      {
+        "turn": 4,
+        "index": 1,
+        "tool": "list_files"
+      },
+      {
+        "turn": 5,
+        "index": 0,
+        "tool": "engine_validate"
+      },
+      {
+        "turn": 5,
+        "index": 1,
+        "tool": "engine_run"
+      }
+    ]
+  },
+  "radio": {
+    "available": 13376,
+    "prior_input": 33110,
+    "current_input": 24488,
+    "minimum_output": 256,
+    "missing": 11368,
+    "calibration": 1.157,
+    "images": 4,
+    "truncated": [],
+    "tools": [
+      {
+        "turn": 1,
+        "index": 0,
+        "tool": "read_file",
+        "path": "src/main.js"
+      },
+      {
+        "turn": 2,
+        "index": 0,
+        "tool": "write_file",
+        "path": "index.html"
+      },
+      {
+        "turn": 3,
+        "index": 0,
+        "tool": "write_file",
+        "path": "style.css"
+      },
+      {
+        "turn": 4,
+        "index": 0,
+        "tool": "write_file",
+        "path": "src/main.js"
+      },
+      {
+        "turn": 5,
+        "index": 0,
+        "tool": "discover_tools"
+      },
+      {
+        "turn": 6,
+        "index": 0,
+        "tool": "engine_validate"
+      },
+      {
+        "turn": 6,
+        "index": 1,
+        "tool": "engine_run"
+      },
+      {
+        "turn": 7,
+        "index": 0,
+        "tool": "play_game",
+        "error": "INVALID_ARGUMENTS"
+      },
+      {
+        "turn": 8,
+        "index": 0,
+        "tool": "play_game"
+      },
+      {
+        "turn": 9,
+        "index": 0,
+        "tool": "engine_validate"
+      },
+      {
+        "turn": 9,
+        "index": 1,
+        "tool": "engine_run"
+      },
+      {
+        "turn": 9,
+        "index": 2,
+        "tool": "play_game"
+      },
+      {
+        "turn": 9,
+        "index": 3,
+        "tool": "play_game"
+      },
+      {
+        "turn": 10,
+        "index": 0,
+        "tool": "play_game"
+      }
+    ]
+  },
+  "stamp": {
+    "available": 12918,
+    "prior_input": 25877,
+    "current_input": 20471,
+    "minimum_output": 256,
+    "missing": 7809,
+    "calibration": 1.127,
+    "images": 2,
+    "truncated": [
+      {
+        "request": 9,
+        "limit": 4000,
+        "source": "tool",
+        "reasoning_tokens": 3999
+      }
+    ],
+    "tools": [
+      {
+        "turn": 1,
+        "index": 0,
+        "tool": "read_project"
+      },
+      {
+        "turn": 2,
+        "index": 0,
+        "tool": "read_file",
+        "path": "index.html"
+      },
+      {
+        "turn": 2,
+        "index": 1,
+        "tool": "read_file",
+        "path": "src/main.js"
+      },
+      {
+        "turn": 2,
+        "index": 2,
+        "tool": "read_file",
+        "path": "style.css"
+      },
+      {
+        "turn": 3,
+        "index": 0,
+        "tool": "search_files"
+      },
+      {
+        "turn": 3,
+        "index": 1,
+        "tool": "search_files"
+      },
+      {
+        "turn": 4,
+        "index": 0,
+        "tool": "write_file",
+        "path": "index.html"
+      },
+      {
+        "turn": 5,
+        "index": 0,
+        "tool": "engine_validate"
+      },
+      {
+        "turn": 5,
+        "index": 1,
+        "tool": "engine_run"
+      },
+      {
+        "turn": 6,
+        "index": 0,
+        "tool": "play_game"
+      },
+      {
+        "turn": 7,
+        "index": 0,
+        "tool": "play_game"
+      },
+      {
+        "turn": 8,
+        "index": 0,
+        "tool": "engine_validate"
+      },
+      {
+        "turn": 8,
+        "index": 1,
+        "tool": "engine_run"
+      },
+      {
+        "turn": 8,
+        "index": 2,
+        "tool": "read_runtime_errors"
+      },
+      {
+        "turn": 8,
+        "index": 3,
+        "tool": "review_playtest",
+        "incomplete": true
+      }
+    ]
+  }
+}

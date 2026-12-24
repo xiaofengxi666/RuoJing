@@ -1,0 +1,1036 @@
+{
+  "goal": "做成原创中文静态网页游戏，入口 index.html，本地离线可玩。桌面用键盘，手机用触控。首页用 Enter 或 #begin 开始，结算后用 R 或 #again 回到新一局的进行状态。按钮要真实可见，提供 window.__ruojingInspect() 返回当前局面，观测函数不产生副作用，phase 用 ready、playing、done 表示首页、局内和结算。画面要让玩家看清操作的时机或后果。请实际试玩桌面和手机，验证局面变化、结算和重开。制作《云端风闸》。四架邮机按顺序经过山口，分别装载 2、5、1、4 袋信，所有载量提前可见。风闸初始有一格电，最多两格。按 F 或点 #send 耗一格电放行当前邮机并送达全部信袋。按 C 或点 #charge 补一格电，放弃当前邮机。没电时不能放行，补电即使已满也消耗这一回合。四回合结束显示总送达量。观测字段 score 为送达总袋数，power 为剩余电量。",
+  "source": "137706fd6d3d3f872d813a6fd14c8594d99d0181e7d34950c43793b4ae155772",
+  "rules": {
+    "kind": "turns",
+    "model": {
+      "finish": "total",
+      "target": 0,
+      "initial": 1,
+      "capacity": 2,
+      "cost": 1,
+      "refill": 1,
+      "rounds": 4,
+      "rewards": [
+        2,
+        5,
+        1,
+        4
+      ],
+      "delay": 0,
+      "undo": false,
+      "single": false,
+      "full_turn": true
+    },
+    "sources": {
+      "phase": "phase 用 ready、playing、done",
+      "input_start": "用 Enter 或 #begin",
+      "input_restart": "用 R 或 #again",
+      "rewards": "分别装载 2、5、1、4 袋信",
+      "initial": "风闸初始有一格电",
+      "capacity": "最多两格",
+      "input_core": "按 F 或点 #send",
+      "deliver": "按 F 或点 #send 耗一格电放行当前邮机并送达全部信袋",
+      "input_charge": "按 C 或点 #charge",
+      "supply": "按 C 或点 #charge 补一格电",
+      "forfeit": "放弃当前邮机",
+      "no_power": "没电时不能放行",
+      "full_turn": "补电即使已满也消耗这一回合",
+      "total": "四回合结束显示总送达量"
+    },
+    "missing": [],
+    "bindings": {
+      "start": [
+        "Enter",
+        "#begin"
+      ],
+      "restart": [
+        "KeyR",
+        "#again"
+      ],
+      "core": [
+        "KeyF",
+        "#send"
+      ],
+      "charge": [
+        "KeyC",
+        "#charge"
+      ]
+    },
+    "convention": false,
+    "fields": [
+      "phase",
+      "score",
+      "power"
+    ],
+    "paths": {
+      "main": [
+        "charge",
+        "core",
+        "charge",
+        "core"
+      ],
+      "empty": [
+        "core",
+        "core",
+        "charge",
+        "core",
+        "charge"
+      ],
+      "full": [
+        "charge",
+        "charge",
+        "charge",
+        "charge"
+      ],
+      "alternative": [
+        "core",
+        "charge",
+        "core",
+        "charge"
+      ]
+    },
+    "contract": "1410528204bbcbdb2da32dfd14c8b4f6427d2a98b68d18a08b4f51994eb1a21d"
+  },
+  "original": {
+    "status": "verified_delivery",
+    "revision": "267adc6d4a15da8bc7b5a422e17669f7c03213e0d2f3be68a8e0ddc7775f1114",
+    "accepted": true,
+    "reports": [
+      {
+        "device": "desktop",
+        "path": "main",
+        "ok": true,
+        "values": [
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "power",
+            2
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "score",
+            5
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "power",
+            2
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            5
+          ],
+          [
+            "score",
+            9
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "phase",
+            "done"
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "power",
+            1
+          ]
+        ],
+        "actions": [
+          "key",
+          "key",
+          "key",
+          "key",
+          "key",
+          "key"
+        ],
+        "first_difference": {}
+      },
+      {
+        "device": "mobile",
+        "path": "main",
+        "ok": true,
+        "values": [
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "power",
+            2
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "score",
+            5
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "power",
+            2
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            5
+          ],
+          [
+            "score",
+            9
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "phase",
+            "done"
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "power",
+            1
+          ]
+        ],
+        "actions": [
+          "touch",
+          "touch",
+          "touch",
+          "touch",
+          "touch",
+          "touch"
+        ],
+        "first_difference": {}
+      },
+      {
+        "device": "desktop",
+        "path": "empty",
+        "ok": true,
+        "values": [
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "score",
+            2
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "power",
+            0
+          ],
+          [
+            "score",
+            2
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "power",
+            0
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            2
+          ],
+          [
+            "score",
+            3
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "power",
+            0
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "score",
+            3
+          ],
+          [
+            "phase",
+            "done"
+          ]
+        ],
+        "actions": [
+          "key",
+          "key",
+          "key",
+          "key",
+          "key",
+          "key"
+        ],
+        "first_difference": {}
+      },
+      {
+        "device": "mobile",
+        "path": "empty",
+        "ok": true,
+        "values": [
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "score",
+            2
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "power",
+            0
+          ],
+          [
+            "score",
+            2
+          ],
+          [
+            "score",
+            2
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "power",
+            0
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            2
+          ],
+          [
+            "score",
+            3
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "power",
+            0
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "score",
+            3
+          ],
+          [
+            "phase",
+            "done"
+          ]
+        ],
+        "actions": [
+          "touch",
+          "touch",
+          "touch",
+          "touch",
+          "touch",
+          "touch"
+        ],
+        "first_difference": {}
+      },
+      {
+        "device": "desktop",
+        "path": "full",
+        "ok": true,
+        "values": [
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "power",
+            2
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "power",
+            2
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "power",
+            2
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "power",
+            2
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "phase",
+            "done"
+          ]
+        ],
+        "actions": [
+          "key",
+          "key",
+          "key",
+          "key",
+          "key"
+        ],
+        "first_difference": {}
+      },
+      {
+        "device": "mobile",
+        "path": "full",
+        "ok": true,
+        "values": [
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "power",
+            2
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "power",
+            2
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "power",
+            2
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "power",
+            2
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "phase",
+            "done"
+          ]
+        ],
+        "actions": [
+          "touch",
+          "touch",
+          "touch",
+          "touch",
+          "touch"
+        ],
+        "first_difference": {}
+      },
+      {
+        "device": "desktop",
+        "path": "alternative",
+        "ok": true,
+        "values": [
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "score",
+            2
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "power",
+            0
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            2
+          ],
+          [
+            "score",
+            3
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "power",
+            0
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "score",
+            3
+          ],
+          [
+            "phase",
+            "done"
+          ]
+        ],
+        "actions": [
+          "key",
+          "key",
+          "key",
+          "key",
+          "key"
+        ],
+        "first_difference": {}
+      },
+      {
+        "device": "mobile",
+        "path": "alternative",
+        "ok": true,
+        "values": [
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "score",
+            2
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "power",
+            0
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            2
+          ],
+          [
+            "score",
+            3
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "power",
+            0
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "score",
+            3
+          ],
+          [
+            "phase",
+            "done"
+          ]
+        ],
+        "actions": [
+          "touch",
+          "touch",
+          "touch",
+          "touch",
+          "touch"
+        ],
+        "first_difference": {}
+      }
+    ],
+    "scripted_turns": 2
+  },
+  "no_cost_guard": {
+    "status": "route_delivery",
+    "revision": "b0608662eff209084a3b0def5109ebf1a17f594399e4438ad2e4553c3b8b2564",
+    "accepted": false,
+    "reports": [
+      {
+        "device": "desktop",
+        "path": "main",
+        "ok": true,
+        "values": [
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "power",
+            2
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "score",
+            5
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "power",
+            2
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            5
+          ],
+          [
+            "score",
+            9
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "phase",
+            "done"
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "power",
+            1
+          ]
+        ],
+        "actions": [
+          "key",
+          "key",
+          "key",
+          "key",
+          "key",
+          "key"
+        ],
+        "first_difference": {}
+      },
+      {
+        "device": "mobile",
+        "path": "main",
+        "ok": true,
+        "values": [
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "power",
+            2
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "score",
+            5
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "power",
+            2
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            5
+          ],
+          [
+            "score",
+            9
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "phase",
+            "done"
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "power",
+            1
+          ]
+        ],
+        "actions": [
+          "touch",
+          "touch",
+          "touch",
+          "touch",
+          "touch",
+          "touch"
+        ],
+        "first_difference": {}
+      },
+      {
+        "device": "desktop",
+        "path": "empty",
+        "ok": false,
+        "values": [
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            0
+          ],
+          [
+            "power",
+            1
+          ],
+          [
+            "score",
+            2
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "power",
+            0
+          ],
+          [
+            "score",
+            7
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "power",
+            -1
+          ],
+          [
+            "power",
+            0
+          ],
+          [
+            "phase",
+            "playing"
+          ],
+          [
+            "score",
+            7
+          ],
+          [
+            "score",
+            11
+          ],
+          [
+            "phase",
+            "done"
+          ],
+          [
+            "power",
+            -1
+          ],
+          [
+            "power",
+            -1
+          ],
+          [
+            "score",
+            11
+          ],
+          [
+            "phase",
+            "done"
+          ]
+        ],
+        "actions": [
+          "key",
+          "key",
+          "key",
+          "key",
+          "key",
+          "key"
+        ],
+        "first_difference": {
+          "step": 6,
+          "path": "score",
+          "actual": 7,
+          "value": 2.0
+        }
+      }
+    ],
+    "scripted_turns": 3
+  }
+}

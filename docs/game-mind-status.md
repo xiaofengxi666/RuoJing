@@ -17,6 +17,7 @@
 | 同一步为何失败？ | 同步操作后[全部暂停](screenshots/game-mind/coplay-pause.png)，点「推演 A 版规则」，在[实验副本](screenshots/game-mind/coplay-rule.png)修改条件后复跑。 |
 | 哪一步开始出现差异？ | 在[试玩时光机](screenshots/game-mind/branches.png)跳到首次差异，逐步比较两条路线。 |
 | 哪些输入改变了状态？ | 在[世界模型](screenshots/game-mind/world.png)搜索字段，检查上下游关系和实测记录。 |
+| 调高跳速会跳过平台吗？ | 在[世界模型的规则推演](iteration-workflow.md#用规则推演比较两组参数)里比较两条轨迹，核对源码条件。还可试算固定伤害、击杀时间和资源消耗。 |
 | 改参数能改变结局吗？ | 在[平行宇宙](screenshots/game-mind/parallel.png)向三版发送相同操作，比较同一步的状态值。 |
 | 下次改版会保留这个结果吗？ | 选择要保留的字段并复验，保存后在[体验锁与回归](screenshots/game-mind/regression.png)核对条件，改版后重新运行回归。 |
 

@@ -58,6 +58,14 @@ Agent 返回结构化 `status`、`termination_reason`、`steps`、`artifacts`、
 
 离线对照见 `core/tests/test_agent_goal_loop.py` 的 `test_real_browser_pair_repairs_wrong_counter_despite_passing_smoke_tests`。要求是每次有效移动计步器增加 2，基础断言只验证计数发生变化。关闭时桌面和手机实测均增加 1，基础验收通过；开启时脚本评审引用两端读数，制作方修改游戏源码后，两端复测均增加 2。浏览器、文件修改和验收门禁均为真实执行，模型为脚本替身；这验证的是修复流程，不代表真实模型的交付率提升。
 
+### Codex 和 Claude Code 的交稿复验
+
+用这两种 CLI 运行单智能体时，原有游戏交付检查仍然生效。对于默认配置下首次制作的原创 2D Web 成品，若原始需求可完整编译为[玩法规则](agent-mind-delivery.md#交付时怎样核对玩法规则)，且明确写出了键盘、触控和观测字段，若境会在 CLI 成功结束后核对最终工程。示例见[计分检查](agent-mind-delivery.md#按用户描述生成计分检查)。仅有 CLI 总结或其自身沙箱中的测试记录不足以证明这些要求。
+
+若境通过本次会话的工具补做缺失的 `engine_validate`、`engine_run` 与 `play_game`，按版本复用已核实的原始报告。每次调用都受工具权限、执行步数、试玩页数与运行时限约束，复验记录的键以 `rule_check:` 开头。碰到未授权操作、排队中的新要求、版本变化或实测失败时停止补测。缺项保持未验证。双端通过后仍要核对其余成品要求。
+
+该流程不猜测约定按键。改版、固定版本验证、专家团、带附件或画布的任务、指定路线、项目基线和专门的工具范围均有各自流程。本次未给 JiuwenSwarm ACP 或 DeepSeek Harness 增加自动复验，也未启用原生主创的独立视觉评审。参见[协议模拟与真实浏览器复验](studies/rule-evidence-20261224/README.md)。
+
 ### 使用 Codex 或 Claude Code 运行专家团
 
 在运行若境 Core 的同一台机器、同一用户下登录所选 CLI，并在 CLI 中选好模型。Codex 可用 `codex login status` 检查登录状态，Claude Code 可用 `claude auth status`。若境从 Core 进程的 PATH 查找命令，也可在设置中用 `agent.claude_code_command` 指定 Claude Code 可执行文件。
@@ -73,6 +81,8 @@ ruojing submit <项目ID> "为小游戏增加重新开始按钮" --mode team --r
 | --- | --- | --- | --- | --- |
 | 若境 Agent、Codex CLI、Claude Code CLI | 支持 | 支持 | 支持 | 支持 |
 | JiuwenSwarm ACP、DeepSeek Harness | 支持 | — | — | — |
+
+DeepSeek Harness 只接入若境的游戏工具，见下文「游戏工具桥接」。
 
 制作人调用 `submit_plan` 提交计划。开启计划确认后，创作者可批准或提出修改。若境按依赖调度专家，并按当前工程的验收清单核对 QA 提交的 `report_qa`。制作人每版计划、每个专家任务和只读子任务各用独立的 CLI 会话。同一任务在审批或中断后继续原会话，退回修改或因工程变更重新验收时开启新会话。已成功提交的计划和报告从若境日志恢复。
 
@@ -90,11 +100,25 @@ Gateway 是外部运行时的权限边界。此模式的创建请求使用 `perm
 
 ### DeepSeek Harness SDK 单智能体运行
 
-创建器的「智能体运行时」可选择 DeepSeek Harness。安装 `ruojing-core[dsh]` 后，若境通过 Harness Python SDK 在项目工作目录启动本地运行时。Agent 设置中的 Provider、Model、Profile、Base URL、API Key 和 `DSH_HOME` 独立于若境的原生模型连接；默认 Profile 为 `sdk`，默认 `DSH_HOME` 按项目隔离。恢复任务会沿用保存的 Harness Session ID 与运行时配置。
+创建器的「智能体运行时」可选择 DeepSeek Harness。安装 `ruojing-core[dsh]` 后，若境通过 Harness Python SDK 在项目工作目录启动本地运行时。Agent 设置中的 Provider、Model、Profile、推理强度、Base URL、API Key 和 `DSH_HOME` 独立于若境的原生模型连接；默认 Profile 为 `sdk`，默认 `DSH_HOME` 按项目隔离。推理强度留空时不发送，模型使用自身默认值，恢复的会话保留已保存的强度；`deepseek-official` 接受 `off`、`low`、`high`、`max`，不支持的取值由 Harness 在首个请求前拒绝。恢复任务会沿用保存的 Harness Session ID 与运行时配置。
 
-此运行时只支持单智能体模式。`auto` 映射为 Harness 的 `workspace-write`，`full` 映射为 `danger-full-access` 并仍要求若境的完全访问确认；`ask` 被拒绝，因为 SDK 审批请求没有接入若境的逐工具审批和恢复流程。Harness 只使用所选 Profile 提供的工具，若境的原生游戏、媒体与 MCP 工具没有桥接到该会话。若境会记录工作目录的文件变化，但不能把未执行的引擎检查或试玩宣称为已通过。
+Harness 运行时写到 stderr 的内容由 SDK 记录到 `deepseek_harness.runtime` 日志。若境按本次运行的子进程筛选，在运行诊断的 `runtime_stderr_tail` 中保留最后 40 行，每行最多 500 字并经过密钥脱敏。连接中断或运行时崩溃时，可从这里查看致命错误和堆栈。
 
-SDK 用量无法参与若境整次运行 Token 上限核算，因此 `agent.max_run_tokens` 必须为 0。超出 `agent.max_steps` 时，若境会请求结束 Harness 会话，但工具调用通知可能在工具启动后才抵达，所以该设置不是执行前的硬上限。Harness 与若境会分别保存会话状态，若境不读取或修改 Harness 的会话日志格式。
+此运行时只支持单智能体模式。`auto` 映射为 Harness 的 `workspace-write`，`full` 映射为 `danger-full-access` 并仍要求若境的完全访问确认；`ask` 被拒绝，因为 SDK 审批请求没有接入若境的逐工具审批和恢复流程。若境会记录工作目录的文件变化，但不能把未执行的引擎检查或试玩宣称为已通过。
+
+#### 游戏工具桥接
+
+每次运行时，若境在 `127.0.0.1` 的随机端口启动一个 MCP 服务（Streamable HTTP），用随机令牌校验 `Authorization` 请求头，运行结束时关闭。若境在项目的 `runtime/deepseek-harness-bridge` 目录写一份单次运行的 profile patch，通过 SDK 的 `patches` 传入，运行结束后删除。patch 只增加一条 `@deepseek-ai/dsh-mcp-client` 配置，令牌经子进程环境变量 `RUOJING_MCP_TOKEN` 传入，不写到磁盘。连接失败时 Harness 启动即报错（`failOnStartupError`），不会在缺少工具的情况下继续。
+
+只桥接 Harness 没有对应能力的若境工具，模型看到的名称为 `mcp__ruojing__<工具名>`：引擎检查与导出、试玩与试玩复核、规则和质量检查、Web 打包、素材查找与导入、媒体生成、3D 模型检查、API 与知识查询等（完整名单见 `core/ruojing/runtime/harness_bridge.py` 的 `GAME_TOOLS`）。实际开放的是这份名单与本次运行权限范围（角色、制作方式、生成选项、验证阶段上限）的交集，记录在运行诊断的 `bridged_tools` 中。文件读写、搜索、命令执行、委派、计划和笔记不桥接，文件修改仍由 Harness 的文件工具完成。用户在「我的扩展」配置的 MCP 服务也不转发；能力预检对这些项目显示「当前运行时未接入」。
+
+桥接调用走若境原有的工具管线：权限范围、调用回执、结果不确定时停止并等待核对。步数上限在桥接调用执行前检查，Harness 自带工具与桥接工具合计计数；达到上限或需要核对时，若境返回拒绝结果并结束 Harness 会话。Harness 的 MCP 客户端不传模型的调用 ID，因此桥接调用的回执按请求顺序编号，任务中途崩溃后无法按原调用匹配重放。工具结果目前只以文本返回模型，不附图片：`play_game` 返回操作、状态断言、错误和截图路径的文字摘要；`view_image` 由若境配置的视觉模型看图后给出文字结论。
+
+若境从 SDK 通知中分别记录主会话和子会话的模型调用，最终答复取自主会话。推理记录包含已结算的失败尝试。消息直接携带的用量优先，缺失时再读取嵌套的流式用量。恢复任务时保留原有记录，按会话和事件序号排除重复请求。取消、超时和连接中断时保留已观察到的用量。没有回执的调用显示「用量未知」，已知 Token 合计可能低于实际消耗。
+
+SDK 通知无法在每次推理前预留额度，因此 `agent.max_run_tokens` 必须为 0。超出 `agent.max_steps` 时，若境会请求结束 Harness 会话。桥接的游戏工具在执行前拦截；Harness 自带工具的调用通知可能在工具启动后才抵达，无法保证执行前拦截。Harness 与若境会分别保存会话状态，若境不读取或修改 Harness 的会话日志格式。
+
+Web 游戏创作结束后，如果最新的 Harness 运行已有验收清单、工程版本一致且尚未通过，对应聊天回复下方和交付验证区会显示「验证 Harness 成果」。打开后可复核原清单、设备和单独的 Token 预算。确认后若境另开只读验证运行，由体验官和 QA 取证，可能产生模型费用。预算不足时可在同一验证运行中追加额度继续。原运行结论保留。填写期间若检测到版本或来源运行改变，请关闭后重新核对清单。事后验证通过只覆盖本次选定的范围。
 
 计划可在 `required_artifacts` 声明必须存在的工程相对文件路径。系统在任务结束及整轮交付时检查；缺少文件会阻断下游任务。该检查证明文件存在，内容质量由 QA 和引擎检查共同评估。两个任务声明同一产出（按规范化路径比较）时，二者之间必须有直接或间接依赖，否则 `submit_plan` 拒绝计划，要求制作人补上 `depends_on` 或重新划分文件归属；这样执行顺序确定，后做的任务能拿到前者的完整交接。
 
@@ -318,6 +342,7 @@ parameters: [{"key":"visual_style","label":"美术风格"},{"key":"perspective",
 - **思考模式**：流中的 `reasoning_content` 单独收集，不作为正文推送。带工具调用的回复把推理内容随 assistant 消息回传（DeepSeek 等思考模式在工具调用轮次要求回传，缺失会被拒绝）；之后出现用户消息（运行中补充、纠错或重复提醒）即视为新一轮，此前的推理不再发送，以免占用上下文。只有服务商返回过推理内容时才会回传该字段。
 - **思考强度**由 `llm.reasoning_effort` 控制。默认 `auto`，普通制作使用低强度，制作人、复杂制作、QA 与体验官使用高强度。摘要和工具内的图片评审尽量关闭思考，给有限的输出额度留出正文空间。截断后只对纠正请求降档（高→低→关），最多两次，正常请求恢复角色档位。手动选定的强度保持不变。
   - 固定档位为 `off / low / medium / high / max`。Chat Completions 使用 `reasoning_effort`，Responses 使用 `reasoning.effort`。在 `8888.name` 和 `api.orange30.top` 上，`gpt-6.2-astra` 保留关闭时发送 `none` 的行为。其他已接入的 GPT-6 模型最低发送 `low`。官方 [DeepSeek Flash](https://api-docs.deepseek.com/guides/thinking_mode/) 使用 `thinking.type` 和 `reasoning_effort`，中档映射为 `high`。未接入的模型不注入强度参数。
+  - 直连[华为云 MaaS 标准 API V2](https://support.huaweicloud.com/model-call-maas/model-call-019.html) 时，仅对 `https://api.modelarts-maas.com/v2` 的 `deepseek-v4.1-flash-1017` 启用上述 DeepSeek 档位。自动模式下，日常制作沿用服务商默认值，带图工具评审和摘要关闭思考，截断恢复按角色降档。推理和正文共用 `max_completion_tokens`。若境云托管连接只为该模型的含图请求转发关闭思考的选项，详见[云模型配置](cloud-model.md)。
   - [Ultra](https://learn.chatgpt.com/docs/agent-configuration/subagents) 使用最高强度并允许模型主动分工。若境按 [Responses 多智能体协议](https://developers.openai.com/api/docs/guides/responses-multi-agent) 发送 `OpenAI-Beta: responses_multi_agent=v1`、`multi_agent.enabled=true` 和 `reasoning.effort=max`。主智能体汇总结果，界面只显示它的答复。服务端负责子智能体调度，各智能体发起的本地函数调用仍由若境检查和执行。
   - [持续推理](https://developers.openai.com/api/docs/guides/persistent-reasoning) 仅供 GPT-6.3 Astra 使用，与 Ultra 互斥。每次请求都传 `clock` 工具和 `reasoning.experimental.persistent.deadline="24h"`，省略固定强度。工具轮次按顺序回传时钟、截止时间、加密推理和工具调用。历史压缩和输出截断保留原截止时间。服务端返回 `reasoning_deadline_exceeded` 时停止本批调用。若境不会自动延长本地任务时长或提高步数及用量预算。
   - 两种新模式都要求服务商支持对应的 OpenAI Responses 功能，具体模型和连接见 [API 配置](api.md#settings-结构)。继续使用流式请求和 `store=false`。工具返回后，服务端的时钟、推理和多智能体活动也计入首个有效事件。用户设置的等待上限仍生效。

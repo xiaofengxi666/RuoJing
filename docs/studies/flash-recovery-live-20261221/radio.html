@@ -1,0 +1,711 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <title>山谷译电</title>
+  <style>* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #05070c;
+  overflow: hidden;
+  touch-action: none;
+  color: #dce7f0;
+  font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+canvas#game {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 0;
+}
+
+[hidden] { display: none !important; }
+
+#ui {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(16px, 4vw, 48px);
+  pointer-events: none;
+}
+
+/* ---------- HUD ---------- */
+#hud {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  z-index: 3;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: clamp(12px, 2.4vw, 22px) clamp(16px, 3vw, 34px);
+  pointer-events: none;
+  letter-spacing: .14em;
+}
+.brand { color: #bcd3e2; letter-spacing: .34em; font-size: 13px; opacity: .82; }
+.hud-right { display: flex; align-items: center; gap: 16px; }
+.hud-act { color: #8fa3b5; letter-spacing: .2em; font-size: 12px; }
+.lamp-wrap { display: flex; align-items: center; gap: 8px; color: #bcd3e2; }
+.lamp { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.lamp.idle { background: #4b5a6b; }
+.lamp.bridge { background: #ffb265; box-shadow: 0 0 12px 2px rgba(255,178,101,.8); animation: pulse 1.6s infinite; }
+.lamp.radio { background: #7fd6e6; box-shadow: 0 0 12px 2px rgba(127,214,230,.85); animation: pulse 1.2s infinite; }
+@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .4; } }
+.route-text {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  letter-spacing: .08em; font-size: 12px; color: #c6d7e4;
+}
+
+/* ---------- Panels ---------- */
+.screen {
+  pointer-events: auto;
+  width: min(700px, 100%);
+  max-height: calc(100vh - 34px);
+  max-height: calc(100dvh - 34px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  background: linear-gradient(160deg, rgba(16,26,38,.9), rgba(9,15,24,.87));
+  border: 1px solid rgba(120,180,210,.2);
+  border-radius: 20px;
+  box-shadow: 0 30px 80px -30px rgba(0,0,0,.9), inset 0 1px 0 rgba(180,220,240,.06);
+  backdrop-filter: blur(9px) saturate(120%);
+  -webkit-backdrop-filter: blur(9px) saturate(120%);
+  padding: clamp(24px, 4.6vw, 52px);
+}
+
+.kicker {
+  font-size: 13px; letter-spacing: .28em; color: #7fd6e6;
+  opacity: .9; margin: 0 0 14px;
+}
+.game-title {
+  font-size: clamp(40px, 9vw, 76px);
+  line-height: 1;
+  margin: .1em 0 .38em;
+  letter-spacing: .14em;
+  font-weight: 700;
+  background: linear-gradient(180deg, #eaf4fb, #9fc4d6);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  text-shadow: 0 0 46px rgba(120,190,220,.25);
+}
+.blurb {
+  font-size: clamp(15px, 2.1vw, 18px);
+  line-height: 1.9; color: #c3d3e0; margin: 0 0 30px; max-width: 40em;
+}
+
+.narration {
+  font-size: clamp(16px, 2.4vw, 20px);
+  line-height: 2; color: #dfeaf2; margin: 0 0 30px;
+  white-space: pre-line; letter-spacing: .02em;
+}
+
+/* ---------- Choices ---------- */
+.choices { display: flex; flex-direction: column; gap: 14px; }
+.choice-btn {
+  display: flex; align-items: center; gap: 18px; width: 100%;
+  text-align: left; cursor: pointer;
+  background: linear-gradient(180deg, rgba(30,46,62,.9), rgba(18,28,40,.92));
+  border: 1px solid rgba(120,180,210,.28);
+  border-radius: 14px; padding: 18px 20px; color: #e7f1f8;
+  font: inherit;
+  transition: transform .12s ease, border-color .2s ease, box-shadow .2s ease, background .2s ease;
+}
+.choice-btn:hover {
+  border-color: rgba(127,214,230,.7);
+  box-shadow: 0 0 0 1px rgba(127,214,230,.35), 0 12px 30px -16px rgba(127,214,230,.6);
+  transform: translateY(-1px);
+}
+.choice-btn:active { transform: translateY(1px) scale(.995); }
+.choice-btn:focus-visible { outline: 2px solid #7fd6e6; outline-offset: 2px; }
+.key {
+  flex: 0 0 auto; width: 40px; height: 40px; border-radius: 10px;
+  display: grid; place-items: center;
+  font-family: ui-monospace, Menlo, monospace; font-size: 20px; font-weight: 700; color: #0a121b;
+  background: linear-gradient(180deg, #a9e6f0, #6cc4d6);
+  box-shadow: 0 4px 0 rgba(0,0,0,.35), 0 0 20px rgba(127,214,230,.35);
+}
+.choice-txt { display: flex; flex-direction: column; gap: 4px; }
+.choice-label { font-size: clamp(17px, 2.4vw, 20px); font-weight: 600; letter-spacing: .04em; }
+.choice-sub { font-size: 13px; color: #93a8b9; letter-spacing: .02em; }
+
+/* ---------- Buttons / hints ---------- */
+.primary-btn {
+  margin-top: 6px; cursor: pointer; font: inherit;
+  font-size: clamp(16px, 2.3vw, 19px); font-weight: 600; letter-spacing: .08em;
+  color: #06121a;
+  background: linear-gradient(180deg, #b7ecf3, #66c2d4);
+  border: none; border-radius: 12px; padding: 16px 30px;
+  box-shadow: 0 8px 0 -2px rgba(0,0,0,.4), 0 18px 40px -18px rgba(127,214,230,.7);
+  transition: transform .12s ease, box-shadow .2s ease, filter .2s ease;
+}
+.primary-btn:hover { filter: brightness(1.06); }
+.primary-btn:active { transform: translateY(2px); }
+.primary-btn:focus-visible { outline: 2px solid #eaf4fb; outline-offset: 3px; }
+
+.hint { margin: 22px 0 0; font-size: 12.5px; letter-spacing: .06em; color: #7e93a5; }
+.hint b { color: #bfe2ee; font-family: ui-monospace, Menlo, monospace; }
+
+.ending-title {
+  font-size: clamp(26px, 5.5vw, 42px); margin: .2em 0 .5em; letter-spacing: .08em; font-weight: 700;
+  background: linear-gradient(180deg, #fff2df, #ffb265);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.ending-text {
+  font-size: clamp(15px, 2.2vw, 18px); line-height: 2; color: #d3e0ea;
+  margin: 0 0 22px; letter-spacing: .02em;
+}
+.ending-route {
+  font-family: ui-monospace, Menlo, monospace; font-size: 13px; color: #8fa3b5;
+  letter-spacing: .06em; margin: 0 0 26px;
+}
+
+/* ---------- Telegraph flash ---------- */
+#fx { position: fixed; inset: 0; z-index: 4; pointer-events: none; opacity: 0; }
+#fx.play {
+  animation: fxsweep .6s ease-out;
+}
+#fx.play::after {
+  content: ""; position: absolute; left: 0; right: 0; height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(127,214,230,.9), transparent);
+  animation: scan .6s ease-out;
+}
+@keyframes fxsweep {
+  0% { opacity: 0; background: radial-gradient(120% 60% at 50% 50%, rgba(127,214,230,.18), transparent 70%); }
+  15% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes scan {
+  0% { top: 12%; opacity: 0; }
+  20% { opacity: 1; }
+  100% { top: 88%; opacity: 0; }
+}
+
+/* ---------- Small screens ---------- */
+@media (max-width: 560px) {
+  #ui { padding: 12px; }
+  .screen { padding: 24px 20px; border-radius: 16px; }
+  .brand { letter-spacing: .22em; font-size: 12px; }
+  .hud-right { gap: 10px; }
+  .narration { line-height: 1.85; }
+  .choice-btn { padding: 16px; gap: 14px; }
+}
+</style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="ui">
+    <header id="hud">
+      <span class="brand">山谷译电</span>
+      <span class="hud-right">
+        <span id="hud-act" class="hud-act">—</span>
+        <span class="lamp-wrap"><span id="lamp" class="lamp idle"></span><span id="route-text" class="route-text">未接通</span></span>
+      </span>
+    </header>
+
+    <section id="screen-ready" class="screen">
+      <p class="kicker">雷雨夜 · 一次只能接通一处</p>
+      <h1 class="game-title">山谷译电</h1>
+      <p class="blurb">支流暴涨，出山谷的老桥在雨里咯吱作响。镇上的电台只剩最后一格电——一次，只能先接通一个地方。拨错一个号码，山谷这一夜就走向另一个方向。</p>
+      <button id="begin" class="primary-btn" type="button">按 Enter 开始</button>
+      <p class="hint">数字键 <b>1</b> / <b>2</b> 做出选择 · 结算后按 <b>R</b> 重来</p>
+    </section>
+
+    <section id="screen-play" class="screen" hidden>
+      <p id="act-tag" class="kicker">第一幕</p>
+      <p id="narration" class="narration"></p>
+      <div class="choices">
+        <button id="one" class="choice-btn" type="button">
+          <span class="key">1</span>
+          <span class="choice-txt"><span id="one-label" class="choice-label"></span><span id="one-sub" class="choice-sub"></span></span>
+        </button>
+        <button id="two" class="choice-btn" type="button">
+          <span class="key">2</span>
+          <span class="choice-txt"><span id="two-label" class="choice-label"></span><span id="two-sub" class="choice-sub"></span></span>
+        </button>
+      </div>
+      <p id="play-hint" class="hint">按数字键 1 / 2 选择</p>
+    </section>
+
+    <section id="screen-done" class="screen" hidden>
+      <p class="kicker">结局</p>
+      <h2 id="ending-title" class="ending-title"></h2>
+      <p id="ending-text" class="ending-text"></p>
+      <p id="ending-route" class="ending-route"></p>
+      <button id="again" class="primary-btn" type="button">按 R 重新开始</button>
+      <p class="hint">按 <b>R</b> 或点击按钮，回到新的一局</p>
+    </section>
+  </div>
+
+  <div id="fx"></div>
+
+  <script type="module">'use strict';
+
+/* ============================================================
+   《山谷译电》 — 短篇互动叙事
+   State machine + atmospheric canvas scene
+   ============================================================ */
+
+/* ---------- Narrative text ---------- */
+const NARRATION = {
+  act1: {
+    tag: '第一幕 · 只剩一格电',
+    text: '雨水砸在铁皮屋顶上。你握住听筒，拨盘上的数字被水汽糊住。\n桥工棚和山顶电台，只能先接通一个。',
+    one: { label: '联系桥工', sub: '桥上连着十二户人家的渡口' },
+    two: { label: '联系电台', sub: '山顶值夜人守着一台旧发射机' },
+  },
+  bridge: {
+    tag: '第二幕 · 桥工线',
+    text: '电话那头全是雨声。桥工吼着：“桥墩松了！修，还能再撑一阵；停，就一个人都别放过来——你定！”',
+    one: { label: '连夜修桥', sub: '赌一把，让对岸的人能走过来' },
+    two: { label: '停渡封桥', sub: '保险，但两岸从此断了往来' },
+  },
+  radio: {
+    tag: '第二幕 · 电台线',
+    text: '电台值夜人的声音很轻：“山洪比预报来得快。要不要现在播？播出去，下游能撤；不播……你我都少担一分责任。”',
+    one: { label: '立刻播报', sub: '把预警送进每一台收音机' },
+    two: { label: '保持静默', sub: '关掉话筒，守住这最后一格电' },
+  },
+};
+
+const ENDINGS = {
+  repair: {
+    title: '修好了桥',
+    text: '桥工连夜爬上桥墩，用沙袋和木桩一寸寸加固。天快亮时，桥面终于稳住了——救援队和粮车顺着桥进了村，三个被困的孩子被接了出来，全村无一人伤亡。你听见对岸有人扯着嗓子喊你的名字。',
+  },
+  halt: {
+    title: '无人的渡口',
+    text: '你让桥工收了渡。半夜，老桥轰然垮进河里，声音像一记闷雷。没有人上桥，也就没有人被水卷走；可村子被隔在河这边，药和粮断了整整三天。后来人们提起那晚，都说你是对的——只是想起病床上硬熬过来的老人，语气就冷了下来。',
+  },
+  broadcast: {
+    title: '译电之夜',
+    text: '你把预警播了出去。声音穿过雨幕，下游三个村子在洪水漫过田埂之前点起火把撤离。天亮时水淹了庄稼，人却都站在高处。你在播音稿末尾报了自己的名字，从那以后，山谷里的人管这档夜播叫“译电”。',
+  },
+  silence: {
+    title: '没有回音的呼叫',
+    text: '你按住播报键，终究没按下去。你怕惊动，怕说错，怕担责。可洪水比预报来得更早，下游的村子没有听见任何声音。天亮后，电台收到了几十个没有回音的呼叫。你活着，只是往后的每个雷雨夜，你都会想起那格没舍得用的电。',
+  },
+};
+
+/* ---------- State ---------- */
+const state = { phase: 'ready', act: 1, route: '', ending: '' };
+let handlers = { one: null, two: null };
+
+/* ---------- DOM refs ---------- */
+const $ = (id) => document.getElementById(id);
+const screens = { ready: $('screen-ready'), play: $('screen-play'), done: $('screen-done') };
+const actTag = $('act-tag');
+const narration = $('narration');
+const playHint = $('play-hint');
+
+/* ---------- No-side-effect inspector ---------- */
+window.__ruojingInspect = function () {
+  return {
+    phase: state.phase,
+    act: state.act,
+    route: state.route,
+    ending: state.ending,
+  };
+};
+
+/* ---------- Screen + HUD ---------- */
+function showScreen(name) {
+  for (const key in screens) screens[key].hidden = (key !== name);
+}
+
+function setHUD() {
+  const lamp = $('lamp');
+  const routeTxt = $('route-text');
+  const actTxt = $('hud-act');
+  if (state.phase === 'ready') {
+    routeTxt.textContent = '未接通';
+    lamp.className = 'lamp idle';
+    actTxt.textContent = '—';
+  } else if (state.phase === 'playing') {
+    if (state.route === 'bridge') { routeTxt.textContent = '桥工线'; lamp.className = 'lamp bridge'; }
+    else if (state.route === 'radio') { routeTxt.textContent = '电台线'; lamp.className = 'lamp radio'; }
+    else { routeTxt.textContent = '未接通'; lamp.className = 'lamp idle'; }
+    actTxt.textContent = state.act === 1 ? '第一幕' : '第二幕';
+  } else {
+    if (state.route === 'bridge') { routeTxt.textContent = '桥工线'; lamp.className = 'lamp bridge'; }
+    else { routeTxt.textContent = '电台线'; lamp.className = 'lamp radio'; }
+    actTxt.textContent = '结局';
+  }
+}
+
+/* ---------- Choice helpers ---------- */
+function setChoice(which, label, sub, handler) {
+  $(which + '-label').textContent = label;
+  $(which + '-sub').textContent = sub || '';
+  handlers[which] = handler;
+}
+
+function telegraph() {
+  const fx = $('fx');
+  fx.classList.remove('play');
+  void fx.offsetWidth;   /* restart animation */
+  fx.classList.add('play');
+}
+
+/* ---------- Renders ---------- */
+function renderReady() {
+  state.phase = 'ready';
+  showScreen('ready');
+  setHUD();
+}
+
+function startGame() {
+  state.phase = 'playing';
+  state.act = 1;
+  state.route = '';
+  state.ending = '';
+  actTag.textContent = NARRATION.act1.tag;
+  narration.textContent = NARRATION.act1.text;
+  setChoice('one', NARRATION.act1.one.label, NARRATION.act1.one.sub, chooseBridge);
+  setChoice('two', NARRATION.act1.two.label, NARRATION.act1.two.sub, chooseRadio);
+  playHint.textContent = '按数字键 1 / 2 选择';
+  showScreen('play');
+  setHUD();
+  telegraph();
+  blip(392, 0.09);
+}
+
+function chooseBridge() {
+  if (state.phase !== 'playing' || state.act !== 1) return;
+  state.route = 'bridge';
+  state.act = 2;
+  renderBridge();
+  telegraph();
+  blip(523, 0.08);
+}
+
+function chooseRadio() {
+  if (state.phase !== 'playing' || state.act !== 1) return;
+  state.route = 'radio';
+  state.act = 2;
+  renderRadio();
+  telegraph();
+  blip(659, 0.08);
+}
+
+function renderBridge() {
+  actTag.textContent = NARRATION.bridge.tag;
+  narration.textContent = NARRATION.bridge.text;
+  setChoice('one', NARRATION.bridge.one.label, NARRATION.bridge.one.sub, () => finish('repair'));
+  setChoice('two', NARRATION.bridge.two.label, NARRATION.bridge.two.sub, () => finish('halt'));
+  playHint.textContent = '按数字键 1 / 2 决定';
+  showScreen('play');
+  setHUD();
+}
+
+function renderRadio() {
+  actTag.textContent = NARRATION.radio.tag;
+  narration.textContent = NARRATION.radio.text;
+  setChoice('one', NARRATION.radio.one.label, NARRATION.radio.one.sub, () => finish('broadcast'));
+  setChoice('two', NARRATION.radio.two.label, NARRATION.radio.two.sub, () => finish('silence'));
+  playHint.textContent = '按数字键 1 / 2 决定';
+  showScreen('play');
+  setHUD();
+}
+
+function finish(ending) {
+  if (state.phase !== 'playing') return;
+  state.ending = ending;
+  state.phase = 'done';
+  const e = ENDINGS[ending];
+  $('ending-title').textContent = e.title;
+  $('ending-text').textContent = e.text;
+  $('ending-route').textContent = state.route === 'bridge' ? '你接通的是：桥工' : '你接通的是：电台';
+  showScreen('done');
+  setHUD();
+  telegraph();
+  blip(ending === 'repair' || ending === 'broadcast' ? 587 : 330, 0.14);
+}
+
+/* ---------- Input wiring ---------- */
+$('one').addEventListener('click', () => { if (handlers.one) handlers.one(); });
+$('two').addEventListener('click', () => { if (handlers.two) handlers.two(); });
+$('begin').addEventListener('click', startGame);
+$('again').addEventListener('click', startGame);
+
+window.addEventListener('keydown', (e) => {
+  const k = e.key;
+  const code = e.code;
+  if (state.phase === 'ready') {
+    if (k === 'Enter' || code === 'Enter' || k === ' ') { e.preventDefault(); startGame(); }
+  } else if (state.phase === 'playing') {
+    if (k === '1' || code === 'Digit1' || code === 'Numpad1') { e.preventDefault(); if (handlers.one) handlers.one(); }
+    else if (k === '2' || code === 'Digit2' || code === 'Numpad2') { e.preventDefault(); if (handlers.two) handlers.two(); }
+  } else if (state.phase === 'done') {
+    if (k === 'r' || k === 'R' || code === 'KeyR') { e.preventDefault(); startGame(); }
+  }
+});
+
+/* ---------- Tiny optional audio (guarded) ---------- */
+let actx = null;
+function blip(freq, dur) {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!actx) actx = new AC();
+    if (actx.state === 'suspended') actx.resume();
+    const o = actx.createOscillator();
+    const g = actx.createGain();
+    o.type = 'triangle';
+    o.frequency.value = freq;
+    o.connect(g); g.connect(actx.destination);
+    const t = actx.currentTime;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.05, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.start(t);
+    o.stop(t + dur + 0.03);
+  } catch (err) { /* audio is optional */ }
+}
+
+/* ============================================================
+   Atmospheric canvas: rain, lightning, valley, bridge, mast
+   ============================================================ */
+const canvas = $('game');
+const ctx = canvas.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+let drops = [];
+let flash = 0;
+let nextFlash = 1.6 + Math.random() * 3;
+let bolt = null;
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = Math.round(W * DPR);
+  canvas.height = Math.round(H * DPR);
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  initRain();
+}
+
+function initRain() {
+  const count = Math.max(60, Math.round((W * H) / 9000));
+  drops = [];
+  for (let i = 0; i < count; i++) {
+    drops.push({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      len: 6 + Math.random() * 16,
+      spd: 420 + Math.random() * 560,
+      drift: -70 - Math.random() * 80,
+      w: Math.random() < 0.3 ? 1.6 : 1,
+      a: 0.10 + Math.random() * 0.26,
+    });
+  }
+}
+
+function makeBolt() {
+  const x0 = W * (0.25 + Math.random() * 0.5);
+  let x = x0, y = -10;
+  const pts = [[x, y]];
+  while (y < H * 0.5) {
+    y += 22 + Math.random() * 42;
+    x += (Math.random() - 0.5) * 64;
+    pts.push([x, y]);
+  }
+  return pts;
+}
+
+function update(dt) {
+  for (const d of drops) {
+    d.y += d.spd * dt;
+    d.x += d.drift * dt;
+    if (d.y > H + 20) { d.y = -20; d.x = Math.random() * W; }
+    if (d.x < -40) d.x = W + Math.random() * 40;
+  }
+  nextFlash -= dt;
+  if (nextFlash <= 0) {
+    flash = 1;
+    nextFlash = 5 + Math.random() * 8;
+    bolt = makeBolt();
+  }
+  if (flash > 0) flash = Math.max(0, flash - dt * 2.2);
+}
+
+function drawRidge(baseY, amp, color, phase, segs) {
+  ctx.beginPath();
+  ctx.moveTo(-10, H + 10);
+  ctx.lineTo(-10, baseY);
+  for (let i = 0; i <= segs; i++) {
+    const x = ((W + 20) / segs) * i - 10;
+    const y = baseY - Math.sin(i * 1.1 + phase) * amp - Math.sin(i * 0.5 + phase * 1.7) * amp * 0.55;
+    ctx.lineTo(x, y);
+  }
+  ctx.lineTo(W + 10, H + 10);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+function drawRiver(t) {
+  const top = H * 0.72;
+  const rg = ctx.createLinearGradient(0, top, 0, H);
+  rg.addColorStop(0, '#0c1a24');
+  rg.addColorStop(1, '#050a10');
+  ctx.fillStyle = rg;
+  ctx.fillRect(0, top, W, H - top);
+  ctx.strokeStyle = 'rgba(127,180,200,0.10)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 7; i++) {
+    const y = top + (H - top) * (i / 7) + Math.sin(t * 0.6 + i) * 3;
+    ctx.beginPath();
+    for (let x = 0; x <= W; x += 24) {
+      const yy = y + Math.sin(x * 0.02 + t * 1.3 + i) * 3;
+      if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+    }
+    ctx.stroke();
+  }
+}
+
+function drawBridge(hl, t) {
+  const y = H * 0.70;
+  const x0 = W * 0.12, x1 = W * 0.88;
+  const midX = (x0 + x1) / 2;
+  ctx.fillStyle = '#0c141d';
+  ctx.fillRect(x0, y, x1 - x0, 9);
+  /* arch */
+  ctx.strokeStyle = '#0c141d';
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.moveTo(x0, y + 9);
+  ctx.quadraticCurveTo(midX, y + 66, x1, y + 9);
+  ctx.stroke();
+  /* piers */
+  ctx.fillStyle = '#0a1119';
+  ctx.fillRect(x0, y, 10, H * 0.07);
+  ctx.fillRect(x1 - 10, y, 10, H * 0.07);
+  ctx.fillRect(midX - 5, y + 8, 10, H * 0.11);
+  /* railing */
+  ctx.strokeStyle = '#0a1119';
+  ctx.lineWidth = 2;
+  for (let px = x0 + 8; px < x1; px += 22) {
+    ctx.beginPath(); ctx.moveTo(px, y); ctx.lineTo(px, y - 13); ctx.stroke();
+  }
+  ctx.beginPath(); ctx.moveTo(x0, y - 13); ctx.lineTo(x1, y - 13); ctx.stroke();
+
+  if (hl) {
+    const pulse = 0.55 + 0.2 * Math.sin(t * 2.2);
+    const gg = ctx.createRadialGradient(midX, y - 6, 0, midX, y - 6, 95);
+    gg.addColorStop(0, 'rgba(255,178,101,' + pulse + ')');
+    gg.addColorStop(1, 'rgba(255,178,101,0)');
+    ctx.fillStyle = gg;
+    ctx.beginPath(); ctx.arc(midX, y - 6, 95, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffcf99';
+    ctx.beginPath(); ctx.arc(midX, y - 6, 4, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+function drawMast(hl, t) {
+  const bx = W * 0.82, by = H * 0.58;
+  const topY = by - H * 0.22;
+  ctx.strokeStyle = '#0a1119';
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx, topY); ctx.stroke();
+  ctx.lineWidth = 1.4;
+  for (let i = 0; i < 5; i++) {
+    const yy = by - (by - topY) * (i / 5);
+    ctx.beginPath(); ctx.moveTo(bx - 8, yy); ctx.lineTo(bx + 8, yy); ctx.stroke();
+  }
+  const on = hl ? (0.5 + 0.5 * Math.sin(t * 3.2)) : 0.22;
+  const rad = hl ? 72 : 30;
+  const gg = ctx.createRadialGradient(bx, topY, 0, bx, topY, rad);
+  gg.addColorStop(0, 'rgba(127,214,230,' + (0.12 + 0.55 * on) + ')');
+  gg.addColorStop(1, 'rgba(127,214,230,0)');
+  ctx.fillStyle = gg;
+  ctx.beginPath(); ctx.arc(bx, topY, rad, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = hl ? 'rgba(190,240,250,' + (0.55 + 0.45 * on) + ')' : 'rgba(120,160,175,0.55)';
+  ctx.beginPath(); ctx.arc(bx, topY, 4, 0, Math.PI * 2); ctx.fill();
+}
+
+function drawBolt(pts) {
+  ctx.strokeStyle = 'rgba(200,225,255,' + (flash * 0.9) + ')';
+  ctx.lineWidth = 2;
+  ctx.shadowColor = 'rgba(180,210,255,0.9)';
+  ctx.shadowBlur = 18;
+  ctx.beginPath();
+  for (let i = 0; i < pts.length; i++) {
+    if (i === 0) ctx.moveTo(pts[i][0], pts[i][1]);
+    else ctx.lineTo(pts[i][0], pts[i][1]);
+  }
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+}
+
+function drawRain() {
+  ctx.lineCap = 'round';
+  for (const d of drops) {
+    ctx.strokeStyle = 'rgba(150,190,215,' + d.a + ')';
+    ctx.lineWidth = d.w;
+    ctx.beginPath();
+    ctx.moveTo(d.x, d.y);
+    ctx.lineTo(d.x + d.drift * 0.022, d.y + d.len);
+    ctx.stroke();
+  }
+}
+
+function drawVignette() {
+  const vg = ctx.createRadialGradient(W / 2, H * 0.5, Math.min(W, H) * 0.3, W / 2, H * 0.5, Math.max(W, H) * 0.78);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(0,0,0,0.55)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, W, H);
+}
+
+function draw(t) {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#060a12');
+  g.addColorStop(0.5, '#0b1420');
+  g.addColorStop(1, '#12202c');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  drawRidge(H * 0.60, H * 0.09, '#0a1420', 0.6, 9);
+  drawRidge(H * 0.68, H * 0.12, '#070d15', 2.1, 11);
+
+  drawRiver(t);
+  drawBridge(state.route === 'bridge', t);
+  drawMast(state.route === 'radio', t);
+
+  if (flash > 0) {
+    ctx.fillStyle = 'rgba(150,180,220,' + (flash * 0.22) + ')';
+    ctx.fillRect(0, 0, W, H);
+    if (bolt && flash > 0.15) drawBolt(bolt);
+  }
+
+  drawRain();
+  drawVignette();
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  update(dt);
+  draw(now / 1000);
+  requestAnimationFrame(frame);
+}
+
+/* ---------- Boot ---------- */
+resize();
+window.addEventListener('resize', resize);
+renderReady();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

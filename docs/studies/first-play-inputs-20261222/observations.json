@@ -1,0 +1,139 @@
+{
+  "loom": {
+    "step": 7,
+    "revision": "1329e2d1a3f8e4876b9d0010145f487f15fed44432837b80de3300e0a259414d",
+    "hints": [
+      "按钮 #begin #weave #again",
+      "phase 值 ready",
+      "键码 Space Enter KeyR",
+      "__ruojingInspect 字段 phase hits total pass progress inZone caughtThisPass passResults timeLeftMs",
+      "phase 值 ready playing done"
+    ],
+    "devices": {
+      "desktop": {
+        "checks": 6,
+        "observed": [
+          0,
+          1,
+          2,
+          3,
+          3,
+          0
+        ],
+        "actions": [
+          "key",
+          "key",
+          "key",
+          "key",
+          "wait",
+          "key"
+        ]
+      },
+      "mobile": {
+        "checks": 6,
+        "observed": [
+          0,
+          1,
+          2,
+          3,
+          3,
+          0
+        ],
+        "actions": [
+          "touch",
+          "touch",
+          "touch",
+          "touch",
+          "wait",
+          "touch"
+        ]
+      }
+    }
+  },
+  "stamp": {
+    "step": 9,
+    "revision": "2d96d749c8d62495e4ba8eccdf1a5f7983ad80469041e6011f211bdda4699b2f",
+    "hints": [
+      "按钮 #sound #begin #mark #skip #undo #again",
+      "键码 Enter KeyA KeyS KeyR KeyZ",
+      "__ruojingInspect 字段 phase count score caption canUndo lastAction",
+      "phase 值 ready done playing",
+      "按键与按钮候选 Enter→#begin KeyA→#mark KeyS→#skip KeyR→#again KeyZ→#undo"
+    ],
+    "devices": {
+      "desktop": {
+        "checks": 13,
+        "observed": [
+          [
+            2,
+            2,
+            "独桅帆船"
+          ],
+          [
+            3,
+            3,
+            "双桅帆船"
+          ],
+          [
+            2,
+            2,
+            "独桅帆船"
+          ]
+        ],
+        "actions": [
+          "key",
+          "key",
+          "key",
+          "key",
+          "key",
+          "key",
+          "key",
+          "key",
+          "key",
+          "key",
+          "key",
+          "key",
+          "key"
+        ]
+      },
+      "mobile": {
+        "checks": 10,
+        "observed": [
+          [
+            2,
+            2,
+            "独桅帆船"
+          ],
+          [
+            3,
+            3,
+            "双桅帆船"
+          ],
+          [
+            2,
+            2,
+            "独桅帆船"
+          ]
+        ],
+        "actions": [
+          "touch",
+          "touch",
+          "touch",
+          "touch",
+          "touch",
+          "touch",
+          "touch",
+          "touch",
+          "touch",
+          "touch"
+        ]
+      }
+    },
+    "criteria": {
+      "validate": "passed",
+      "run": "passed",
+      "target": "passed",
+      "undo": "passed"
+    }
+  }
+}

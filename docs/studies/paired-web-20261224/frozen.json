@@ -1,0 +1,368 @@
+{
+  "model": "deepseek-v4.1-flash-1017",
+  "endpoint": "https://api.modelarts-maas.com/v2",
+  "limits": {
+    "max_requests": 16,
+    "max_run_tokens": 200000,
+    "timeout": 900,
+    "max_tokens": 32768,
+    "temperature": 0.2,
+    "resume_incomplete_stream": true
+  },
+  "sources": {
+    "before": "55a9ba11a386d5e411048577a64380e17118046da051d34ea8874f75d1239cc8",
+    "after": "518f09d1d43f5780bd9f49ec7a3f1ceb8b1df8ba707e9a80bb40b6467af9ebc1"
+  },
+  "files": {
+    "docs/studies/paired-web-20261224/cases.py": "1b414d7a546b277d509707308a5d1ce81542802e101cbf5e358670b7888b4aec",
+    "docs/studies/paired-web-20261224/starter.html": "bae5d2fe40087d6cc78eab4a6aeccdd5269eafd2354ff94c1821c11e9fd3ee1a",
+    "docs/studies/paired-web-20261224/audit.py": "0012e6fe520af7b6077f5ecfdfe3e66b92a117b6e64bf907a5c42d2bd29f80d5",
+    "docs/studies/paired-web-20261224/pilot.py": "1a96011b42a7b60d667cb5ce4fa39bf87a7ae1f73f4ba26de04aa5dc893a801d",
+    "docs/studies/fresh-delivery-20261221/worker.py": "862a66827fd21b58e2dbd0afeff6a67abe647fd2d9d84a87a91e27777916aca1",
+    "docs/studies/fresh-delivery-20261221/freeze.py": "8b88ad68a52f7b91c9b915d701cf4b9f36b2b3429e197a660d73f07d03870e8b"
+  },
+  "worker": "36f9f6a0461a319ac5ec4b90b749ac9d10845f637bb851a37b5df3a4b73fc244",
+  "scheduler": {
+    "before": "960610f5d4d3a3c806c6c054ca959ace6018948ec9e45f05cd2bbbca23b6e79f",
+    "after": "ba9bb3651203c4c4a61350e7917d147da4cf2d19084645984defb88a838e1e7d"
+  },
+  "sha256": "39d41e86e4e911689a22b8a0246a706247621eedab71d75acd8b32d7b039295a",
+  "jobs": [
+    {
+      "id": "01",
+      "case": "bell",
+      "arm": "before",
+      "repeat": 1,
+      "sha256": "55e251ea9775e5939acc2e634b6da2063837be9cf261a99404a4975584d294f1"
+    },
+    {
+      "id": "02",
+      "case": "kiln",
+      "arm": "after",
+      "repeat": 1,
+      "sha256": "4e400e77ad7387b496a872237694a5e31fad593e486f1b04c1465b21c607c5a8"
+    },
+    {
+      "id": "03",
+      "case": "star",
+      "arm": "before",
+      "repeat": 1,
+      "sha256": "60d186ea4314fbd67b2e9a8b3fca51e183a99860c243c6834330d6fb3295b8aa"
+    },
+    {
+      "id": "04",
+      "case": "dew",
+      "arm": "after",
+      "repeat": 1,
+      "sha256": "4541e9a7eea9490e4cd2e1d5b6b0570122bc81294220751fe26af0cc52d8fc61"
+    },
+    {
+      "id": "05",
+      "case": "bell",
+      "arm": "after",
+      "repeat": 1,
+      "sha256": "1bb764783f716a12e535da1b6881a78c02e4487c39c9214a286276a568f95e49"
+    },
+    {
+      "id": "06",
+      "case": "kiln",
+      "arm": "before",
+      "repeat": 1,
+      "sha256": "c95a824f6493f6888696837b59808c404ee13de5f4ccde3d1cd100ac06a121ad"
+    },
+    {
+      "id": "07",
+      "case": "star",
+      "arm": "after",
+      "repeat": 1,
+      "sha256": "e19f3724c811013702f0f7f6a7dcabcf55a4449be0bc4d056761b79b7070c48e"
+    },
+    {
+      "id": "08",
+      "case": "dew",
+      "arm": "before",
+      "repeat": 1,
+      "sha256": "09067cf71a4be4ae7e73d31adbb63ef914e9fd6d0275365e03afa15e54df14f9"
+    },
+    {
+      "id": "09",
+      "case": "freight",
+      "arm": "before",
+      "repeat": 1,
+      "sha256": "bfe26edf30d2c394789b098b4d7791e5562508bbd20251685b56b474a70c26d9"
+    },
+    {
+      "id": "10",
+      "case": "vault",
+      "arm": "after",
+      "repeat": 1,
+      "sha256": "4850e5fb12df7d131cdf2cad43abcd1c3672141fc8421f7cedcafec8bd7f3259"
+    },
+    {
+      "id": "11",
+      "case": "stage",
+      "arm": "before",
+      "repeat": 1,
+      "sha256": "3ecdd7cb5055222c3439f3ce08519ddd80a70238192db2b35eb0322c7bb55ec3"
+    },
+    {
+      "id": "12",
+      "case": "dive",
+      "arm": "after",
+      "repeat": 1,
+      "sha256": "053db0af5a59f10d6c694287c00c9adb2cf648adbadc542db8931713413ed734"
+    },
+    {
+      "id": "13",
+      "case": "freight",
+      "arm": "after",
+      "repeat": 1,
+      "sha256": "0da2def42089bd21f801a7db4e18a2174f1b2ffe7d8f440776955def5f20a29a"
+    },
+    {
+      "id": "14",
+      "case": "vault",
+      "arm": "before",
+      "repeat": 1,
+      "sha256": "87472406274022f3823af1e1f872cf86b52a8320da967e3fa994ab2acee6a7ca"
+    },
+    {
+      "id": "15",
+      "case": "stage",
+      "arm": "after",
+      "repeat": 1,
+      "sha256": "53f86b92689f81fe0328088d46ee90d286b453ff910e952017a7b4c567b43ba0"
+    },
+    {
+      "id": "16",
+      "case": "dive",
+      "arm": "before",
+      "repeat": 1,
+      "sha256": "342da5aff9718d665d8198de33e78844934e57aa284cf604540b8903e1274d55"
+    },
+    {
+      "id": "17",
+      "case": "seed",
+      "arm": "before",
+      "repeat": 1,
+      "sha256": "6c27d014a13cc5f5c6c4685983d2ef2abffa21594f3c0b2338c5c89b24756bf9"
+    },
+    {
+      "id": "18",
+      "case": "ink",
+      "arm": "after",
+      "repeat": 1,
+      "sha256": "16943781be72ec40b4bfb4933b5ef46c7f6b5dd2a57aa909b00762f7866103ae"
+    },
+    {
+      "id": "19",
+      "case": "tea",
+      "arm": "before",
+      "repeat": 1,
+      "sha256": "963924eecce261f2a76fb9f5fbbd0ab5edebc5e9fae3307e651c5b09f6b6bae3"
+    },
+    {
+      "id": "20",
+      "case": "snow",
+      "arm": "after",
+      "repeat": 1,
+      "sha256": "efd2f29775f8644ea7ec2b323a11897fe635b21eb5c5ed6ea17cdcb201a1f116"
+    },
+    {
+      "id": "21",
+      "case": "seed",
+      "arm": "after",
+      "repeat": 1,
+      "sha256": "292701e39b9a6993831df2318036981e253d953b2cb533afdeb81ea1de85ab70"
+    },
+    {
+      "id": "22",
+      "case": "ink",
+      "arm": "before",
+      "repeat": 1,
+      "sha256": "3979f8dd318652696808c9e884e163f88c4bb747194c8870faf5a1c7c4d9995d"
+    },
+    {
+      "id": "23",
+      "case": "tea",
+      "arm": "after",
+      "repeat": 1,
+      "sha256": "612aa376a9aa087e4578ad41d57be549e83634371fc36b2b0a6c6cb992b9040b"
+    },
+    {
+      "id": "24",
+      "case": "snow",
+      "arm": "before",
+      "repeat": 1,
+      "sha256": "41ebd7e4452dad362b731d26249a8b6ccf946269c0a4f7b9a613194e29b1cb88"
+    },
+    {
+      "id": "25",
+      "case": "bell",
+      "arm": "after",
+      "repeat": 2,
+      "sha256": "a8aecff8b54065a2d751a4eed5a921641bff656ab2195331c6210a55c0ee979a"
+    },
+    {
+      "id": "26",
+      "case": "kiln",
+      "arm": "before",
+      "repeat": 2,
+      "sha256": "a6187f18aa6dd4d0ae2e54f82c8b49d5cb63acdc95b63c6370082660eedecdb4"
+    },
+    {
+      "id": "27",
+      "case": "star",
+      "arm": "after",
+      "repeat": 2,
+      "sha256": "2b93756b5ca04192a728035100b9b7c3c2f80fa677e6da60bad45f344874fd9b"
+    },
+    {
+      "id": "28",
+      "case": "dew",
+      "arm": "before",
+      "repeat": 2,
+      "sha256": "2cc218651258d17c64a34f1f475c69ddc841cc2789f44a4dd12199c4ad349fa5"
+    },
+    {
+      "id": "29",
+      "case": "bell",
+      "arm": "before",
+      "repeat": 2,
+      "sha256": "dced7bd6c2a08ec549f23429977b7ee9f01ddd04a6c6a7f27401330dcd40aeb5"
+    },
+    {
+      "id": "30",
+      "case": "kiln",
+      "arm": "after",
+      "repeat": 2,
+      "sha256": "6a8d0054ac0a6a24d2dbb0f1c478be3ee4e94cf8924e5b2b5ab69f007083456e"
+    },
+    {
+      "id": "31",
+      "case": "star",
+      "arm": "before",
+      "repeat": 2,
+      "sha256": "fd11777d8ba925de16ec249d9a58ca09fc13aa5163cac42687cabc2d1a67b14b"
+    },
+    {
+      "id": "32",
+      "case": "dew",
+      "arm": "after",
+      "repeat": 2,
+      "sha256": "981a40394863f80438f81447e653aaa2cb0e30846e676732881992496261a07d"
+    },
+    {
+      "id": "33",
+      "case": "freight",
+      "arm": "after",
+      "repeat": 2,
+      "sha256": "f037259678da093053c0576b6ef0a2b161fee99d415ac527b2b049131980bec6"
+    },
+    {
+      "id": "34",
+      "case": "vault",
+      "arm": "before",
+      "repeat": 2,
+      "sha256": "94310c06df5550be7602d14c667ba43a27a0ea39035e7c37aa3cb68d6659899a"
+    },
+    {
+      "id": "35",
+      "case": "stage",
+      "arm": "after",
+      "repeat": 2,
+      "sha256": "9f390047a1018f14a0bdafad7165685e8a012c3c2b0d247cccc3141162db9ccf"
+    },
+    {
+      "id": "36",
+      "case": "dive",
+      "arm": "before",
+      "repeat": 2,
+      "sha256": "7b903ed972d0f49d763dc30a37e68ccda8ff7a147d32e4f992af70594fd93b1f"
+    },
+    {
+      "id": "37",
+      "case": "freight",
+      "arm": "before",
+      "repeat": 2,
+      "sha256": "a36bd88055be96b0ebe6883a2003752467d23e687104eaa2633e301f8e143337"
+    },
+    {
+      "id": "38",
+      "case": "vault",
+      "arm": "after",
+      "repeat": 2,
+      "sha256": "1792dcb8f8569681a77780f02a979e2c77cc8e681561b5f0da512ab56efdeb75"
+    },
+    {
+      "id": "39",
+      "case": "stage",
+      "arm": "before",
+      "repeat": 2,
+      "sha256": "2c71fedb1b5f23f5c969641bae74e79b2a8aae986fb3f56ec1654f25066ab187"
+    },
+    {
+      "id": "40",
+      "case": "dive",
+      "arm": "after",
+      "repeat": 2,
+      "sha256": "4cb1c90089a0561ab36a20775d586abd1c26d3e4d2305d5c55190cfb54c1a59e"
+    },
+    {
+      "id": "41",
+      "case": "seed",
+      "arm": "after",
+      "repeat": 2,
+      "sha256": "87b657790cee71d841c64b3e2f95ad48958c2f147fa766ee7cd0e66d4e02aa6f"
+    },
+    {
+      "id": "42",
+      "case": "ink",
+      "arm": "before",
+      "repeat": 2,
+      "sha256": "fd8616a7f374afb1f682e0e74492868eabbf5b16fff7dcbfbdf3cb1d079b4acd"
+    },
+    {
+      "id": "43",
+      "case": "tea",
+      "arm": "after",
+      "repeat": 2,
+      "sha256": "efa62b6bb648d041fd4f3424e3f739119f1991dea13ac47c754be0c0b38b32ca"
+    },
+    {
+      "id": "44",
+      "case": "snow",
+      "arm": "before",
+      "repeat": 2,
+      "sha256": "193dd8aed275a12bf309831196d33389161069f1379f5dd8028f8465490878c6"
+    },
+    {
+      "id": "45",
+      "case": "seed",
+      "arm": "before",
+      "repeat": 2,
+      "sha256": "307bbe93b9f4e89be1b7969f172047e901596260a031c6b318b6672ae5a58376"
+    },
+    {
+      "id": "46",
+      "case": "ink",
+      "arm": "after",
+      "repeat": 2,
+      "sha256": "b7c45840b00508ee8ee5c3f2de47e7751852bf174085c937a50bc21935c4fdcc"
+    },
+    {
+      "id": "47",
+      "case": "tea",
+      "arm": "before",
+      "repeat": 2,
+      "sha256": "7e1c420572c9c0ac664f05cdabec533e2395817423dce59d62f4d7290650c450"
+    },
+    {
+      "id": "48",
+      "case": "snow",
+      "arm": "after",
+      "repeat": 2,
+      "sha256": "637e4f7305eeb6e95453222ef99555dd283e0080b06e27306f25ec1423ef3203"
+    }
+  ]
+}

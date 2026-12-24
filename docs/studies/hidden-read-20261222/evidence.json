@@ -1,0 +1,28 @@
+{
+  "loom": {
+    "step": 8,
+    "tools": [
+      "play_game"
+    ],
+    "old_continuation_hints": 1,
+    "new_continuation_hints": 0,
+    "hidden_tools_named_in_notice": [],
+    "old_estimate": 9459,
+    "new_estimate": 9463,
+    "denied_raw": 12107
+  },
+  "stamp": {
+    "step": 9,
+    "tools": [
+      "engine_validate",
+      "engine_run",
+      "play_game"
+    ],
+    "old_continuation_hints": 2,
+    "new_continuation_hints": 0,
+    "hidden_tools_named_in_notice": [],
+    "old_estimate": 11342,
+    "new_estimate": 11409,
+    "denied_raw": 14330
+  }
+}

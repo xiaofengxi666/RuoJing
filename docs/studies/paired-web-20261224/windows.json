@@ -1,0 +1,154 @@
+[
+  {
+    "id": "25",
+    "revision": "9fc792dcc29549c48a80473ddfdf3e33bdfebf7d38e05f33b6a51a794d644c57",
+    "device": "desktop",
+    "seed": 123,
+    "target_ms": [
+      0,
+      420,
+      940,
+      1150
+    ],
+    "expected": [
+      0.0,
+      1.0,
+      1.0
+    ],
+    "observed": [
+      0,
+      1,
+      1
+    ],
+    "input_ms": [
+      0,
+      435,
+      942,
+      1150
+    ],
+    "capture_ms": [
+      0,
+      431,
+      954,
+      1152
+    ],
+    "aligned": true,
+    "timing_confirmed": true,
+    "frames": true,
+    "status": "passed"
+  },
+  {
+    "id": "25",
+    "revision": "9fc792dcc29549c48a80473ddfdf3e33bdfebf7d38e05f33b6a51a794d644c57",
+    "device": "mobile",
+    "seed": 123,
+    "target_ms": [
+      0,
+      420,
+      940,
+      1150
+    ],
+    "expected": [
+      0.0,
+      1.0,
+      1.0
+    ],
+    "observed": [
+      0,
+      1,
+      1
+    ],
+    "input_ms": [
+      0,
+      434,
+      954,
+      1211
+    ],
+    "capture_ms": [
+      0,
+      431,
+      956,
+      1198
+    ],
+    "aligned": true,
+    "timing_confirmed": true,
+    "frames": true,
+    "status": "passed"
+  },
+  {
+    "id": "29",
+    "revision": "a946b1f3c2b349a54d6eeb99dcf276651c8e57859562f6aab7cad818da84ecb0",
+    "device": "desktop",
+    "seed": 123,
+    "target_ms": [
+      0,
+      420,
+      940,
+      1150
+    ],
+    "expected": [
+      0.0,
+      1.0,
+      1.0
+    ],
+    "observed": [
+      0,
+      0,
+      0
+    ],
+    "input_ms": [
+      0,
+      427,
+      950,
+      1151
+    ],
+    "capture_ms": [
+      0,
+      430,
+      951,
+      1250
+    ],
+    "aligned": true,
+    "timing_confirmed": true,
+    "frames": true,
+    "status": "failed"
+  },
+  {
+    "id": "29",
+    "revision": "a946b1f3c2b349a54d6eeb99dcf276651c8e57859562f6aab7cad818da84ecb0",
+    "device": "mobile",
+    "seed": 123,
+    "target_ms": [
+      0,
+      420,
+      940,
+      1150
+    ],
+    "expected": [
+      0.0,
+      1.0,
+      1.0
+    ],
+    "observed": [
+      0,
+      0,
+      0
+    ],
+    "input_ms": [
+      0,
+      434,
+      941,
+      1196
+    ],
+    "capture_ms": [
+      0,
+      426,
+      949,
+      1268
+    ],
+    "aligned": true,
+    "timing_confirmed": true,
+    "frames": true,
+    "status": "failed"
+  }
+]

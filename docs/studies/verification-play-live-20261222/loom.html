@@ -1,0 +1,852 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <title>织毯接梭</title>
+  <style>:root{
+  --gold:#f6c453;
+  --gold2:#ffe6a3;
+  --ink:#3a2515;
+}
+*{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+html,body{
+  margin:0; height:100%; overflow:hidden; background:#140d08;
+  font-family:"PingFang SC","Microsoft YaHei","Hiragino Sans GB","Noto Sans SC",system-ui,sans-serif;
+  touch-action:none; user-select:none; -webkit-user-select:none;
+  color:#f7ead2;
+}
+#app{ position:fixed; inset:0; }
+#game{ position:absolute; inset:0; width:100%; height:100%; display:block; }
+#ui{ position:absolute; inset:0; pointer-events:none; }
+
+/* ---------- HUD ---------- */
+#hud{
+  position:absolute; left:50%; transform:translateX(-50%);
+  top:max(12px, env(safe-area-inset-top));
+  display:flex; flex-direction:column; align-items:center; gap:6px;
+  text-align:center; pointer-events:none;
+  text-shadow:0 2px 10px rgba(0,0,0,.75);
+}
+#hud-title{
+  font-weight:800; letter-spacing:.32em; font-size:clamp(13px,2.4vw,18px);
+  color:#f6dfae; opacity:.92;
+}
+#hud-line{
+  display:flex; gap:20px; align-items:baseline;
+  font-size:clamp(16px,3vw,23px); font-weight:700; color:#fff4dd;
+}
+#hud-hits{ color:#ffe08a; }
+#hud-pass{ font-size:clamp(12px,2.2vw,15px); font-weight:600; color:#e7cfae; opacity:.85; }
+#dots{ display:flex; gap:11px; margin-top:3px; }
+.dot{
+  width:14px; height:14px; border-radius:50%;
+  border:2px solid rgba(246,196,83,.45);
+  background:rgba(255,255,255,.05);
+  transition:background .18s, border-color .18s, box-shadow .18s, transform .18s;
+}
+.dot.hit{ background:#37d0a6; border-color:#c6fbec; box-shadow:0 0 12px #37d0a6; }
+.dot.miss{ background:#7c4636; border-color:#c98b74; }
+.dot.active{ border-color:#ffe08a; box-shadow:0 0 14px #f6c453; transform:scale(1.18); }
+
+/* ---------- 面板 ---------- */
+.panel{
+  position:absolute; inset:0; display:none;
+  align-items:center; justify-content:center; padding:24px;
+  pointer-events:none;
+}
+.panel::before{
+  content:""; position:absolute; inset:0;
+  background:radial-gradient(circle at 50% 42%, rgba(24,14,7,.35), rgba(9,5,2,.80));
+}
+.card{
+  position:relative; display:flex; flex-direction:column; align-items:center;
+  gap:12px; max-width:560px; width:100%; text-align:center;
+  padding:30px clamp(20px,5vw,44px);
+  background:linear-gradient(180deg, rgba(58,37,21,.92), rgba(38,24,13,.94));
+  border:1px solid rgba(246,196,83,.35);
+  border-radius:22px;
+  box-shadow:0 24px 60px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,220,160,.18);
+  pointer-events:auto;
+}
+.card h1{
+  margin:0; font-size:clamp(30px,6vw,52px); letter-spacing:.12em;
+  color:#ffe6a3; text-shadow:0 3px 0 #7a4e12, 0 8px 24px rgba(0,0,0,.5);
+}
+.card h2{ margin:0; font-size:clamp(22px,4.6vw,34px); letter-spacing:.14em; color:#ffe6a3; }
+.card p{ margin:0; line-height:1.75; font-size:clamp(14px,2.6vw,17px); color:#efd9bb; }
+.card .sub{ color:#ffd98f; font-weight:600; }
+.card .gold{ color:#ffd25e; }
+.card .rule{ }
+.card .hint{ font-size:clamp(11px,2vw,13px); color:#b79a78; margin-top:2px; }
+kbd{
+  display:inline-block; padding:1px 8px; border-radius:6px;
+  background:#f6dfae; color:#3a2515; font-weight:700; font-size:.92em;
+  box-shadow:0 2px 0 #a97e2f; font-family:inherit;
+}
+
+#done-score{
+  display:flex; align-items:baseline; justify-content:center; gap:8px;
+  font-weight:800; color:#ffe6a3;
+}
+#done-hits{ font-size:clamp(46px,12vw,86px); line-height:1; text-shadow:0 4px 0 #7a4e12; }
+#done-score .denom{ font-size:clamp(16px,3vw,22px); color:#e7cfae; }
+
+/* ---------- 按钮 ---------- */
+button{
+  pointer-events:auto; font-family:inherit; cursor:pointer; border:none;
+  color:#3a2515; font-weight:800; letter-spacing:.16em;
+  background:linear-gradient(180deg,#ffe9ab,#f2bb4b 58%,#d78f28);
+  border-radius:15px; padding:16px 36px;
+  font-size:clamp(18px,3.2vw,23px);
+  box-shadow:0 8px 0 #9c6a1d, 0 14px 26px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.65);
+  transition:transform .07s ease, box-shadow .07s ease, filter .15s;
+}
+button:hover{ filter:brightness(1.05); }
+button:active{ transform:translateY(4px); box-shadow:0 4px 0 #9c6a1d, 0 8px 16px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.65); }
+
+/* ---------- 接梭按钮 ---------- */
+#weave{
+  position:absolute; left:50%; bottom:max(22px, env(safe-area-inset-bottom));
+  transform:translateX(-50%);
+  display:none;
+  min-width:min(72vw,340px);
+  padding:20px 44px; font-size:clamp(21px,4.4vw,29px); letter-spacing:.3em;
+  animation:weavePulse 1.5s ease-in-out infinite;
+}
+@keyframes weavePulse{
+  0%,100%{ box-shadow:0 8px 0 #9c6a1d, 0 14px 26px rgba(0,0,0,.42), 0 0 0 0 rgba(246,196,83,.55); }
+  50%{ box-shadow:0 8px 0 #9c6a1d, 0 14px 30px rgba(0,0,0,.42), 0 0 0 16px rgba(246,196,83,0); }
+}
+
+/* ---------- 阶段显隐 ---------- */
+#app[data-phase="ready"] #ready{ display:flex; }
+#app[data-phase="playing"] #weave{ display:block; }
+#app[data-phase="done"] #done{ display:flex; }
+</style>
+</head>
+<body>
+  <div id="app" data-phase="ready">
+    <canvas id="game"></canvas>
+
+    <div id="ui">
+      <!-- 顶部状态 -->
+      <div id="hud">
+        <div id="hud-title">织 毯 接 梭</div>
+        <div id="hud-line">
+          <span id="hud-hits">接住 0 / 3</span>
+          <span id="hud-pass">准备开始</span>
+        </div>
+        <div id="dots">
+          <span class="dot" data-i="0"></span>
+          <span class="dot" data-i="1"></span>
+          <span class="dot" data-i="2"></span>
+        </div>
+      </div>
+
+      <!-- 首页 -->
+      <div id="ready" class="panel">
+        <div class="card">
+          <h1>织毯接梭</h1>
+          <p class="sub">织机每两秒送出一枚梭子，共三枚。</p>
+          <p class="rule">梭子穿过<b class="gold">中间金色区</b>时，按 <kbd>空格</kbd> 或点「接梭」把它接住。</p>
+          <p class="rule">每趟至多接住一枚，彩线会留在织毯上。<br>三趟共六秒后自动结算 —— 不按就接不到。</p>
+          <button id="begin">开 始 织 毯</button>
+          <p class="hint">按 <kbd>Enter</kbd> 也可以开始</p>
+        </div>
+      </div>
+
+      <!-- 局内接梭按钮 -->
+      <button id="weave">接&nbsp;梭</button>
+
+      <!-- 结算 -->
+      <div id="done" class="panel">
+        <div class="card">
+          <h2 id="done-title">织毯完成</h2>
+          <div id="done-score"><span id="done-hits">0</span><span class="denom">/ 3 枚</span></div>
+          <p id="done-comment" class="sub"></p>
+          <button id="again">再 来 一 局</button>
+          <p class="hint">按 <kbd>R</kbd> 也可以重来</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">// 《织毯接梭》—— 原创中文网页游戏（Canvas 2D，纯本地离线）
+// 织机每两秒送出一枚梭子，共三枚。梭子经过中间三分之一金色区时按空格/点「接梭」接住，每趟至多一分。
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+const PASS_MS = 2000;          // 每趟间隔 2 秒
+const PASS_COUNT = 3;          // 共三枚
+const TOTAL_MS = PASS_MS * PASS_COUNT; // 六秒后自动结算
+
+const PASS_COLORS = ['#e8604c', '#2fae9e', '#8b5cf6']; // 珊瑚 / 青绿 / 紫罗兰
+const PASS_LIGHT = ['#ffb3a3', '#93e6da', '#cbb2ff'];
+const PASS_NAMES = ['珊瑚红', '青绿', '紫罗兰'];
+
+// ---------- 状态 ----------
+const state = {
+  phase: 'ready',                       // ready | playing | done
+  hits: 0,
+  caught: [false, false, false],
+  passResults: [null, null, null],       // 'hit' | 'miss' | null
+  startTime: 0,
+  laneFill: [0, 0, 0],                   // 每趟彩线填充动画起点（ms），0 表示未填充
+};
+
+// ---------- 布局 ----------
+let W = 0, H = 0, DPR = 1;
+let trackLeft = 0, trackRight = 0, trackSpan = 0;
+let shedY = 0, loomHalf = 0, bandH = 22;
+let carpetX = 0, carpetTop = 0, carpetW = 0, carpetH = 0;
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = Math.round(W * DPR);
+  canvas.height = Math.round(H * DPR);
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+  const portrait = H > W;
+  const mx = Math.max(22, Math.min(W * 0.08, 96));
+  trackLeft = mx;
+  trackRight = W - mx;
+  trackSpan = trackRight - trackLeft;
+
+  const topSafe = Math.max(78, H * 0.155);
+  carpetX = trackLeft;
+  carpetW = trackSpan;
+  carpetTop = portrait ? H * 0.50 : H * 0.52;
+  carpetH = portrait ? Math.min(H * 0.30, 260) : Math.min(H * 0.26, 220);
+
+  shedY = topSafe + (carpetTop - topSafe) * 0.52;
+  loomHalf = Math.max(56, (carpetTop - topSafe) * 0.5 - 26);
+  bandH = Math.max(18, Math.min(26, H * 0.028));
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ---------- 纯快照（供绘制与观测复用，不产生副作用） ----------
+function snapshot(now) {
+  const phase = state.phase;
+  let elapsed = 0;
+  if (phase === 'playing') elapsed = Math.min(now - state.startTime, TOTAL_MS);
+  else if (phase === 'done') elapsed = TOTAL_MS;
+
+  let idx = -1, prog = 0, shuttleX = null, inZone = false;
+  if (phase !== 'ready') {
+    if (elapsed >= TOTAL_MS) { idx = PASS_COUNT - 1; prog = 1; }
+    else { idx = Math.floor(elapsed / PASS_MS); prog = (elapsed % PASS_MS) / PASS_MS; }
+    shuttleX = trackLeft + trackSpan * prog;
+    inZone = prog >= 1 / 3 && prog <= 2 / 3;
+  }
+
+  // 计算每趟状态：'hit' | 'miss' | 'active' | 'pending'
+  const currentIdx = phase === 'ready' ? -1 : (phase === 'done' || elapsed >= TOTAL_MS ? PASS_COUNT : Math.floor(elapsed / PASS_MS));
+  const passStates = [];
+  for (let i = 0; i < PASS_COUNT; i++) {
+    if (state.passResults[i] === 'hit') passStates.push('hit');
+    else if (i < currentIdx) passStates.push('miss');
+    else if (i === currentIdx && phase === 'playing') passStates.push('active');
+    else passStates.push('pending');
+  }
+
+  const reportPhase = (phase === 'playing' && elapsed >= TOTAL_MS) ? 'done' : phase;
+
+  return {
+    phase: reportPhase,
+    hits: state.hits,
+    total: PASS_COUNT,
+    pass: idx,                 // 0..2，ready 时为 -1
+    progress: prog,            // 0..1 本趟进度
+    shuttleX,
+    inZone: inZone && reportPhase === 'playing',
+    caughtThisPass: idx >= 0 ? state.caught[idx] : false,
+    passResults: passStates,
+    timeLeftMs: Math.max(0, TOTAL_MS - elapsed),
+  };
+}
+
+// ---------- 观测接口（无副作用） ----------
+window.__ruojingInspect = function () {
+  const s = snapshot(performance.now());
+  return {
+    phase: s.phase,
+    hits: s.hits,
+    total: s.total,
+    pass: s.pass,
+    progress: s.progress,
+    inZone: s.inZone,
+    caughtThisPass: s.caughtThisPass,
+    passResults: s.passResults,
+    timeLeftMs: s.timeLeftMs,
+  };
+};
+
+// ---------- 特效 ----------
+const particles = [];
+const floaters = [];
+
+function spawnCatchBurst(x, y, color) {
+  for (let i = 0; i < 22; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const sp = 60 + Math.random() * 220;
+    particles.push({
+      x, y,
+      vx: Math.cos(a) * sp,
+      vy: Math.sin(a) * sp - 60,
+      life: 0, maxLife: 520 + Math.random() * 320,
+      size: 2 + Math.random() * 4,
+      color: Math.random() < 0.5 ? color : PASS_LIGHT[Math.floor(Math.random() * 3)],
+    });
+  }
+}
+function addFloater(text, x, y, color, size) {
+  floaters.push({ text, x, y, t0: performance.now(), dur: 900, color: color || '#ffe6a3', size: size || 20 });
+}
+
+// ---------- 音效（WebAudio 合成，首次交互后启用） ----------
+let audioCtx = null;
+function ensureAudio() {
+  if (!audioCtx) {
+    try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { audioCtx = null; }
+  }
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+}
+function tone(freq, dur, type, vol, delay) {
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime + (delay || 0);
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type = type || 'sine';
+  o.frequency.setValueAtTime(freq, t);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(vol || 0.14, t + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(audioCtx.destination);
+  o.start(t); o.stop(t + dur + 0.03);
+}
+function sfxCatch() { tone(660, 0.16, 'triangle', 0.16, 0); tone(990, 0.22, 'triangle', 0.13, 0.07); }
+function sfxMiss() { tone(180, 0.14, 'sawtooth', 0.10, 0); }
+function sfxDone(hits) {
+  const notes = [523, 659, 784, 1046];
+  notes.forEach((n, i) => tone(n, 0.26, 'triangle', 0.12, i * 0.1));
+  if (hits === 3) tone(1568, 0.5, 'sine', 0.12, 0.45);
+}
+
+// ---------- 流程控制 ----------
+function setPhase(p) {
+  state.phase = p;
+  document.getElementById('app').dataset.phase = p;
+  if (p === 'done') updateDoneUI();
+}
+
+function startRound() {
+  ensureAudio();
+  state.hits = 0;
+  state.caught = [false, false, false];
+  state.passResults = [null, null, null];
+  state.laneFill = [0, 0, 0];
+  state.startTime = performance.now();
+  particles.length = 0;
+  floaters.length = 0;
+  setPhase('playing');
+}
+
+function finalize() {
+  if (state.phase !== 'playing') return;
+  for (let i = 0; i < PASS_COUNT; i++) {
+    if (state.passResults[i] !== 'hit') state.passResults[i] = 'miss';
+  }
+  setPhase('done');
+  sfxDone(state.hits);
+}
+
+function doWeave() {
+  if (state.phase !== 'playing') return;
+  ensureAudio();
+  const now = performance.now();
+  const elapsed = now - state.startTime;
+  if (elapsed >= TOTAL_MS) return;
+  const idx = Math.floor(elapsed / PASS_MS);
+  const prog = (elapsed % PASS_MS) / PASS_MS;
+
+  if (state.caught[idx]) {
+    addFloater('已接住', trackLeft + trackSpan * prog, shedY - 40, '#cbb2ff', 17);
+    return;
+  }
+  if (prog >= 1 / 3 && prog <= 2 / 3) {
+    state.caught[idx] = true;
+    state.passResults[idx] = 'hit';
+    state.hits++;
+    state.laneFill[idx] = now;
+    const x = trackLeft + trackSpan * prog;
+    spawnCatchBurst(x, shedY, PASS_COLORS[idx]);
+    addFloater('接住！', x, shedY - 46, PASS_LIGHT[idx], 24);
+    sfxCatch();
+  } else {
+    const x = trackLeft + trackSpan * prog;
+    const msg = prog < 1 / 3 ? '太早了' : '太晚了';
+    addFloater(msg, x, shedY - 40, '#ff9b8a', 17);
+    spawnMissPuff(x, shedY);
+    sfxMiss();
+  }
+}
+function spawnMissPuff(x, y) {
+  for (let i = 0; i < 8; i++) {
+    const a = Math.random() * Math.PI * 2;
+    particles.push({ x, y, vx: Math.cos(a) * 70, vy: Math.sin(a) * 70, life: 0, maxLife: 300, size: 2 + Math.random() * 2, color: '#c98b74' });
+  }
+}
+
+function updateDoneUI() {
+  document.getElementById('done-hits').textContent = String(state.hits);
+  const c = document.getElementById('done-comment');
+  const t = document.getElementById('done-title');
+  if (state.hits === 3) { c.textContent = '三梭全中，一幅流光织毯！'; t.textContent = '完美织成'; }
+  else if (state.hits === 2) { c.textContent = '接得漂亮，还差一线就圆满。'; t.textContent = '织毯完成'; }
+  else if (state.hits === 1) { c.textContent = '留下了第一根彩线，再接再厉。'; t.textContent = '织毯完成'; }
+  else { c.textContent = '一根彩线也没接住 —— 要在金色区出手哦。'; t.textContent = '织毯空空'; }
+}
+
+// ---------- 输入 ----------
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space') {
+    e.preventDefault();
+    doWeave();
+  } else if (e.code === 'Enter') {
+    if (state.phase === 'ready') { e.preventDefault(); startRound(); }
+    else if (state.phase === 'done') { e.preventDefault(); startRound(); }
+  } else if (e.code === 'KeyR') {
+    if (state.phase === 'done') { e.preventDefault(); startRound(); }
+  }
+});
+
+document.getElementById('begin').addEventListener('click', () => { if (state.phase === 'ready') startRound(); });
+document.getElementById('again').addEventListener('click', () => { if (state.phase === 'done') startRound(); });
+const weaveBtn = document.getElementById('weave');
+weaveBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); doWeave(); });
+// 触控/点击画布任意处也可接梭（手机便利）
+canvas.addEventListener('pointerdown', (e) => { if (state.phase === 'playing') { e.preventDefault(); doWeave(); } });
+
+// ---------- 绘制 ----------
+function rr(x, y, w, h, r) {
+  const rad = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
+  ctx.closePath();
+}
+
+function drawBackground() {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#25160d');
+  g.addColorStop(0.55, '#1b100a');
+  g.addColorStop(1, '#120a06');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  // 温馨光晕
+  const rg = ctx.createRadialGradient(W / 2, shedY - 30, 20, W / 2, shedY, Math.max(W, H) * 0.7);
+  rg.addColorStop(0, 'rgba(120,74,32,0.28)');
+  rg.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = rg;
+  ctx.fillRect(0, 0, W, H);
+}
+
+function drawLoom(now, snap) {
+  const top = shedY - loomHalf;
+  const bottom = shedY + loomHalf;
+
+  // 木框上下横梁
+  for (const by of [top - 14, bottom + 2]) {
+    const g = ctx.createLinearGradient(0, by, 0, by + 14);
+    g.addColorStop(0, '#8a5a33');
+    g.addColorStop(0.5, '#6b4326');
+    g.addColorStop(1, '#4c2f1a');
+    ctx.fillStyle = g;
+    rr(trackLeft - 16, by, trackSpan + 32, 13, 6);
+    ctx.fill();
+  }
+  // 两侧立柱
+  for (const px of [trackLeft - 20, trackRight + 6]) {
+    const g = ctx.createLinearGradient(px, top, px + 14, top);
+    g.addColorStop(0, '#6b4326'); g.addColorStop(1, '#4c2f1a');
+    ctx.fillStyle = g;
+    rr(px, top - 16, 14, bottom - top + 34, 6);
+    ctx.fill();
+  }
+
+  // 经线（竖直细线）
+  ctx.strokeStyle = 'rgba(233,214,176,0.12)';
+  ctx.lineWidth = 1;
+  for (let x = trackLeft; x <= trackRight + 0.1; x += 15) {
+    ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke();
+  }
+
+  // 织口阴影带
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.fillRect(trackLeft - 6, shedY - bandH * 0.95, trackSpan + 12, bandH * 1.9);
+
+  // 金色区（中间三分之一，竖向光带）
+  const zx1 = trackLeft + trackSpan / 3;
+  const zx2 = trackLeft + trackSpan * 2 / 3;
+  const pulse = 0.5 + 0.5 * Math.sin(now / 320);
+  const gg = ctx.createLinearGradient(0, top, 0, bottom);
+  gg.addColorStop(0, 'rgba(246,196,83,0.05)');
+  gg.addColorStop(0.5, `rgba(246,196,83,${0.14 + pulse * 0.10})`);
+  gg.addColorStop(1, 'rgba(246,196,83,0.05)');
+  ctx.fillStyle = gg;
+  ctx.fillRect(zx1, top, zx2 - zx1, bottom - top);
+
+  // 金色边界（虚线）
+  ctx.save();
+  ctx.setLineDash([7, 7]);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = `rgba(246,196,83,${0.55 + pulse * 0.4})`;
+  ctx.beginPath(); ctx.moveTo(zx1, top); ctx.lineTo(zx1, bottom); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(zx2, top); ctx.lineTo(zx2, bottom); ctx.stroke();
+  ctx.restore();
+
+  // 金区标签
+  ctx.save();
+  ctx.fillStyle = `rgba(255,224,138,${0.75 + pulse * 0.25})`;
+  ctx.font = `700 ${Math.max(12, Math.min(15, W * 0.016))}px "PingFang SC","Microsoft YaHei",sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  ctx.fillText('金 梭 区', (zx1 + zx2) / 2, top - 22);
+  ctx.restore();
+
+  // 轨道中线
+  ctx.strokeStyle = 'rgba(246,196,83,0.18)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(trackLeft, shedY); ctx.lineTo(trackRight, shedY); ctx.stroke();
+}
+
+function drawShuttle(x, y, color, light, active, now) {
+  // 已铺彩线（尾迹）
+  if (x > trackLeft + 1) {
+    const tg = ctx.createLinearGradient(trackLeft, y, x, y);
+    tg.addColorStop(0, 'rgba(255,255,255,0.05)');
+    tg.addColorStop(1, color);
+    ctx.strokeStyle = tg;
+    ctx.lineWidth = bandH * 0.6;
+    ctx.lineCap = 'round';
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath(); ctx.moveTo(trackLeft + 2, y); ctx.lineTo(x, y); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  ctx.save();
+  ctx.translate(x, y);
+
+  // 可接提示光环
+  if (active) {
+    const p = 0.5 + 0.5 * Math.sin(now / 120);
+    ctx.beginPath();
+    ctx.arc(0, 0, 26 + p * 8, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(255,224,138,${0.5 + p * 0.4})`;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, 34 + p * 10, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(246,196,83,${0.18 + p * 0.2})`;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  // 阴影
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath(); ctx.ellipse(0, 11, 34, 7, 0, 0, Math.PI * 2); ctx.fill();
+
+  // 梭身（木色流线）
+  const L = 58, Hh = 15;
+  const bodyG = ctx.createLinearGradient(0, -Hh, 0, Hh);
+  bodyG.addColorStop(0, '#c79a5f');
+  bodyG.addColorStop(0.5, '#9a6a37');
+  bodyG.addColorStop(1, '#6d461f');
+  ctx.beginPath();
+  ctx.moveTo(-L / 2, 0);
+  ctx.quadraticCurveTo(-L * 0.18, -Hh, L * 0.34, -Hh * 0.62);
+  ctx.quadraticCurveTo(L / 2, 0, L * 0.34, Hh * 0.62);
+  ctx.quadraticCurveTo(-L * 0.18, Hh, -L / 2, 0);
+  ctx.closePath();
+  ctx.fillStyle = bodyG;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(60,35,12,0.6)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // 高光
+  ctx.beginPath();
+  ctx.moveTo(-L * 0.34, -Hh * 0.35);
+  ctx.quadraticCurveTo(0, -Hh * 0.8, L * 0.26, -Hh * 0.4);
+  ctx.strokeStyle = 'rgba(255,240,210,0.55)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // 缠线（彩色线团）
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 11, 10, 0, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.strokeStyle = light;
+  ctx.lineWidth = 2;
+  for (let i = -2; i <= 2; i++) {
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 11, 3 + Math.abs(i) * 1.6, i * 0.5, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  ctx.restore();
+}
+
+function drawCarpet(now, snap) {
+  const x = carpetX, y = carpetTop, w = carpetW, h = carpetH;
+
+  // 外框
+  ctx.save();
+  const fg = ctx.createLinearGradient(0, y - 6, 0, y + h + 12);
+  fg.addColorStop(0, '#5a3a20');
+  fg.addColorStop(1, '#3a2513');
+  rr(x - 12, y - 40, w + 24, h + 56, 16);
+  ctx.fillStyle = fg;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(246,196,83,0.35)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // 标签
+  ctx.fillStyle = '#f0d49a';
+  ctx.font = `700 ${Math.max(13, Math.min(17, W * 0.018))}px "PingFang SC","Microsoft YaHei",sans-serif`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('织 毯', x + 2, y - 24);
+  ctx.restore();
+
+  // 毯内区域
+  const pad = 16;
+  const ix = x + pad, iy = y + pad;
+  const iw = w - pad * 2, ih = h - pad * 2;
+  const gap = 10;
+  const laneH = (ih - gap * (PASS_COUNT - 1)) / PASS_COUNT;
+
+  for (let i = 0; i < PASS_COUNT; i++) {
+    const ly = iy + i * (laneH + gap);
+    const st = snap.passResults[i];
+    drawLane(i, ix, ly, iw, laneH, st, now);
+  }
+}
+
+function drawLane(i, x, y, w, h, st, now) {
+  const color = PASS_COLORS[i];
+  const light = PASS_LIGHT[i];
+
+  // 底
+  rr(x, y, w, h, 8);
+  if (st === 'hit') {
+    const g = ctx.createLinearGradient(x, y, x + w, y);
+    g.addColorStop(0, color);
+    g.addColorStop(0.6, light);
+    g.addColorStop(1, color);
+    ctx.fillStyle = g;
+  } else if (st === 'active') {
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  } else if (st === 'miss') {
+    ctx.fillStyle = 'rgba(20,10,6,0.55)';
+  } else {
+    ctx.fillStyle = 'rgba(255,255,255,0.035)';
+  }
+  ctx.fill();
+
+  // 毯纹：竖直经线
+  ctx.save();
+  rr(x, y, w, h, 8);
+  ctx.clip();
+
+  if (st === 'hit') {
+    // 织入彩线：填充动画 + 编织纹理
+    const fillP = Math.min(1, (now - state.laneFill[i]) / 420);
+    const fw = w * (state.laneFill[i] ? Math.max(0.02, fillP) : 1);
+    ctx.fillStyle = 'rgba(255,255,255,0.0)';
+    // 斜向织纹
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 1.5;
+    for (let sx = x; sx < x + fw; sx += 9) {
+      ctx.beginPath(); ctx.moveTo(sx, y); ctx.lineTo(sx - h, y + h); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+    for (let sx = x; sx < x + fw; sx += 9) {
+      ctx.beginPath(); ctx.moveTo(sx, y + h); ctx.lineTo(sx - h, y); ctx.stroke();
+    }
+    // 未填充部分变暗
+    if (fw < w) {
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.fillRect(x + fw, y, w - fw, h);
+    }
+  } else {
+    // 空白/未织：稀疏经线
+    ctx.strokeStyle = st === 'miss' ? 'rgba(150,110,90,0.25)' : 'rgba(230,214,180,0.12)';
+    ctx.lineWidth = 1;
+    for (let sx = x + 8; sx < x + w; sx += 12) {
+      ctx.beginPath(); ctx.moveTo(sx, y + 3); ctx.lineTo(sx, y + h - 3); ctx.stroke();
+    }
+    if (st === 'miss') {
+      // 断线标记
+      ctx.strokeStyle = 'rgba(201,139,116,0.5)';
+      ctx.lineWidth = 2;
+      const cx = x + w * 0.5;
+      ctx.beginPath(); ctx.moveTo(cx - 10, y + h / 2 - 10); ctx.lineTo(cx + 10, y + h / 2 + 10); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx + 10, y + h / 2 - 10); ctx.lineTo(cx - 10, y + h / 2 + 10); ctx.stroke();
+    }
+  }
+  ctx.restore();
+
+  // 边框
+  rr(x, y, w, h, 8);
+  if (st === 'active') {
+    const p = 0.5 + 0.5 * Math.sin(now / 200);
+    ctx.strokeStyle = `rgba(246,196,83,${0.6 + p * 0.4})`;
+    ctx.lineWidth = 2.5;
+  } else if (st === 'hit') {
+    ctx.strokeStyle = light;
+    ctx.lineWidth = 1.5;
+  } else {
+    ctx.strokeStyle = 'rgba(246,196,83,0.18)';
+    ctx.lineWidth = 1;
+  }
+  ctx.stroke();
+
+  // 序号
+  ctx.fillStyle = st === 'hit' ? '#3a2515' : 'rgba(240,212,154,0.75)';
+  ctx.font = `700 ${Math.max(12, Math.min(15, h * 0.5))}px "PingFang SC",sans-serif`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(i + 1), x + 6, y + h / 2 + 1);
+
+  // 已接提示
+  if (st === 'hit') {
+    ctx.fillStyle = 'rgba(58,37,21,0.85)';
+    ctx.font = `700 ${Math.max(11, Math.min(14, h * 0.42))}px "PingFang SC",sans-serif`;
+    ctx.textAlign = 'right';
+    ctx.fillText('已接 · ' + PASS_NAMES[i], x + w - 8, y + h / 2 + 1);
+  }
+}
+
+function drawEffects(now) {
+  // 粒子
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    const t = (now - (p.life || 0));
+    // 使用帧内 dt 已处理位置，这里仅绘制剩余寿命
+  }
+  // 粒子绘制（位置在 update 中推进）
+  for (const p of particles) {
+    const alpha = Math.max(0, 1 - p.age / p.maxLife);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // 浮动文字
+  for (let i = floaters.length - 1; i >= 0; i--) {
+    const f = floaters[i];
+    const t = (now - f.t0) / f.dur;
+    if (t >= 1) { floaters.splice(i, 1); continue; }
+    const alpha = t < 0.15 ? t / 0.15 : (1 - (t - 0.15) / 0.85);
+    const yy = f.y - t * 42;
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    ctx.fillStyle = f.color;
+    ctx.font = `800 ${f.size}px "PingFang SC","Microsoft YaHei",sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+    ctx.strokeText(f.text, f.x, yy);
+    ctx.fillText(f.text, f.x, yy);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---------- 主循环 ----------
+let lastFrame = performance.now();
+function frame(now) {
+  const dt = Math.max(0, Math.min((now - lastFrame) / 1000, 0.05));
+  lastFrame = now;
+
+  // 推进物理特效
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.age = (p.age || 0) + dt * 1000;
+    p.vy += 420 * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    if (p.age >= p.maxLife) particles.splice(i, 1);
+  }
+
+  // 结算判定
+  if (state.phase === 'playing' && now - state.startTime >= TOTAL_MS) {
+    finalize();
+  }
+
+  const snap = snapshot(now);
+
+  // 绘制
+  drawBackground();
+  drawLoom(now, snap);
+  drawCarpet(now, snap);
+
+  // 梭子
+  if (snap.phase === 'playing') {
+    const idx = snap.pass;
+    const x = trackLeft + trackSpan * snap.progress;
+    drawShuttle(x, shedY, PASS_COLORS[idx], PASS_LIGHT[idx], snap.inZone && !snap.caughtThisPass, now);
+  } else if (snap.phase === 'ready') {
+    // 待机：梭子停在左侧呼吸
+    const bob = Math.sin(now / 500) * 3;
+    drawShuttle(trackLeft + 18, shedY + bob, PASS_COLORS[0], PASS_LIGHT[0], false, now);
+  } else {
+    // done：停在右端渐隐
+    drawShuttle(trackRight - 18, shedY, PASS_COLORS[2], PASS_LIGHT[2], false, now);
+  }
+
+  drawEffects(now);
+  updateHUD(snap);
+
+  requestAnimationFrame(frame);
+}
+
+// ---------- HUD 更新 ----------
+const dotEls = [...document.querySelectorAll('#dots .dot')];
+const hudHits = document.getElementById('hud-hits');
+const hudPass = document.getElementById('hud-pass');
+function updateHUD(snap) {
+  hudHits.textContent = `接住 ${state.hits} / ${PASS_COUNT}`;
+  if (snap.phase === 'ready') hudPass.textContent = '准备开始';
+  else if (snap.phase === 'playing') hudPass.textContent = `第 ${snap.pass + 1} 趟 · ${PASS_NAMES[snap.pass]}`;
+  else hudPass.textContent = '本局已结算';
+
+  for (let i = 0; i < dotEls.length; i++) {
+    const st = snap.passResults[i];
+    const el = dotEls[i];
+    el.className = 'dot' + (st === 'hit' ? ' hit' : st === 'miss' ? ' miss' : st === 'active' ? ' active' : '');
+  }
+}
+
+resize();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

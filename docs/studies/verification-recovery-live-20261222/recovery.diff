@@ -1,0 +1,357 @@
+--- a/core/ruojing/runtime/agent.py
++++ b/core/ruojing/runtime/agent.py
+@@ -1827,8 +1827,11 @@
+             if focus_play:
+                 coverage = self.ctx.state["acceptance"]["web_coverage"]
+                 devices = "、".join(coverage["devices"])
+-                hint = (f"已读过当前入口或主脚本。本轮优先用 play_game 实测 {devices}。"
+-                        "按题面用真实输入与状态断言覆盖开局、操作、进展、结局和重开。")
++                hint = f"已读过当前入口或主脚本。本轮优先用 play_game 实测 {devices}。"
++                if (self.ctx.state.get("maker_plan") or {}).get("scope") == "iteration":
++                    hint += "用真实输入和状态断言核对本次改动和原有功能。改版前的试玩无法证明新版通过。"
++                else:
++                    hint += "按题面用真实输入与状态断言覆盖开局、操作、进展、结局和重开。"
+                 if any(t["function"]["name"] in {"engine_validate", "engine_run"} for t in tools):
+                     hint += "同批补齐缺少的工程检查。"
+             notice = scope.notice(tools, hint=hint)
+--- a/core/ruojing/runtime/draft_context.py
++++ b/core/ruojing/runtime/draft_context.py
+@@ -237,7 +237,42 @@
+     return head + f"\n…（{note}）…\n" + tail
+ 
+ 
+-def _read_before_play(messages, latest, reads, sources, checks):
++def _current_page(ctx, args, raw, body):
++    """Confirm the exact requested page. Never copy an archive into model history."""
++    from ..tools.builtin import ReadFileArgs, numbered_page
++    from .context import ToolOutputPreview, excerpt
++    from .quality_preview import archived_reference
++    from .tools import ToolFailure
++
++    try:
++        spec = ReadFileArgs.model_validate(args, strict=True)
++    except ValueError:
++        return False
++    if spec.source != "game":
++        return False
++    lines = body.splitlines()
++    page = numbered_page(lines[spec.offset:spec.offset + spec.limit], spec.offset, len(lines))
++    if raw == page:
++        return True
++    preview, _, suffix = raw.rpartition("\n")
++    ref = archived_reference(suffix)
++    if (not ref or not preview or not suffix.startswith(f"（共 {len(page)} 字符；")
++            or ctx.state.get("output_references", {}).get(ref) != f"runtime/{ref}.txt"):
++        return False
++    try:
++        # The length is bounded by a verified write and at most 4,000 numbered lines.
++        # The extra character rejects a matching prefix with a substituted tail.
++        if ctx.archived_text(ref, len(page) + 1) != page:
++            return False
++    except (ToolFailure, OSError, ValueError):
++        return False
++    if excerpt(page, len(preview)) == preview:
++        return True
++    synopsis = ToolOutputPreview.parse(page, ctx)
++    return bool(synopsis and synopsis.render(len(preview)) == preview)
++
++
++def _read_before_play(messages, latest, reads, sources, checks, ctx):
+     """Recognize a complete, successful read batch, optionally alongside engine checks."""
+     if latest < 0:
+         return False
+@@ -249,8 +284,8 @@
+             or any(msg.get("role") in ("assistant", "tool") and msg.get(PROVENANCE_KEY) != PROVENANCE_RUNTIME
+                    for msg in messages[latest + 1 + len(calls):])):
+         return False
+-    checked = {i for i, _, raw, args in reads if i > latest and args["path"] in sources
+-               and _read_reference(args, raw, sources[args["path"]]) != raw}
++    checked = {i for i, _, raw, args in reads if latest < i <= latest + len(calls) and args["path"] in sources
++               and _current_page(ctx, args, raw, sources[args["path"]])}
+     if not checked:
+         return False
+     # _confirmed has already checked the IDs and hashes of each accepted result.
+@@ -323,7 +358,10 @@
+     last = max(writes.values())
+     latest = max((i for i, msg in enumerate(messages) if msg.get("role") == "assistant"
+                   and msg.get("tool_calls") and msg.get(PROVENANCE_KEY) != PROVENANCE_RUNTIME), default=-1)
+-    first_play = "play_game" in shown and not ctx.state.get("playtests")
++    # The iteration plan has checked the base version and ruled out any play
++    # on the current revision. Keep older observations in the transcript.
++    iteration = focus and (ctx.state.get("maker_plan") or {}).get("scope") == "iteration"
++    first_play = "play_game" in shown and (not ctx.state.get("playtests") or iteration)
+     older = any(args["path"] in candidates and writes[args["path"]] < i < latest and len(raw) >= 1800
+                 for i, _, raw, args in reads)
+     sources = _verified_sources(ctx, candidates) if first_play or older else {}
+@@ -337,7 +375,7 @@
+                 controls |= bool(options.keys or options.buttons)
+                 fields |= bool(options.fields)
+     focused = (focus in {"play_game", "engine_validate", "engine_run"} and focus in shown
+-               and first_play and controls and fields and _read_before_play(messages, latest, reads, sources, checks))
++               and first_play and controls and fields and _read_before_play(messages, latest, reads, sources, checks, ctx))
+     if focused:
+         # Keep any pending engine checks in scope. The normal tool set returns next turn.
+         allowed = {"play_game", focus}
+--- a/core/ruojing/runtime/evolution.py
++++ b/core/ruojing/runtime/evolution.py
+@@ -181,7 +181,7 @@
+ def _art_tiebreak(champion, candidate):
+     if not champion.get("art_profile") or not candidate.get("art_profile"):
+         return None
+-    if champion["revision"] == candidate["revision"] or rank_tuple(champion) != rank_tuple(candidate):
++    if champion["revision"] == candidate["revision"]:
+         return None
+     for field in ("engine", "baselines", "criteria", "playtests", "production"):
+         if champion["coverage"].get(field) != candidate["coverage"].get(field):
+@@ -274,8 +274,13 @@
+     return metrics
+ 
+ 
+-def rank_tuple(metrics: dict) -> tuple:
++def rank_tuple(metrics: dict, *, iteration=False) -> tuple:
+     """Rank functional evidence first. Art requires a paired comparison, never an absolute sum."""
++    plays = metrics.get("playtest_ok_count", 0)
++    if iteration:
++        # Old journals only recorded the aggregate check count. A successful
++        # exploratory launch with zero assertions must not win an edit rollback.
++        plays = metrics.get("checked_route_count", 0 if metrics.get("playtest_checks_passed") == 0 else plays)
+     return (
+         int(bool(metrics.get("delivery_passed"))),
+         int(metrics.get("level") == "gameplay"),
+@@ -287,7 +292,7 @@
+         -int(metrics.get("major_count", 0)),
+         int(metrics.get("production_passed", 0)),
+         int(metrics.get("acceptance_passed", 0)),
+-        int(metrics.get("playtest_ok_count", 0)),
++        int(plays),
+         int(metrics.get("playtest_checks_passed", 0)),
+         -int(metrics.get("minor_count", 0)),
+     )
+@@ -313,7 +318,7 @@
+     floor_regressed = bool(floor_reasons)
+     champ_rank = rank_tuple(champion)
+     cand_rank = rank_tuple(candidate)
+-    art = _art_tiebreak(champion, candidate) if not gaps and not floor_regressed else None
++    art = _art_tiebreak(champion, candidate) if not gaps and not floor_regressed and champ_rank == cand_rank else None
+     promoted = not gaps and not floor_regressed and (cand_rank > champ_rank or (art or {}).get("status") == "preferred")
+     regressed = floor_regressed or (not gaps and cand_rank < champ_rank)
+     return {
+@@ -649,7 +654,7 @@
+             yield report
+ 
+ 
+-def _playtest_metrics(playtests, *, failed_evidence=()):
++def _route_checks(playtests, *, failed_evidence=()):
+     coverage = {}
+     assertions = {}
+     for entry in effective_attempts(playtests):
+@@ -666,7 +671,12 @@
+         passed = sum(1 for check in entry.get("checks") or []
+                      if check.get("passed") and check.get("operator") != "unchanged")
+         assertions[identity] = min(passed, assertions.get(identity, passed))
+-    return coverage, sum(assertions[key] for key, status in coverage.items() if status == "passed")
++    return coverage, [assertions[key] for key, status in coverage.items() if status == "passed"]
++
++
++def _playtest_metrics(playtests, *, failed_evidence=()):
++    coverage, counts = _route_checks(playtests, failed_evidence=failed_evidence)
++    return coverage, sum(counts)
+ 
+ 
+ def evaluate_single_agent_checkpoint(
+@@ -717,8 +727,9 @@
+         # the requested frame rate. Keep the same verdict as final acceptance.
+         failed_evidence.update(identity for f in findings.ordered() if f["level"] == "P0" and f["area"] == "target"
+                                for identity in f["evidence"])
+-    routes, playtest_checks_passed = _playtest_metrics(playtests, failed_evidence=failed_evidence)
+-    playtest_ok_count = sum(status == "passed" for status in routes.values())
++    routes, counts = _route_checks(playtests, failed_evidence=failed_evidence)
++    playtest_checks_passed = sum(counts)
++    playtest_ok_count = len(counts)
+     playtest_failed_count = sum(status == "failed" for status in routes.values())
+     # Distinguish an attempted but inconclusive measurement from an untested edit.
+     pending_play = "unverified" in routes.values()
+@@ -810,6 +821,7 @@
+              else "runnable" if engine and engine_ok else "candidate")
+     return {
+         "level": level,
++        "checked_route_count": sum(n > 0 for n in counts),
+         "invalid_evidence": bool(invalid),
+         "pending_measurement": pending_measurement,
+         "revision": revision,
+@@ -834,7 +846,7 @@
+     }
+ 
+ 
+-def classify_agent_transition(champion: dict | None, candidate: dict) -> dict:
++def classify_agent_transition(champion: dict | None, candidate: dict, *, iteration=False) -> dict:
+     """Compare a single-agent candidate checkpoint against the retained champion."""
+     pending = candidate.get("pending_measurement") or candidate.get("invalid_evidence")
+     if pending and (not champion or not _same_requirements(champion, candidate)
+@@ -909,9 +921,9 @@
+     floor_regressed = bool(floor_reasons)
+     if pending and not floor_regressed:
+         return dict(promoted=False, regressed=False, critical_regression=False, reasons=["当前版本采集未完成，待补测"])
+-    champ_rank = rank_tuple(champion)
+-    cand_rank = rank_tuple(candidate)
+-    art = _art_tiebreak(champion, candidate) if not floor_regressed else None
++    champ_rank = rank_tuple(champion, iteration=iteration)
++    cand_rank = rank_tuple(candidate, iteration=iteration)
++    art = _art_tiebreak(champion, candidate) if not floor_regressed and champ_rank == cand_rank else None
+     promoted = (
+         not floor_regressed
+         and not engine_failed
+@@ -1012,7 +1024,8 @@
+             champion_state.update(previous)
+         champion = champion_state.get("best_metrics")
+ 
+-    transition = classify_agent_transition(champion, metrics)
++    iteration = (run.get("maker_plan") or {}).get("scope") == "iteration"
++    transition = classify_agent_transition(champion, metrics, iteration=iteration)
+     if invalidated:
+         transition.update(promoted=False)
+     if transition["promoted"] and transition.get("art_comparison"):
+--- a/core/ruojing/runtime/team.py
++++ b/core/ruojing/runtime/team.py
+@@ -2558,7 +2558,9 @@
+             levels = {item["level"] for item in rounds[-1].get("findings", ())}
+             if "unverified" in levels and not levels.intersection({"P0", "P1"}):
+                 return
+-        if entry.get("regressed") or rank_tuple(best_metrics) > rank_tuple(entry["metrics"]):
++        iteration = (run.get("maker_plan") or {}).get("scope") == "iteration"
++        if (entry.get("regressed") or rank_tuple(best_metrics, iteration=iteration)
++                > rank_tuple(entry["metrics"], iteration=iteration)):
+             self._restore_agent_champion(
+                 run, task=task, reason="单智能体结束时末版弱于已验证最佳检查点",
+                 failed_revision=entry["revision"],
+--- a/core/ruojing/runtime/verification_next.py
++++ b/core/ruojing/runtime/verification_next.py
+@@ -3,10 +3,30 @@
+ 
+ from ..acceptance import contract_hash
+ from ..game_production import gameplay_frames
++from ..history import evidence_revision
+ from ..playtest_evidence import engine_status, playtest_status, verified_attempts
+ from ..visual import active_visual_issues
+ from .agent_delivery import device_evidence
+ from .free_delivery import _routes, smoke
++
++
++def _unplayed_iteration(agent, revision):
++    """An existing game's old playtests cannot cover a new implementation."""
++    ctx = agent.ctx
++    state = ctx.state
++    base = state.get("maker_base_version")
++    plays = state.get("playtests", {})
++    if (state.get("agent_game_gate") or (state.get("maker_plan") or {}).get("scope") != "iteration"
++            or not agent._scope.scoped_maker or not state.get("file_changes") or not isinstance(base, str)
++            or state.get("project_baselines") or ctx.check_baselines or agent.execution.get("candidate_revision")
++            or not isinstance(plays, dict) or any(
++                not isinstance(p, dict) or not p.get("revision") or p["revision"] == revision for p in plays.values())):
++        return False
++    try:
++        initial = evidence_revision(ctx.services.storage.history.get(ctx.project_id, base))
++    except (OSError, ValueError, KeyError, TypeError, AttributeError):
++        return False
++    return bool(initial and initial != revision)
+ 
+ 
+ def first_play_focus(agent):
+@@ -21,14 +41,19 @@
+     if (ctx.budget_phase != "verify" or state.get("budget_phase") != "verify" or type(step) is not int
+             or plan.get("step") != step or plan.get("action") not in {"play_game", "engine_validate", "engine_run"}
+             or not phases or phases[-1].get("phase") != "verify" or phases[-1].get("step", step) >= step
+-            or not policy.get("free_creation") or policy.get("choice_routes")
++            or policy.get("choice_routes")
+             or state.get("mind_drafting") or state.get("mind_draft_done") or state.get("verification_finish")
+-            or ctx.state.get("playtests") or state.get("steering_seen") or state.get("failures")
++            or state.get("steering_seen") or state.get("failures")
+             or state.get("length_retry") or state.get("candidate_recheck") or state.get("starter_walk")
+             or previous and previous.get("step") != step
+             or agent._has_steering(interrupt_only=False)
+             or plan.get("contract") != contract_hash(ctx.state.get("acceptance") or {})
+             or plan.get("revision") != ctx.services.storage.game_revision(ctx.project_id)):
++        return None
++    if plan.get("iteration"):
++        if not _unplayed_iteration(agent, plan["revision"]):
++            return None
++    elif not policy.get("free_creation") or ctx.state.get("playtests"):
+         return None
+     # An unverified engine result (timeout, missing browser, etc.) can still need investigation.
+     if any(c.get("revision") == plan["revision"] and c.get("ok") is not True
+@@ -92,7 +117,7 @@
+     if (ctx.budget_phase != "verify" or not ctx.run_id or ctx.subagent_id or ctx.verification_revision
+             or not ctx.token_budget or not ctx.token_budget.data["limit"]
+             or ctx.token_budget.data["version"] != 2 or ctx.budget_stage_id is not None
+-            or not ctx.state.get("single_agent") or not ctx.state.get("agent_game_gate")
++            or not ctx.state.get("single_agent")
+             or not devices or policy.get("choice_routes") or ctx.project["engine"] != "web"
+             or state.get("steering_seen") or state.get("starter_walk") or state.get("candidate_recheck")
+             or state.get("mind_drafting") or agent._has_steering(interrupt_only=False)):
+@@ -100,19 +125,27 @@
+     shown = {tool["function"]["name"] for tool in tools or ()}
+     store, pid = ctx.services.storage, ctx.project_id
+     revision = store.game_revision(pid)
++    iteration = not ctx.state.get("agent_game_gate")
++    if iteration and not _unplayed_iteration(agent, revision):
++        return None
+     checksum = contract_hash(contract)
+     scaffold = revision == ctx.project.get("initial_scaffold_revision")
+     # Free creation already runs these checks on submission. In the read-only
+     # phase they can run before the next inference with the same permission,
+     # revision, and once-per-revision guards. Never auto-submit or buy a review.
+-    if (not scaffold and policy.get("autonomous") and ctx.state.get("file_changes")
++    if (not iteration and not scaffold and policy.get("autonomous") and ctx.state.get("file_changes")
+             and {"engine_validate", "engine_run"} <= shown):
+         await smoke(agent, revision)
+     if scaffold:
+         plan = "scaffold", [], "当前仍是初始工程，请说明尚未实现的内容，不能把示例交互当作交付证据。"
+     else:
+         plan = _engine_check(ctx.state.get("engine_checks", {}), revision, shown)
+-        if not plan:
++        if not plan and iteration:
++            if "play_game" not in shown:
++                return None
++            plan = ("play_game", devices, f"优先用 play_game 实测改版后的{'、'.join(devices)}。"
++                    "针对本次改动做输入和状态断言，核对原有功能。改版前的试玩无法证明新版通过。")
++        elif not plan:
+             candidates = list(_routes(ctx, revision))
+             evidence = await asyncio.to_thread(verified_attempts, store, pid, candidates)
+             plan = _next(evidence, devices, shown, policy, state.get("delivery_visual_attempts", ()))
+@@ -122,6 +155,8 @@
+     action, pending, detail = plan
+     info = dict(revision=revision, contract=checksum, action=action, devices=pending,
+                 step=state["step"], detail=detail, **ctx.token_budget.verification_balance())
++    if iteration:
++        info["iteration"] = True
+     diagnostics["verification_next"] = info
+     if any(previous.get(k) != info[k] for k in ("revision", "contract", "action", "devices", "detail")):
+         unit = "加权 Token" if info["weighted"] else "Token"
+--- a/core/ruojing/tools/builtin.py
++++ b/core/ruojing/tools/builtin.py
+@@ -216,6 +216,13 @@
+     limit: int = Field(200, ge=1, le=4000, description="最多读取行数，需要多段时在同一步发出多个调用")
+ 
+ 
++def numbered_page(chunk, offset, total):
++    """Canonical read_file text, including the exact continuation count."""
++    body = "\n".join(f"{i + offset + 1:>5}| {line}" for i, line in enumerate(chunk))
++    more = total - offset - len(chunk)
++    return body + (f"\n…（还有 {more} 行，用 offset 继续读取；需要多段时在同一步一起发出）" if more > 0 else "")
++
++
+ def _file_versions(ctx: ToolContext) -> dict[str, str]:
+     return ctx.state.setdefault("file_revisions", {})
+ 
+@@ -283,10 +290,8 @@
+         ctx.writable_state().setdefault("file_revisions", {})[file_key] = revision
+         if chunk is None:
+             return {"path": args.path, "binary": True, "size": total, "revision": revision}
+-    body = "\n".join(f"{i + args.offset + 1:>5}| {line}" for i, line in enumerate(chunk))
+     more = total - args.offset - len(chunk)
+-    # 片段读取本身省上下文，贵的是一步只读一段：每多一步都要重发整段历史，提示放在模型决定下一步的位置。
+-    text = body + (f"\n…（还有 {more} 行，用 offset 继续读取；需要多段时在同一步一起发出）" if more > 0 else "")
++    text = numbered_page(chunk, args.offset, total)
+     if more > 0 and args.source == "game" and args.path.lower().endswith(".md"):
+         target = safe_join(storage.game_dir(ctx.project_id), args.path)
+         headings, total_headings = await asyncio.to_thread(_markdown_headings_after, target, args.offset + len(chunk))

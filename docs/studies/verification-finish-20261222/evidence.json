@@ -1,0 +1,116 @@
+{
+  "revision": "2b839d51c5bbe8f74e73867158a2322eaea5806b800be7fa8bed38471934f611",
+  "original_status": "incomplete",
+  "recorded": {
+    "available": 16124,
+    "estimated_input": 23198,
+    "minimum_output": 256,
+    "missing": 7330
+  },
+  "admission": {
+    "attempts": [
+      {
+        "kind": "regular",
+        "input_estimate": 23198,
+        "tools": 15,
+        "images": 2,
+        "thinking": "auto",
+        "status": "phase_refused"
+      },
+      {
+        "kind": "finish",
+        "input_estimate": 14085,
+        "tools": 0,
+        "images": 2,
+        "thinking": "off",
+        "status": "admitted",
+        "output_limit": 2039
+      }
+    ],
+    "calibration": 1.13,
+    "stop": "before_model",
+    "remaining": 30000
+  },
+  "damaged_mobile": {
+    "attempts": [
+      {
+        "kind": "regular",
+        "input_estimate": 23198,
+        "tools": 15,
+        "images": 2,
+        "thinking": "auto",
+        "status": "phase_refused"
+      }
+    ],
+    "calibration": 1.13,
+    "stop": "build_budget",
+    "remaining": 46124
+  },
+  "damaged_on_resume": {
+    "attempts": [
+      {
+        "kind": "regular",
+        "input_estimate": 23198,
+        "tools": 15,
+        "images": 2,
+        "thinking": "auto",
+        "status": "phase_refused"
+      },
+      {
+        "kind": "finish",
+        "input_estimate": 14085,
+        "tools": 0,
+        "images": 2,
+        "thinking": "off",
+        "status": "stopped_before_reservation"
+      }
+    ],
+    "calibration": 1.13,
+    "stop": "verification_finish",
+    "resumed": 2,
+    "remaining": 46124
+  },
+  "scripted": {
+    "attempts": [
+      {
+        "kind": "regular",
+        "input_estimate": 23198,
+        "tools": 15,
+        "images": 2,
+        "thinking": "auto",
+        "status": "phase_refused"
+      },
+      {
+        "kind": "finish",
+        "input_estimate": 14085,
+        "tools": 0,
+        "images": 2,
+        "thinking": "off",
+        "status": "admitted",
+        "output_limit": 2039
+      },
+      {
+        "kind": "review",
+        "input_estimate": 13912,
+        "tools": 0,
+        "images": 8,
+        "thinking": "off",
+        "status": "phase_refused"
+      },
+      {
+        "kind": "review",
+        "input_estimate": 13874,
+        "tools": 0,
+        "images": 8,
+        "thinking": "off",
+        "status": "phase_refused"
+      }
+    ],
+    "calibration": 1.13,
+    "stop": "verified_delivery",
+    "checked_reports": 2,
+    "simulated_output": 40,
+    "simulated_input": 14085,
+    "remaining": 31999
+  }
+}
