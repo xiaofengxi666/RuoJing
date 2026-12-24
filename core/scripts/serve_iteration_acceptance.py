@@ -174,7 +174,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 """)
             route = [dict(expect=dict(property="score", equals=0)),
                      dict(key="Enter", hold_frames=2, wait_frames=1, expect=dict(property="score", equals=1))]
-            svc.storage.write_game_file(gid, 'ruojing-playtest.json', json.dumps(dict(steps=route)))
+            idle = dict(name="不按回车", steps=[route[0], dict(wait_frames=3, expect=route[0]["expect"])])
+            svc.storage.write_game_file(gid, 'ruojing-playtest.json', json.dumps(dict(steps=route, alternatives=[idle])))
             manifest['godot_id'] = gid
     if args.mind_assets:
         from ruojing import asset_delivery

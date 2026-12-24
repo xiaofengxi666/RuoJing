@@ -41,6 +41,11 @@
 .world-decision strong { color: var(--brand-ink); }
 .world-decision div:first-child span:last-child { margin-left: auto; font-weight: 600; color: var(--brand-ink); }
 .world-decision div + div { margin-top: 7px; }
+.world-godot { max-height: 38vh; overflow: auto; overflow-wrap: anywhere; }
+.world-godot summary { cursor: pointer; padding: 6px 0; font-size: 13px; color: var(--text); }
+.world-godot details + details { border-top: 1px solid var(--brand-line); }
+.world-godot details > small { display: block; margin: 6px 0; }
+.world-godot-difference { border-left: 3px solid var(--brand-ink); padding-left: 6px; font-weight: 600; }
 .world-mismatches { max-height: 20vh; overflow: auto; overflow-wrap: anywhere; font-size: 13px; }
 .world-mismatches a { color: var(--brand-ink); }
 .world-model :is(.world-decision, .world-list, .world-side, .world-impact) button {

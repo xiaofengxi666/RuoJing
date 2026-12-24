@@ -745,6 +745,10 @@ def world_focus(model, query):
     if model.native:
         result["native_logic"] = dict(engine_version=model.native.engine_version, report_sha=model.native.report_sha,
                                       steps=len(model.native.steps), guide="仅原生场景逻辑，无画面，不计入交付。")
+        if model.native.alternatives:
+            result["native_logic"]["alternatives"] = [
+                dict(name=route.name, comparable_steps=route.comparable_steps, first_difference=route.first_difference,
+                     report_sha=route.report_sha) for route in model.native.alternatives]
     if not roots:
         result["available"] = [item.id for item in model.nodes[:12]]
         return result

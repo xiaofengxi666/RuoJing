@@ -8219,8 +8219,41 @@ export interface components {
             /** Expected Snapshot */
             expected_snapshot: string;
         };
+        /** GodotAlternative */
+        GodotAlternative: {
+            /** Build Sha */
+            build_sha: string;
+            /** Comparable Steps */
+            comparable_steps: number;
+            /** Engine Version */
+            engine_version: string;
+            /** First Difference */
+            first_difference: number | null;
+            /**
+             * Fps
+             * @default 60
+             * @constant
+             */
+            fps?: 60;
+            /** Name */
+            name: string;
+            /** Report Sha */
+            report_sha: string;
+            /** Revision */
+            revision: string;
+            /** Runner Sha */
+            runner_sha: string;
+            /** Scenario Sha */
+            scenario_sha: string;
+            /** Scene */
+            scene: string;
+            /** Steps */
+            steps: components["schemas"]["GodotStep"][];
+        };
         /** GodotObservation */
         GodotObservation: {
+            /** Alternatives */
+            alternatives?: components["schemas"]["GodotAlternative"][];
             /** Build Sha */
             build_sha: string;
             /** Engine Version */

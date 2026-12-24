@@ -11,6 +11,7 @@ import type { SourceLocation } from '../canvas/RuntimeEntityTrace'
 import WorldSourceDialog, { type SourceView } from './WorldSourceDialog'
 import { WorldAttempts, WorldObservations } from './WorldObservations'
 import WorldBindings from './WorldBindings'
+import WorldGodot from './WorldGodot'
 import WorldRules from './WorldRules'
 import PlayLabDialog from './PlayLabDialog'
 import PlayerCohortDialog from './PlayerCohortDialog'
@@ -225,21 +226,7 @@ export default function WorldModelDialog({ pid, revision, disabled, onClose, onR
           <Clapperboard size={14}/> 创意导演</button>
       </nav>
       </div>
-      {model.native_available && <section className="world-decision" aria-label="Godot 逻辑观测">
-        <div><strong>原生场景 · 仅逻辑</strong>
-          <small>在临时副本中运行 ruojing-playtest.json，不检查画面，不计入交付。</small></div>
-        {observing && <p role="status">正在用 Godot 无头运行并核对各步属性…</p>}
-        {model.native && <details>
-          <summary>最近一次 · {model.native.steps.length} 步 · {model.native.scene} · Godot {model.native.engine_version}</summary>
-          {model.native.steps.map(step => <div key={step.step}>
-            <button type="button" disabled={!names.has('godot:step:' + step.step)} onClick={() => choose('godot:step:' + step.step)}>
-              第 {step.step} 步 · {step.action}</button>
-            <span>{step.node === '.' ? '主场景' : step.node} · {step.property}　{JSON.stringify(step.before)} → {JSON.stringify(step.after)}</span>
-            <small>第 {step.start_frame} 至 {step.end_frame} 帧</small>
-          </div>)}
-          <small title={model.native.report_sha}>记录 {model.native.report_sha.slice(0, 12)} · 构建 {model.native.build_sha.slice(0, 12)} · {model.native.fps} 帧/秒</small>
-        </details>}
-      </section>}
+      {model.native_available && <WorldGodot native={model.native} observing={observing} names={names} choose={choose} />}
       {diagnosticCount > 0 && <p className="world-note">含 {diagnosticCount} 份本版普通试玩，仅供诊断。交付仍需独立验收。</p>}
       {model.warnings.map(warning => <p className="world-note" key={warning} role="status">{warning}</p>)}
       {!!model.rule_differences?.length && <section className="world-decision world-mismatches" aria-label="画布与试玩差异">
