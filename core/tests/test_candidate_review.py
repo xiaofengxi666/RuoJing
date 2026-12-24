@@ -275,11 +275,11 @@ def test_new_requirement_inside_review_needs_a_fresh_capture_on_same_revision(se
 
 def test_parallel_baseline_and_independent_review_both_gate_delivery(services, monkeypatch):
     from ruojing.playtesting import PlayScenario
-    from ruojing.runtime import team as runtime
+    from ruojing import project_baselines
 
     review_started = asyncio.Event()
     observed = []
-    original = runtime.replay_baseline
+    original = project_baselines.replay_baseline
 
     async def replay(ctx, baseline):
         assert ctx.verification_revision == ctx.services.storage.game_revision(ctx.project_id)
@@ -294,7 +294,7 @@ def test_parallel_baseline_and_independent_review_both_gate_delivery(services, m
             action="touch", selector="[data-action=start]", label="开始", expect=dict(area="start", value="playing"))])
         svc.storage.baselines.install_template(pid, version, [scenario])
 
-    monkeypatch.setattr(runtime, "replay_baseline", replay)
+    monkeypatch.setattr(project_baselines, "replay_baseline", replay)
     actions = iter([reply("", call("read_file", path="index.html")), edit(">开始</button>", ">出发</button>")])
     reviews = []
 

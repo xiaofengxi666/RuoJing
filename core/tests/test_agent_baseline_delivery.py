@@ -8,7 +8,7 @@ from conftest import call, reply, tool_results
 from ruojing.benchmark import scenarios, seed_game
 from ruojing.delivery import current_delivery
 from ruojing.playtesting import PlayScenario
-from ruojing.runtime import team as runtime_team
+from ruojing import project_baselines
 from ruojing.runtime.team import Team
 from ruojing.web_quality_benchmark import fixture_routes
 
@@ -74,7 +74,7 @@ def test_baseline_repair_rechecks_real_input_before_completing(services, monkeyp
     service = services(script)
     pid, original = frozen_grid(service, saved_routes=saved)
     team = Team(service)
-    replay = runtime_team.replay_baseline
+    replay = project_baselines.replay_baseline
 
     async def observe(ctx, baseline):
         result = await replay(ctx, baseline)
@@ -83,7 +83,7 @@ def test_baseline_repair_rechecks_real_input_before_completing(services, monkeyp
             team.pause(ctx.run_id)
         return result
 
-    monkeypatch.setattr(runtime_team, "replay_baseline", observe)
+    monkeypatch.setattr(project_baselines, "replay_baseline", observe)
 
     async def execute():
         prompt = '做一款完整游戏。桌面、手机各走 A/B 路线，expect.path="x"。' if saved else "交付完整游戏并验证开始、操作、进展、结算和重开"
@@ -160,7 +160,7 @@ def test_baseline_refuses_unrepaired_or_unverified_delivery(services, scripted_p
             result.update(status="passed", detail="旧版通过")
         return result
 
-    monkeypatch.setattr(runtime_team, "replay_baseline", replay)
+    monkeypatch.setattr(project_baselines, "replay_baseline", replay)
 
     async def execute():
         run = team.start(pid, '做一款完整游戏。桌面、手机各走 A/B 路线，expect.path="x"。',
