@@ -5,12 +5,13 @@ import { refreshRuleReferences, type CanvasFilter } from '../../canvas-workbench
 import type { CanvasDoc, CanvasViewport } from '../../types'
 
 export type CanvasDocument = Pick<CanvasDoc, 'nodes' | 'edges' | 'removed' | 'game_source_revision'>
+export type CanvasNotice = { text: string; run?: boolean; extract?: boolean; retry?: string[] } | null
 export const MINIMAP_KEY = 'ruojing.canvasMinimap'
 export const COMPACT_KEY = 'ruojing.canvasCompact'
 
 const nextValue = <T,>(current: T, next: SetStateAction<T>): T => typeof next === 'function' ? (next as (value: T) => T)(current) : next
 
-type DocumentState = {
+export type DocumentState = {
   doc: CanvasDocument
   viewport: CanvasViewport
   selection: Set<string>
@@ -36,7 +37,7 @@ export function createCanvasDocumentStore(initial: CanvasDoc) {
 
 type Panel = 'sync' | 'preview' | 'inspect'
 type EdgeKind = 'influence' | 'dependency'
-type ViewState = {
+export type ViewState = {
   focusMode: boolean
   sideVisibility: 'auto' | 'open' | 'closed'
   panel: Panel

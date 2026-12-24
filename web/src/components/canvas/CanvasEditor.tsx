@@ -1,63 +1,67 @@
 import { useStore } from 'zustand'
-import { COMPACT_KEY, MINIMAP_KEY, createCanvasDocumentStore, createCanvasViewStore, type CanvasDocument as Doc } from './canvas-stores'
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
+import { COMPACT_KEY, MINIMAP_KEY, createCanvasDocumentStore, createCanvasViewStore } from './canvas-stores'
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { CSSProperties, DragEvent as ReactDragEvent } from 'react'
 import {
-  AlertCircle, BookOpen, ChartNoAxesCombined, Check, ChevronsDownUp, ChevronsUpDown, CircleHelp, ClipboardPaste, Copy, CopyPlus, Download, Gamepad2, GitBranchPlus, Hand, ListChecks,
-  ArrowUpRight, ChevronDown, Layers, Link2, LoaderCircle, Map as MapIcon, Maximize, Minus, MonitorPlay, MousePointer2, Network, PanelRight, Plus, Redo2, RefreshCw, Scan, Send, SlidersHorizontal, Sparkles,
+  AlertCircle, BookOpen, ChartNoAxesCombined, Check, ChevronsDownUp, ChevronsUpDown, CircleHelp,
+  ClipboardPaste, Copy, CopyPlus, Download, Gamepad2, GitBranchPlus, Hand, ListChecks, ArrowUpRight,
+  ChevronDown, Layers, Link2, LoaderCircle, Map as MapIcon, Maximize, Minus, MonitorPlay, MousePointer2,
+  Network, PanelRight, Plus, Redo2, RefreshCw, Scan, Send, SlidersHorizontal, Sparkles,
   SquareDashedMousePointer, StickyNote, Trash2, Undo2, Upload, Wand2, Workflow, X,
 } from 'lucide-react'
-import { api, errMsg, saveDownload } from '../../api'
-import { useMeta } from '../../meta'
-import { canvasGameInputs, canvasGameRequest } from '../../canvas-production'
+import { api, errMsg } from '../../api'
 import {
-  BUTTON_STEP, CREATION_TYPES, NODE_SPECS, SNAP_PX, WHEEL_STEP, acknowledgeSync, alignRects, applyProposal, connectionError, connectionNodeTypes, createNode, isGenerationNode,
-  diffData, directChanges, edgePath, emptyDoc, estimateHeight, fitBounds, gridStep, hasItems, inputAnchor, insertOnEdge, intersects,
-  editSourceKey, newId, nodeSummary, normalizeRect, organize, outputAnchor, pendingChanges, projectGameNode,
-  rememberRemoved, restoreTuningValues, screenToWorld, snapMove, starterGraph, syncPrompt, unionRects, zoomAt,
+  BUTTON_STEP, CREATION_TYPES, NODE_SPECS, connectionError, connectionNodeTypes, createNode,
+  isGenerationNode, edgePath, gridStep, inputAnchor, intersects, newId, nodeSummary, outputAnchor,
+  restoreTuningValues, screenToWorld, starterGraph, unionRects,
 } from '../../canvas'
-import type { AlignMode, CanvasEditSource, CanvasEditSources, Diff, Guide, Rect, WrittenBindings } from '../../canvas'
-import { canvasRunProgress, same, type MergeChoices } from '../../canvas-reliability'
-import { useCanvasPersistence } from './useCanvasPersistence'
-import { RUN_STATUS_LABEL } from '../../feed'
-import { appendGraph, findCanvasNodes, mergeExtraction, refreshRuleReferences, viewportNodes } from '../../canvas-workbench'
-import { buildExpertCursors, buildProcessTrail, expertLabelForNodeType, type AssistCardProgress } from '../../canvas-blueprint'
-import { canvasAIContext, edgeInView, moveRoutePoints, referenceEdges, relatedPath, routedPath, storyEdges, type GraphView, type PathDirection } from '../../canvas-graph'
-import { remapRuntime, usesCanvasRuntime } from '../../canvas-rules'
+import type { Rect } from '../../canvas'
+import { same, type MergeChoices } from '../../canvas-reliability'
+import { mergeExtraction, viewportNodes } from '../../canvas-workbench'
+import { buildExpertCursors } from '../../canvas-blueprint'
+import {
+  edgeInView, referenceEdges, relatedPath, routedPath, storyEdges, type GraphView, type PathDirection,
+} from '../../canvas-graph'
 import DesignWorkspace, { type DesignPage } from './DesignWorkspace'
 import { dialogueTemplate } from '../../canvas-dialogue'
-import { reconcilePortraits, remapDesign } from '../../canvas-design'
 import CanvasInspector from './CanvasInspector'
-import CanvasLibrary, { useCanvasTemplates } from './CanvasLibrary'
+import CanvasLibrary from './CanvasLibrary'
 import CanvasAddMenu from './CanvasAddMenu'
 import CanvasDiagnostics from './CanvasDiagnostics'
 import { useCanvasExecution } from './useCanvasExecution'
 import type { Subscribe } from '../../events'
-import { canvasProblems, dependencyIsRunning } from '../../canvas-diagnostics'
+import { dependencyIsRunning } from '../../canvas-diagnostics'
 import type {
-  CanvasDoc, CanvasDraftNode, CanvasEdge, CanvasExtract, CanvasModelPolicy, CanvasNode, CanvasNodeData, CanvasNodeType, CanvasProposal, CanvasViewport,
-  CapabilitySettings, Project, ProjectChatSelection, Run, RunMode,
+  CanvasDoc, CanvasEdge, CanvasExtract, CanvasModelPolicy, CanvasNode, CanvasNodeType, CapabilitySettings,
+  Project, ProjectChatSelection,
 } from '../../types'
-import { engineerFor, useToast, type Tab } from '../../ui'
+import { useToast, type Tab } from '../../ui'
 import Modal from '../shared/Modal'
 import { AlignGrid, FloatingMenu, MenuItems, Minimap, SelectionToolbar, ZoomMenu } from './CanvasMenus'
 import type { MenuEntry } from './CanvasMenus'
 import { NODE_GROUPS, NODE_ICONS, NodeCard, type CanvasNodeActions } from './CanvasNodes'
-import { PreviewFullView, PreviewPane, useGameWatch } from './CanvasPreview'
+import { PreviewFullView, PreviewPane } from './CanvasPreview'
 import type { PreviewContext } from './CanvasPreview'
 import type { SourceLocation } from './RuntimeEntityTrace'
 import './canvas.css'
 import './canvas-creation.css'
 import { creationGraph, mediaNodeForAsset } from '../../canvas-generation'
 import { CanvasMediaContext, CanvasMediaLoadStatus, useCanvasMedia } from './useCanvasMedia'
-import SyncDialog, { DiffLine, PendingList, type RunOptions, type SyncOptions } from './CanvasSyncDialog'
+import SyncDialog, { DiffLine, PendingList } from './CanvasSyncDialog'
 import CanvasWorkflowControls from './CanvasWorkflowControls'
 import ModelWorkbench from '../models/ModelWorkbench'
 import GodotModelSlots from './GodotModelSlots'
 import { ConflictFields, ExtractionChanges, ProposalView, SaveBadge } from './CanvasChanges'
 import { useCanvasEdits } from './useCanvasEdits'
 import { useCanvasPanels } from './useCanvasPanels'
-import { useCanvasRunJournal, type TrackedRun } from './useCanvasRunJournal'
+import type { CanvasNotice } from './canvas-stores'
+import { useCanvasScope } from './useCanvasScope'
+import { useCanvasViewport, DETAIL_ZOOM } from './useCanvasViewport'
+import { useCanvasHistory } from './useCanvasHistory'
+import { useCanvasDelivery } from './useCanvasDelivery'
+import { useCanvasCommands } from './useCanvasCommands'
+import { useCanvasInput, useCanvasTools, editable } from './useCanvasInput'
+import { useCanvasAssistant } from './useCanvasAssistant'
 
 const BlockoutWorkbench = lazy(() => import('./BlockoutWorkbench'))
 const EffectWorkbench = lazy(() => import('../effects/EffectWorkbench'))
@@ -67,7 +71,6 @@ const CanvasConversationDrawer = lazy(() => import('./CanvasConversationDrawer')
 
 const MIME = 'application/x-ruojing-node'
 const SELECTION_PADDING = 20
-const DETAIL_ZOOM = 0.55
 const starterDescriptions: Partial<Record<CanvasNodeType, string>> = {
   image: '生成图像或导入参考图', text: '编写脚本与提示词', video: '从文字或首帧生成视频',
   model3d: '从文字或图片生成模型', audio: '制作配音、音效或音乐', effect: '编辑图层与动画',
@@ -79,27 +82,6 @@ const canvasStarters = [
   { icon: ListChecks, label: '检查游戏规则', message: '检查当前项目的玩法规则，找出缺失的条件和可能让玩家卡住的地方。' },
 ]
 
-function fitCanvas(bounds: Rect | null, width: number, height: number, focused: boolean) {
-  const left = width < 680 ? 66 : 96
-  const top = width < 680 ? 54 : 80
-  const bottom = focused && width < 1300 ? 140 : 80
-  const fitted = fitBounds(bounds, { x: left, y: top, w: Math.max(1, width - left - 24), h: Math.max(1, height - top - bottom) })
-  if (bounds && width < 680) fitted.x = Math.max(fitted.x, left - bounds.x * fitted.zoom)
-  return fitted
-}
-
-type Drag =
-  | { kind: 'pan'; x: number; y: number; start: CanvasViewport; clearOnClick: boolean }
-  | { kind: 'nodes'; x: number; y: number; origin: Record<string, { x: number; y: number }>; box: Rect; others: Rect[]; before: Doc; moved: boolean; clearOnClick: boolean }
-  | { kind: 'connect'; from: string }
-  | { kind: 'route'; edge: string; index: number; before: Doc }
-  | { kind: 'frame'; id: string; x: number; y: number; width: number; height: number; before: Doc }
-  | { kind: 'marquee'; x: number; y: number; additive: Set<string> }
-type Menu = { sx: number; sy: number; wx: number; wy: number; from?: string; extend?: { ids: Set<string>; group: string | null } }
-/** 右键菜单：空白处、节点（作用于当前选区）或连线。 */
-type ContextMenu = { sx: number; sy: number; wx: number; wy: number; kind: 'pane' | 'node' | 'edge'; id?: string }
-
-const editable = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
 const QUICK = ['平衡数值，让难度曲线更平滑', '提高挑战性，但保持公平', '降低上手门槛，前 30 秒更友好', '让节奏更爽快、反馈更强', '检查规则漏洞并补全']
 // 选中角色卡或剧情任务时，额外给出贴合设计文档的快捷指令。
 const CHARACTER_QUICK = ['补全性格与动机，让人设更鲜明', '让身份和动机与主线任务呼应']
@@ -154,29 +136,14 @@ export default function CanvasEditor({ project, initial, revision, initialNode, 
   const arrowId = useId()
   const [showModelSlots, setShowModelSlots] = useState(false)
   const toast = useToast()
-  const { settings } = useMeta()
-  const gameStarting = useRef(false)
   const [documentStore] = useState(() => createCanvasDocumentStore(initial))
   const [viewStore] = useState(() => createCanvasViewStore(localStorage))
-  const { doc, viewport, selection, selectedEdge, setDocState, setViewport, setSelection, setSelectedEdge } = useStore(documentStore)
+  const documentState = useStore(documentStore)
+  const view = useStore(viewStore)
+  const { doc, viewport, selection, selectedEdge, setViewport, setSelection, setSelectedEdge } = documentState
   const { focusMode, sideVisibility, panel, libraryOpen, mobileLibrary, minimap, compact, query, filter, edgeKind,
     graphView, pathDirection, scope, setFocusMode, toggleFocusMode, openPanel, setPanel, setSideVisibility, setLibraryOpen,
-    setMobileLibrary, setMinimap, setCompact, setQuery, setFilter, setEdgeKind, setGraphView, setPathDirection, setScope } = useStore(viewStore)
-  const [tool, setTool] = useState<'select' | 'pan'>(() => window.matchMedia('(pointer: coarse)').matches ? 'pan' : 'select')
-  const [menu, setMenu] = useState<Menu | null>(null)
-  const [ctx, setCtx] = useState<ContextMenu | null>(null)
-  const [zoomOpen, setZoomOpen] = useState(false)
-  const [guides, setGuides] = useState<Guide[]>([])
-  const [stageSize, setStageSize] = useState({ w: 0, h: 0 })
-  const lastFit = useRef<{ bounds: Rect | null; viewport: CanvasViewport } | null>(null)
-  const [pendingLink, setPendingLink] = useState<{ from: string; x: number; y: number } | null>(null)
-  const [linkTarget, setLinkTarget] = useState<string | null>(null)
-  const [marquee, setMarquee] = useState<Rect | null>(null)
-  const templateStore = useCanvasTemplates()
-  const [assetName, setAssetName] = useState<string | null>(null)
-  const [downloadingSelection, setDownloadingSelection] = useState(false)
-  const [sizes, setSizes] = useState<Record<string, number>>({})
-  const [spaceDown, setSpaceDown] = useState(false)
+    setMobileLibrary, setMinimap, setCompact, setQuery, setFilter, setEdgeKind, setGraphView, setPathDirection, setScope } = view
   const [help, setHelp] = useState(false)
   const {
     editorRef, stage, side, mobileCommands, compactCommands, canvasCollapsed, setCanvasCollapsed,
@@ -204,153 +171,62 @@ export default function CanvasEditor({ project, initial, revision, initialNode, 
   const assistantOpen = leftOpen && leftPane === 'assistant'
   const assistantToggle = useRef<HTMLButtonElement>(null)
   const instructionRef = useRef<HTMLTextAreaElement>(null)
-  const rootViewport = useRef<CanvasViewport | null>(null)
-  const edgeKindRef = useRef(edgeKind); edgeKindRef.current = edgeKind
   const [design, setDesign] = useState<{ page: DesignPage; id?: string } | null>(null)
   const [stageOpen, setStageOpen] = useState(false)
   const [workbenchId, setWorkbenchId] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const mediaInput = useRef<HTMLInputElement>(null)
-  const [assistProgress, setAssistProgress] = useState<AssistCardProgress[]>([])
-  const [processTrail, setProcessTrail] = useState('')
-  const [proposalChoices, setProposalChoices] = useState<MergeChoices>({})
-  const [busy, setBusy] = useState<'' | 'extract' | 'assist' | 'run' | 'sync'>('')
   const [extraction, setExtraction] = useState<CanvasExtract | null>(null)
   const [production, setProduction] = useState<CanvasExtract | null>(null)
   const [readingProduction, setReadingProduction] = useState(false)
   const [extractChoices, setExtractChoices] = useState<MergeChoices>({})
   const [cleanDependencies, setCleanDependencies] = useState(true)
-  const [syncing, setSyncing] = useState(false)
-  const [instruction, setInstruction] = useState('')
-  const [instructionTargets, setInstructionTargets] = useState<string[]>([])
-  const [instructionTargetsLocked, setInstructionTargetsLocked] = useState(false)
-  const { editSourcesRef, updateEditSources, pending, pendingTotal, activeEditSources, sourceCounts, dirtyOf } =
-    useCanvasEdits(project.id, doc)
-  const [projectReply, setProjectReply] = useState<{ question: string; answer: string } | null>(null)
-  const [lastTuningSync, setLastTuningSync] = useState<{
-    version: string
-    fields: { nodeId: string; diff: Extract<Diff, { kind: 'value' }>; source: CanvasEditSource }[]
-  } | null>(null)
-  const lastAskedQuestion = useRef('')
-  const [modelPolicy, setModelPolicy] = useState<CanvasModelPolicy>('balanced')
-  const [proposal, setProposal] = useState<(CanvasProposal & { base: Record<string, CanvasNode> }) | null>(null)
-  const [proposalSelection, setProposalSelection] = useState<Set<string>>(new Set())
-  const [aiFailures, setAiFailures] = useState<{ id: string; name: string; instruction: string; error: string }[]>([])
-  const [notice, setNotice] = useState<{ text: string; run?: boolean; extract?: boolean; retry?: string[] } | null>(null)
   const [nodeRun, setNodeRun] = useState<Record<string, string>>({})
-  const [runSnapshots, setRunSnapshots] = useState<Record<string, Run>>({})
-  const [executionRefresh, setExecutionRefresh] = useState({ version: 0, changedAt: 0 })
-  const [, setTick] = useState(0)
-  const docRef = useRef(doc), viewRef = useRef(viewport), selRef = useRef(selection)
-  docRef.current = doc; viewRef.current = viewport; selRef.current = selection
-  const interactionFilter = useRef({ scope, query, filter, nodeRun })
-  interactionFilter.current = { scope, query, filter, nodeRun }
-  function interactionNodes() {
-    const current = interactionFilter.current
-    return findCanvasNodes(docRef.current.nodes.filter(n => !current.scope || n.layout_group === current.scope), current.query, current.filter, current.nodeRun)
-  }
-  function interactionGraph() {
-    const nodes = interactionNodes(), ids = new Set(nodes.map(n => n.id))
-    return { nodes, edges: docRef.current.edges.filter(e => ids.has(e.from) && ids.has(e.to)) }
-  }
-  function selectedInScope() {
-    return new Set(interactionNodes().filter(n => selRef.current.has(n.id)).map(n => n.id))
-  }
-  const history = useRef<{
-    past: { doc: Doc; sources: CanvasEditSources; key?: string; at: number }[]
-    future: { doc: Doc; sources: CanvasEditSources }[]
-  }>({ past: [], future: [] })
-  const clipboard = useRef<Doc | null>(null)
-  const drag = useRef<Drag | null>(null)
-  const moveFrame = useRef<number | undefined>(undefined), pendingMove = useRef<PointerEvent | null>(null), dragDraftAt = useRef(0)
-  const pointer = useRef({ x: 0, y: 0 })
-  const observers = useRef(new Map<string, ResizeObserver>())
-  const measurementRefs = useRef(new Map<string, (el: HTMLElement | null) => void>())
 
-  const fullDoc = useCallback((): CanvasDoc => ({ version: 1, ...docRef.current, viewport: viewRef.current }), [])
-  const isDragging = useCallback(() => drag.current !== null, [])
-  const { saver, save, saveError, draftError, setDraftError, drafts, setDrafts, comparison, setComparison,
-    mergeChoices, setMergeChoices, merging, merged, recovering, flushSave, compileSaved, compareRemote, exportDraft, acceptMerge } =
-    useCanvasPersistence({
-      pid: project.id, initial, revision, doc, viewport, readDocument: fullDoc, isDragging,
-      onMerged: mergedDoc => {
-        setDoc(mergedDoc, false)
-        viewRef.current = mergedDoc.viewport ?? { x: 0, y: 0, zoom: 1 }
-        setViewport(viewRef.current)
-        history.current = { past: [], future: [] }
-      },
-      onMergeError: text => setNotice({ text }),
-    })
-  useEffect(() => { setProposalChoices({}) }, [doc])
-
-  // --- 文档与撤销 ---------------------------------------------------------------------------------
-  function remember(before: Doc, key?: string) {
-    const h = history.current
-    const last = h.past.at(-1)
-    // 连续输入同一字段合并为一步撤销。
-    if (key && last?.key === key && Date.now() - last.at < 1200) { last.at = Date.now(); return }
-    h.past.push({ doc: before, sources: editSourcesRef.current, key, at: Date.now() })
-    if (h.past.length > 120) h.past.shift()
-    h.future = []
-    setTick(t => t + 1)
-  }
-  function setDoc(next: Doc, persist = true) {
-    if (next.nodes !== docRef.current.nodes) lastFit.current = null
-    docRef.current = next; setDocState(next)
-    if (persist && !recovering.current) saver.update({ version: 1, ...next, viewport: viewRef.current })
-  }
-  function mutate(fn: (d: Doc) => Doc, key?: string) {
-    const before = docRef.current
-    let next = fn(before)
-    if (next === before) return
-    next = reconcilePortraits(before, next)
-    const refreshed = refreshRuleReferences(next.nodes)
-    if (refreshed !== next.nodes) next = { ...next, nodes: refreshed }
-    if (next.nodes.length > 400 || next.edges.length > 1200) { toast('画布最多支持 400 个节点、1200 条连线'); return }
-    remember(before, key)
-    setDoc(next)
-  }
-  function undo() {
-    const h = history.current, last = h.past.pop()
-    if (!last) return
-    h.future.push({ doc: docRef.current, sources: editSourcesRef.current })
-    setDoc({ ...last.doc, game_source_revision: docRef.current.game_source_revision })
-    updateEditSources(last.sources)
-    setTick(t => t + 1)
-  }
-  function redo() {
-    const h = history.current, next = h.future.pop()
-    if (!next) return
-    h.past.push({ doc: docRef.current, sources: editSourcesRef.current, at: 0 })
-    setDoc({ ...next.doc, game_source_revision: docRef.current.game_source_revision })
-    updateEditSources(next.sources)
-    setTick(t => t + 1)
-  }
-  const updateNode = useCallback((id: string, patch: Partial<CanvasNodeData[CanvasNodeType]>, key?: string, source: CanvasEditSource = 'user') => {
-    const node = docRef.current.nodes.find(candidate => candidate.id === id)
-    let nextSources: CanvasEditSources | null = null
-    if (node) {
-      const nextData = { ...node.data, ...patch } as CanvasNode['data']
-      const changed = diffData(node.data, nextData).map(editSourceKey)
-      const pending = (node.synced ? diffData(node.synced, nextData) : diffData(node.data, nextData)).map(editSourceKey)
-      if (changed.length) nextSources = ((current: CanvasEditSources) => {
-        const fields = { ...(current[id] ?? {}) }
-        const pendingKeys = new Set(pending)
-        for (const field of changed) {
-          if (pendingKeys.has(field)) fields[field] = source
-          else delete fields[field]
-        }
-        const next = { ...current }
-        if (Object.keys(fields).length) next[id] = fields
-        else delete next[id]
-        return next
-      })(editSourcesRef.current)
-    }
-    mutate(d => ({ ...d, nodes: d.nodes.map(n => n.id === id ? { ...n, data: { ...n.data, ...patch } } as CanvasNode : n) }), key ? `${id}:${key}` : undefined)
-    if (nextSources) updateEditSources(nextSources)
-  }, [])
+  const [notice, setNotice] = useState<CanvasNotice>(null)
+  const tools = useCanvasTools()
+  const { tool, setTool, menu, setMenu, ctx, setCtx, zoomOpen, setZoomOpen, clipboard, isDragging } = tools
+  const graph = useCanvasScope(documentState, view, nodeRun)
+  const { docRef, viewRef, selRef, interactionNodes, selectedInScope, matchingNodes, selectedNodes, aiNodes, collapsedGroups,
+    groupedNodes, expandedGroups, representatives, selectedCards, activeGroup } = graph
+  const geometry = useCanvasViewport({ stage, documentStore, viewStore, doc, interactionNodes })
+  const { stageSize, sizes, rectOf, stageRect, local, measure, fit, zoomBy, zoomTo } = geometry
+  const edits = useCanvasEdits(project.id, doc)
+  const { editSourcesRef, updateEditSources, pending, pendingTotal, activeEditSources, sourceCounts, dirtyOf } = edits
+  const changes = useCanvasHistory({
+    pid: project.id, initial, revision, document: documentState, graph, edits,
+    lastFit: geometry.lastFit, isDragging, setNotice,
+  })
+  const { saver, save, saveError, draftError, drafts, setDrafts, comparison, setComparison, mergeChoices,
+    setMergeChoices, merging, merged, flushSave, compileSaved, compareRemote, exportDraft, acceptMerge,
+    canUndo, canRedo, undo, redo, clearHistory, fullDoc, setDoc, mutate, updateNode, editNode } = changes
+  const delivery = useCanvasDelivery({
+    project, initialRunId, conversationRunId, setConversationRunId, setConversationOpen, onOpenConversation,
+    onOpenProject, setPanel, changes, editSourcesRef, docRef, setNodeRun, setNotice,
+  })
+  const { busy, setBusy, syncing, setSyncing, sync, quickApply, lastTuningSync, setLastTuningSync, tracked,
+    runSnapshots, retryNodes, makeGame, watch, fixFromPreview, restoreCanvasVersion,
+    openProjectConversation, openConversationRun, openConversationTab } = delivery
   const media = useCanvasMedia({ pid: project.id, doc: { version: 1, ...doc, viewport }, getDoc: fullDoc, set: updateNode, flush: flushSave, openWorkbench: setWorkbenchId, openTasks: openConversationRun })
-  function editNode(id: string, fn: (node: CanvasNode) => CanvasNode) { mutate(d => ({ ...d, nodes: d.nodes.map(n => n.id === id ? fn(n) : n) }), `inspect:${id}`) }
+  const commands = useCanvasCommands({
+    project, document: documentState, view, graph, geometry, changes, media, closeMenu: () => setMenu(null),
+  })
+  const { removeNodes, removeSelection, copySelection, paste, enterGroup, insertSubgraph, rootViewport, organizeAll,
+    organizeSelection, align, groupSelection, createSelectionGroup, collapseSelection,
+    templateStore, assetName, setAssetName, saveSelectionAsset, downloadSelection, downloadingSelection,
+    addNode, addAtCenter, addFrame, insertRule, importOffice } = commands
+  const { onPointerDown, onContextMenu, onDoubleClick, guides, pendingLink, linkTarget, marquee, spaceDown } =
+    useCanvasInput({ project, document: documentState, view, graph, geometry, changes, commands, tools, stage,
+      compactCommands, mobileCommands, stageOpen, setStageOpen, setChatOpen, setMobileChatOpen })
+  const {
+    instruction, setAssistantInstruction, setInstructionTargets, setInstructionTargetsLocked, promptNodes,
+    projectReply, aiFailures, assistProgress, processTrail, modelPolicy, setModelPolicy, sendFollowup, askAI,
+    runDirect, preview, proposal, setProposal, proposalSelection, setProposalSelection, acceptProposal,
+    proposalChoices, setProposalChoices, proposalConflicts, proposed,
+  } = useCanvasAssistant({
+    project, document: documentState, changes, delivery, docRef, instructionRef, rectOf, updateEditSources, setNotice,
+  })
+
   const latestNodeActions = useRef<CanvasNodeActions>(null!)
   function collapseAssistant() {
     setCanvasCollapsed(false)
@@ -446,710 +322,13 @@ export default function CanvasEditor({ project, initial, revision, initialNode, 
   useEffect(() => {
     if (initialNode && docRef.current.nodes.some(node => node.id === initialNode)) locateNode(initialNode)
   }, [initialNode])
-  function removeNodes(ids: Set<string>) {
-    ids = new Set(interactionNodes().filter(n => ids.has(n.id)).map(n => n.id))
-    if (!ids.size) return
-    const retained = (id: string) => ids.has(id) ? undefined : id
-    mutate(d => ({ ...d, nodes: d.nodes.filter(n => !ids.has(n.id)).map(n => remapDesign(n, retained)), edges: d.edges.filter(e => !ids.has(e.from) && !ids.has(e.to)),
-      removed: rememberRemoved({ version: 1, ...d }, ids) }))
-    setSelection(new Set())
-  }
-  function removeSelection() {
-    if (selectedEdge) {
-      if (interactionGraph().edges.some(e => e.id === selectedEdge)) mutate(d => ({ ...d, edges: d.edges.filter(e => e.id !== selectedEdge) }))
-      setSelectedEdge(null); return
-    }
-    removeNodes(selRef.current)
-  }
-  function paste(source: Doc, at?: { x: number; y: number }) {
-    if (!source.nodes.length) return
-    const bounds = unionRects(source.nodes.map(rectOf))!
-    const dx = at ? at.x - bounds.x : 40, dy = at ? at.y - bounds.y : 40
-    const ids = new Map(source.nodes.map(n => [n.id, newId()]))
-    // 副本是新节点：不带同步状态，也不占用原数值的源码位置。
-    const nodes = source.nodes.map(n => {
-      const copy = { ...structuredClone(n), id: ids.get(n.id)!, x: Math.round(n.x + dx), y: Math.round(n.y + dy), synced: null, source_key: null, evidence: null } as CanvasNode
-      if (isGenerationNode(copy)) copy.data = { ...copy.data, job_id: null, applied_job_id: null }
-      if (scope) { copy.layout_group = scope; copy.group_collapsed = false }
-      if (hasItems(copy)) copy.data.items = copy.data.items.map(i => ({ ...i, binding: null }))
-      remapRuntime(copy, ids, new Map())
-      return remapDesign(copy, id => ids.get(id))
-    })
-    const edges = source.edges.filter(e => ids.has(e.from) && ids.has(e.to)).map(e => ({ ...e, id: newId('e'), from: ids.get(e.from)!, to: ids.get(e.to)!, ...(e.points ? { points: e.points.map(p => ({ x: p.x + dx, y: p.y + dy })) } : {}) }))
-    mutate(d => ({ ...d, nodes: [...d.nodes, ...nodes], edges: [...d.edges, ...edges] }))
-    setSelection(new Set(nodes.map(n => n.id)))
-  }
-  const copySelection = (): Doc => {
-    const ids = selectedInScope(), d = docRef.current
-    return { nodes: d.nodes.filter(n => ids.has(n.id)), edges: d.edges.filter(e => ids.has(e.from) && ids.has(e.to)), removed: [] }
-  }
-
-  // --- 几何 ---------------------------------------------------------------------------------------
-  const rectOf = (n: CanvasNode): Rect => ({ x: n.x, y: n.y, w: n.frame?.width ?? NODE_SPECS[n.type].width, h: n.frame ? (n.collapsed ? 48 : n.frame.height) : sizes[n.id] || estimateHeight(n) })
-  const stageRect = () => stage.current!.getBoundingClientRect()
-  const local = (e: { clientX: number; clientY: number }) => { const r = stageRect(); return { x: e.clientX - r.left, y: e.clientY - r.top } }
-  const measure = useCallback((id: string) => {
-    if (!measurementRefs.current.has(id)) measurementRefs.current.set(id, (el: HTMLElement | null) => {
-      observers.current.get(id)?.disconnect()
-      observers.current.delete(id)
-      if (!el) return
-      const observer = new ResizeObserver(() => setSizes(s => s[id] === el.offsetHeight ? s : { ...s, [id]: el.offsetHeight }))
-      observer.observe(el)
-      observers.current.set(id, observer)
-    })
-    return measurementRefs.current.get(id)!
-  }, [])
-  useEffect(() => {
-    const ids = new Set(doc.nodes.map(n => n.id))
-    for (const id of measurementRefs.current.keys()) if (!ids.has(id)) measurementRefs.current.delete(id)
-  }, [doc.nodes])
-  function frameCanvas(bounds: Rect | null) {
-    const { width, height } = stageRect()
-    const fitted = fitCanvas(bounds, width, height, viewStore.getState().focusMode)
-    lastFit.current = { bounds, viewport: fitted }
-    setViewport(fitted)
-  }
-  function fit(ids?: Set<string>, nodes = interactionNodes()) {
-    if (!stage.current) return
-    const chosen = nodes.filter(n => !ids?.size || ids.has(n.id))
-    const bounds = unionRects(chosen.map(rectOf))
-    frameCanvas(bounds)
-    if (chosen.length !== 1 || !bounds) return
-    requestAnimationFrame(() => {
-      const fit = lastFit.current
-      if (!stage.current || fit?.bounds !== bounds || fit.viewport !== documentStore.getState().viewport || fit.viewport.zoom < DETAIL_ZOOM) return
-      const card = stage.current.querySelector<HTMLElement>(`.cv-node[data-node="${CSS.escape(chosen[0].id)}"]`)
-      if (card?.offsetHeight && card.offsetHeight !== bounds.h) frameCanvas({ ...bounds, h: card.offsetHeight })
-    })
-  }
-  function enterGroup(name: string) {
-    if (!scope) rootViewport.current = viewRef.current
-    mutate(d => ({ ...d, nodes: d.nodes.map(n => n.layout_group === name ? { ...n, group_collapsed:false } : n) }))
-    setScope(name); setQuery(''); setFilter('all'); setSelection(new Set()); setSelectedEdge(null)
-    requestAnimationFrame(() => fit(undefined, docRef.current.nodes.filter(n => n.layout_group === name)))
-  }
-  function insertSubgraph(source: CanvasDoc) {
-    const before = new Set(docRef.current.nodes.map(n => n.id))
-    const r = stageRect()
-    const next = appendGraph(fullDoc(), source, screenToWorld(viewRef.current, r.width / 2, r.height / 2))
-    const added = new Set(next.nodes.filter(n => !before.has(n.id)).map(n => n.id))
-    if (scope) next.nodes = next.nodes.map(n => added.has(n.id) ? { ...n, layout_group: scope, group_collapsed: false } : n)
-    mutate(() => next)
-    setSelection(added)
-    requestAnimationFrame(() => fit())
-  }
-  function zoomBy(factor: number) {
-    const r = stageRect()
-    setViewport(v => zoomAt(v, v.zoom * factor, r.width / 2, r.height / 2))
-  }
-  function zoomTo(zoom: number) {
-    const r = stageRect()
-    setViewport(v => zoomAt(v, zoom, r.width / 2, r.height / 2))
-  }
-
-  // --- 整理与对齐 -----------------------------------------------------------------------------------
-  function moveTo(pos: Record<string, { x: number; y: number }>, key?: string) {
-    const allowed = new Set(interactionNodes().map(n => n.id))
-    mutate(d => {
-      let changed = false
-      const nodes = d.nodes.map(n => {
-        const p = pos[n.id]
-        if (!allowed.has(n.id) || !p || (p.x === n.x && p.y === n.y)) return n
-        changed = true
-        return { ...n, x: p.x, y: p.y }
-      })
-      return changed ? { ...d, nodes } : d
-    }, key)
-  }
-  function organizeAll() {
-    const d = interactionGraph()
-    if (d.nodes.length < 2) return
-    moveTo(organize(d.nodes, d.edges, rectOf))
-    requestAnimationFrame(() => fit())
-  }
-  function organizeSelection() {
-    const selected = copySelection()
-    if (selected.nodes.length > 1) moveTo(organize(selected.nodes, selected.edges, rectOf))
-  }
-  function align(mode: AlignMode) {
-    const ids = selectedInScope()
-    moveTo(alignRects(docRef.current.nodes.filter(n => ids.has(n.id)).map(n => ({ id: n.id, rect: rectOf(n) })), mode))
-  }
-  function groupSelection(name: string) {
-    const ids = selectedInScope()
-    mutate(d => ({ ...d, nodes: d.nodes.map(n => ids.has(n.id) ? { ...n, layout_group: name || null, group_collapsed: false } : n) }))
-  }
-  function createSelectionGroup() {
-    const names = new Set(docRef.current.nodes.map(n => n.layout_group))
-    let index = 1
-    while (names.has('分组' + index)) index++
-    groupSelection('分组' + index)
-    if (scope) setScope(null)
-    if (query.trim()) setQuery('')
-  }
-  function saveSelectionAsset() {
-    const name = assetName?.trim()
-    if (!name) return
-    if (templateStore.templates.length >= 20) { toast('子图模板已满，请先移除不用的模板'); return }
-    const template = { id: newId('tpl'), name, doc: { version: 1 as const, ...copySelection(), viewport: null } }
-    try {
-      templateStore.write([...templateStore.templates, template])
-      setAssetName(null); toast('已存为组合资产，可在「子图模板」中插入')
-    } catch { toast('本机模板空间不足，组合资产未保存') }
-  }
-  async function downloadSelection() {
-    const selected = { version: 1 as const, ...copySelection(), viewport: null }
-    if (!selected.nodes.length || downloadingSelection) return
-    setDownloadingSelection(true)
-    try {
-      const { downloadCanvasSelection } = await import('../../canvas-selection-download')
-      await downloadCanvasSelection(selected, media.store.getSnapshot().assets, activeGroup ?? '画布选区')
-    } catch (error) { toast('批量下载失败：' + errMsg(error)) }
-    finally { setDownloadingSelection(false) }
-  }
-  /** 方向键微移；连续按键合并为一步撤销。 */
-  function nudge(dx: number, dy: number) {
-    const ids = selectedInScope()
-    moveTo(Object.fromEntries(docRef.current.nodes.filter(n => ids.has(n.id)).map(n => [n.id, { x: n.x + dx, y: n.y + dy }])), 'nudge')
-  }
-  function collapseSelection(collapsed: boolean) {
-    const ids = selectedInScope()
-    mutate(d => ({ ...d, nodes: d.nodes.map(n => ids.has(n.id) ? { ...n, collapsed } : n) }))
-  }
-  function insertRule(edgeId: string) {
-    // 下游被右移的节点高度不变，按原 id 量取即可。
-    const graph = interactionGraph()
-    const result = insertOnEdge(graph, edgeId, rectOf)
-    if (!result) return
-    if (scope) result.node.layout_group = scope
-    const changed = new Map(result.nodes.map(n => [n.id, n])), replacedEdges = new Set(graph.edges.map(e => e.id))
-    mutate(d => ({ ...d, nodes: [...d.nodes.map(n => changed.get(n.id) ?? n), result.node],
-      edges: [...d.edges.filter(e => !replacedEdges.has(e.id)), ...result.edges] }))
-    setSelection(new Set([result.node.id])); setSelectedEdge(null)
-  }
-  function addNode(type: CanvasNodeType, wx: number, wy: number, from?: string, design?: CanvasDraftNode, group = scope) {
-    const x = wx - NODE_SPECS[type].width / 2, y = wy - 20
-    const node = type === 'game' && !design && !docRef.current.nodes.length
-      ? projectGameNode(project, x, y) : createNode(type, x, y, design?.name, design?.data)
-    if (group) node.layout_group = group
-    mutate(d => {
-      const ok = from && !connectionError([...d.nodes, node], d.edges, from, node.id, edgeKindRef.current)
-      return { ...d, nodes: [...d.nodes, node], edges: ok ? [...d.edges, { id: newId('e'), from: from!, to: node.id, kind: edgeKindRef.current }] : d.edges }
-    })
-    setSelection(new Set([node.id])); setSelectedEdge(null); setMenu(null); setPanel('inspect')
-    return node
-  }
-  function addAtCenter(type: CanvasNodeType, design?: CanvasDraftNode) {
-    const r = stageRect()
-    const c = screenToWorld(viewRef.current, r.width / 2, r.height / 2)
-    // 视野中心被占用时向右下错开，避免新节点盖住已有节点。
-    const probe = createNode(type, 0, 0, design?.name, design?.data)
-    const w = NODE_SPECS[type].width, h = estimateHeight(probe)
-    const rects = interactionNodes().map(rectOf)
-    let x = c.x, y = isGenerationNode(probe) ? c.y - h / 2 + 20 : c.y
-    for (let i = 0; ; i++) {
-      const bounds = { x: x - w / 2 - 20, y: y - 40, w: w + 40, h: h + 40 }
-      const occupied = rects.find(b => intersects(bounds, b))
-      if (!occupied) break
-      if (i >= 40) {
-        y = occupied.y + occupied.h + 40
-      } else if (i % 8 === 7) {
-        x = c.x
-        y += 120
-      } else {
-        x += 60
-      }
-    }
-    const added = addNode(type, x, y, undefined, design)
-    if (isGenerationNode(added) || (type === 'game' && !rects.length)) requestAnimationFrame(() => fit(new Set([added.id])))
-    return added
-  }
-  async function importOffice(rows: CanvasDraftNode[], current: () => boolean) {
-    const before = docRef.current
-    if (before.nodes.length + rows.length > 400) throw new Error('画布最多支持 400 个节点，请减少所选条目。')
-    const visible = interactionNodes()
-    const left = visible.length ? Math.max(...visible.map(n => n.x + NODE_SPECS[n.type].width)) + 80 : 0
-    const nodes = rows.map((draft,i) => ({ ...createNode(draft.type, left + (i % 3)*360, Math.floor(i/3)*480, draft.name, draft.data), layout_group: scope }))
-    await api.validateCanvas(project.id, {version:1, ...before, nodes:[...before.nodes, ...nodes], viewport:viewRef.current})
-    if (!current()) return
-    if (docRef.current !== before) throw new Error('画布已更新，请再次确认导入。')
-    mutate(d => ({...d, nodes:[...d.nodes,...nodes]}))
-    const ids = new Set(nodes.map(n => n.id))
-    setSelection(ids); fit(ids,nodes); toast(`已导入 ${nodes.length} 个条目`)
-  }
-  function addFrame(x: number, y: number) {
-    const node = { ...createNode('note', x, y, '注释框'), layout_group: scope, frame: { width: 600, height: 360, color: 'amber' as const } }
-    mutate(d => ({ ...d, nodes: [...d.nodes, node] }))
-    setSelection(new Set([node.id])); setSelectedEdge(null); setPanel('inspect')
-  }
-  function link(from: string, to: string) {
-    const ids = new Set(interactionNodes().map(n => n.id))
-    if (!ids.has(from) || !ids.has(to)) return
-    const error = connectionError(docRef.current.nodes, docRef.current.edges, from, to, edgeKindRef.current)
-    if (error) { if (error !== '已经连接') toast(error); return }
-    mutate(d => ({ ...d, edges: [...d.edges, { id: newId('e'), from, to, kind: edgeKindRef.current }] }))
-  }
-
-  // --- 指针交互 -------------------------------------------------------------------------------------
-  function onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
-    const target = e.target as HTMLElement
-    if (target.closest('.cv-ui') || e.button === 2) return
-    setMenu(null)
-    pointer.current = local(e)
-    const portOut = graphView === 'story' ? null : target.closest<HTMLElement>('[data-port-out]')
-    const head = target.closest<HTMLElement>('[data-node-drag]')
-    const card = target.closest<HTMLElement>('[data-node]')
-    const edge = target.closest<SVGElement>('[data-edge]')
-    const additiveClick = e.shiftKey || e.ctrlKey || e.metaKey
-    const onSelectionFrame = !additiveClick && target.classList.contains('cv-selection-frame')
-    const groupFrame = !additiveClick && target.closest<HTMLElement>('[data-canvas-group]')
-    const start = (next: Drag) => {
-      drag.current = next
-      window.addEventListener('pointermove', onPointerMove)
-      window.addEventListener('pointerup', onPointerUp, { once: true })
-      window.addEventListener('pointercancel', onPointerUp, { once: true })
-    }
-    if (e.button === 1 || spaceDown || (!onSelectionFrame && !groupFrame && !portOut && !card && !edge && tool === 'pan' && !e.shiftKey)) {
-      e.preventDefault()
-      start({ kind: 'pan', x: e.clientX, y: e.clientY, start: viewRef.current, clearOnClick: !spaceDown && e.button === 0 })
-      return
-    }
-    if (portOut) {
-      e.preventDefault()
-      const p = local(e)
-      setPendingLink({ from: portOut.dataset.portOut!, ...screenToWorld(viewRef.current, p.x, p.y) })
-      setLinkTarget(null)
-      start({ kind: 'connect', from: portOut.dataset.portOut! })
-      return
-    }
-    const route = target.closest<SVGElement>('[data-route]')
-    if (route && edge) { e.preventDefault(); start({ kind: 'route', edge: edge.dataset.edge!, index: Number(route.dataset.route), before: docRef.current }); return }
-    const resize = target.closest<HTMLElement>('[data-frame-resize]')
-    if (resize) {
-      const node = docRef.current.nodes.find(n => n.id === resize.dataset.frameResize)
-      if (node?.frame) { e.preventDefault(); start({ kind: 'frame', id: node.id, x: e.clientX, y: e.clientY, ...node.frame, before: docRef.current }) }
-      return
-    }
-    if (edge) { setSelectedEdge(edge.dataset.edge!); setSelection(new Set()); setPanel('inspect'); return }
-    if (card || onSelectionFrame || groupFrame) {
-      let ids = selectedInScope()
-      if (groupFrame) {
-        ids = new Set(expandedGroups.get(groupFrame.dataset.canvasGroup!)!.map(n => n.id))
-        setSelection(ids); setSelectedEdge(null)
-      } else if (card) {
-        const id = card.dataset.node!
-        const members = cardMemberIds(card)
-        if (additiveClick) {
-          const remove = members.every(member => ids.has(member))
-          for (const member of members) {
-            if (remove) ids.delete(member)
-            else ids.add(member)
-          }
-        } else if (!ids.has(id)) ids = new Set(members)
-        setSelection(ids); setSelectedEdge(null)
-        if (ids.size === 1 && !additiveClick) {
-          setPanel(current => current === 'preview' && project.engine === 'dsl' ? current : 'inspect')
-          if (mobileCommands) { setMobileChatOpen(false); setMobileLibrary(false) }
-        }
-        if (!head || !ids.has(id) || target.closest('button, input')) return
-      }
-      e.preventDefault()
-      const d = docRef.current
-      const moving = d.nodes.filter(n => ids.has(n.id))
-      const box = unionRects(groupedNodes.filter(n => ids.has(n.id)).map(rectOf))
-      if (!box) return
-      start({ kind: 'nodes', x: e.clientX, y: e.clientY, origin: Object.fromEntries(moving.map(n => [n.id, { x: n.x, y: n.y }])),
-        box, others: groupedNodes.filter(n => !ids.has(n.id)).map(rectOf), before: d, moved: false, clearOnClick: onSelectionFrame })
-      return
-    }
-    e.preventDefault()
-    const additive = additiveClick ? selectedInScope() : new Set<string>()
-    if (!additive.size) setSelection(new Set())
-    setSelectedEdge(null)
-    const p = local(e)
-    start({ kind: 'marquee', x: p.x, y: p.y, additive })
-  }
-  function onPointerMove(e: PointerEvent) {
-    pendingMove.current = e
-    if (moveFrame.current === undefined) moveFrame.current = requestAnimationFrame(() => {
-      moveFrame.current = undefined
-      const next = pendingMove.current; pendingMove.current = null
-      if (next) applyPointerMove(next)
-    })
-  }
-  function applyPointerMove(e: PointerEvent) {
-    const d = drag.current
-    if (!d || !stage.current) return
-    const p = local(e)
-    pointer.current = p
-    if (d.kind === 'pan') {
-      const dx = e.clientX - d.x, dy = e.clientY - d.y
-      if (Math.hypot(dx, dy) >= 3) d.clearOnClick = false
-      setViewport({ ...d.start, x: d.start.x + dx, y: d.start.y + dy })
-    }
-    else if (d.kind === 'route') {
-      const world = screenToWorld(viewRef.current, p.x, p.y)
-      const point = { x: Math.max(-1e6, Math.min(1e6, Math.round(world.x))), y: Math.max(-1e6, Math.min(1e6, Math.round(world.y))) }
-      setDoc({ ...docRef.current, edges: docRef.current.edges.map(edge => edge.id === d.edge ? { ...edge, points: edge.points?.map((v, i) => i === d.index ? point : v) } : edge) }, false)
-    } else if (d.kind === 'frame') {
-      setDoc({ ...docRef.current, nodes: docRef.current.nodes.map(n => n.id === d.id ? { ...n, frame: { ...n.frame!, width: Math.min(4000, Math.max(240, Math.round(d.width + (e.clientX - d.x) / viewRef.current.zoom))), height: Math.min(4000, Math.max(140, Math.round(d.height + (e.clientY - d.y) / viewRef.current.zoom))) } } : n) }, false)
-    }
-    else if (d.kind === 'nodes') {
-      if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 3) return
-      d.moved = true
-      const zoom = viewRef.current.zoom
-      let dx = (e.clientX - d.x) / zoom, dy = (e.clientY - d.y) / zoom
-      // 靠近其他节点的边缘或中线时吸附并显示辅助线；按住 Alt 临时关闭。
-      if (e.altKey) setGuides([])
-      else {
-        const snap = snapMove({ ...d.box, x: d.box.x + dx, y: d.box.y + dy }, d.others, SNAP_PX / zoom)
-        dx += snap.dx; dy += snap.dy
-        setGuides(snap.guides)
-      }
-      setDoc({ ...docRef.current, nodes: docRef.current.nodes.map(n => d.origin[n.id] ? { ...n, x: Math.round(d.origin[n.id].x + dx), y: Math.round(d.origin[n.id].y + dy) } : n),
-        edges: moveRoutePoints(docRef.current.edges, d.before.edges, d.origin, dx, dy) }, false)
-      if (Date.now() - dragDraftAt.current >= 250) { dragDraftAt.current = Date.now(); saver.update(fullDoc()) }
-    } else if (d.kind === 'connect') {
-      setPendingLink(old => old && { ...old, ...screenToWorld(viewRef.current, p.x, p.y) })
-      setLinkTarget(connectionTarget(e)?.id ?? null)
-    }
-    else if (d.kind === 'marquee') {
-      const rect = normalizeRect(d.x, d.y, p.x, p.y)
-      setMarquee(rect)
-      const v = viewRef.current
-      const world = { x: (rect.x - v.x) / v.zoom, y: (rect.y - v.y) / v.zoom, w: rect.w / v.zoom, h: rect.h / v.zoom }
-      const hit = new Set(groupedNodes.filter(n => intersects(rectOf(n), world)).map(n => n.id))
-      setSelection(new Set(interactionNodes().filter(n => d.additive.has(n.id) || hit.has(representatives.get(n.id)?.id ?? n.id)).map(n => n.id)))
-    }
-  }
-  function connectionTarget(e: PointerEvent) {
-    const p = local(e), world = screenToWorld(viewRef.current, p.x, p.y)
-    const hit = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest<HTMLElement>('[data-node]')
-    const nodes = interactionNodes()
-    return hit ? nodes.find(n => n.id === hit.dataset.node)
-      : [...nodes].reverse().find(n => intersects({ x: world.x - 16, y: world.y - 16, w: 32, h: 32 }, rectOf(n)))
-  }
-  function onPointerUp(e: PointerEvent) {
-    if (moveFrame.current !== undefined) cancelAnimationFrame(moveFrame.current)
-    moveFrame.current = undefined
-    if (pendingMove.current) { applyPointerMove(pendingMove.current); pendingMove.current = null }
-    window.removeEventListener('pointermove', onPointerMove)
-    window.removeEventListener('pointerup', onPointerUp)
-    window.removeEventListener('pointercancel', onPointerUp)
-    const d = drag.current
-    drag.current = null
-    if (!d || !stage.current) return
-    if (d.kind === 'pan') {
-      if (d.clearOnClick && e.type === 'pointerup') { setSelection(new Set()); setSelectedEdge(null) }
-      saver.update(fullDoc())
-    }
-    if (d.kind === 'route' || d.kind === 'frame') {
-      if (e.type === 'pointercancel') setDoc(d.before)
-      else if (!same(d.before, docRef.current)) { remember(d.before); saver.update(fullDoc()) }
-    }
-    if (d.kind === 'nodes') {
-      setGuides([])
-      if (d.moved) { remember(d.before); saver.update(fullDoc()) }
-      else if (d.clearOnClick && e.type === 'pointerup') setSelection(new Set())
-      else if (e.type === 'pointerup' && compactCommands && !focusMode && sideVisibility === 'auto' && selRef.current.size === 1) setSideVisibility('open')
-    }
-    if (d.kind === 'marquee') {
-      setMarquee(null)
-      if (e.type === 'pointercancel') setSelection(d.additive)
-    }
-    if (d.kind !== 'connect') return
-    setPendingLink(null); setLinkTarget(null)
-    if (e.type === 'pointercancel') return
-    const p = local(e)
-    const world = screenToWorld(viewRef.current, p.x, p.y)
-    // 松开在卡片上（或附近）即连到该节点；松开在空白处弹出可接收的节点类型。
-    const target = connectionTarget(e)
-    if (target) { if (target.id !== d.from) link(d.from, target.id); return }
-    setMenu({ sx: p.x, sy: p.y, wx: world.x, wy: world.y, from: d.from })
-  }
-  function onContextMenu(e: ReactMouseEvent) {
-    const target = e.target as HTMLElement
-    if (target.closest('input, textarea')) return
-    e.preventDefault()
-    if (target.closest('.cv-ui')) return
-    const p = local(e)
-    const w = screenToWorld(viewRef.current, p.x, p.y)
-    const card = target.closest<HTMLElement>('[data-node]'), edge = target.closest<SVGElement>('[data-edge]')
-    const groupFrame = target.closest<HTMLElement>('[data-canvas-group]')
-    setMenu(null); setZoomOpen(false)
-    if (edge) {
-      setSelectedEdge(edge.dataset.edge!); setSelection(new Set()); setPanel('inspect')
-      setCtx({ sx: p.x, sy: p.y, wx: w.x, wy: w.y, kind: 'edge', id: edge.dataset.edge })
-    } else if (card || groupFrame || target.classList.contains('cv-selection-frame')) {
-      // 右键不在选区内的节点时改为只选它；在选区内则作用于整个选区。
-      if (card && !selRef.current.has(card.dataset.node!)) {
-        setSelection(new Set(cardMemberIds(card)))
-      } else if (groupFrame) setSelection(new Set(expandedGroups.get(groupFrame.dataset.canvasGroup!)!.map(n => n.id)))
-      setSelectedEdge(null)
-      setCtx({ sx: p.x, sy: p.y, wx: w.x, wy: w.y, kind: 'node' })
-    } else setCtx({ sx: p.x, sy: p.y, wx: w.x, wy: w.y, kind: 'pane' })
-  }
-  useEffect(() => () => {
-    if (moveFrame.current !== undefined) cancelAnimationFrame(moveFrame.current)
-    window.removeEventListener('pointermove', onPointerMove)
-    window.removeEventListener('pointerup', onPointerUp)
-    window.removeEventListener('pointercancel', onPointerUp)
-    observers.current.forEach(o => o.disconnect())
-  }, [])
-
-  // 滚轮围绕光标缩放；需非被动监听才能阻止页面滚动。
-  useEffect(() => {
-    const el = stage.current!
-    const wheel = (e: WheelEvent) => {
-      const target = e.target as HTMLElement
-      if (target.closest('.cv-ui') || (target.tagName === 'TEXTAREA' && target.scrollHeight > target.clientHeight)) return
-      e.preventDefault()
-      const p = local(e)
-      const factor = e.ctrlKey ? Math.exp(-e.deltaY * 0.01) : e.deltaY > 0 ? 1 / WHEEL_STEP : WHEEL_STEP
-      setViewport(v => zoomAt(v, v.zoom * factor, p.x, p.y))
-    }
-    // 焦点移到视野外节点里的输入框时，浏览器会滚动这个 overflow:hidden 的容器，
-    // 让工具栏与点阵错位；改为等量平移画布，容器始终保持在原点。
-    const scroll = () => {
-      const dx = el.scrollLeft, dy = el.scrollTop
-      if (!dx && !dy) return
-      el.scrollLeft = 0; el.scrollTop = 0
-      setViewport(v => ({ ...v, x: v.x - dx, y: v.y - dy }))
-    }
-    el.addEventListener('wheel', wheel, { passive: false })
-    el.addEventListener('scroll', scroll)
-    return () => { el.removeEventListener('wheel', wheel); el.removeEventListener('scroll', scroll) }
-  }, [])
-  // 画布尺寸：菜单收边与小地图的视野框都要用。
-  useEffect(() => {
-    const el = stage.current!
-    let previous = { w: el.clientWidth, h: el.clientHeight }
-    setStageSize(previous)
-    const observer = new ResizeObserver(() => {
-      const next = { w: el.clientWidth, h: el.clientHeight }
-      // Keep the same world point in the centre when a dock opens or the window narrows.
-      if (previous.w && previous.h && next.w && next.h && (next.w !== previous.w || next.h !== previous.h)) {
-        const dx = (next.w - previous.w) / 2, dy = (next.h - previous.h) / 2
-        const fit = lastFit.current
-        if (fit && fit.viewport === documentStore.getState().viewport) {
-          frameCanvas(fit.bounds)
-        } else {
-          setViewport(current => ({ ...current, x: current.x + dx, y: current.y + dy }))
-        }
-      }
-      previous = next
-      setStageSize(next)
-    })
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
   useEffect(() => { localStorage.setItem(MINIMAP_KEY, minimap ? 'on' : 'off') }, [minimap])
   useEffect(() => { localStorage.setItem(COMPACT_KEY, compact ? 'on' : 'off') }, [compact])
-
-  // --- 键盘 ---------------------------------------------------------------------------------------
-  useEffect(() => {
-    const down = (e: KeyboardEvent) => {
-      if (editable(e.target) || document.querySelector('.modal-backdrop, .confirm-dialog[open]') || (e.target instanceof Element && e.target.closest('.cv-generation-content, .cv-effect-content'))) return
-      const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase()
-      // 工程台打开时接管键盘：只保留撤销/重做，Esc 返回画布。
-      if (stageOpen) {
-        if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo() }
-        else if (mod && k === 'y') { e.preventDefault(); redo() }
-        else if (k === 'escape') setStageOpen(false)
-        return
-      }
-      if (k === ' ') { e.preventDefault(); setSpaceDown(true); return }
-      if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return }
-      if (mod && k === 'y') { e.preventDefault(); redo(); return }
-      if (mod && k === 'a') { e.preventDefault(); setSelectedEdge(null); setSelection(new Set(interactionNodes().map(n => n.id))); return }
-      if (mod && k === 'c') { clipboard.current = copySelection(); return }
-      if (mod && k === 'v' && clipboard.current) { e.preventDefault(); paste(clipboard.current, screenToWorld(viewRef.current, pointer.current.x, pointer.current.y)); return }
-      if (mod && k === 'd') { e.preventDefault(); paste(copySelection()); return }
-      if (mod && k === 'o') { e.preventDefault(); organizeAll(); return }
-      if (mod && e.code === 'Digit1') { e.preventDefault(); fit(); return }
-      if (mod && (k === '=' || k === '+')) { e.preventDefault(); zoomBy(BUTTON_STEP); return }
-      if (mod && k === '-') { e.preventDefault(); zoomBy(1 / BUTTON_STEP); return }
-      if (mod) return
-      if (e.shiftKey && e.code === 'Digit1') { zoomTo(1); return }
-      if (e.shiftKey && e.code === 'Digit5') { zoomTo(0.5); return }
-      // 方向键微移选中节点（Shift 加大步长）；焦点在侧栏等画布外的控件时不接管。
-      const arrow = ({ arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] } as Record<string, number[]>)[k]
-      if (arrow && selRef.current.size && (e.target === document.body || (e.target instanceof Element && e.target.closest('.cv-stage')))) {
-        e.preventDefault()
-        const step = e.shiftKey ? 20 : 4
-        nudge(arrow[0] * step, arrow[1] * step)
-        return
-      }
-      if (k === 'delete' || k === 'backspace') { e.preventDefault(); removeSelection() }
-      else if (k === 'escape') {
-        if (drag.current?.kind === 'marquee') { drag.current = null; setMarquee(null) }
-        if (selection.size || selectedEdge || menu || ctx || zoomOpen) {
-          setSelection(new Set()); setSelectedEdge(null); setMenu(null); setCtx(null); setZoomOpen(false)
-        } else if (focusMode) {
-          setFocusMode(false); setChatOpen(true)
-        }
-      }
-      else if (k === 'f') fit(selRef.current)
-      else if (k === 'v') setTool('select')
-      else if (k === 'h') setTool('pan')
-    }
-    const up = (e: KeyboardEvent) => { if (e.key === ' ') setSpaceDown(false) }
-    addEventListener('keydown', down)
-    addEventListener('keyup', up)
-    return () => { removeEventListener('keydown', down); removeEventListener('keyup', up) }
-  })
 
   // 首次打开：把已有内容放进视野。
   useEffect(() => { if (doc.nodes.length && !initial.viewport?.zoom) requestAnimationFrame(() => fit()) }, [])
 
-  // --- 交给专家：记下画布发起的运行，结束时提示并刷新预览台 -----------------------------------------------
-  const { tracked, trackRun, reconcileRun } = useCanvasRunJournal({
-    pid: project.id, recovering, flushSave, onDraftError: setDraftError,
-    onStart(id, record) {
-      setConversationRunId(id)
-      setDoc({ ...docRef.current, nodes: docRef.current.nodes.map(n => record.ids.includes(n.id) ? { ...n, evidence: { run_id: id, task_ids: [] } } : n) })
-      setNodeRun(current => ({ ...current, ...Object.fromEntries(record.ids.map(id => [id, 'queued'])) }))
-    },
-    onProgress: applyRunResult,
-  })
-
-  function applyRunResult(run: Run, record: TrackedRun) {
-    const { states, settled, suspended, done, acknowledgeAll } = canvasRunProgress(run, record.ids, record.all)
-    const tasks = run.tasks ?? []
-    setNodeRun(current => ({ ...current, ...states }))
-    setRunSnapshots(current => ({ ...current, [run.id]: run }))
-    if (suspended) {
-      setNotice({ text: '执行待恢复，修改仍待同步。请在制作记录中处理中断并继续，恢复记录已保留。', run: true })
-      return false
-    }
-    if (!settled) return false
-    if (acknowledgeAll || done.size) {
-      const next = acknowledgeSync(fullDoc(), record.snapshot, {}, done, acknowledgeAll)
-      setDoc(next)
-      history.current = { past: [], future: [] }
-    }
-    setDoc({ ...docRef.current, nodes: docRef.current.nodes.map(n => record.ids.includes(n.id) ? { ...n, evidence: { run_id: run.id,
-      task_ids: tasks.filter(t => !t.superseded && (record.all || t.canvas_node_ids?.includes(n.id))).map(t => t.id) } } : n) })
-    setExecutionRefresh(v => ({ version: v.version + 1, changedAt: Date.now() }))
-    const failed = record.ids.filter(id => !done.has(id))
-    if (failed.length || run.status !== 'completed') {
-      setNotice({ text: `执行${RUN_STATUS_LABEL[run.status]}，未完成的修改仍待同步。可查看原因后重试。`, retry: record.all ? undefined : failed, run: true })
-    } else {
-      toast('修改已生效，可以开始试玩验证')
-      setNotice({ text: '修改已生效。请在预览台试玩确认；修改完成不代表试玩验证通过。', extract: true })
-    }
-    return true
-  }
-
-  /** Save first; the server compiles exactly the acknowledged revision. */
-  async function startCanvasRun(prompt: string, options: RunOptions, nodeIds?: string[], submitted?: CanvasDoc) {
-    if (tracked.size) throw new Error('请等待当前执行完成后再运行')
-    const saved = await flushSave()
-    if (submitted && !same(saved.doc, submitted)) throw new Error('保存期间画布又有修改，请检查最新内容后重新同步')
-    const ids = nodeIds ?? pendingChanges(saved.doc).flatMap(item => item.kind === 'removed' ? [] : [item.node.id])
-    const result = await api.runCanvas(project.id, {
-      node_ids: ids, expected_revision: saved.revision, prompt,
-      team_id: options.mode === 'team' ? options.teamId : undefined,
-      skill_ids: options.skillIds?.length ? options.skillIds : undefined,
-      quality: project.engine === 'web' ? options.quality : undefined,
-      knowledge_enabled: options.knowledgeEnabled ?? false,
-      review_plan: options.reviewPlan ?? false,
-    }).catch(e => { if ((e as { status?: number }).status === 409) saver.blockConflict(e); throw e })
-    trackRun(result.run_id, { snapshot: saved.doc, ids: [...new Set(result.canvas.tasks.flatMap(task => task.node_ids))], all: false })
-    return result
-  }
-
-  async function startRun(prompt: string, options: RunOptions, submitted?: CanvasDoc, nodeIds?: string[]) {
-    if (tracked.size) throw new Error('请等待当前执行完成后再运行')
-    const saved = await flushSave()
-    if (submitted && !same(saved.doc, submitted)) throw new Error('保存期间画布又有修改，请检查最新内容后重新同步')
-    const run = await api.createRun(project.id, {
-      prompt, mode: options.mode, expected_canvas_revision: saved.revision,
-      attachments: options.attachments,
-      role: options.mode === 'expert' ? engineerFor(project.engine) : undefined,
-      team_id: options.mode === 'team' && options.teamId ? options.teamId : undefined,
-      skill_ids: options.skillIds?.length ? options.skillIds : undefined,
-      quality: project.engine === 'web' ? options.quality : undefined,
-      workflow: options.workflow ?? 'auto',
-      workflow_steps: options.workflow === 'custom' ? options.workflowSteps : undefined,
-      knowledge_enabled: options.knowledgeEnabled ?? false,
-      review_plan: options.reviewPlan ?? false,
-    }).catch(e => { if ((e as { status?: number }).status === 409) saver.blockConflict(e); throw e })
-    // A game-node run acknowledges only the connected design captured at submission.
-    const snapshot = submitted && nodeIds ? { ...submitted, nodes: submitted.nodes.filter(node => nodeIds.includes(node.id)), removed: [] } : submitted ?? emptyDoc()
-    trackRun(run.id, { snapshot, ids: nodeIds ?? (submitted
-      ? pendingChanges(submitted).flatMap(item => item.kind === 'removed' ? [] : [item.node.id]) : []), all: !!submitted })
-  }
-  async function makeGame(id: string, download = false) {
-    if (gameStarting.current || busy || watch.running) throw new Error('请等待当前制作任务完成。')
-    gameStarting.current = true; setBusy('run')
-    try {
-      const saved = await flushSave()
-      const request = canvasGameRequest(saved.doc, id, await api.assets(project.id), project.engine)
-      if (download) {
-        if (!saved.revision) throw new Error('请先保存画布')
-        const blob = await api.downloadCanvasDesign(project.id, {game_id:id, expected_revision:saved.revision, node_ids:request.designNodeIds, prompt:request.prompt})
-        saveDownload(blob, (saved.doc.nodes.find(n => n.id === id)?.name || project.name) + '-设计包.zip')
-        return
-      }
-      let prompt = request.prompt
-      if (project.engine === 'web') {
-        if (!saved.revision) throw new Error('请先保存画布')
-        const { path } = await api.exportCanvasRuntime(project.id, id, saved.revision, !request.usesRuntime)
-        if (path) prompt += '\n画布运行时模块（游戏目录内）：' + path
-      }
-      await startRun(prompt, { mode: settings?.creation.mode ?? 'agent', attachments: request.attachments, quality: project.quality }, saved.doc, request.nodeIds)
-      setNotice({ text: '已按游戏节点及连入的素材和规则开始制作。', run: true })
-      toast('已按连线开始制作，可在顶部查看进度')
-    } finally { gameStarting.current = false; setBusy('') }
-  }
-  const watched = useGameWatch(project.id, id => { void reconcileRun(id) }, id => { void reconcileRun(id) })
-  const watch = { ...watched, running: Math.max(watched.running, tracked.size), version: watched.version + executionRefresh.version,
-    changedAt: Math.max(watched.changedAt, executionRefresh.changedAt) }
-  async function retryNodes(ids: string[]) {
-    if (!ids.length) return
-    setBusy('run'); setNotice(null)
-    try {
-      await startCanvasRun('重跑规则画布中没有执行成功的节点', { mode: 'team', quality: project.quality }, ids)
-      setNotice({ text: '已重新提交失败的画布节点。', run: true })
-    } catch (e) {
-      setNotice({ text: '重跑失败：' + errMsg(e) })
-    } finally {
-      setBusy('')
-    }
-  }
-  async function fixFromPreview(prompt: string) {
-    setBusy('run'); setNotice(null)
-    try {
-      await startRun(prompt, { mode: 'expert' })
-      setNotice({ text: '已把运行错误交给专家修复，修好后预览台会自动刷新。', run: true })
-    } catch (e) {
-      setNotice({ text: '启动专家失败：' + errMsg(e) })
-    } finally {
-      setBusy('')
-    }
-  }
-
-  function openConversationRun(runId?: string) {
-    setConversationRunId(runId)
-    setConversationOpen(true)
-    onOpenConversation(project.id, runId)
-  }
-  async function openProjectConversation() {
-    let runId = conversationRunId ?? initialRunId
-    if (watch.running) {
-      try { runId = (await api.activeRuns(project.id))[0]?.id ?? runId }
-      catch { /* The conversation remains available if active-run lookup is temporarily offline. */ }
-    }
-    openConversationRun(runId)
-  }
-  function openConversationTab(tab: Tab) {
-    setConversationOpen(false)
-    if (tab === 'play') setPanel('preview')
-    else onOpenProject(project.id, tab)
-  }
-
-  // --- 读取游戏 / 模板 -----------------------------------------------------------------------------
+  // 读取游戏 / 模板
   const requestExtract = () => void extract()
   async function extract(numericOnly = false) {
     if (tracked.size) { setNotice({ text: '请等待当前执行完成，再从游戏增量读取' }); return }
@@ -1171,316 +350,13 @@ export default function CanvasEditor({ project, initial, revision, initialNode, 
     requestAnimationFrame(() => fit(undefined, [...docRef.current.nodes]))
   }
 
-  // --- 项目问答与节点修改建议 ------------------------------------------------------------------------
-  const matchingNodes = useMemo(() => findCanvasNodes(doc.nodes.filter(n => !scope || n.layout_group === scope), query, filter, nodeRun), [doc.nodes, query, filter, nodeRun, scope])
-  const selectedNodes = matchingNodes.filter(n => selection.has(n.id))
-  const aiNodes = selectedNodes.filter(n => n.type !== 'note')
-  const promptNodes = instructionTargets.map(id => doc.nodes.find(node => node.id === id)).filter((node): node is CanvasNode => !!node && node.type !== 'note')
-  useEffect(() => {
-    if (instruction.trim() || instructionTargetsLocked) return
-    const selected = [...selection].filter(id => doc.nodes.some(node => node.id === id && node.type !== 'note'))
-    setInstructionTargets(current => current.length === selected.length && current.every((id, index) => id === selected[index]) ? current : selected)
-  }, [selection, doc.nodes, instruction, instructionTargetsLocked])
-  function setAssistantInstruction(value: string) {
-    if (value.trim()) {
-      if (!instruction.trim()) setInstructionTargetsLocked(true)
-    } else {
-      setInstructionTargetsLocked(false)
-    }
-    setInstruction(value)
-  }
-  function projectAIContext(lastExchange = '') {
-    const snapshot = fullDoc()
-    const header = `项目「${project.name}」 · 画布有 ${snapshot.nodes.length} 个节点、${snapshot.edges.length} 条连线。\n${lastExchange}`
-    return header + canvasAIContext(snapshot, new Set(), 6000 - header.length)
-  }
-  async function askAI(retry = false, requestedInstruction?: string) {
-    const question = requestedInstruction ?? instruction.trim()
-    if (busy || (!retry && !question)) return
-    if (!retry) lastAskedQuestion.current = question
-    const jobs = retry ? aiFailures.map(f => ({ node: docRef.current.nodes.find(n => n.id === f.id), instruction: f.instruction }))
-      : instructionTargets.map(id => ({ node: docRef.current.nodes.find(node => node.id === id && node.type !== 'note'), instruction: question }))
-    if (jobs.length > 30) { setNotice({ text: '每次最多对 30 个节点生成建议，请缩小选区' }); return }
-    setBusy('assist'); setNotice(null)
-    const failures: typeof aiFailures = []
-    const results: { proposal: CanvasProposal; node: CanvasNode }[] = []
-    try {
-      if (!retry && !jobs.length) {
-        setAssistProgress([{ id: '__project__', name: project.name, type: 'game', expert: '策划', status: 'drawing' }])
-        const lastExchange = projectReply ? `上次提问：${projectReply.question}\n上次回答：${projectReply.answer.slice(0, 1500)}\n` : ''
-        const reply = await api.assistCanvas(project.id, { instruction: question, nodes: [], context: projectAIContext(lastExchange), model_policy: modelPolicy })
-        setAssistProgress([{ id: '__project__', name: project.name, type: 'game', expert: '策划', status: 'done' }])
-        setProcessTrail(buildProcessTrail(reply.new_nodes.map(n => n.type)))
-        setAiFailures([])
-        setProposalChoices({})
-        setProposalSelection(new Set(reply.new_nodes.map((_, i) => `new:${i}`)))
-        setProposal(reply.new_nodes.length ? { ...reply, base: {} } : null)
-        setProjectReply({ question, answer: reply.summary })
-        if (instructionRef.current?.value.trim() === question) {
-          setInstruction('')
-          setInstructionTargetsLocked(false)
-        }
-        return
-      }
-      setAssistProgress(jobs.flatMap(j => j.node ? [{ id: j.node.id, name: j.node.name, type: j.node.type, expert: expertLabelForNodeType(j.node.type), status: 'queued' as const }] : []))
-      const previous = retry ? proposal : null
-      setProposalChoices({})
-      const publishCompleted = () => {
-        const changes = [...(previous?.changes ?? []), ...results.flatMap(r => r.proposal.changes)]
-        const new_nodes = [...(previous?.new_nodes ?? []), ...results.flatMap(r => r.proposal.new_nodes)]
-        const base = { ...(previous?.base ?? {}), ...Object.fromEntries(results.map(r => [r.node.id, r.node])) }
-        if (changes.length || new_nodes.length) setProposal({
-          summary: results.map(r => r.proposal.summary).join('；').slice(0, 1000), changes, new_nodes, base,
-          usage: results.length === 1 ? results[0].proposal.usage : undefined,
-        })
-        let nextNewNodeIndex = (previous?.new_nodes.length ?? 0) + results.slice(0, -1).reduce((total, result) => total + result.proposal.new_nodes.length, 0)
-        const completed = results.at(-1)
-        const completedKeys = completed ? [
-          ...completed.proposal.changes.map(change => change.id),
-          ...completed.proposal.new_nodes.map(() => `new:${nextNewNodeIndex++}`),
-        ] : []
-        if (completedKeys.length) setProposalSelection(current => new Set([...current, ...completedKeys]))
-        setProcessTrail(buildProcessTrail([...results.map(r => r.node.type), ...new_nodes.map(node => node.type)]))
-      }
-      // Bounded per-node requests preserve successful suggestions when another node fails.
-      let next = 0
-      await Promise.all(Array.from({ length: Math.min(3, jobs.length) }, async () => {
-        while (next < jobs.length) {
-          const job = jobs[next++], node = job.node && structuredClone(job.node)
-          if (!node) continue
-          setAssistProgress(cur => cur.map(item => item.id === node.id ? { ...item, status: 'drawing' } : item))
-          const context = canvasAIContext(fullDoc(), new Set([node.id]))
-          try {
-            results.push({ node, proposal: await api.assistCanvas(project.id, { instruction: job.instruction, nodes: [node], context, model_policy: modelPolicy }) })
-            publishCompleted()
-            setAssistProgress(cur => cur.map(item => item.id === node.id ? { ...item, status: 'done' } : item))
-          }
-          catch (e) {
-            const msg = errMsg(e)
-            failures.push({ id: node.id, name: node.name, instruction: job.instruction, error: msg })
-            setAssistProgress(cur => cur.map(item => item.id === node.id ? { ...item, status: 'failed', error: msg } : item))
-          }
-        }
-      }))
-      setAiFailures(failures)
-      if (instructionRef.current?.value.trim() === question) {
-        setInstruction('')
-        setInstructionTargetsLocked(false)
-      }
-    } catch (e) {
-      setNotice({ text: errMsg(e) })
-    } finally {
-      setBusy('')
-    }
-  }
+  // 项目问答与节点修改建议
   function assistDesignNode(id: string) {
     setDesign(null)
     locateNode(id, undefined, false)
     attachNodeToAssistant(id)
   }
-  function acceptProposal() {
-    if (!proposal || !selectedProposal || busy) return false
-    const existing = new Set(canvasProblems(fullDoc()).map(p => `${p.id}:${p.message}`))
-    if (preview?.problems.some(p => p.severity === 'error' && !existing.has(`${p.id}:${p.message}`))) { setNotice({ text: '建议引入了新的引用或连线错误，请取消相关建议后再采纳。' }); return false }
-    if (proposalConflicts.some(c => !proposalChoices[c.path])) return false
-    if (docRef.current.nodes.length + selectedProposal.new_nodes.length > 400) { setNotice({ text: '采纳后会超过 400 个节点，请减少新增建议' }); return false }
-    const before = fullDoc()
-    const chosen = before.nodes.filter(n => proposal.base[n.id])
-    const box = unionRects(chosen.map(rectOf))
-    const result = applyProposal(before, selectedProposal, box ? { x: box.x + box.w + 80, y: box.y } : { x: 0, y: 0 }, proposalChoices)
-    mutate(() => result.doc)
-    updateEditSources(current => {
-      const next = { ...current }
-      for (const node of result.doc.nodes) {
-        const previous = before.nodes.find(candidate => candidate.id === node.id)
-        if (!previous) {
-          next[node.id] = { ...(next[node.id] ?? {}), '@node': 'ai' }
-          continue
-        }
-        const changed = diffData(previous.data, node.data)
-        const pendingKeys = new Set((previous.synced ? diffData(previous.synced, node.data) : changed).map(editSourceKey))
-        const fields = { ...(next[node.id] ?? {}) }
-        for (const diff of changed) {
-          const field = editSourceKey(diff)
-          if (pendingKeys.has(field)) fields[field] = 'ai'
-          else delete fields[field]
-        }
-        if (Object.keys(fields).length) next[node.id] = fields
-        else delete next[node.id]
-      }
-      return next
-    })
-    setSelection(new Set([...Object.keys(proposal.base), ...result.added]))
-    const remaining = { ...proposal, changes: proposal.changes.filter(c => !proposalSelection.has(c.id)), new_nodes: proposal.new_nodes.filter((_,i) => !proposalSelection.has(`new:${i}`)) }
-    setProposal(remaining.changes.length || remaining.new_nodes.length ? remaining : null)
-    setProposalSelection(new Set())
-    setProjectReply({ question: lastAskedQuestion.current, answer: proposal.summary })
-    toast('已采纳 AI 建议，点「同步到游戏」生效')
-    return true
-  }
-  function sendFollowup(question: string) {
-    if (proposal) {
-      const total = proposal.changes.length + proposal.new_nodes.length
-      if (proposalSelection.size !== total) { setNotice({ text: '先选中全部建议，再用快捷追问开始下一轮。' }); return }
-      if (!acceptProposal()) return
-    }
-    setAssistantInstruction(question)
-    requestAnimationFrame(() => void askAI(false, question))
-  }
-  async function runDirect(mode: RunMode) {
-    if (busy || !instruction.trim()) return
-    setBusy('run'); setNotice(null)
-    const details = promptNodes.length
-      ? ['涉及的规则画布节点：', ...promptNodes.map(n => '- ' + nodeSummary(n)), '', '只改与这些节点相关的玩法与数值，其余保持不变。']
-      : [projectAIContext()]
-    const prompt = [`请按以下要求修改游戏「${project.name}」：${instruction.trim()}`, '', ...details, '改完自测确保游戏可正常运行。'].join('\n').slice(0, 7900)
-    try {
-      await startRun(prompt, { mode, quality: project.quality })
-      setNotice({ text: '已交给专家修改游戏。完成后会在这里提示，预览台也会自动刷新。', run: true })
-    } catch (e) {
-      setNotice({ text: '启动专家失败：' + errMsg(e) })
-    } finally {
-      setBusy('')
-    }
-  }
-
-  // --- 同步到游戏 ---------------------------------------------------------------------------------
-  async function writeDirect(snapshot: CanvasDoc, expectedRevision: string | null) {
-    const pending = pendingChanges(snapshot)
-    const direct = directChanges(pending)
-    const anchors: WrittenBindings = {}
-    const failures: string[] = []
-    if (!direct.length) return { anchors, failures, rejectedParameter: false }
-    const sources = editSourcesRef.current
-    const result = await api.applyCanvas(project.id, direct,
-      `画布数值同步（${direct.length} 项）`, expectedRevision)
-      .catch(e => { if ((e as { status?: number }).status === 409) saver.blockConflict(e); throw e })
-    for (const r of result.results) {
-      if (r.ok && r.binding) anchors[r.id] = r.binding
-      else if (r.ok && r.anchor) anchors[r.id] = r.anchor
-      else failures.push(r.error ?? '写入失败')
-    }
-    if (result.preview_error) failures.push('源码已写入，预览构建失败：' + result.preview_error)
-    if (result.version_id && result.files.includes('tuning.json')) {
-      const fields = pending.flatMap(change => change.kind === 'node' ? change.diffs.flatMap(diff => {
-        if (diff.kind !== 'value' || !diff.item.binding || !('parameter' in diff.item.binding)
-            || !Object.hasOwn(anchors, `${change.node.id}.${diff.item.id}`)) return []
-        return [{ nodeId: change.node.id, diff, source: sources[change.node.id]?.[editSourceKey(diff)] ?? 'user' }]
-      }) : [])
-      if (fields.length) setLastTuningSync({ version: result.version_id, fields })
-    }
-    return { anchors, failures, rejectedParameter: direct.some(c => 'parameter' in c && !Object.hasOwn(anchors, c.id)) }
-  }
-  /** 工程台的「直写」：只写入可直写的数值，其余改动继续留在待同步里。 */
-  async function quickApply() {
-    setBusy('sync'); setNotice(null)
-    try {
-      if (tracked.size) throw new Error('请等待当前执行完成后再同步')
-      const { doc: snapshot, revision: expectedRevision } = await flushSave()
-      const { anchors, failures } = await writeDirect(snapshot, expectedRevision)
-      const written = Object.keys(anchors).length
-      if (written) {
-        // 与 sync 相同：写入后的锚点不进入撤销栈。
-        setDoc(acknowledgeSync(fullDoc(), snapshot, anchors))
-        history.current = { past: [], future: [] }
-        setTick(t => t + 1)
-        toast(`${written} 个数值已直接写入游戏`)
-      }
-      if (failures.length) setNotice({ text: `未完成：${[...new Set(failures)].join('；')}` })
-    } catch (e) {
-      setNotice({ text: '写入失败：' + errMsg(e) })
-    } finally {
-      setBusy('')
-    }
-  }
-  async function sync(options: SyncOptions) {
-    setBusy('sync'); setNotice(null)
-    try {
-      if (tracked.size) throw new Error('请等待当前执行完成后再同步')
-      const { extra, ...runOptions } = options
-      const { doc: snapshot, revision: expectedRevision } = await flushSave()
-      const changes = pendingChanges(snapshot)
-      const { anchors, failures, rejectedParameter } = await writeDirect(snapshot, expectedRevision)
-      // Acknowledge only the values actually written, before attempting any expert run.
-      const submitted = acknowledgeSync(snapshot, snapshot, anchors)
-      setDoc(acknowledgeSync(fullDoc(), snapshot, anchors))
-      if (Object.keys(anchors).length) history.current = { past: [], future: [] }
-      if (rejectedParameter) {
-        setNotice({ text: ['玩法参数仍待同步', ...new Set(failures)].join(' · ') })
-        setSyncing(false)
-        return
-      }
-      // 只有真正需要专家处理的节点才进入画布工作流；直写成功的数值不再单独排任务。
-      const expertIds = changes.flatMap(item => {
-        if (item.kind === 'removed') return []
-        if (item.kind === 'added') return [item.node.id]
-        return item.diffs.some(diff => !(diff.kind === 'value' && Object.hasOwn(anchors, `${item.node.id}.${diff.item.id}`)))
-          ? [item.node.id] : []
-      })
-      const hasRemoved = changes.some(item => item.kind === 'removed')
-      const canvasWorkflow = runOptions.mode === 'team' && expertIds.some(id => snapshot.nodes.find(n => n.id === id)?.type !== 'game') && !hasRemoved
-      const changed = new Set(changes.flatMap(c => c.kind === 'removed' ? [] : [c.node.id]))
-      const modules: string[] = []
-      if (project.engine === 'web') {
-        const targets = snapshot.nodes.filter(n => n.type === 'game').flatMap(game => {
-          const { nodes } = canvasGameInputs(snapshot, game.id)
-          return hasRemoved || nodes.some(n => changed.has(n.id)) ? [{ game, existingOnly: !nodes.some(usesCanvasRuntime) }] : []
-        })
-        if (targets.length) {
-          const saved = await flushSave()
-          if (!saved.revision || !same(saved.doc, submitted)) throw Error('画布已修改，请按当前版本重新同步')
-          for (const { game, existingOnly } of targets) {
-            const { path } = await api.exportCanvasRuntime(project.id, game.id, saved.revision, existingOnly)
-            if (path) modules.push(game.name + ' · ' + path)
-          }
-        }
-      }
-      // The workflow carries the complete design in each compiled task. Avoid
-      // duplicating/truncating a large canvas in the run's short summary prompt.
-      let prompt = canvasWorkflow ? `按已保存的规则画布执行选中的 ${expertIds.length} 个节点。${extra.trim() ? '\n补充要求：' + extra.trim() : ''}`
-        : syncPrompt(project.name, changes, new Set(Object.keys(anchors)), extra)
-      if (modules.length && prompt) prompt += '\n游戏入口接入已生成的 createCanvasRuntime，页面传入同一实例。模块路径：\n' + modules.join('\n')
-      let started = false
-      if (prompt) {
-        try {
-          if (canvasWorkflow) {
-            try {
-              await startCanvasRun(prompt, runOptions, expertIds, submitted)
-            } catch (e) {
-              // 画布里只剩游戏描述等无法编译的节点时，退回原来的专家团同步。
-              if ((e as { status?: number }).status !== 400 || !errMsg(e).includes('没有可执行节点')) throw e
-              await startRun(prompt, runOptions, submitted)
-            }
-          } else {
-            await startRun(prompt, runOptions, submitted)
-          }
-          started = true
-        } catch (e) {
-          failures.push('启动专家失败：' + errMsg(e))
-        }
-      }
-      setTick(t => t + 1)
-      setSyncing(false)
-      const written = Object.keys(anchors).length
-      const parts = [written && `${written} 个数值已直接写入游戏`, started && '其余改动已交给专家'].filter(Boolean)
-      if (parts.length) toast(parts.join('，'))
-      // 直写的数值立即生效：切到预览台马上试玩。
-      if (written) setPanel('preview')
-      if (failures.length || started) {
-        const running = started
-          ? (runOptions.reviewPlan ? '画布工作流已提交，确认计划后开始执行。' : '专家正在按画布工作流修改游戏，完成后预览台会自动刷新。')
-          : ''
-        setNotice({ text: [running, failures.length ? `未完成：${[...new Set(failures)].join('；')}` : ''].filter(Boolean).join(' '), run: started })
-      }
-    } catch (e) {
-      setSyncing(false)
-      setNotice({ text: '同步失败：' + errMsg(e) })
-    } finally {
-      setBusy('')
-    }
-  }
-
-  // --- 视图 -----------------------------------------------------------------------------------------
+  // 视图
   const byId = useMemo(() => new Map(doc.nodes.map(n => [n.id, n])), [doc.nodes])
   const targets = useMemo(() => new Set(doc.edges.filter(e => (e.kind ?? 'influence') === edgeKind).map(e => e.to)), [doc.edges, edgeKind])
   const sources = useMemo(() => new Set(doc.edges.filter(e => (e.kind ?? 'influence') === edgeKind).map(e => e.from)), [doc.edges, edgeKind])
@@ -1490,20 +366,8 @@ export default function CanvasEditor({ project, initial, revision, initialNode, 
   const currentRuns = Object.values(runSnapshots).filter(run => tracked.has(run.id) || doc.nodes.some(n => n.evidence?.run_id === run.id))
   const executionDetails = useCanvasExecution(project.id, doc.nodes, currentRuns, `${watch.version}:${watch.pending}:${watch.running}`, !!pendingTotal || watch.pending || !!watch.running,
     new Map([...tracked].flatMap(([runId, record]) => record.ids.map(id => [id, runId] as const))))
-  const canUndo = history.current.past.length > 0, canRedo = history.current.future.length > 0
-  const proposed = new Set(proposal?.changes.map(c => c.id) ?? [])
-  const selectedProposal = proposal ? { ...proposal, changes: proposal.changes.filter(c => proposalSelection.has(c.id)), new_nodes: proposal.new_nodes.filter((_,i) => proposalSelection.has(`new:${i}`)) } : null
-  const preview = useMemo(() => {
-    if (!proposal) return null
-    const selected = { ...proposal, changes: proposal.changes.filter(c => proposalSelection.has(c.id)), new_nodes: proposal.new_nodes.filter((_,i) => proposalSelection.has(`new:${i}`)) }
-    const box = unionRects(doc.nodes.filter(n => proposal.base[n.id]).map(rectOf))
-    const result = applyProposal({ version: 1, ...doc }, selected, { x: box ? box.x + box.w + 80 : 0, y: box?.y ?? 0 }, proposalChoices)
-    result.doc.nodes = refreshRuleReferences(result.doc.nodes)
-    return { ...result, problems: canvasProblems(result.doc) }
-  }, [proposal, proposalSelection, proposalChoices, doc])
   const questLinks = useMemo(() => storyEdges(doc.nodes), [doc.nodes])
   const related = useMemo(() => relatedPath([...doc.edges, ...referenceEdges(doc.nodes), ...questLinks], proposal ? new Set(proposal.changes.filter(c => proposalSelection.has(c.id)).map(c => c.id)) : selection, proposal ? 'both' : pathDirection, graphView), [doc.edges, doc.nodes, proposal, proposalSelection, selection, pathDirection, graphView, questLinks])
-  const proposalConflicts = selectedProposal ? applyProposal(fullDoc(), { ...selectedProposal, new_nodes: [] }, { x: 0, y: 0 }).conflicts : []
   const makingGame = watch.running > 0
   // Following a note link is a reading action. Only auto-extract after a new game change.
   const inspectingNote = !!initialNode && watch.version === 0 && initial.nodes.some(n => n.id === initialNode && n.type === 'note')
@@ -1525,7 +389,7 @@ export default function CanvasEditor({ project, initial, revision, initialNode, 
     return () => { live = false }
   }, [project.id, watch.productionVersion, watch.version, makingGame, inspectingNote])
   const canMergeProduction = !makingGame && !tracked.size && !busy && !syncing && !drafts.length && !comparison
-    && save !== 'conflict' && !proposal && !drag.current
+    && save !== 'conflict' && !proposal && !isDragging()
   const automatic = !extraction && canMergeProduction && production?.source_revision !== doc.game_source_revision ? production : null
   const currentExtraction = extraction ?? automatic
   const extracted = useMemo(() => currentExtraction ? mergeExtraction({ version: 1, ...doc }, currentExtraction, extractChoices,
@@ -1545,28 +409,6 @@ export default function CanvasEditor({ project, initial, revision, initialNode, 
     if (automatic && extracted && !exceedsCanvas && !extracted.conflicts.length) applyExtraction()
   }, [automatic, extracted, exceedsCanvas])
   function dismissExtraction() { setExtraction(null); setProduction(null) }
-  useEffect(() => {
-    const ids = new Set(matchingNodes.map(n => n.id))
-    setSelection(current => {
-      const next = new Set([...current].filter(id => ids.has(id)))
-      return next.size === current.size ? current : next
-    })
-    setSelectedEdge(current => doc.edges.some(e => e.id === current && ids.has(e.from) && ids.has(e.to)) ? current : null)
-  }, [matchingNodes, doc.edges])
-  const collapsedGroups = new Map<string, CanvasNode[]>()
-  for (const node of matchingNodes) if (node.layout_group && node.group_collapsed) collapsedGroups.set(node.layout_group, [...(collapsedGroups.get(node.layout_group) ?? []), node])
-  const cardMemberIds = (card: HTMLElement) => collapsedGroups.get(card.dataset.group ?? '')?.map(n => n.id) ?? [card.dataset.node!]
-  const groupedNodes = matchingNodes.filter(n => !n.layout_group || !n.group_collapsed || collapsedGroups.get(n.layout_group)?.[0].id === n.id)
-  const representatives = new Map(matchingNodes.map(n => [n.id, n.layout_group && n.group_collapsed ? collapsedGroups.get(n.layout_group)![0] : n]))
-  const selectedCards = new Set(selectedNodes.map(n => representatives.get(n.id)!))
-  const expandedGroups = new Map<string, CanvasNode[]>()
-  for (const node of groupedNodes) {
-    const name = node.layout_group
-    if (!name || node.group_collapsed || name === scope) continue
-    const members = expandedGroups.get(name)
-    if (members) members.push(node)
-    else expandedGroups.set(name, [node])
-  }
   // 选框的留白按屏幕像素计算，缩放后仍与卡片保持相同距离。
   function screenFrame(members: CanvasNode[]): Rect {
     const bounds = unionRects(members.map(rectOf))!
@@ -1578,9 +420,6 @@ export default function CanvasEditor({ project, initial, revision, initialNode, 
     }
   }
   const groupFrames = Array.from(expandedGroups, ([name, members]) => ({ name, members, box: screenFrame(members) }))
-  const group = selectedNodes[0]?.layout_group
-  const activeGroup = group && expandedGroups.has(group) && selectedNodes.every(n => n.layout_group === group)
-    && selectedNodes.length === doc.nodes.filter(n => n.layout_group === group).length ? group : null
   const selectionBox = !marquee && (selectedCards.size > 1 || activeGroup) ? screenFrame([...selectedCards]) : null
   const focusedId = document.activeElement?.closest<HTMLElement>('[data-node]')?.dataset.node
   const visibleNodes = viewportNodes(groupedNodes, viewport, stageSize, sizes, new Set(focusedId ? [focusedId] : []))
@@ -1600,18 +439,7 @@ export default function CanvasEditor({ project, initial, revision, initialNode, 
     if (error) { toast(error); return }
     mutate(d => ({ ...d, edges: d.edges.map(e => e.id === id ? { ...e, from, to } : e) }))
   }
-  async function restoreCanvasVersion(id: string, expected: string) {
-    if (tracked.size) throw Error('请先结束当前画布运行')
-    await flushSave()
-    await api.restoreVersion(project.id, id, expected)
-    setDoc({ ...docRef.current, nodes: docRef.current.nodes.map(n => n.type === 'note' ? n : { ...n, synced: null }) })
-    history.current = { past: [], future: [] }
-    setExecutionRefresh(v => ({ version: v.version + 1, changedAt: Date.now() }))
-    await flushSave()
-    setNotice({ text: '工程版本已恢复并备份恢复前源码。画布设计已保留，请从游戏增量读取核对。' })
-  }
-
-  // --- 试玩工程台：与画布共用文档、撤销栈与运行监听 ---------------------------------------------------
+  // 试玩工程台：与画布共用文档、撤销栈与运行监听
   const openProjectPage = () => onOpenProject(project.id, project.engine === 'unreal' ? 'play' : project.engine === 'web' ? 'team' : 'workspace')
   const openTraceSource = (source: SourceLocation) => onOpenSource(project.id, source)
   const locateTraceNode = (id: string) => {
@@ -1641,8 +469,7 @@ export default function CanvasEditor({ project, initial, revision, initialNode, 
       setLastTuningSync(null)
       const nodes = restoreTuningValues(docRef.current.nodes, tuning.parameters)
       setDoc({ ...docRef.current, nodes })
-      history.current = { past: [], future: [] }
-      setTick(tick => tick + 1)
+      clearHistory()
     },
     openProject: openProjectPage,
   }
@@ -1699,14 +526,7 @@ export default function CanvasEditor({ project, initial, revision, initialNode, 
     window.addEventListener('paste', pasteImage)
     return () => window.removeEventListener('paste', pasteImage)
   }, [])
-  function onDoubleClick(e: ReactMouseEvent) {
-    if ((e.target as HTMLElement).closest('[data-node], .cv-ui, [data-edge], [data-canvas-group]')) return
-    const p = local(e)
-    const w = screenToWorld(viewRef.current, p.x, p.y)
-    setMenu({ sx: p.x - 20, sy: p.y - 16, wx: w.x, wy: w.y })
-  }
-
-  // --- 右键菜单 -------------------------------------------------------------------------------------
+  // 右键菜单
   const closeCtx = () => setCtx(null)
   const ctxItems: MenuEntry[] = !ctx ? [] : ctx.kind === 'edge' ? [
     { label: '添加重路由点', icon: Plus, disabled: (doc.edges.find(e => e.id === ctx.id)?.points?.length ?? 0) >= 12, run: () => mutate(d => ({ ...d, edges: d.edges.map(e => e.id === ctx.id ? { ...e, points: [...(e.points ?? []), { x: Math.round(ctx.wx), y: Math.round(ctx.wy) }] } : e) })) },
