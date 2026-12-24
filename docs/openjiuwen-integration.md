@@ -1,5 +1,52 @@
 # openJiuwen 生态使用说明与组件评估
 
+## 把 27 个原创 Skill 作为一个插件发布
+
+在仓库根目录使用已安装项目依赖的 Python 运行[打包脚本](../core/scripts/build_craft_plugin.py)。
+
+```powershell
+& .\.venv\Scripts\python.exe -X utf8 core\scripts\build_craft_plugin.py
+```
+
+1. 在 [Agentic Hub](https://agentichub.openjiuwen.com/) 的发布页选择「插件」（`agent-plugin`）。
+2. 直接选择 `dist/openjiuwen/ruojing-game-dev-0.1.0.zip`。页面可从包中读出「若境游戏开发工具箱」、版本、描述和标签。核对署名、可见性和版本后再提交。脚本只在本机生成 ZIP 并打印 SHA-256。
+3. 在 JiuwenSwarm 中安装并启用插件后，可用第一条推荐问题检查资料读取。用第二波的 6 金示例，东路补塔应在西路漏一个并剩 4 金，西路升级应在东路漏一个并剩 2 金。计算依据见[随包算例](../core/ruojing/skillpacks/ruojing_craft/skills/levels/tower-defense-waves/references/wave-two.md)。
+
+插件只收录[若境实战方法](../core/ruojing/skillpacks/ruojing_craft/pack.json)中的普通技能。外层 `plugin.yaml` 供市场识别，内层 `ruojing-game-dev/manifest.json` 声明各技能的相对目录和 `auto_list` 模式。技能正文、参考资料、示例文件、许可证和署名随包分发。玩法探索 Swarm Skill 单独发布。浏览器试玩、建模和真机测试仍需宿主提供相应工具与项目。
+
+若境通过 Agentic Hub 导入插件时最多读取 32 个文本技能，安装后默认停用。若境只读取指令和支持的文本资料，示例脚本保留在原 ZIP 内。本地 JSON 插件与市场专家包仍各限 20 个技能。设置 `RUOJING_TEST_SKILLHUB` 指向本地 skillhub 源码根目录后，[打包测试](../core/tests/test_craft_plugin.py)会额外执行官方 CLI 校验、重新打包和市场格式识别。
+
+## 发布网页小游戏制作组（专家团）
+
+「若境网页小游戏制作组」在 [Agentic Hub](https://agentichub.openjiuwen.com/) 归类为**专家团**（`agent-group`）。成员为 `leader`（制作人）、`designer`、`web_engineer`、`playtester` 和 `qa`，团队共享 7 项「若境实战方法」技能。成员指令在 [integrations/ruojing-game-team](../integrations/ruojing-game-team/team.json) 单独维护，由若境原有角色精简而来，每位不超过若境导入上限 3000 字。若境内置角色文件不受影响。
+
+```powershell
+& .\.venv\Scripts\python.exe -B -X utf8 core\scripts\build_game_team.py
+```
+
+1. 在发布页选择「专家团」，上传 `dist/openjiuwen/ruojing-web-game-team-0.1.0.zip`。外层 `plugin.yaml` 的 `runtime.type` 为 `agent-group`，内层 `manifest.json` 为 `package_type: agent_group`。成员位于 `agents/<名字>/`，制作人的规则写在 `AGENT.md`，其他成员写在 `persona/`，与 agent-core `openjiuwen/agent_teams/experts/agent_group.py` 的加载约定一致。
+2. 成员不声明 `mcps[].connector`。JiuwenSwarm 安装专家团时，若声明的连接器未连接会拒绝安装，因此连接器保持可选。需要试玩若境项目时，另装上面的 GamePlay MCP，体验官和测试工程师的指令会说明对应工具；未连接时只列待测步骤。
+3. 在若境的「在线技能市场」也可以导入这个专家团，按引擎选择对应若境角色。
+
+[打包测试](../core/tests/test_game_team.py)检查目录结构、技能文件逐字一致、若境导入和角色映射。设置 `RUOJING_TEST_SKILLHUB` 后，还会执行官方 CLI 校验、重新打包和服务端类型识别。2026-12-23 另用 agent-core `487ba93977ef912a238b2eb166dc93c762e8f809` 的 `load_agent_group_card` 和 `load_agent_group_package_bundle` 加载解压后的包，5 名成员均得到 `identity` 与双语 `agent_group_instruction` 提示段及 7 项技能。尚未在 JiuwenSwarm 中实际安装运行，也未提交线上审核。
+
+## 发布与连接 GamePlay MCP
+
+「若境游戏自动试玩与验收」在 [Agentic Hub](https://agentichub.openjiuwen.com/) 归类为**连接器**（`agent-mcp`）。它在本机通过 stdio 调用若境 Core。试玩与验收共用项目、工程版本和证据，两个流程合用一个 ZIP。使用连接器无需先安装上面的技能插件。
+
+在仓库根目录使用装有若境 Core 和 [MCP 依赖](../integrations/ruojing-gameplay-mcp/requirements.txt)的环境执行[打包脚本](../core/scripts/build_gameplay_mcp.py)。
+
+```powershell
+& .\.venv\Scripts\python.exe -B -X utf8 core\scripts\build_gameplay_mcp.py
+```
+
+1. 需要发布时，在发布页选择「连接器」，上传 `dist/openjiuwen/ruojing-gameplay-mcp-0.1.0.zip`。外层清单用于市场识别，内层提供 JiuwenSwarm 的服务定义、凭据表单和运行脚本。脚本仅生成本地包，工具参数从[工作区 MCP](../core/ruojing/mcp_server.py)提取。直接从源码试用时，请先构建并解压 ZIP，生成的 `tools.json` 与 `server.py` 必须在同一个目录中。
+2. 按照[连接器使用说明](../integrations/ruojing-gameplay-mcp/README.md)准备 Python、浏览器和[本机 Core](creator-security.md)。让客户端的 `python` 指向已安装依赖的环境。仅在受信任的本机连接表单里配置 `RUOJING_CORE_URL` 和 `RUOJING_AUTH_TOKEN`，打包前后都无需改动源码中的占位符。
+3. 取得已有项目编号，用 `game_preview` 打开预览，`game_use` 执行桌面或手机操作，`game_frame` 读取截图。接入 agent-core 且需要模型查看图片时，请为该服务开启 `include_image_content=True`。支持规则回放的 Web 游戏可用 `game_check_rules` 核对固定种子下的结果。
+4. 用 `game_delivery` 取得当前版本。确认模型用量与验收范围后用 `verify_game` 提交，拿返回的 `id` 调 `get_run`。结束后复查 `game_delivery`，核对验收通过标志、任务编号和工程版本。连接器只查询验收任务，不提供工作区写入工具。
+
+[连接器测试](../core/tests/test_gameplay_mcp.py)从新解压的包启动 stdio 服务，使用临时 Core 和脚本模拟的模型验证七项工具。设置 `RUOJING_TEST_SKILLHUB` 后，还会检查官方 CLI 重打包及市场识别结果。
+
 ## 2026-12-16 玩法探索和游戏分发
 
 本节记录源码版当前行为。下文保留早期接入记录。若境原有的制作人、专家团、单任务 [JiuwenSwarm ACP](expert-runtime.md#jiuwenswarm-acp-单智能体运行) 和交付验收独立工作。未选择探索时，不加载 SwarmFlow 或请求提案模型。

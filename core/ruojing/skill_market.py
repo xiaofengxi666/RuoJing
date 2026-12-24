@@ -16,7 +16,7 @@ from urllib.parse import quote, urljoin, urlsplit
 
 import httpx
 import yaml
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 
 from . import __version__
 from .capabilities import BROWSER_ENGINES, ROLE_IDS, SkillCapability, TeamInput, engineer_for
@@ -29,6 +29,7 @@ from .storage import _atomic_write
 MAX_DOWNLOAD = 32 * 1024 * 1024
 MAX_EXPANDED = 64 * 1024 * 1024
 MAX_TEXT = 256 * 1024
+MAX_PLUGIN_SKILLS = 32
 TEXT_TYPES = {".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".csv", ".tsv", ".rst"}
 ASSET_FIELDS = {
     "asset_id", "name", "display_name", "short_desc", "detail_desc", "publisher_id", "publisher_name",
@@ -38,6 +39,11 @@ ASSET_FIELDS = {
 }
 EXPERT_TYPES = {"agent-template": "agent_template", "agent-group": "agent_group",
                 "agent-expert": "agent_template", "agent-expert-group": "agent_group"}
+
+
+class MarketPluginInput(PluginInput):
+    """Allow larger text-only Hub bundles without changing local JSON or catalog defaults."""
+    skills: list[SkillInput] = Field(min_length=1, max_length=MAX_PLUGIN_SKILLS)
 
 
 class MarketError(ValueError):
@@ -242,8 +248,8 @@ class SkillMarket:
             skills.append(skill)
         if team is not None:
             return library.install_market_team(team, source, skills, expected_version)
-        plugin = PluginInput(name=equipment["name"], description=equipment["description"], version=version,
-                             skills=[entry["skill"] for entry in equipment["skills"]])
+        plugin = MarketPluginInput(name=equipment["name"], description=equipment["description"], version=version,
+                                   skills=[entry["skill"] for entry in equipment["skills"]])
         return library.install_plugin(plugin, market_source=source, market_skills=skills,
                                       expected_version=expected_version)
 
@@ -443,6 +449,7 @@ def _equipment(archive, files, kind, package_type, version, notes):
         if len(instructions) > 8000:
             raise ValueError("专家团协作说明超出 8000 字")
 
+    max_skills = MAX_PLUGIN_SKILLS if kind == "plugin" else 20
     indexed = {}
     for folder, document, member_index in sources:
         specs = document.get("skills", [])
@@ -457,8 +464,8 @@ def _equipment(archive, files, kind, package_type, version, notes):
             else:
                 path = folder / directory / "SKILL.md"
             if path not in indexed:
-                if len(indexed) >= 20:
-                    raise ValueError("每个市场包最多可导入 20 个 Skill")
+                if len(indexed) >= max_skills:
+                    raise ValueError(f"每个市场包最多可导入 {max_skills} 个 Skill")
                 try:
                     entry = _import_skill(archive, files, path, enabled=True)
                 except (KeyError, ValueError, yaml.YAMLError) as error:
@@ -472,7 +479,7 @@ def _equipment(archive, files, kind, package_type, version, notes):
     if kind == "plugin":
         if not skills:
             raise ValueError("此插件没有可导入的文本 Skill，可下载完整包")
-        PluginInput(name=name, description=description, version=version, skills=[entry["skill"] for entry in skills])
+        MarketPluginInput(name=name, description=description, version=version, skills=[entry["skill"] for entry in skills])
     if any(document.get(key) for _, document, _ in sources
            for key in ("tools", "rails", "mcps", "mcp", "connectors", "hooks", "workflow")):
         notes.append("随包工具、连接器、钩子和工作流需要九问运行时。")

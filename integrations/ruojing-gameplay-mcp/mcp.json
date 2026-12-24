@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "ruojing-gameplay-mcp": {
+      "type": "stdio",
+      "command": "python",
+      "args": ["-I", "-B", "-X", "utf8", "server.py"],
+      "timeout": 210,
+      "env": {
+        "RUOJING_CORE_URL": "${RUOJING_CORE_URL}",
+        "RUOJING_AUTH_TOKEN": "${RUOJING_AUTH_TOKEN}"
+      }
+    }
+  }
+}

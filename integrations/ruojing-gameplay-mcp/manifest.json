@@ -1,0 +1,24 @@
+{
+  "package_type": "mcp",
+  "id": "ruojing-gameplay-mcp",
+  "version": "0.1.0",
+  "name": "若境游戏自动试玩与验收",
+  "description": "连接本机若境 Core，用七个工具试玩 Web 和 DSL 网页游戏、查看截图、复测规则并查询指定版本的验收结果。",
+  "display_name": {
+    "zh": "若境游戏自动试玩与验收",
+    "en": "RuoJing GamePlay MCP"
+  },
+  "display_description": {
+    "zh": "连接本机若境 Core，用七个工具试玩 Web 和 DSL 网页游戏、查看截图、复测规则并查询指定版本的验收结果。",
+    "en": "Connect to local RuoJing Core to play Web and DSL browser builds, inspect screenshots, replay rules and check acceptance for a specific revision."
+  },
+  "tags": [
+    { "zh": "游戏开发", "en": "Game development" },
+    { "zh": "自动化测试", "en": "Automated testing" },
+    { "zh": "智能体验收", "en": "Agent QA" }
+  ],
+  "category": "Engineering",
+  "icon": "icon.png",
+  "integration": { "type": "stdio-mcp", "file": "mcp.json" },
+  "credentials": { "type": "token", "file": "token-schema.json" }
+}

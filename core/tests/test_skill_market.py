@@ -300,6 +300,42 @@ def test_market_plugin_update_keeps_skill_identity_and_frozen_references(tmp_pat
         assert read_market_reference(tmp_path, first, "references/grid.md") == "附件版本 1.0.0"
 
 
+def test_craft_plugin_installs_all_skills_and_reads_their_references(tmp_path, monkeypatch, upstream):
+    from scripts.build_craft_plugin import VERSION, build_package
+
+    upstream["type"] = "agent-plugin"
+    upstream["packages"][VERSION] = build_package()
+    with client(tmp_path, monkeypatch) as http:
+        configure(http)
+        reviewed = preview(http, VERSION)
+        assert reviewed["compatible"], reviewed["reason"]
+        assert len(reviewed["equipment"]["skills"]) == 27
+        installed = install(http, reviewed, kind="plugin").json()
+        assert not installed["enabled"]
+        plugin_id = installed["id"]
+        response = http.patch(f"/api/extensions/plugins/{plugin_id}", json={"enabled": True, "expected_version": 1})
+        assert response.status_code == 200
+        skills = {s["name"]: s for s in http.get("/api/skills").json() if s.get("plugin_id") == plugin_id}
+        assert len(skills) == 27 and all(skill["enabled"] for skill in skills.values())
+        assert "首分钟观察单" in read_market_reference(tmp_path, skills["first-minute"], "references/minute-log.md")
+        assert "东路补塔" in read_market_reference(tmp_path, skills["tower-defense-waves"], "references/wave-two.md")
+        assert "assets/game.js" not in skills["wechat-mini-game"]["references"]
+
+
+def test_market_plugin_rejects_excess_skills_instead_of_truncating():
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w") as archive:
+        folders = [f"skills/check-{i}" for i in range(skill_market.MAX_PLUGIN_SKILLS + 1)]
+        archive.writestr("manifest.json", json.dumps({
+            "name": "test", "package_type": "plugin", "description": "test",
+            "skills": [{"dir": folder} for folder in folders],
+        }))
+        for i, folder in enumerate(folders):
+            archive.writestr(f"{folder}/SKILL.md", f"---\nname: check-{i}\ndescription: test\n---\nCheck")
+    previewed = skill_market.inspect_package(output.getvalue(), "agent-plugin")
+    assert not previewed["compatible"] and str(skill_market.MAX_PLUGIN_SKILLS) in previewed["reason"]
+
+
 def publish_body():
     spec = SkillHubExport(slug="synthetic-publication", author="隔离测试作者", version="1.0.0",
                          skill={"name": "合成测试技能", "description": "仅用于本地隔离测试，不会公开发布",

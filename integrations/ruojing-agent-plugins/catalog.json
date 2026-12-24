@@ -1,0 +1,46 @@
+{
+  "gamebalance": {
+    "class": "GameBalanceTool",
+    "title": ["若境 GameBalance 智能数值平衡", "RuoJing GameBalance"],
+    "description": ["用双路智能体或本地规则提出数值调整，在同一条路线对照原版与候选，并自动复验最佳改动。", "Compare local or SwarmFlow proposals on one route and replay the best eligible variant."],
+    "tags": [["游戏数值", "Game design"], ["自动试玩", "Playtesting"], ["多智能体", "Multi-agent"]],
+    "prompts": [
+      ["请运行离线的星灯接力算例，解释为什么奖励 1 点会丢失原有胜局。", "Run the offline Starlight Relay example and explain why a one-point reward loses the win."],
+      ["请先检查我的若境项目有哪些可调参数，暂时不要启动试验。", "Inspect my RuoJing project and list its tunable parameters before running any trials."],
+      ["用本地规则对比星灯充能奖励，复验提分最大的合格方案，保留原文件。", "Compare local charge rewards, verify the best eligible score and keep the files unchanged."]
+    ]
+  },
+  "visualqa": {
+    "class": "VisualQATool",
+    "title": ["若境 VisualQA 视觉审查", "RuoJing VisualQA"],
+    "description": ["对比界面改动前后的截图，标出像素变化区域和结构差异，按控件矩形检查潜在遮挡与越界。", "Measure pixel and structural changes and flag potential UI overlaps and clipping from bounding boxes."],
+    "tags": [["视觉测试", "Visual QA"], ["截图对比", "Image diff"], ["界面布局", "UI layout"]],
+    "prompts": [
+      ["用内置截图示例定位改动范围，并计算开始按钮和提示框的重叠面积。", "Use the built-in example to locate the change and measure the overlap between the button and hint."],
+      ["请对比工作区里的 before.png 和 after.png，报告变化比例，暂时不用返回热图。", "Compare before.png and after.png in the workspace and report the ratio without a heatmap."],
+      ["根据我提供的控件范围检查按钮是否越界，并说明还需要人工核对什么。", "Check my UI bounds for clipping and list what still needs human review."]
+    ]
+  },
+  "agentmemory": {
+    "class": "AgentMemoryTool",
+    "title": ["若境 AgentMemory 项目记忆", "RuoJing AgentMemory"],
+    "description": ["按项目检索带来源的决策和规范，冻结可复查的历史快照，支持人工修订、停用与恢复旧版本。", "Search sourced decisions, freeze project snapshots and revise, retire or restore entries with confirmation."],
+    "tags": [["项目记忆", "Project memory"], ["知识检索", "Retrieval"], ["版本管理", "Version history"]],
+    "prompts": [
+      ["用内存示例演示修改跳跃参数后，旧快照还能查到什么。", "Show what a frozen snapshot returns after a jump setting is revised in the in-memory demo."],
+      ["查询项目 demo 的跳跃决策和来源，只读不修改。", "Find jump decisions and references in project demo without writing changes."],
+      ["帮我检查 jump 的历史版本，先展示差异，等我确认后再恢复。", "Show the revision history of jump and wait for confirmation before restoring it."]
+    ]
+  },
+  "agentbudget": {
+    "class": "AgentBudgetTool",
+    "title": ["若境 AgentBudget 运行预算管理", "RuoJing AgentBudget"],
+    "description": ["按任务统计模型用量与工具调用次数，触及限额、用量缺失或调用异常时停止，并保留用量摘要。", "Meter model tokens, calls and tool use per invocation. Stop on limits, missing usage or exceptions."],
+    "tags": [["运行预算", "Budget"], ["用量统计", "Token usage"], ["任务管理", "Task control"]],
+    "prompts": [
+      ["模拟总额 1000 Token 的内置算例，指出哪一步会被拦下。", "Run the built-in 1000-token example and identify the blocked step."],
+      ["读取本轮运行限额和上一轮用量摘要。", "Show the configured limits and the previous invocation summary."],
+      ["模拟一次模型未回传用量的情况，检查后续工具调用是否会停止。", "Simulate a missing usage receipt and check whether the next tool call will be stopped."]
+    ]
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "title": "连接本机若境 Core",
+  "description": "仅在受信任的本机客户端填写。连接器与若境 Core 必须在同一台电脑运行。",
+  "docUrl": "https://atomgit.com/xiaofengxi/RuoJing/blob/main/docs/creator-security.md",
+  "docLabel": "若境本机服务连接说明",
+  "fields": [
+    {
+      "key": "RUOJING_CORE_URL",
+      "label": "若境 Core 地址",
+      "type": "text",
+      "required": true,
+      "placeholder": "http://127.0.0.1:8765",
+      "description": "填写本机 Core 的 HTTP 地址和端口，省略 /api。"
+    },
+    {
+      "key": "RUOJING_AUTH_TOKEN",
+      "label": "本次启动的创作令牌",
+      "type": "password",
+      "required": true,
+      "secret": true,
+      "description": "与启动 Core 时设置的 RUOJING_AUTH_TOKEN 一致。重启后请更新。请勿填写模型密钥或浏览器配对码。"
+    }
+  ]
+}

@@ -1,0 +1,170 @@
+{
+  "title": [
+    "若境 SkillLab 技能评测与进化",
+    "RuoJing SkillLab"
+  ],
+  "description": [
+    "从失败记录提炼技能，离线比较任务结果。连接若境后可运行 A/B 评测、采用候选并回滚版本。",
+    "Turn agent failures into skill candidates and compare them on matched tasks. Review paired results locally or use RuoJing for evaluations, adoption and rollback."
+  ],
+  "tags": [
+    [
+      "智能体技能",
+      "Agent skills"
+    ],
+    [
+      "A/B 评测",
+      "A/B testing"
+    ],
+    [
+      "版本管理",
+      "Version control"
+    ]
+  ],
+  "prompts": [
+    [
+      "按随包的发票核对示例，离线比较三对结果。哪些任务改善了，哪个检查退化了，哪一对不能比较？",
+      "Use the bundled invoice example to compare three pairs. Identify improvements, regressions and the inconclusive pair."
+    ],
+    [
+      "智能体连续两次漏掉发票币种，第三次因为服务不可用而失败。请分组，写一份待验证的技能草稿和留出用例。",
+      "An agent missed the currency twice and then failed during an outage. Group the issues, propose a skill draft and define holdout checks."
+    ],
+    [
+      "我想评估项目中的重开检查技能。先列出实验条件和预算，暂不启动评测或修改技能。",
+      "Plan an evaluation of a restart-check skill, including conditions and a budget. Do not run it or modify skills."
+    ]
+  ],
+  "tools": {
+    "lab_compare": [
+      [
+        "核对 A/B 结果",
+        "Compare paired checks"
+      ],
+      [
+        "离线对比同任务、同条件的布尔检查，保留退化和不可比项。只分析提供的结果，不授予采用资格。",
+        "Compare supplied task checks locally. Flag regressions and missing evidence without authorizing adoption."
+      ]
+    ],
+    "lab_skills": [
+      [
+        "查看项目技能",
+        "List project skills"
+      ],
+      [
+        "只列本项目的技能编号、版本、适用范围和启用状态。",
+        "List project skill IDs, versions, scope and enabled state."
+      ]
+    ],
+    "lab_failures": [
+      [
+        "归纳失败证据",
+        "Group failures"
+      ],
+      [
+        "读取本项目按角色和失败类型归纳的记录、证据摘要、候选建议与历史比较。",
+        "Review grouped project failures, evidence identifiers, proposed drafts and prior comparisons."
+      ]
+    ],
+    "lab_from_failure": [
+      [
+        "从失败创建候选",
+        "Create from a failure"
+      ],
+      [
+        "用户确认后按 pattern_id 和 expected_digest 保存失败模式对应的候选，证据变化时停止。",
+        "With approval, save a candidate from a failure pattern and its matching digest."
+      ]
+    ],
+    "lab_distill": [
+      [
+        "从完成记录提炼草稿",
+        "Distill a draft"
+      ],
+      [
+        "用户确认后调用一次已配模型，从本项目已完成运行提炼未保存草稿。可能计费。",
+        "With approval, call the configured model to propose an unsaved draft from a completed run. May incur charges."
+      ]
+    ],
+    "lab_create": [
+      [
+        "保存候选技能",
+        "Save a candidate"
+      ],
+      [
+        "用户确认后保存独立候选。替换已有技能时提供 target_id 和对应的 expected_version。",
+        "With approval, save an isolated candidate. Include target_id and expected_version for an existing skill."
+      ]
+    ],
+    "lab_candidates": [
+      [
+        "查看候选进度",
+        "Inspect candidates"
+      ],
+      [
+        "列出候选、状态和版本。传 candidate_id 可读候选详情、评测范围、历史及恢复条件。",
+        "List statuses and versions. Pass candidate_id to inspect scope, history and resume availability."
+      ]
+    ],
+    "lab_evaluate": [
+      [
+        "启动 A/B 评测",
+        "Start an A/B test"
+      ],
+      [
+        "确认评测用量后启动 Web 或 Godot 对照评测。限制按每个试次计算，可能计费。用 lab_candidates 轮询。",
+        "After budget approval, start a Web or Godot A/B test with per-trial limits. Poll lab_candidates. May incur charges."
+      ]
+    ],
+    "lab_resume": [
+      [
+        "恢复原评测",
+        "Resume an evaluation"
+      ],
+      [
+        "确认剩余用量后按原计划恢复可继续的评测，可能计费。",
+        "After budget approval, resume an eligible evaluation with its frozen plan. May incur charges."
+      ]
+    ],
+    "lab_report": [
+      [
+        "读取评测报告",
+        "Review the report"
+      ],
+      [
+        "查看配对指标、失败原因和采用条件。可用 evaluation_id 定位历史报告。",
+        "Inspect paired outcomes, blockers and eligibility. Select a historical report with evaluation_id."
+      ]
+    ],
+    "lab_publish": [
+      [
+        "在项目内采用",
+        "Adopt in this project"
+      ],
+      [
+        "仅在用户明确同意且当前评测通过时，将候选写入项目技能库。不会上传至市场。",
+        "Only with approval and a valid evaluation, adopt the candidate in this project. No marketplace upload."
+      ]
+    ],
+    "lab_versions": [
+      [
+        "查看技能版本",
+        "Inspect versions"
+      ],
+      [
+        "读取项目技能的历史版本、内容及来源，核对回滚目标。",
+        "Inspect historical project skill contents and provenance before a restore."
+      ]
+    ],
+    "lab_restore": [
+      [
+        "恢复历史内容",
+        "Restore previous content"
+      ],
+      [
+        "用户明确确认后按当前版本号和目标历史版本恢复项目技能，并产生新版本。",
+        "With approval, restore historical project skill content as a new version, checking the current version."
+      ]
+    ]
+  }
+}

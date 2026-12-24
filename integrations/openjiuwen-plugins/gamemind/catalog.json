@@ -1,0 +1,130 @@
+{
+  "title": [
+    "若境 GameMind 游戏世界模型",
+    "RuoJing GameMind"
+  ],
+  "description": [
+    "复盘玩家失败路径，推演游戏规则。连接若境后可定位源码、预测参数影响，并对照试玩验证。",
+    "Trace player failures and simulate combat, jumps and resources. Connect local RuoJing to inspect code, forecast parameter effects and replay controlled experiments."
+  ],
+  "tags": [
+    [
+      "游戏开发",
+      "Game development"
+    ],
+    [
+      "世界模型",
+      "World model"
+    ],
+    [
+      "对照实验",
+      "Controlled experiments"
+    ]
+  ],
+  "prompts": [
+    [
+      "敌人 25 血、护甲 2，攻击从 10 提到 11。首击延迟 100 毫秒，间隔 500 毫秒。用离线推演算出击倒时间差。",
+      "Simulate a 25 HP target with armor 2, increasing attack from 10 to 11. The first hit takes 100 ms and subsequent hits are 500 ms apart. Compare time to defeat."
+    ],
+    [
+      "开局 2 血，冲刺后 1 血，开门后 0 血并失败。用操作记录找出转折点，设计一次不按键的对照。",
+      "Start at 2 HP. Dashing leaves 1 HP. Opening a door leaves 0 HP and ends the run. Trace the change and design an idle control."
+    ],
+    [
+      "怎样验证跳跃速度调整能让玩家越过缺口？先列要收集的输入、状态与源码证据。",
+      "What inputs, state observations and code evidence would verify that a new jump speed clears a gap?"
+    ]
+  ],
+  "tools": {
+    "mind_trace": [
+      [
+        "追踪状态变化",
+        "Trace state changes"
+      ],
+      [
+        "离线比较初始状态和逐步观测，区分变化、新增与缺失字段。输入为扁平的标量状态。",
+        "Compare flat initial and per-action states locally, distinguishing changed, new and missing fields."
+      ]
+    ],
+    "mind_simulate": [
+      [
+        "推演游戏规则",
+        "Simulate game rules"
+      ],
+      [
+        "离线比较两组固定伤害、同高度抛体或定额消耗参数。仅给出公式推演结果。",
+        "Compare damage, same-level projectile or resource formulas locally. These are theoretical outcomes."
+      ]
+    ],
+    "mind_world": [
+      [
+        "查看世界模型",
+        "Inspect the world model"
+      ],
+      [
+        "读取当前版本、画布版本、节点、转移、输入统计与路线。用 node_id 聚焦，用 next_offset 继续。",
+        "Read revisions, nodes, transitions, actions and routes. Focus by node_id and continue with next_offset."
+      ]
+    ],
+    "mind_rules": [
+      [
+        "识别规则参数",
+        "Find rule parameters"
+      ],
+      [
+        "按工程与画布版本查找可能的规则参数、单位和源码位置。字段匹配需要验证。",
+        "Identify tentative rule inputs, units and code sites for a project and canvas revision."
+      ]
+    ],
+    "mind_bindings": [
+      [
+        "关联状态与源码",
+        "Link states to code"
+      ],
+      [
+        "按节点查找读写点、实测转移和可执行对照实验计划，保留未确认项。",
+        "Find code bindings, observed transitions, unknowns and available experiment plans for a node."
+      ]
+    ],
+    "mind_source": [
+      [
+        "复演定位源码",
+        "Trace a replay to code"
+      ],
+      [
+        "根据已记录的带种子路线、从 1 开始的步骤和状态字段进行隔离回放，定位可能的源码写入点。",
+        "Replay a seeded route and a one-based step in isolation to find possible writes behind a field change."
+      ]
+    ],
+    "mind_impact": [
+      [
+        "预查单参数影响",
+        "Inspect one change"
+      ],
+      [
+        "预查单个 Web 调参值涉及的代码、设计和回归断言，保留原项目参数。",
+        "Inspect code, design and regression checks for one Web tuning value without applying it."
+      ]
+    ],
+    "mind_forecast": [
+      [
+        "联合预测参数影响",
+        "Forecast joint changes"
+      ],
+      [
+        "给定多个 Web 参数的值或区间，预测分支影响，保留未知和可能变化的条件。",
+        "Forecast branch effects from Web tuning values or intervals, preserving unknown and possible outcomes."
+      ]
+    ],
+    "mind_experiment": [
+      [
+        "运行对照实验",
+        "Run a controlled experiment"
+      ],
+      [
+        "用户确认后按 mind_bindings 已生成的计划在隔离副本复跑原组与对照组。只生成诊断证据。",
+        "With approval, replay an existing mind_bindings plan in isolated copies. Produces diagnostic evidence only."
+      ]
+    ]
+  }
+}
