@@ -22,7 +22,7 @@ from ruojing.runtime.playtest_images import mind_frames
 from ruojing.storage import safe_join
 from ruojing.task_changes import read_changes
 from ruojing.tools.playtest import describe_screenshots, verify_playtest_files
-from ruojing.world_model import route_insight
+from ruojing.world.model import route_insight
 
 SAMPLES = ("loom1", "loom2", "pond2", "snow1", "snow2")
 

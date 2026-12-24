@@ -6,15 +6,15 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from .history import manifest_revision
-from .play_lab_search import MAX_ROUTE_MS, seed_route
-from .playtest_dependencies import DependencyTrace, can_retry_inputs
-from .playtest_evidence import failure_kind
-from .playtesting import PlayScenario, check_expectation, is_controlled_visual, scenario_key
-from .storage import FileConflictError, _write_json, safe_join
-from .web_artifact import DSL_ENTRY, web_build_files
-from .world_evidence import INVALID_RECORD, diagnostic_prefix
-from .world_state import state_signature
+from ..history import manifest_revision
+from ..play_lab_search import MAX_ROUTE_MS, seed_route
+from ..playtest_dependencies import DependencyTrace, can_retry_inputs
+from ..playtest_evidence import failure_kind
+from ..playtesting import PlayScenario, check_expectation, is_controlled_visual, scenario_key
+from ..storage import FileConflictError, _write_json, safe_join
+from ..web_artifact import DSL_ENTRY, web_build_files
+from .evidence import INVALID_RECORD, diagnostic_prefix
+from .state import state_signature
 
 MAX_RECEIPTS = 24
 MAX_HINTS = 6
@@ -207,7 +207,7 @@ def _read_route(store, pid, receipt, report, historical, files):
 
 
 def _verified(store, pid, revision, identity=None):
-    from .tools.playtest import verified_playtest_report
+    from ..tools.playtest import verified_playtest_report
 
     try:
         path, workspace = _location(store, pid)

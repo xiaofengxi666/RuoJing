@@ -3,7 +3,7 @@ from copy import deepcopy
 
 import pytest
 
-from ruojing.world_model import route_insight
+from ruojing.world.model import route_insight
 
 
 def route(states, ok=False):
@@ -24,7 +24,7 @@ def losses():
 def test_failed_play_reports_anomaly_without_observed_edges(monkeypatch):
     report = losses()
     frozen = deepcopy(report)
-    monkeypatch.setattr("ruojing.world_model.WorldGraph.observe", lambda *_: pytest.fail("failure entered graph"))
+    monkeypatch.setattr("ruojing.world.model.WorldGraph.observe", lambda *_: pytest.fail("failure entered graph"))
     data = route_insight(report)
     assert report == frozen and data["observed"] == 0 and "examples" not in data
     info = data["diagnostic"]

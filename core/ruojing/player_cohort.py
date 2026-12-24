@@ -20,8 +20,8 @@ from .runtime.tools import ToolContext, ToolFailure
 from .storage import FileConflictError, _write_json, safe_join
 from .verification import assert_revision
 from .web_artifact import DSL_ENTRY
-from .world_evidence import INVALID_RECORD
-from .world_model import world_snapshot
+from .world.evidence import INVALID_RECORD
+from .world.model import world_snapshot
 
 router = APIRouter(prefix="/api/projects/{pid}/player-cohort", tags=["player-cohort"])
 

@@ -10,8 +10,8 @@ from ruojing.delivery import current_delivery
 from ruojing.runtime.team import Team
 from ruojing.runtime.tools import ToolContext, registry
 from ruojing.runtime.world_brief import world_task_brief
-from ruojing.world_evidence import remember_playtest, world_reports
-from ruojing.world_model import WorldGraph, world_snapshot
+from ruojing.world.evidence import remember_playtest, world_reports
+from ruojing.world.model import WorldGraph, world_snapshot
 from test_canvas import creator
 
 

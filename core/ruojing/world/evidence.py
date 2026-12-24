@@ -3,14 +3,14 @@ import json
 import re
 from hashlib import sha256
 
-from .acceptance import contract_hash
-from .delivery import delivery_snapshot
-from .playtest_branches import branch_receipt_path, recheck_branch_pair
-from .playtesting import PlayScenario, is_controlled_visual, scenario_key
-from .run_status import TERMINAL
-from .storage import _write_json, safe_join
-from .web_artifact import DSL_ENTRY
-from .world_state import read_state
+from ..acceptance import contract_hash
+from ..delivery import delivery_snapshot
+from ..playtest_branches import branch_receipt_path, recheck_branch_pair
+from ..playtesting import PlayScenario, is_controlled_visual, scenario_key
+from ..run_status import TERMINAL
+from ..storage import _write_json, safe_join
+from ..web_artifact import DSL_ENTRY
+from .state import read_state
 
 MAX_ROUTES = 12
 MAX_DIAGNOSTICS = 4
@@ -62,7 +62,7 @@ def diagnostic_prefix(report):
 
 
 def read_world_report(store, pid, revision, receipt, *, preview=False, summary=False):
-    from .tools.playtest import verified_playtest_report, verify_playtest_files
+    from ..tools.playtest import verified_playtest_report, verify_playtest_files
 
     identity = receipt["id"]
     if not re.fullmatch(r"pt_[a-f0-9]{32}", identity):
@@ -92,7 +92,7 @@ def _delivery_entries(store, pid, revision):
     if run.get("tuning_review"):
         if not delivery["accepted"] or (run.get("tuning_publication") or {}).get("sync") != "completed":
             return []
-        from .runtime.tuning_integration import verified_reports
+        from ..runtime.tuning_integration import verified_reports
         return verified_reports(store, run, revision)[:MAX_ROUTES]
     tasks = {task["id"]: task for task in run.get("tasks", []) if not task.get("superseded")}
     experience = tasks.get(run.get("final_playtest_id"), {}).get("experience") or {}

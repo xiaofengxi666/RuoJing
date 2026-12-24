@@ -12,12 +12,12 @@ from .operations import OperationError
 from .runtime.rollout import RecoveryRequired
 from .storage import FileConflictError
 from .verification import assert_revision
-from .world_bindings import WorldBindings, WorldBindingsRequest, WorldExperimentRequest, inspect_bindings
-from .world_experiments import WorldExperimentResult, run_experiment
-from .world_godot import GodotObservation, GodotObservationRequest, observe_native
-from .world_model import WorldModel, world_model
-from .world_rules import WorldRules, WorldRulesRequest, world_rules
-from .world_source import WorldSourceRequest, WorldSourceResult, trace_world_step
+from .world.bindings import WorldBindings, WorldBindingsRequest, WorldExperimentRequest, inspect_bindings
+from .world.experiments import WorldExperimentResult, run_experiment
+from .world.godot import GodotObservation, GodotObservationRequest, observe_native
+from .world.model import WorldModel, world_model
+from .world.rules import WorldRules, WorldRulesRequest, world_rules
+from .world.source import WorldSourceRequest, WorldSourceResult, trace_world_step
 
 router = APIRouter(prefix="/api/projects/{pid}", tags=["delivery"])
 

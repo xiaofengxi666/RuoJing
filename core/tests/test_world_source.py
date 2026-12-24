@@ -10,7 +10,7 @@ from ruojing.playtest_dependencies import DependencyTrace
 from ruojing.playtesting import ReplayScenario, ReplayStep
 from ruojing.web_artifact import record_web_build
 from ruojing.web_navigation import _runtime
-from ruojing.world_source import _check_replay, _dsl_positions, _routes
+from ruojing.world.source import _check_replay, _dsl_positions, _routes
 from test_canvas import creator
 
 
@@ -280,8 +280,8 @@ def test_same_idle_result_does_not_credit_an_action_or_an_old_revision(creator, 
         return dict(ok=True, evaluated=True, steps=[dict(before_sample=dict(state=dict(score=0)),
                                                         observation=dict(state=dict(score=1)))])
 
-    monkeypatch.setattr("ruojing.world_source._select", lambda *_: (sample, report))
-    monkeypatch.setattr("ruojing.world_source.run_scenario", replay)
+    monkeypatch.setattr("ruojing.world.source._select", lambda *_: (sample, report))
+    monkeypatch.setattr("ruojing.world.source.run_scenario", replay)
     monkeypatch.setattr("ruojing.engines.web.WebEngine.browser", lambda _: "fixture")
     body = dict(expected_revision=revision, route_id="pt_" + "a" * 32, step=1, field="score")
     response = creator.post(f"/api/projects/{pid}/world-model/source", json=body)

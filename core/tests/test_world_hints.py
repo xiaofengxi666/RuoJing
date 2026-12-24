@@ -4,7 +4,7 @@ from copy import deepcopy
 
 from ruojing.delivery import current_delivery
 from ruojing.playtest_dependencies import dependency_impact
-from ruojing.world_hints import dependency_probe, remember_hint
+from ruojing.world.hints import dependency_probe, remember_hint
 from ruojing.playtesting import PlayScenario
 from test_canvas import creator
 from test_world_diagnostics import GAME, PLAY, setup_game

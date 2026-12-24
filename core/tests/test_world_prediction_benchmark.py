@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from ruojing.world_prediction import _lookup_log, _one_step
+from ruojing.world.prediction import _lookup_log, _one_step
 from scripts.benchmark_world_prediction import MODES, TASKS, check_shadow, classify, first_drift, outcome, summarize, target
 from test_play_lab import MODEL, key, trial
 

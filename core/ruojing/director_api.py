@@ -13,7 +13,7 @@ from .iteration import ValidationBrief, ensure_idle
 from .library import LibraryConflict
 from .runtime.rollout import RecoveryRequired, RunLease
 from .storage import FileConflictError, content_revision
-from .world_model import world_snapshot
+from .world.model import world_snapshot
 
 router = APIRouter(prefix="/api/projects/{pid}/creative-director", tags=["creative-director"])
 ASSETS = Path(__file__).with_name("director_assets")

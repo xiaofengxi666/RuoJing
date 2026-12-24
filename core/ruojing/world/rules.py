@@ -4,10 +4,10 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import web_navigation
-from .game_tuning import TuningParameter, read_tuning
-from .storage import FileConflictError
-from .tuning_impact import Revision, analyze_sources
+from .. import web_navigation
+from ..game_tuning import TuningParameter, read_tuning
+from ..storage import FileConflictError
+from ..tuning_impact import Revision, analyze_sources
 
 
 class WorldRulesRequest(BaseModel):
@@ -90,7 +90,7 @@ def _suggestion(name, symbol, value, sites, tuning=None):
 
 
 def _verify(store, pid, request):
-    from .tools.canvas import freeze_canvas_snapshot
+    from ..tools.canvas import freeze_canvas_snapshot
 
     if (store.game_revision(pid, verify_content=True) != request.expected_revision or
             (freeze_canvas_snapshot(store, pid) or {}).get("revision") != request.expected_canvas_revision):

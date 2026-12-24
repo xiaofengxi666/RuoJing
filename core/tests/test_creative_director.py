@@ -7,7 +7,7 @@ import pytest
 
 from ruojing.creative_director import directions
 from ruojing.runtime.tools import ToolContext, registry
-from ruojing.world_model import WorldGraph
+from ruojing.world.model import WorldGraph
 from test_canvas import creator, node
 from test_canvas_workbench import save
 from test_evolution import project_for, record

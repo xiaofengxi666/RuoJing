@@ -181,9 +181,9 @@ def _empty_frames(directory, frames):
 
 async def record_ordinary_playtest(ctx: ToolContext, args: PlayScenario, *, trace_dependencies=False):
     """Only the user-facing endpoint and play_game publish ordinary diagnostic receipts."""
-    from ..world_evidence import remember_playtest
+    from ..world.evidence import remember_playtest
 
-    from ..world_hints import remember_hint
+    from ..world.hints import remember_hint
 
     ordinary = (ctx.project["engine"] in {"web", "dsl"} and not ctx.draft_preview
                 and not (ctx.active_call_key or "").startswith(CHOICE_PREVIEW_KEY))
@@ -356,7 +356,7 @@ async def record_playtest(ctx: ToolContext, args: PlayScenario, *, ordinary=Fals
                 if lab_virtual_clock:
                     options["lab_virtual_clock"] = True
             if ordinary and trace_dependencies and not (policy or targeted or preview_only or ctx.run_id):
-                from ..world_hints import dependency_probe
+                from ..world.hints import dependency_probe
                 probe = await asyncio.to_thread(dependency_probe, storage, ctx.project_id, args, revision)
                 if probe is not None:
                     options["dependency_trace"] = probe
@@ -450,7 +450,7 @@ async def record_playtest(ctx: ToolContext, args: PlayScenario, *, ordinary=Fals
                 result["scene_crop"] = crop
     if mind or (ctx.run_id and not preview_only and not args.visual_setup and not args.standalone
                 and ctx.project["engine"] in {"web", "dsl"} and args.entry in {"index.html", DSL_ENTRY}):
-        from ..world_model import route_insight
+        from ..world.model import route_insight
         try:
             result["world_model"] = route_insight(result)
         except (ValueError, KeyError, TypeError, AttributeError):
@@ -1384,11 +1384,11 @@ async def review_playtest(ctx: ToolContext, args: VisualReviewArgs):
         return ToolOutput("视觉评审未能保存或已失效：" + str(error)[:300], usage=reply.usage)
     evidence["visual_review"] = review
     if evidence.get("report_sha"):
-        from ..world_evidence import remember_playtest
+        from ..world.evidence import remember_playtest
         previous_sha = evidence["report_sha"]
         evidence["report_sha"] = digest(report_bytes)
         await asyncio.to_thread(remember_playtest, ctx.services.storage, ctx.project_id, evidence, previous_sha=previous_sha)
-        from ..world_hints import remember_hint
+        from ..world.hints import remember_hint
         await asyncio.to_thread(remember_hint, ctx.services.storage, ctx.project_id, evidence, previous_sha=previous_sha)
     evidence.setdefault("visual_review_history", []).append(review)
     view = review_model_view(args.evidence_id, review)

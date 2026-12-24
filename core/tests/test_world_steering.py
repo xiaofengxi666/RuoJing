@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from ruojing.world_steering import read_steering
+from ruojing.world.steering import read_steering
 from scripts import verify_fog_boundary as boundary
 from scripts import verify_fog_steering as fog
 

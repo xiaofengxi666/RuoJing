@@ -16,7 +16,7 @@ from .storage import FileConflictError, content_revision, safe_join
 from .tuning_trials import guard_scenario
 from .verification import assert_revision
 from .web_artifact import DSL_WEB, public_web_files, staged_web_files, web_build_files
-from .world_evidence import state_fields, world_input
+from .world.evidence import state_fields, world_input
 
 
 class VersionTrial(TuningRevision):

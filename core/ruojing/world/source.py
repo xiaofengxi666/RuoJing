@@ -9,19 +9,19 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .iteration import ensure_idle
-from .playtest_assets import source_manifest
-from .playtest_dependencies import DependencyTrace
-from .playtesting import HOLD_LEAD_MS, ReplayScenario, ReplayStep, run_scenario
-from .preview import ordinary_file
-from .runtime.rollout import RunLease
-from .storage import FileConflictError
-from .verification import assert_revision
-from .web_artifact import DSL_ENTRY, DSL_WEB, public_web_files, staged_web_files, web_build_files
-from .web_navigation import describe_functions
-from .world_evidence import state_fields, world_input
-from .world_model import Scalar, _same, world_snapshot
-from .world_state import read_state, same_entity
+from ..iteration import ensure_idle
+from ..playtest_assets import source_manifest
+from ..playtest_dependencies import DependencyTrace
+from ..playtesting import HOLD_LEAD_MS, ReplayScenario, ReplayStep, run_scenario
+from ..preview import ordinary_file
+from ..runtime.rollout import RunLease
+from ..storage import FileConflictError
+from ..verification import assert_revision
+from ..web_artifact import DSL_ENTRY, DSL_WEB, public_web_files, staged_web_files, web_build_files
+from ..web_navigation import describe_functions
+from .evidence import state_fields, world_input
+from .model import Scalar, _same, world_snapshot
+from .state import read_state, same_entity
 
 
 class WorldSourceRequest(BaseModel):
@@ -108,7 +108,7 @@ def _routes(report, step, *, dsl=False):
 
 def _dsl_positions(store, pid, candidates):
     """Keep the sampled JS position. Only a mapped project source can be opened for editing."""
-    from .engines.dsl import _parse_source_map
+    from ..engines.dsl import _parse_source_map
 
     root = store.game_dir(pid)
     authors = {name for name in store.revision_files(pid, authoring_only=True) if name.endswith((".rj", ".rj.ts"))}

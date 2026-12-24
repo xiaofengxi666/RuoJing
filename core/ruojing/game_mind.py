@@ -13,7 +13,7 @@ from .storage import FileConflictError
 from .tuning_impact import TuningImpact, TuningImpactRequest, tuning_impact
 from .tuning_forecast import ForecastRequest, TuningForecast, forecast_tuning
 from .web_artifact import web_build_files
-from .world_model import CANVAS_KINDS
+from .world.model import CANVAS_KINDS
 
 router = APIRouter(prefix="/api/projects/{pid}/game-mind", tags=["game-mind"])
 

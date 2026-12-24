@@ -14,7 +14,7 @@ from ruojing.runtime.team import Team
 from ruojing.runtime.tuning_integration import check_contract
 from ruojing.storage import FileConflictError
 from ruojing.tuning_impact import TuningImpactRequest, tuning_impact
-from ruojing.world_evidence import world_reports
+from ruojing.world.evidence import world_reports
 from test_plan_review import until
 from test_tuning_impact import STUDIO, change
 

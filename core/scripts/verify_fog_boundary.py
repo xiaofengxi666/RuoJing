@@ -14,7 +14,7 @@ from ruojing.playtest_dependencies import DependencyTrace
 from ruojing.playtesting import run_scenario
 from ruojing.web_artifact import public_web_files, staged_web_files
 from ruojing.web_rules import RuleSuite, read_rules, run_rule_worker
-from ruojing.world_experiments import _check_intervention, _matches_environment
+from ruojing.world.experiments import _check_intervention, _matches_environment
 from scripts.verify_fog_steering import (
     LAB_CLOCK, REVISION, TASK, TEMPLATE, action_key, checked_pages, digest, displayed, install, read_steering,
     replay_plan, routes, sample_plan, sandbox, source_hashes,

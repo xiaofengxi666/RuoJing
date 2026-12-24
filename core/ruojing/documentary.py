@@ -17,7 +17,7 @@ from .iteration import ensure_idle, feedback_items
 from .play_lab_search import LOSSES, WINS, reported_phase
 from .runtime.rollout import RunLease
 from .storage import FileConflictError, content_revision, safe_join
-from .world_evidence import state_fields, world_reports
+from .world.evidence import state_fields, world_reports
 
 router = APIRouter(prefix="/api/projects/{pid}/documentary", tags=["documentary"])
 SOURCES = {"recorded": "录制路线复跑", "delivery": "交付试玩", "preview": "分支预演", "regression": "基线回归"}

@@ -3,9 +3,9 @@ import json
 import re
 
 from ..capabilities import BROWSER_ENGINES
-from ..world_evidence import INVALID_RECORD
-from ..world_model import world_snapshot
-from ..world_state import CORE_FIELDS, PHASE_FIELDS
+from ..world.evidence import INVALID_RECORD
+from ..world.model import world_snapshot
+from ..world.state import CORE_FIELDS, PHASE_FIELDS
 from .permissions import evaluate
 
 

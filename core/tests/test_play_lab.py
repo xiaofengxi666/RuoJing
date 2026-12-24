@@ -8,7 +8,7 @@ from conftest import creator_client
 from ruojing.play_lab import LabRequest, LabRun, _checked_trace, select_seed, summarize
 from ruojing.play_lab_search import Trace, choose_goal, next_route, reward, seed_route
 from ruojing.playtesting import Expectation, PlayScenario, PlayStep
-from ruojing.world_model import world_focus, world_model
+from ruojing.world.model import world_focus, world_model
 from test_playtesting import GAME
 
 REVISION = "a" * 64
@@ -215,7 +215,7 @@ def test_lab_requires_creator_current_revision_real_observations_and_bounded_bud
             return {}, None
 
         source = trial(1, [key("ArrowRight")], [dict(score=0), dict(score=1)])
-        monkeypatch.setattr("ruojing.world_model.world_snapshot", lambda *_: (MODEL, [("recorded", source.report)]))
+        monkeypatch.setattr("ruojing.world.model.world_snapshot", lambda *_: (MODEL, [("recorded", source.report)]))
         monkeypatch.setattr("ruojing.tools.playtest.record_playtest", changed)
         assert client.post(url, json=body).status_code == 409
         assert not (store.project_dir(pid) / "runtime/last-play-lab.json").exists()

@@ -8,7 +8,7 @@ from .play_lab_search import (DIRECTIONS, LOSSES, MAX_ROUTE_MS, STARTS, WINS, Tr
                               action_name, phase, phase_field, reward, seed_route)
 from .playtesting import DEVICE_INPUTS, PlayScenario, PlayStep
 from .strategy_search import COSTS, RESOURCES
-from .world_evidence import INVALID_RECORD
+from .world.evidence import INVALID_RECORD
 
 Role = Literal["reference", "novice", "explorer", "cautious", "bold"]
 ROLES = {"reference": "原路参照", "novice": "生疏型", "explorer": "探路型", "cautious": "谨慎型", "bold": "进取型"}

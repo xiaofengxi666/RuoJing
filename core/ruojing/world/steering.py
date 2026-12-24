@@ -9,8 +9,8 @@ from hashlib import sha256
 from math import ceil, floor
 import re
 
-from .playtesting import LAB_CLOCK, POST_STEP_MS
-from .web_rules import read_rule_file
+from ..playtesting import LAB_CLOCK, POST_STEP_MS
+from ..web_rules import read_rule_file
 
 
 # These are the two reviewed modules, including the input and frame handlers.

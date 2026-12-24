@@ -73,9 +73,9 @@ def _routes(product):
     if product == "gamemind":
         from ruojing.tuning_forecast import ForecastRequest
         from ruojing.tuning_impact import TuningImpactRequest
-        from ruojing.world_bindings import WorldBindingsRequest, WorldExperimentRequest
-        from ruojing.world_rules import WorldRulesRequest
-        from ruojing.world_source import WorldSourceRequest
+        from ruojing.world.bindings import WorldBindingsRequest, WorldExperimentRequest
+        from ruojing.world.rules import WorldRulesRequest
+        from ruojing.world.source import WorldSourceRequest
 
         return {
             "mind_world": (WORLD, None, 45, False),

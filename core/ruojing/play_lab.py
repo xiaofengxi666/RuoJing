@@ -18,8 +18,8 @@ from .runtime.tools import ToolContext, ToolFailure
 from .storage import FileConflictError, _write_json, safe_join
 from .verification import assert_revision
 from .web_artifact import DSL_ENTRY
-from .world_evidence import INVALID_RECORD, state_fields
-from .world_hints import resolve_hint
+from .world.evidence import INVALID_RECORD, state_fields
+from .world.hints import resolve_hint
 
 
 class LabRequest(BaseModel):
@@ -373,7 +373,7 @@ def load_lab(store, pid, revision, warnings, *, virtual_clock=False):
 async def trace_inputs(services, pid, request):
     """One new ordinary playthrough of verified inputs, outside the exploration budget."""
     from .tools.playtest import record_ordinary_playtest
-    from .world_model import world_snapshot
+    from .world.model import world_snapshot
 
     store, revision = services.storage, request.expected_revision
     with closing(RunLease(store.project_dir(pid) / "runtime" / "project")):
@@ -402,7 +402,7 @@ async def trace_inputs(services, pid, request):
 
 async def explore(services, pid, request, *, virtual_history=()):
     from .tools.playtest import PLAY_LAB_PREVIEW_KEY, record_playtest, verify_playtest_files
-    from .world_model import world_snapshot
+    from .world.model import world_snapshot
 
     store, revision = services.storage, request.expected_revision
     with closing(RunLease(store.project_dir(pid) / "runtime" / "project")):
@@ -449,7 +449,7 @@ async def explore(services, pid, request, *, virtual_history=()):
             if request.ordering == "off":
                 candidate = next_route(traces, goal, metric, model, reports=reports)
             else:
-                from .world_prediction import ordered_candidate
+                from .world.prediction import ordered_candidate
                 candidate, decision = await ordered_candidate(services, pid, request, traces, goal, metric, model, reports)
                 if decision:
                     decisions.append(decision)

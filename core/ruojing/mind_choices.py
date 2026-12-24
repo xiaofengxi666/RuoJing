@@ -4,7 +4,7 @@ import re
 
 from .playtesting import DEVICE_INPUTS, check_expectation, is_controlled_visual
 from .production_audio import confirmed_change
-from .world_evidence import world_input
+from .world.evidence import world_input
 
 
 def _state(row):

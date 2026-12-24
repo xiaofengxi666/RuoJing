@@ -9,7 +9,7 @@ from ruojing.cohort_search import Plan, difficulty, observe, select_route, strat
 from ruojing.playtesting import PlayStep
 from ruojing.runtime.tools import ToolContext, registry
 from ruojing.tools.playtest import verified_playtest_report
-from ruojing.world_model import world_model
+from ruojing.world.model import world_model
 from test_canvas import creator
 from test_play_lab import REVISION, key, trial
 from test_playtesting import GAME

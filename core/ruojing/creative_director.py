@@ -6,8 +6,8 @@ from pydantic import BaseModel
 
 from .iteration import ValidationBrief
 from .play_lab_search import LOSSES, STARTS, WINS, Trace, action_name, phase, reward, signature
-from .world_evidence import INVALID_RECORD, world_input
-from .world_model import WorldRoute
+from .world.evidence import INVALID_RECORD, world_input
+from .world.model import WorldRoute
 
 Mechanic = Literal["rewind", "switch", "cargo"]
 

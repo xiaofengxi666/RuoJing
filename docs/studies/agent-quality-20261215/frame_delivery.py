@@ -28,7 +28,8 @@ class Archive:
 
 def collect(args):
     sys.path.insert(0, str(args.core.resolve()))
-    from ruojing import mind_choices, mind_endings, world_model
+    from ruojing import mind_choices, mind_endings
+    from ruojing.world import model as world_model
     from ruojing.runtime import mind_delivery, playtest_images
     from ruojing.playtesting import PlayScenario
     from ruojing.tools.playtest import describe_screenshots

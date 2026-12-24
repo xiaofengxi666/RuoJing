@@ -13,7 +13,7 @@ from .runtime.jiuwenswarm_team import ROLES, TeamReply
 from .storage import FileConflictError, content_revision, safe_join
 from .template_tuning import require_playable
 from .tuning_trials import check_trial, guard_problem, guard_scenario
-from .world_evidence import INVALID_RECORD
+from .world.evidence import INVALID_RECORD
 
 
 class ExploreRequest(GoalSnapshot):

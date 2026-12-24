@@ -23,8 +23,8 @@ from .template_tuning import project_guide, solution
 from .tuning_trials import TuningDemo, check_trial, guard_problem, guard_scenario, run_trial
 from .verification import assert_revision
 from .web_artifact import public_web_files, staged_web_files
-from .world_evidence import INVALID_RECORD
-from .world_model import world_snapshot
+from .world.evidence import INVALID_RECORD
+from .world.model import world_snapshot
 
 router = APIRouter(prefix="/fusion")
 Slot = Literal["A", "B", "C", "D"]

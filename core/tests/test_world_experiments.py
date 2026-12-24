@@ -6,11 +6,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from ruojing import world_experiments as experiments
+from ruojing.world import experiments as experiments
 from ruojing.playtesting import ReplayScenario, ReplayStep
 from ruojing.runtime.tools import ToolContext, registry
-from ruojing.world_bindings import node_bindings
-from ruojing.world_model import WorldGraph
+from ruojing.world.bindings import node_bindings
+from ruojing.world.model import WorldGraph
 from test_canvas import creator
 from test_tuning_impact import available
 

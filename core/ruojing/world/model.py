@@ -7,17 +7,17 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from .canvas_impact import design_flows
-from .capabilities import BROWSER_ENGINES
-from .play_lab_search import LabResult
-from .round_outcome import LOSSES, SCORE_ENDS, WINS, phase as reported_phase, resolve_round
-from .storage import FileConflictError
-from .web_artifact import DSL_ENTRY, web_build_files
-from .world_design import WorldRuleDifference, rule_differences
-from .world_evidence import diagnostic_prefix, state_fields, world_input, world_reports
-from .world_godot import GodotObservation, load_native
-from .world_state import (CORE_FIELDS, LEVEL_FIELDS, RESOURCE_FIELDS, CollectionSummary, Scalar, assertion_paths,
-                          read_state, same_entity, state_signature)
+from ..canvas_impact import design_flows
+from ..capabilities import BROWSER_ENGINES
+from ..play_lab_search import LabResult
+from ..round_outcome import LOSSES, SCORE_ENDS, WINS, phase as reported_phase, resolve_round
+from ..storage import FileConflictError
+from ..web_artifact import DSL_ENTRY, web_build_files
+from .design import WorldRuleDifference, rule_differences
+from .evidence import diagnostic_prefix, state_fields, world_input, world_reports
+from .godot import GodotObservation, load_native
+from .state import (CORE_FIELDS, LEVEL_FIELDS, RESOURCE_FIELDS, CollectionSummary, Scalar, assertion_paths,
+                    read_state, same_entity, state_signature)
 
 MAX_NODES = 400
 MAX_LINKS = 1000
@@ -625,8 +625,8 @@ def route_insight(report):
 
 def world_snapshot(store, pid, *, frozen_canvas=None, use_frozen=False, task_entries=(), include_lab=False,
                    virtual_history=()):
-    from .game_tuning import read_tuning
-    from .tools.canvas import freeze_canvas_snapshot
+    from ..game_tuning import read_tuning
+    from ..tools.canvas import freeze_canvas_snapshot
 
     started = perf_counter()
     engine = store.get_project(pid)["engine"]
@@ -662,7 +662,7 @@ def world_snapshot(store, pid, *, frozen_canvas=None, use_frozen=False, task_ent
     reports = world_reports(store, pid, revision, resolved, graph.warnings, task_entries,
                             include_diagnostics=True) if playable else []
     if virtual_history:
-        from .play_lab import virtual_reports
+        from ..play_lab import virtual_reports
         if not playable or reports or baselines or include_lab or task_entries:
             raise ValueError("虚拟时钟评测需要独立的空白试玩历史。")
         reports = virtual_reports(store, pid, revision, virtual_history)
@@ -674,7 +674,7 @@ def world_snapshot(store, pid, *, frozen_canvas=None, use_frozen=False, task_ent
         graph.contrast(*previews)
     lab = None
     if playable and include_lab:
-        from .play_lab import load_lab
+        from ..play_lab import load_lab
         lab, traces = load_lab(store, pid, revision, graph.warnings)
         if lab and lab.status == "confirmed":
             for index, label in ((0, "起点重放"), (lab.best_index, "已复现路线")):

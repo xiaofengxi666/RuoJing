@@ -14,7 +14,7 @@ from .playtesting import (Expectation, HOLD_LEAD_MS, KEYS, PlayScenario, PlaySte
                           gameplay_checks, is_controlled_visual, scenario_key)
 from .round_outcome import WINS, phase, resolve_round
 from .storage import FileConflictError, _write_json, new_id, safe_join
-from .world_state import read_state
+from .world.state import read_state
 
 MAX_BASELINES = 6
 _PHASE_KEYS = ("phase", "status", "mode", "screen", "state")
@@ -474,7 +474,7 @@ async def replay_project_baselines(services, pid, revision, *, baseline_id=None,
                 report.update(experience_goal_id=target["id"], experience_goal_token=target["token"])
             _write_json(report_path or store.baselines.replay_path(pid), report)
             if report_path is None and not game_node_id and not extra_items:
-                from .world_hints import remember_hint
+                from .world.hints import remember_hint
                 for item in results:
                     if item["status"] == "failed" and item["evidence"]:
                         remember_hint(store, pid, item["evidence"], baseline=item)

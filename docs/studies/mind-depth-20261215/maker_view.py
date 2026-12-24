@@ -13,7 +13,7 @@ from ruojing.mind_scene import canvas_scale, scene_reading
 from ruojing.playtesting import PlayScenario, run_scenario
 from ruojing.runtime.playtest_images import mind_frames
 from ruojing.tools.playtest import describe_screenshots
-from ruojing.world_model import route_insight
+from ruojing.world.model import route_insight
 
 OUT = ROOT / ".validation/gm24"
 

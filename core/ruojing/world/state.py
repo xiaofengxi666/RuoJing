@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 
 from pydantic import BaseModel
 
-from .playtesting import _state_value
-from .round_outcome import PHASE_FIELDS
+from ..playtesting import _state_value
+from ..round_outcome import PHASE_FIELDS
 
 Scalar = str | bool | int | float
 EXTRA_FIELDS = 48

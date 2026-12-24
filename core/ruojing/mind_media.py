@@ -13,7 +13,7 @@ from .playtest_assets import compare_performance
 from .playtesting import confirmed_event_count, scenario_key
 from .storage import FileConflictError
 from .web_artifact import DSL_ENTRY, web_build_files
-from .world_evidence import (INVALID_RECORD, MAX_ROUTES, read_world_report, recorded_report, state_fields,
+from .world.evidence import (INVALID_RECORD, MAX_ROUTES, read_world_report, recorded_report, state_fields,
                              world_input, world_reports)
 
 

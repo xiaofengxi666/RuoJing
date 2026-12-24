@@ -8,7 +8,7 @@ from conftest import call, reply, tool_results
 from ruojing.quality import HIGH_GATES
 from ruojing.runtime.team import Team
 from ruojing.tools.playtest import creation_playtest_view
-from ruojing.world_model import route_insight
+from ruojing.world.model import route_insight
 
 
 def make_game(service, project, goal="从零制作一款寻月游戏。"):

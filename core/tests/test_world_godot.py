@@ -3,8 +3,8 @@ import json
 import pytest
 
 from ruojing.delivery import current_delivery
-from ruojing.world_godot import PLAN, _plan
-from ruojing.world_model import world_focus, world_model
+from ruojing.world.godot import PLAN, _plan
+from ruojing.world.model import world_focus, world_model
 from test_canvas import creator
 
 

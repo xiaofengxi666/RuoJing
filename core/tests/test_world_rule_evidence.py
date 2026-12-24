@@ -6,9 +6,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from ruojing import world_experiments as exp
-from ruojing.world_bindings import WorldExperimentRequest, node_bindings
-from ruojing.world_model import WorldGraph
+from ruojing.world import experiments as exp
+from ruojing.world.bindings import WorldExperimentRequest, node_bindings
+from ruojing.world.model import WorldGraph
 from scripts import verify_world_rule as dock
 from test_canvas import creator
 from test_tuning_impact import available

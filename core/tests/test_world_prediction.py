@@ -11,8 +11,8 @@ from ruojing.play_lab_search import Trace, action_key, next_route
 from ruojing.playtesting import PlayStep
 from ruojing.web_artifact import record_web_build
 from ruojing.web_rules import run_rule_worker
-from ruojing.world_forward import _STARTERS, _commands, _rules
-from ruojing.world_prediction import _one_step, ordered_candidate
+from ruojing.world.forward import _STARTERS, _commands, _rules
+from ruojing.world.prediction import _one_step, ordered_candidate
 from test_canvas import creator
 from test_dsl_headless_bots import HEALTHY
 from test_play_lab import MODEL, REVISION, key, trial
@@ -65,7 +65,7 @@ def test_shadow_keeps_original_rank_changes_order_and_timeout_recovers(monkeypat
     assert route.steps[0].key == "ArrowUp" and applied.applied and applied.candidate_key == decision.candidate_key
     async def timeout(*args):
         raise TimeoutError
-    monkeypatch.setattr("ruojing.world_forward.predict", timeout)
+    monkeypatch.setattr("ruojing.world.forward.predict", timeout)
     route, decision = run()
     assert route == default and decision.strategy == "fallback" and "超时" in decision.reason
 
@@ -75,7 +75,7 @@ def test_old_full_actions_are_opt_in_and_cannot_displace_a_current_exact_path(mo
     ref = trial(1, [key("ArrowLeft")], [START, LOST])
     request = LabRequest(expected_revision=REVISION, ordering="rank")
     history = [_route("ArrowUp")]
-    monkeypatch.setattr("ruojing.world_prediction.previous_routes", lambda *args: history)
+    monkeypatch.setattr("ruojing.world.prediction.previous_routes", lambda *args: history)
 
     def choose(reports=()):
         return asyncio.run(ordered_candidate(services, "p", request, [ref], "win", "score", MODEL, reports))
@@ -179,7 +179,7 @@ def test_harbor_uses_live_tuning_and_stage_for_the_same_script(tmp_path):
 
 
 def test_harbor_browser_start_select_aim_deploy_matches_rule_worker(creator):
-    from ruojing.world_forward import _web
+    from ruojing.world.forward import _web
     svc = creator.app.state.services
     pid, game = _template(svc, "ad01")
     steps = json.loads((game / "playtests/desktop.json").read_bytes())["steps"][:4]
@@ -199,8 +199,8 @@ def test_harbor_browser_start_select_aim_deploy_matches_rule_worker(creator):
 
 
 def test_dsl_collection_requires_build_and_uses_only_compiled_trace(creator):
-    from ruojing.world_dsl_prediction import predict_coins
-    from ruojing.world_forward import _evaluate
+    from ruojing.world.dsl_prediction import predict_coins
+    from ruojing.world.forward import _evaluate
     svc = creator.app.state.services
     store = svc.storage
     project = store.create_project("拾币", "dsl", "2d")

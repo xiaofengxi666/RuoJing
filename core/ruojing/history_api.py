@@ -10,7 +10,7 @@ from .history import HistoryError
 from .memory_rules import pending_changes
 from .play_lab import (LabPin, LabRecording, LabRequest, LabResult, LabTraceRequest, explore,
                        pin_exploration, trace_inputs)
-from .world_hints import LabHints, lab_hints
+from .world.hints import LabHints, lab_hints
 from .playtest_branches import BranchComparisonIn, compare_branches
 from .project_baselines import MAX_BASELINES, RecordedBaselineIn, record_project_baseline, replay_project_baselines
 from .run_status import EXECUTING

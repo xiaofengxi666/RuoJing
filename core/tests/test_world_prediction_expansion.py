@@ -5,7 +5,7 @@ import json
 import pytest
 
 from ruojing.playtesting import LAB_CLOCK
-from ruojing.world_prediction import _lookup_log, _one_step
+from ruojing.world.prediction import _lookup_log, _one_step
 from scripts import benchmark_coordinate_buckets as buckets
 from scripts import benchmark_world_prediction as bench
 from test_dsl_headless_bots import HEALTHY

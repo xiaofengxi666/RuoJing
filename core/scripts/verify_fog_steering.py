@@ -17,10 +17,10 @@ from ruojing.playtesting import LAB_CLOCK, PlayStep
 from ruojing.runtime.tools import ToolContext
 from ruojing.tools.playtest import PLAY_LAB_PREVIEW_KEY, record_playtest, verify_playtest_files
 from ruojing.web_rules import RuleSuite, simulate_rules
-from ruojing.world_gate_history import REVISION
-from ruojing.world_model import world_snapshot
-from ruojing.world_state import state_signature
-from ruojing.world_steering import displayed, fog_schedule, read_steering
+from ruojing.world.gate_history import REVISION
+from ruojing.world.model import world_snapshot
+from ruojing.world.state import state_signature
+from ruojing.world.steering import displayed, fog_schedule, read_steering
 from scripts.benchmark_coordinate_buckets import WIDTHS, count_query, position
 from scripts.benchmark_world_prediction import TASKS, digest, install, sandbox, scenario
 

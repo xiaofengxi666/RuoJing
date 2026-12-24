@@ -16,8 +16,8 @@ from ruojing.playtest_assets import source_manifest
 from ruojing.playtest_dependencies import DependencyTrace
 from ruojing.playtesting import LAB_CLOCK
 from ruojing.web_artifact import public_web_files, staged_web_files
-from ruojing.world_gate_history import GateAbstention, reconstruct_gate
-from ruojing.world_model import world_snapshot
+from ruojing.world.gate_history import GateAbstention, reconstruct_gate
+from ruojing.world.model import world_snapshot
 from scripts.verify_fog_boundary import run_probe
 from scripts.verify_fog_gate import GATE_TICK, read_rows, timed_plan
 from scripts.verify_fog_steering import (

@@ -14,20 +14,20 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
-from .iteration import ensure_idle
-from .playtest_assets import source_manifest
-from .playtest_dependencies import DependencyTrace
-from .playtesting import HOLD_LEAD_MS, OBSERVE, ReplayScenario, ReplayStep, run_scenario
-from .preview import ordinary_file
-from .runtime.rollout import RunLease
-from .storage import FileConflictError, _write_json, safe_join
-from .tuning_impact import Revision
-from .verification import assert_revision
-from .web_artifact import is_public_web_file, public_web_files, staged_web_files
-from .world_evidence import INVALID_RECORD, world_input
-from .world_model import Scalar, _same
-from .world_source import _routes
-from .world_state import read_state, same_entity
+from ..iteration import ensure_idle
+from ..playtest_assets import source_manifest
+from ..playtest_dependencies import DependencyTrace
+from ..playtesting import HOLD_LEAD_MS, OBSERVE, ReplayScenario, ReplayStep, run_scenario
+from ..preview import ordinary_file
+from ..runtime.rollout import RunLease
+from ..storage import FileConflictError, _write_json, safe_join
+from ..tuning_impact import Revision
+from ..verification import assert_revision
+from ..web_artifact import is_public_web_file, public_web_files, staged_web_files
+from .evidence import INVALID_RECORD, world_input
+from .model import Scalar, _same
+from .source import _routes
+from .state import read_state, same_entity
 
 MAX_PLANS = 8
 MAX_HISTORY = 16
@@ -487,7 +487,7 @@ def prepare_experiments(store, pid, bindings, probes, reports):
 
 
 async def run_experiment(services, pid, request):
-    from .world_bindings import inspect_bindings
+    from .bindings import inspect_bindings
 
     async def current_plan():
         data = await inspect_bindings(services, pid, request)

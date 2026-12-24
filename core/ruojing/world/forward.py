@@ -5,12 +5,12 @@ import json
 from pathlib import Path
 import re
 
-from .play_lab_search import LOSSES, WINS, phase, signature
-from .preview import ordinary_file
-from .web_artifact import DSL_ENTRY
-from .web_rules import run_rule_worker
+from ..play_lab_search import LOSSES, WINS, phase, signature
+from ..preview import ordinary_file
+from ..web_artifact import DSL_ENTRY
+from ..web_rules import run_rule_worker
 
-_STARTERS = Path(__file__).with_name("game_starters")
+_STARTERS = Path(__file__).resolve().parents[1] / "game_starters"
 _GAMES = {"courier": ("d311", 30), "harbor": ("ad01", 10)}
 _DIRECTIONS = dict(ArrowRight="right", ArrowDown="down", ArrowLeft="left", ArrowUp="up",
                    KeyD="right", KeyS="down", KeyA="left", KeyW="up", Space="boost")
@@ -174,7 +174,7 @@ async def predict(services, pid, reference, routes, goal, metric):
     if reference.scenario.device != "desktop":
         return None
     if reference.scenario.entry == DSL_ENTRY:
-        from .world_dsl_prediction import predict_coins
+        from .dsl_prediction import predict_coins
         result = await predict_coins(services, pid, reference, routes)
     else:
         result = await _web(store.game_dir(pid), reference, routes)

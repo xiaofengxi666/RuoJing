@@ -113,7 +113,7 @@ def test_native_design_and_expert_use_only_permitted_context(creator, monkeypatc
     store.memory.add_global("全局偏好", "decision")
     frozen = save(creator, pid, {"nodes": [node("old", "level", "雨林"), node("off", "rule", "停用", {"enabled": False})]})
     snapshot = freeze_canvas_snapshot(store, pid)
-    monkeypatch.setattr("ruojing.world_model.world_reports", unexpected_call)
+    monkeypatch.setattr("ruojing.world.model.world_reports", unexpected_call)
     overview = creator.get(base + "/game-mind").json()
     assert overview["stage"] == "完善体验" and overview["question"] == brief()["question"]
     assert not overview["browser_ready"] and overview["canvas_revision"] == frozen

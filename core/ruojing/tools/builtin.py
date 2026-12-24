@@ -137,7 +137,7 @@ async def read_project(ctx: ToolContext, args: NoArgs):
         except (OSError, ValueError, KeyError):
             reference["game_mind"]["experiments_warning"] = "本地设计经验未能核对。"
     if isinstance(args, ProjectOverviewArgs) and (focus := args.world_focus.strip()):
-        from ..world_model import world_focus, world_snapshot
+        from ..world.model import world_focus, world_snapshot
         try:
             model, reports = await asyncio.to_thread(world_snapshot, storage, ctx.project_id, include_lab=True,
                 frozen_canvas=ctx.state.get("canvas_graph"), use_frozen=bool(ctx.run_id),
@@ -145,7 +145,7 @@ async def read_project(ctx: ToolContext, args: NoArgs):
             reference["world_model"] = world_focus(model, focus)
             if project["engine"] == "web" and reference["world_model"]["focus"] == [focus]:
                 from ..runtime.permissions import evaluate
-                from ..world_bindings import PREFIXES, node_bindings
+                from ..world.bindings import PREFIXES, node_bindings
 
                 if focus.startswith(PREFIXES):
                     details = await node_bindings(ctx.services, ctx.project_id, model, reports, focus,

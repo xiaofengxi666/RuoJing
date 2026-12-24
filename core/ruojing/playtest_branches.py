@@ -13,7 +13,7 @@ from .runtime.tools import ToolContext, ToolFailure
 from .storage import _write_json, content_revision, safe_join
 from .verification import assert_revision
 from .web_artifact import DSL_ENTRY
-from .world_state import read_state
+from .world.state import read_state
 
 
 class BranchComparisonIn(RecordedTraceIn):

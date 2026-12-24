@@ -12,8 +12,8 @@ from .round_outcome import (LOSSES, PHASE_FIELDS, SCORE_ENDS, STARTS, WINS, phas
                             phase_field, resolve_round)
 from .strategy_search import REWARDS
 from .turn_order import delivery_count, order_variants, turn_budget
-from .world_evidence import world_input
-from .world_state import assertion_paths, read_state, state_signature
+from .world.evidence import world_input
+from .world.state import assertion_paths, read_state, state_signature
 
 Goal = Literal["win", "score", "explore"]
 PHASES = PHASE_FIELDS

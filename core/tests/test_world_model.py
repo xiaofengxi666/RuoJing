@@ -3,7 +3,7 @@ import json
 
 from ruojing.runtime.tools import ToolContext, registry
 from ruojing.tools.canvas import freeze_canvas_snapshot
-from ruojing.world_model import MAX_NODES, WorldGraph, world_focus
+from ruojing.world.model import MAX_NODES, WorldGraph, world_focus
 from test_canvas import creator, node
 from test_canvas_runtime import edge, runtime_doc
 from test_canvas_workbench import save
@@ -41,7 +41,7 @@ def test_single_loss_survives_ninety_nine_wins_in_both_graph_and_expert_examples
 
 
 def test_large_arrays_do_not_hide_phase_resources_or_asserted_fields():
-    from ruojing.world_evidence import state_fields
+    from ruojing.world.evidence import state_fields
 
     enemies = [dict(x=55-i, y=4, hp=1, status="idle") for i in range(53)]
     initial = dict(enemies=enemies, **{f"v{i:02}": i for i in range(57)}, player=dict(x=0, y=0, hp=4),
@@ -165,7 +165,7 @@ def test_revision_change_during_graph_read_returns_conflict(creator, monkeypatch
         store.write_game_file(pid, "index.html", "<p>新版本</p>")
         return []
 
-    monkeypatch.setattr("ruojing.world_model.world_reports", change)
+    monkeypatch.setattr("ruojing.world.model.world_reports", change)
     response = creator.get(f"/api/projects/{pid}/world-model")
     assert response.status_code == 409 and "已变化" in response.json()["detail"]
 

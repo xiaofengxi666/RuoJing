@@ -3,8 +3,8 @@ import copy
 import pytest
 
 from ruojing.tools.canvas import freeze_canvas_snapshot
-from ruojing.world_design import rule_differences
-from ruojing.world_model import world_focus, world_snapshot
+from ruojing.world.design import rule_differences
+from ruojing.world.model import world_focus, world_snapshot
 from test_canvas import creator
 from test_canvas_runtime import field, runtime_doc
 from test_canvas_workbench import save
@@ -25,7 +25,7 @@ def test_rule_discrepancy_requires_an_observed_trigger_even_if_score_is_unchange
     pid = store.create_project("跳跃计分", "web", "2d")["id"]
     save(creator, pid, runtime_doc())
     report = _report()
-    monkeypatch.setattr("ruojing.world_model.world_reports", lambda *args, **kwargs: [("diagnostic", report)])
+    monkeypatch.setattr("ruojing.world.model.world_reports", lambda *args, **kwargs: [("diagnostic", report)])
     model, _ = world_snapshot(store, pid)
     change, = model.rule_differences
     assert (change.rule, change.field, change.before, change.expected, change.actual) == (

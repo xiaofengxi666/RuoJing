@@ -18,7 +18,7 @@ from ruojing import play_lab_search
 from ruojing.project_baselines import verify_project_scenario
 from ruojing.runtime.rollout import RunLease
 from ruojing.services import Services
-from ruojing.world_model import world_snapshot
+from ruojing.world.model import world_snapshot
 
 DEVICES = ("desktop", "mobile")
 ARMS = ("control", "search")
@@ -26,7 +26,7 @@ ARMS = ("control", "search")
 
 def versions():
     return {name: sha(Path(play_lab_search.__file__).parent / name) for name in (
-        "play_lab.py", "play_lab_search.py", "turn_order.py", "world_model.py", "world_evidence.py")}
+        "play_lab.py", "play_lab_search.py", "turn_order.py", "world/model.py", "world/evidence.py")}
 
 
 def encoded(data):

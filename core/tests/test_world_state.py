@@ -1,7 +1,7 @@
 """Checks for information loss between raw observations, the graph and replay."""
 from ruojing.playtest_branches import _compare, _trace
-from ruojing.world_model import WorldGraph, world_focus
-from ruojing.world_state import read_state, state_signature
+from ruojing.world.model import WorldGraph, world_focus
+from ruojing.world.state import read_state, state_signature
 from test_play_lab import key, trial
 
 

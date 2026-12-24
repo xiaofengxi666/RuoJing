@@ -5,10 +5,10 @@ from collections import defaultdict
 
 from pydantic import BaseModel
 
-from .canvas_rules import condition_error, value_error
-from .canvas_runtime import rule_actions
-from .playtesting import _state_value
-from .world_evidence import world_input
+from ..canvas_rules import condition_error, value_error
+from ..canvas_runtime import rule_actions
+from ..playtesting import _state_value
+from .evidence import world_input
 
 
 class WorldRuleDifference(BaseModel):

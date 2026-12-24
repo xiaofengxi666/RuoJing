@@ -24,8 +24,8 @@ from ruojing.code_view import SymbolGraphIndex
 from ruojing.project_baselines import RecordedBaselineIn, record_project_baseline
 from ruojing.services import Services
 from ruojing.web_navigation import _query, _runtime, _snapshot
-from ruojing.world_model import world_model
-from ruojing.world_source import WorldSourceRequest, trace_world_step
+from ruojing.world.model import world_model
+from ruojing.world.source import WorldSourceRequest, trace_world_step
 
 
 class Offline:

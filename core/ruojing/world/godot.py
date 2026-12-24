@@ -10,16 +10,16 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .engines.godot import reviewed_forward_axes
-from .history import manifest_revision
-from .iteration import ensure_idle
-from .run_staging import _manifest
-from .runtime.rollout import RunLease
-from .storage import FileConflictError, _write_json, content_revision, safe_join
-from .verification import assert_revision
+from ..engines.godot import reviewed_forward_axes
+from ..history import manifest_revision
+from ..iteration import ensure_idle
+from ..run_staging import _manifest
+from ..runtime.rollout import RunLease
+from ..storage import FileConflictError, _write_json, content_revision, safe_join
+from ..verification import assert_revision
 
 PLAN = "ruojing-playtest.json"
-RUNNER = Path(__file__).with_name("engines") / "scripts" / "godot_playtest.gd"
+RUNNER = Path(__file__).resolve().parents[1] / "engines" / "scripts" / "godot_playtest.gd"
 MAX_SIZE = 128 * 1024
 
 

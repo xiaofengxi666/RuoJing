@@ -5,14 +5,14 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import web_navigation
-from .game_tuning import read_tuning
-from .storage import FileConflictError
-from .tuning_impact import Revision, analyze_sources
-from .world_evidence import world_input
-from .world_experiments import WorldExperimentPlan, prepare_experiments
-from .world_model import Scalar, _same, world_snapshot
-from .world_state import LEVEL_FIELDS, read_state, same_entity
+from .. import web_navigation
+from ..game_tuning import read_tuning
+from ..storage import FileConflictError
+from ..tuning_impact import Revision, analyze_sources
+from .evidence import world_input
+from .experiments import WorldExperimentPlan, prepare_experiments
+from .model import Scalar, _same, world_snapshot
+from .state import LEVEL_FIELDS, read_state, same_entity
 
 PREFIXES = ("state:", "tuning:", "key:", "hold:", "click:", "touch:")
 
@@ -235,7 +235,7 @@ async def _locate(services, pid, result, reports, baselines, allowed, role):
 
 
 async def node_bindings(services, pid, model, reports, node_id, *, allowed=lambda _: True, frozen=False, role="creator"):
-    from .tools.canvas import freeze_canvas_snapshot
+    from ..tools.canvas import freeze_canvas_snapshot
 
     store = services.storage
     if not any(n.id == node_id for n in model.nodes):

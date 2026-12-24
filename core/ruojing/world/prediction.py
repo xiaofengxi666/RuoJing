@@ -5,11 +5,11 @@ from contextvars import ContextVar
 from hashlib import sha256
 from itertools import islice
 
-from .play_lab_search import (LOSSES, WINS, LabDecision, Trace, action_key, candidates, phase, signature)
-from .playtesting import DEVICE_INPUTS
-from .world_evidence import INVALID_RECORD
-from .world_hints import previous_routes
-from .world_state import read_state
+from ..play_lab_search import (LOSSES, WINS, LabDecision, Trace, action_key, candidates, phase, signature)
+from ..playtesting import DEVICE_INPUTS
+from .evidence import INVALID_RECORD
+from .hints import previous_routes
+from .state import read_state
 
 MAX_CANDIDATES = 6
 
@@ -133,7 +133,7 @@ async def ordered_candidate(services, pid, request, traces, goal, metric, model,
     if len(routes) == 1:
         return decide("fallback", "只有一个可用候选。")
     try:
-        from .world_forward import predict
+        from .forward import predict
         async with asyncio.timeout(4):
             prediction = await predict(services, pid, reference, routes, goal, metric)
         if prediction is not None:

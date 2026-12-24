@@ -22,7 +22,7 @@ from .template_tuning import project_guide
 from .tuning_trials import check_trial, run_trial
 from .verification import assert_revision
 from .web_artifact import public_web_files, staged_web_files
-from .world_evidence import INVALID_RECORD, state_fields, world_reports
+from .world.evidence import INVALID_RECORD, state_fields, world_reports
 
 router = APIRouter(prefix="/api/projects/{pid}/evolution", tags=["game-tuning"])
 router.include_router(fusion_router)

@@ -4,8 +4,8 @@ import json
 
 from ruojing import web_navigation
 from ruojing.runtime.tools import ToolContext, registry
-from ruojing.world_bindings import node_bindings
-from ruojing.world_model import WorldGraph
+from ruojing.world.bindings import node_bindings
+from ruojing.world.model import WorldGraph
 from test_canvas import creator
 from test_tuning_impact import available, studio
 from test_world_model import _report

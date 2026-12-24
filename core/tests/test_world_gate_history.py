@@ -5,7 +5,7 @@ from hashlib import sha256
 
 import pytest
 
-from ruojing import world_gate_history as history
+from ruojing.world import gate_history as history
 from scripts import verify_fog_gate as gate
 from scripts import verify_fog_history as study
 from scripts import verify_fog_steering as fog

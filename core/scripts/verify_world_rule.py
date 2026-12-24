@@ -13,9 +13,9 @@ from ruojing.playtesting import PlayScenario, PlayStep
 from ruojing.runtime.tools import ToolContext
 from ruojing.tools.playtest import record_ordinary_playtest, verify_playtest_files
 from ruojing.web_rules import RuleSuite, read_rules, run_rule_worker, simulate_rules
-from ruojing.world_bindings import WorldBindingsRequest, WorldExperimentRequest, inspect_bindings
-from ruojing.world_experiments import WorldExperimentResult, _digest, _idle_status, _status, run_experiment
-from ruojing.world_model import world_snapshot
+from ruojing.world.bindings import WorldBindingsRequest, WorldExperimentRequest, inspect_bindings
+from ruojing.world.experiments import WorldExperimentResult, _digest, _idle_status, _status, run_experiment
+from ruojing.world.model import world_snapshot
 
 
 SEED = 42

@@ -14,7 +14,7 @@ from .canvas_impact import _downstream
 from .engines.web import _WebDocument
 from .game_tuning import TuningParameter, read_tuning
 from .storage import FileConflictError
-from .world_evidence import world_input
+from .world.evidence import world_input
 
 Revision = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 

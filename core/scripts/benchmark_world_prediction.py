@@ -22,8 +22,8 @@ from ruojing.runtime.tools import ToolContext
 from ruojing.services import Services
 from ruojing.tools.playtest import PLAY_LAB_PREVIEW_KEY, record_ordinary_playtest, record_playtest
 from ruojing.web_artifact import record_web_build
-from ruojing.world_model import world_snapshot
-from ruojing.world_prediction import _lookup_log
+from ruojing.world.model import world_snapshot
+from ruojing.world.prediction import _lookup_log
 
 MODES = ("off", "shadow", "rank")
 

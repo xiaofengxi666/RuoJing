@@ -3,7 +3,7 @@ import re
 from dataclasses import dataclass
 
 from .playtesting import DEVICE_INPUTS, KEYS
-from .world_evidence import state_fields, world_input
+from .world.evidence import state_fields, world_input
 
 RESOURCES = ("energy", "fuel", "stamina", "mana", "supplies")
 DELIVERY_COUNTS = ("delivered", "deliveries", "sent")

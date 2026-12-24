@@ -6,8 +6,8 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 
-from .preview import ordinary_file
-from .web_artifact import web_build_files
+from ..preview import ordinary_file
+from ..web_artifact import web_build_files
 
 _MOVES = {"ArrowUp": (0, 1), "ArrowDown": (0, -1), "ArrowLeft": (-1, 0), "ArrowRight": (1, 0),
           "KeyW": (0, 1), "KeyS": (0, -1), "KeyA": (-1, 0), "KeyD": (1, 0)}

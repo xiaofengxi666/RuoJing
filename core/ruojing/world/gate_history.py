@@ -4,12 +4,12 @@ from hashlib import sha256
 from math import ceil, trunc
 from pathlib import Path
 
-from .play_lab_search import action_key, signature
-from .playtest_assets import source_revision
-from .playtesting import PlayScenario, PlayStep
-from .web_rules import RuleSuite, read_rules, run_rule_worker
-from .world_state import state_signature
-from .world_steering import displayed, fog_schedule, read_steering
+from ..play_lab_search import action_key, signature
+from ..playtest_assets import source_revision
+from ..playtesting import PlayScenario, PlayStep
+from ..web_rules import RuleSuite, read_rules, run_rule_worker
+from .state import state_signature
+from .steering import displayed, fog_schedule, read_steering
 
 
 # The installed project adds three bundled Three.js files to the reviewed starter.
