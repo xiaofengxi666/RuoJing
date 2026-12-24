@@ -1,4 +1,17 @@
-import type { AcceptanceCriterion, RecordedBaselineExpect } from './types'
+import type { AcceptanceCriterion, DeliveryStatus, RecordedBaselineExpect, Run } from './types'
+
+export function harnessVerification(run: Pick<Run, 'id' | 'runtime' | 'status'> | null,
+                                    delivery: DeliveryStatus | null) {
+  return run?.runtime === 'deepseek_harness' && (run.status === 'completed' || run.status === 'incomplete')
+    && delivery?.run_id === run.id && !!delivery.acceptance && !delivery.accepted
+    && delivery.state !== 'stale' && delivery.state !== 'checking' && delivery.purpose !== 'verification'
+    && !!delivery.current_revision && delivery.current_revision === delivery.checked_revision
+}
+
+export function matchesVerificationTarget(target: { revision: string; source: string | null },
+                                          delivery: DeliveryStatus | null) {
+  return target.revision === delivery?.current_revision && target.source === delivery.run_id
+}
 
 export const methods = {
   engine_validate: '工程校验', engine_run: '实际运行', simulate: '规则仿真', playtest: '实际试玩',

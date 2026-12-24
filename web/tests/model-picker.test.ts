@@ -7,6 +7,21 @@ const config = (patch: Partial<Settings['llm']> = {}) => ({
   base_url: 'https://api.deepseek.com/v1', model_limits: [], model_prices: [], ...patch,
 } as Settings['llm'])
 
+test('MaaS Flash thinking controls are specific to the V2 chat endpoint and exact model', () => {
+  const name = 'deepseek-v4.1-flash-1017'
+  const base_url = 'https://api.modelarts-maas.com/v2/'
+  const info = modelDetails(name, config({ base_url, reasoning_effort: 'medium' }))
+  assert.equal(info.reasoning, true)
+  assert.equal(info.effort, 'high')
+  assert.equal(modelDetails(name, config({ base_url, protocol: 'openai_responses' })).reasoning, false)
+  assert.equal(modelDetails(name + '-preview', config({ base_url })).reasoning, false)
+  assert.equal(modelDetails(name, config({ base_url: 'https://api.modelarts-maas.com:443/v2' })).reasoning, true)
+  for (const url of ['https://api.modelarts-maas.com/v1', 'https://api.modelarts-maas.com.example/v2',
+    'https://api.modelarts-maas.com/V2', base_url + '?abc', base_url + '#abc', 'http://api.modelarts-maas.com/v2']) {
+    assert.equal(modelDetails(name, config({ base_url: url })).reasoning, false)
+  }
+})
+
 test('model prices belong to an exact model and service, with trailing slashes normalized', () => {
   const price = { model: 'deepseek-flash', base_url: 'https://api.deepseek.com/v1/', currency: 'CNY', input: 0, output: 2, cache_read: null, cache_write: null, source: 'isolated test fixture' }
   const settings = config({ model_prices: [price] })

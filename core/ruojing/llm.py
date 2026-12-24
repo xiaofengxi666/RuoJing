@@ -410,11 +410,13 @@ class OpenAICompatible:
             record.setdefault("network_attempts", 0)
         cfg = self._config()
         managed = cfg.get("managed_cloud")
-        from .model_policy import ModelCapabilityError, prepare_request, request_model
+        from .model_policy import MAAS_FLASH, ModelCapabilityError, has_images, prepare_request, request_model
         if managed:
             if not cfg.get("api_key"):
                 raise LLMError("请在设置中登录若境云模型。", code="cloud_login_required", status=401)
-            model, reasoning_effort = request_model(cfg, messages), "auto"
+            model = request_model(cfg, messages)
+            if not (model == MAAS_FLASH and reasoning_effort == "off" and has_images(messages)):
+                reasoning_effort = "auto"
             for record in _request_records.get():
                 record["model"] = model
         try:
@@ -437,8 +439,11 @@ class OpenAICompatible:
                         enabled=wire_protocol == "openai" and cfg.get("explicit_cache") is True)
         body = {"model": name, "messages": cached_messages, "stream": True, "stream_options": {"include_usage": True}}
         openai_wire = wire_protocol in {"openai", "openai_responses"}
-        protocol = reasoning_protocol(base_url, name, wire_protocol)
-        if openai_wire and (protocol == "openai" or _REASONING_MODEL.match(name.lower())):
+        protocol = reasoning_protocol(base_url, name, wire_protocol, managed=managed)
+        if protocol == "maas":
+            body["max_completion_tokens"] = limit
+            body["temperature"] = cfg.get("temperature", 0.4)
+        elif openai_wire and (protocol == "openai" or _REASONING_MODEL.match(name.lower())):
             body["max_completion_tokens"] = limit
         else:
             body["temperature"] = cfg.get("temperature", 0.4)

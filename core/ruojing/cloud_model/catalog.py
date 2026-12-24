@@ -5,8 +5,9 @@ import os
 from pydantic import TypeAdapter
 
 from . import ModelOffer
+from ..model_policy import MAAS_FLASH
 
-DEFAULT_MODEL = "deepseek-v4.1-flash-1017"
+DEFAULT_MODEL = MAAS_FLASH
 
 # https://support.huaweicloud.com/model-call-maas/model-call-019.html
 MAAS_MODELS = {

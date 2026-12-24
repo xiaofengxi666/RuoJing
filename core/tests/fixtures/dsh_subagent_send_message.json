@@ -1,0 +1,261 @@
+{
+ "source": "deepseek-harness 0.3.0-rc.4 snapshots/sdk/subagent-send-message (MIT), root turn 1 and child session; fields the RuoJing adapter reads only; seq derived from log line order",
+ "notifications": [
+  [
+   "{{session:1}}",
+   {
+    "seq": 6,
+    "type": "step/start",
+    "data": {
+     "turn": 1,
+     "step": 1
+    }
+   }
+  ],
+  [
+   "{{session:1}}",
+   {
+    "seq": 14,
+    "type": "assistant/message",
+    "data": {
+     "turn": 1,
+     "step": 1,
+     "usage": {
+      "inputTokens": 10,
+      "outputTokens": 5
+     },
+     "message": {
+      "role": "assistant",
+      "source": {
+       "kind": "model",
+       "provider": "deepseek-official",
+       "model": "deepseek-v4-flash"
+      },
+      "content": []
+     }
+    }
+   }
+  ],
+  [
+   "{{session:1}}",
+   {
+    "seq": 15,
+    "type": "tool/call",
+    "data": {
+     "turn": 1,
+     "step": 1,
+     "callId": "call_bg_start",
+     "name": "subagent",
+     "arguments": "{\"description\": \"Send a finding\", \"prompt\": \"Send exactly CHILD_MESSAGE_OK to your parent with send_message, then stop.\", \"run_in_background\": true}"
+    }
+   }
+  ],
+  [
+   "{{session:1}}",
+   {
+    "seq": 17,
+    "type": "tool/result",
+    "data": {
+     "turn": 1,
+     "step": 1,
+     "message": {
+      "role": "tool",
+      "source": {
+       "kind": "tool",
+       "callId": "call_bg_start"
+      },
+      "toolCallId": "call_bg_start",
+      "isError": false,
+      "content": [
+       {
+        "type": "text",
+        "text": "started subagent agent-1"
+       }
+      ]
+     }
+    }
+   }
+  ],
+  [
+   "{{session:2}}",
+   {
+    "seq": 8,
+    "type": "step/start",
+    "data": {
+     "turn": 1,
+     "step": 1
+    }
+   }
+  ],
+  [
+   "{{session:2}}",
+   {
+    "seq": 15,
+    "type": "assistant/message",
+    "data": {
+     "turn": 1,
+     "step": 1,
+     "usage": {
+      "inputTokens": 10,
+      "outputTokens": 5
+     },
+     "message": {
+      "role": "assistant",
+      "source": {
+       "kind": "model",
+       "provider": "deepseek-official",
+       "model": "deepseek-v4-flash"
+      },
+      "content": []
+     }
+    }
+   }
+  ],
+  [
+   "{{session:2}}",
+   {
+    "seq": 16,
+    "type": "tool/call",
+    "data": {
+     "turn": 1,
+     "step": 1,
+     "callId": "call_send_message_1",
+     "name": "send_message",
+     "arguments": "{\"agent\": \"lead\", \"message\": \"CHILD_MESSAGE_OK\"}"
+    }
+   }
+  ],
+  [
+   "{{session:2}}",
+   {
+    "seq": 17,
+    "type": "tool/result",
+    "data": {
+     "turn": 1,
+     "step": 1,
+     "message": {
+      "role": "tool",
+      "source": {
+       "kind": "tool",
+       "callId": "call_send_message_1"
+      },
+      "toolCallId": "call_send_message_1",
+      "isError": false,
+      "content": [
+       {
+        "type": "text",
+        "text": "message delivered to agent lead"
+       }
+      ]
+     }
+    }
+   }
+  ],
+  [
+   "{{session:2}}",
+   {
+    "seq": 19,
+    "type": "step/start",
+    "data": {
+     "turn": 1,
+     "step": 2
+    }
+   }
+  ],
+  [
+   "{{session:2}}",
+   {
+    "seq": 20,
+    "type": "assistant/message",
+    "data": {
+     "turn": 1,
+     "step": 2,
+     "usage": {
+      "inputTokens": 10,
+      "outputTokens": 5
+     },
+     "message": {
+      "role": "assistant",
+      "source": {
+       "kind": "model",
+       "provider": "deepseek-official",
+       "model": "deepseek-v4-flash"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Message sent."
+       }
+      ]
+     }
+    }
+   }
+  ],
+  [
+   "{{session:2}}",
+   {
+    "seq": 22,
+    "type": "turn/end",
+    "data": {
+     "turn": 1,
+     "reason": {
+      "kind": "completed"
+     }
+    }
+   }
+  ],
+  [
+   "{{session:1}}",
+   {
+    "seq": 19,
+    "type": "step/start",
+    "data": {
+     "turn": 1,
+     "step": 2
+    }
+   }
+  ],
+  [
+   "{{session:1}}",
+   {
+    "seq": 20,
+    "type": "assistant/message",
+    "data": {
+     "turn": 1,
+     "step": 2,
+     "usage": {
+      "inputTokens": 10,
+      "outputTokens": 5
+     },
+     "message": {
+      "role": "assistant",
+      "source": {
+       "kind": "model",
+       "provider": "deepseek-official",
+       "model": "deepseek-v4-flash"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "STARTED"
+       }
+      ]
+     }
+    }
+   }
+  ],
+  [
+   "{{session:1}}",
+   {
+    "seq": 22,
+    "type": "turn/end",
+    "data": {
+     "turn": 1,
+     "reason": {
+      "kind": "completed"
+     }
+    }
+   }
+  ]
+ ]
+}

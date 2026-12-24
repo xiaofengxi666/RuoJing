@@ -22,6 +22,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ..http_sse import sse_payloads
 from ..llm import cached_tokens
+from ..model_policy import MAAS_FLASH
 from . import ModelOffer, RunCharges, Wallet, read_login, read_object, valid_reference
 from .catalog import MAAS_MODELS, canonical_model_id, offers_from_env
 from .ledger import SESSION_SECONDS, AdmissionError, Ledger, database_path
@@ -128,6 +129,9 @@ def _chat_body(body: dict, offer: ModelOffer) -> tuple[dict, int]:
     # V2 counts both the response and reasoning tokens against this limit.
     output_field = "max_completion_tokens" if offer.model in MAAS_MODELS else "max_tokens"
     payload[output_field] = limit
+    # Only the known image-review switch may cross the managed gateway.
+    if images and offer.model == MAAS_FLASH and body.get("thinking") == {"type": "disabled"}:
+        payload["thinking"] = {"type": "disabled"}
     if tools:
         payload.update(tools=tools, tool_choice="auto")
     # Byte length plus chat-template overhead is deliberately conservative. The

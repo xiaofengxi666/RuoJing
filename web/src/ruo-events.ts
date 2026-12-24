@@ -53,7 +53,7 @@ type Payloads = {
   'project.baselines': object
   'project.restored': object
   'project.updated': { project: Project }
-  'project.version': { kind?: string; run_status?: RunStatus }
+  'project.version': { kind?: string; run_status?: RunStatus; purpose?: Run['purpose'] }
   'wechat.preview.updated': object
   'run.budget': TokenBudget & { action?: string; stage_id?: string; message?: string; usage?: Run['usage'] }
   'run.cost': Pick<Run, 'cost_summary'>

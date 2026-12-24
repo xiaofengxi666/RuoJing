@@ -13,7 +13,7 @@ export type ChatWorkspace = ChatNavigation & {
   compact: boolean
   connected: boolean
   controls: ReactNode
-  verification: ReactNode
+  verification: (runId: string | undefined, actions: HTMLDivElement | null) => ReactNode
 }
 
 export default function ConversationBar({ chats, selected, busy, disabled, onSelect, onCreate, onReload, focused, onFocusChange,

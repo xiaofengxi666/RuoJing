@@ -36,3 +36,11 @@ def test_deepseek_harness_settings_reject_invalid_values(tmp_path, patch, messag
 
     with pytest.raises(ValueError, match=message):
         settings.update({"agent": patch})
+
+
+def test_deepseek_harness_reasoning_effort_validates(tmp_path):
+    settings = Settings(tmp_path / "settings.json")
+    settings.update({"agent": {"deepseek_harness_reasoning_effort": " high "}})
+    assert settings.get("agent.deepseek_harness_reasoning_effort") == "high"
+    with pytest.raises(ValueError, match="推理强度"):
+        settings.update({"agent": {"deepseek_harness_reasoning_effort": "High Effort"}})

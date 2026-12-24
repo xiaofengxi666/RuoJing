@@ -28,8 +28,9 @@ export function modelDetails(model: string, config: Settings['llm']) {
   const lower = model.trim().toLowerCase()
   const limit = config.model_limits?.find(row => row.pattern.trim() && lower.includes(row.pattern.trim().toLowerCase()))
   const price = config.model_prices?.find(row => row.model === model && row.base_url.replace(/\/+$/, '') === config.base_url.replace(/\/+$/, ''))
-  let host = ''
-  try { host = new URL(config.base_url).hostname } catch { /* Unconfigured service. */ }
+  let endpoint: URL | undefined
+  try { endpoint = new URL(config.base_url) } catch { /* Unconfigured service. */ }
+  const host = endpoint?.hostname ?? ''
   const chat = (config.protocol ?? 'openai') === 'openai'
   const responses = config.protocol === 'openai_responses'
   const relay = ['8888.name', 'api.orange30.top'].includes(host)
@@ -37,7 +38,10 @@ export function modelDetails(model: string, config: Settings['llm']) {
   const astra = astra63 || lower === 'gpt-6.2-astra'
   const sol = lower === 'gpt-6.1-sol' || lower === 'gpt-6.2-sol'
   const gpt = (relay || host === 'api.openai.com') && (astra || sol)
-  const deepseek = chat && host === 'api.deepseek.com' && lower === 'deepseek-flash'
+  const maasFlash = lower === 'deepseek-v4.1-flash-1017'
+    && endpoint?.origin === 'https://api.modelarts-maas.com' && endpoint.pathname.replace(/\/+$/, '') === '/v2'
+    && !endpoint.username && !endpoint.password && !endpoint.search && !endpoint.hash
+  const deepseek = chat && ((host === 'api.deepseek.com' && lower === 'deepseek-flash') || maasFlash)
   const reasoning = limit?.reasoning !== false && (deepseek || (gpt && (responses || (chat && astra))))
   const advanced = gpt && limit?.reasoning !== false && limit?.tools !== false
   const settingsEfforts = REASONING_OPTIONS.filter(({ value }) => {

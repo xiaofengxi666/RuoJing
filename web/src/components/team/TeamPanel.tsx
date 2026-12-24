@@ -148,6 +148,7 @@ export default function TeamPanel({ workspace, project, subscribe, onChatSelecte
 
   const [optionsStore] = useState(() => createTeamOptions(project))
   const [historyStore] = useState(createTeamHistory)
+  const [harnessActions, setHarnessActions] = useState<HTMLDivElement | null>(null)
   const { mode: preferredMode, selectedRuntime, expertRoles, generation, creationSettingsOpen, quality, creationStage,
     validationBrief, role: preferredRole, teamId, workflow: preferredWorkflow, workflowSteps, productionRoute: preferredRoute } = useStore(optionsStore)
   const { conversations, conversationId, conversationBusy, conversationRevision, runs, nextCursor, listLoading,
@@ -878,7 +879,7 @@ export default function TeamPanel({ workspace, project, subscribe, onChatSelecte
         </div>
       )}
 
-      {workspace?.verification}
+      {workspace?.verification(run?.id, harnessActions)}
       <div className="inspector-tabs">
         <button className={side === 'runs' ? 'active' : ''} aria-pressed={side === 'runs'} onClick={() => setTeamField(historyStore, 'side', 'runs')}>
           本聊天记录{runs.length > 0 && <small>{runs.length}{nextCursor ? '+' : ''}</small>}
@@ -1007,6 +1008,7 @@ export default function TeamPanel({ workspace, project, subscribe, onChatSelecte
                     earlierError={olderError}
                     onClearFilter={() => setTeamField(historyStore, 'taskFilter', null)}
                   />
+                  {workspace && run.runtime === 'deepseek_harness' && <div ref={setHarnessActions} className="harness-actions"/>}
                 </div>
               </div>
 
@@ -1126,12 +1128,14 @@ export default function TeamPanel({ workspace, project, subscribe, onChatSelecte
                   {Object.entries(run.session_model_calls).map(([session, calls]) => <div key={session}>
                     <small className="muted">{session.startsWith('plan') ? '规划' : session.startsWith('summary') ? '交付总结' : roleName(roles, calls[0]?.role)}</small>
                     {calls.map((call, index) => <p key={index}>
-                      {call.model}{call.connection && ' · ' + call.connection} · {(call.elapsed_ms / 1000).toFixed(1)} 秒 · {call.status === 'completed' ? '已返回' : '未完成'}
+                      {call.model}{call.connection && ' · ' + call.connection}
+                      {call.dsh_session_id && <span title={call.dsh_session_id}>{call.dsh_descendant ? ' · 子会话' : ' · 主会话'}</span>}
+                      {call.elapsed_ms != null && ` · ${(call.elapsed_ms / 1000).toFixed(1)} 秒`} · {call.status === 'completed' ? '已返回' : '未完成'}
                       {' · '}{call.prompt_tokens == null || call.completion_tokens == null ? '用量未知' : `${call.prompt_tokens + call.completion_tokens} Tokens`}
                       {call.cached_tokens != null ? ` · 缓存命中 ${call.cached_tokens}` : ' · 缓存命中未知'}
                       {call.cache_creation_tokens != null && ` · 缓存写入 ${call.cache_creation_tokens}`}
                       {call.network_attempts != null ? ` · 网络尝试 ${call.network_attempts} 次` : ' · 网络尝试未知'}
-                      {call.retries > 0 && ` · 重试 ${call.retries} 次`}
+                      {call.retries != null && call.retries > 0 && ` · 重试 ${call.retries} 次`}
                     </p>)}
                   </div>)}
                 </details>}

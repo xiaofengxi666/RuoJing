@@ -183,7 +183,8 @@ export default function ProjectView({ project, chatNavigation, compactActions: c
   }
 
   useEvents(subscribe, (ev) => {
-    if (ev.type === 'project.version' && ev.data.kind === 'run_end' && ev.data.run_status === 'completed') {
+    if (ev.type === 'project.version' && ev.data.kind === 'run_end' && ev.data.run_status === 'completed'
+        && ev.data.purpose !== 'verification') {
       void syncProducedGame().catch(() => {}) // Opening the canvas retries and shows any outstanding error.
     }
     if (['file.updated', 'project.version', 'project.restored'].includes(ev.type)
@@ -252,7 +253,8 @@ export default function ProjectView({ project, chatNavigation, compactActions: c
   const teamSignal = status.tone === 'busy' || status.tone === 'warn' ? status : null
   const EngineIcon = engineIcon(project.engine)
   const folderAction = window.ruojing?.openPath ? '打开文件夹' : '复制路径'
-  const verification = hasWebDelivery(project) && <VerificationPanel project={project} subscribe={subscribe} active={active}
+  const verification = (actions?: HTMLDivElement | null) => hasWebDelivery(project) && <VerificationPanel
+    project={project} latest={latest} subscribe={subscribe} active={active} actions={actions}
     compact={tab === 'team'} onBuilt={refreshProject} signal={`${latest?.id}:${latest?.status}:${versionTick}`} onAskFix={askFix}
     onRun={id => { onOpenRun(id); void loadLatest() }}/>
 
@@ -376,7 +378,7 @@ export default function ProjectView({ project, chatNavigation, compactActions: c
       }}/>}
 
       {tab !== 'team' && toolbar}
-      {tab !== 'team' && tab !== 'gamemind' && verification}
+      {tab !== 'team' && tab !== 'gamemind' && verification()}
       <div className="tab-body" id="project-view-panel" role="tabpanel" aria-labelledby={`project-tab-${tab}`}>
         {tab === 'team' && <>
           <TeamPanel workspace={{ ...chatNavigation, compact, connected,
@@ -384,9 +386,9 @@ export default function ProjectView({ project, chatNavigation, compactActions: c
               <button type="button" className="primary chat-play" onClick={() => onTab('play')}><Play size={15}/>试玩</button>
               <button type="button" className="icon-button project-more" popoverTarget="chat-project-menu" aria-label="更多项目操作" title="画布、工程、版本与项目操作"><Ellipsis size={19}/></button>
             </>,
-            verification: (
+            verification: (runId, actions) => (
               <div className="creation-toolbar">
-                {verification}
+                {verification(runId === latest?.id ? actions : null)}
                 <UndoRunButton pid={project.id} active={active} onRestored={refreshProject} onHistory={() => onTab('history')}/>
               </div>
             ),

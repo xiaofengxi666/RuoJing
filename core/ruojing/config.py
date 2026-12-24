@@ -79,12 +79,13 @@ DEFAULTS = {
                     "blender": 1, "engine": 1, "image_dashscope": 0, "image_openai": 0, "image_comfyui": 0, "image_kling": 0,
                     "model3d_tripo": 0, "model3d_meshy": 0, "model3d_hunyuan3d_local": 0},
     "agent": {"max_steps": 0, "max_fix_rounds": 2, "context_budget": 160000,
+              "auto_compact_token_limit": 320_000,
               "max_parallel_tools": 4, "max_context_retries": 3,
               "max_task_output_tokens": 262144, "max_task_seconds": 1800,
               "claude_code_command": "", "jiuwenswarm_acp_command": "",
               "jiuwenswarm_gateway_url": "ws://127.0.0.1:19001/acp",
               "deepseek_harness_provider": "deepseek-official", "deepseek_harness_model": "deepseek-v4-flash",
-              "deepseek_harness_profile": "sdk",
+              "deepseek_harness_profile": "sdk", "deepseek_harness_reasoning_effort": "",
               "deepseek_harness_base_url": "", "deepseek_harness_api_key": "", "deepseek_harness_dsh_home": "",
               "max_subagents": 4, "max_subagent_steps": 8, "max_subagent_output_tokens": 8192,
               "max_subagent_seconds": 300,
@@ -302,6 +303,7 @@ def validate_settings(data: dict) -> dict:
                                     ("agent", "max_subagent_output_tokens", 1024, 65536),
                                     ("agent", "max_subagent_seconds", 30, 600),
                                     ("agent", "context_budget", 16000, 2000000), ("agent", "max_parallel_tools", 1, 16),
+                                    ("agent", "auto_compact_token_limit", 0, 2_000_000),
                                     ("agent", "max_context_retries", 0, 5),
                                     ("agent", "max_continuations", 0, 3), ("agent", "max_session_resumes", 0, 3),
                                     ("agent", "max_task_output_tokens", 1024, 2000000),
@@ -351,6 +353,11 @@ def validate_settings(data: dict) -> dict:
                    for char in profile)):
         raise ValueError("DeepSeek Harness Profile 须为小写字母开头的标识符")
     dsh["deepseek_harness_profile"] = profile
+    effort = str(dsh.get("deepseek_harness_reasoning_effort") or "").strip()
+    if len(effort) > 32 or any(not (char.isascii() and (char.islower() or char.isdigit() or char in "_-"))
+                               for char in effort):
+        raise ValueError("DeepSeek Harness 推理强度须为空或不超过 32 字的小写标识符")
+    dsh["deepseek_harness_reasoning_effort"] = effort
     dsh_url = dsh["deepseek_harness_base_url"].strip()
     if dsh_url:
         parsed_dsh_url = urlsplit(dsh_url)
@@ -526,6 +533,10 @@ class Settings:
         self._lock = threading.Lock()
         stored = json.loads(self.path.read_text("utf-8")) if self.path.is_file() else {}
         _drop_removed_agent_keys(stored)
+        # Keep a custom character limit from an older installation until explicitly opted in.
+        agent = stored.get("agent", {})
+        if isinstance(agent, dict) and agent.get("context_budget", 160000) != 160000:
+            agent.setdefault("auto_compact_token_limit", 0)
         self._data = _merge(DEFAULTS, stored, keep_masked=False)
         self._redact = SecretFilter(settings_secrets(self._data, SECRET_KEYS))
         self.cloud = CloudConnection(self.path.parent)

@@ -114,7 +114,8 @@ def _deepseek(role, model, tools, ctx, options):
     from .deepseek_harness import DeepSeekHarnessAgent
 
     return DeepSeekHarnessAgent(ctx, system=options.system, max_steps=options.max_steps,
-                                session_id=options.session_id, on_session=options.on_session)
+                                session_id=options.session_id, on_session=options.on_session,
+                                tools=tools, role=role)
 
 
 TEAM_MODES = ("agent", "auto", "team", "expert")

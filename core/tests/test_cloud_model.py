@@ -163,6 +163,20 @@ def test_configured_catalog_uses_documented_capabilities(monkeypatch):
         offers_from_env()
 
 
+def test_gateway_only_forwards_exact_flash_image_switch_without_changing_hold():
+    off = {"type": "disabled"}
+    base = dict(stream=True, messages=[image_message()], max_completion_tokens=512)
+    normal, hold = _chat_body(base, OFFER)
+    payload, actual = _chat_body(dict(base, thinking=off, reasoning_effort="max"), OFFER)
+    assert actual == hold and payload == {**normal, "thinking": off}
+    assert "thinking" not in normal
+    for settings, offer in [(dict(thinking=off), VISION_OFFER),
+                            (dict(thinking=off, messages=[dict(role="user", content="hi")]), OFFER),
+                            (dict(thinking={"type": "disabled", "extra": 1}), OFFER),
+                            (dict(thinking={"type": "enabled"}), OFFER)]:
+        assert "thinking" not in _chat_body({**base, **settings}, offer)[0]
+
+
 def test_glm54_places_images_before_text_without_reordering_either_kind():
     caption, png = image_message()["content"]
     jpeg = image_message("jpeg")["content"][1]

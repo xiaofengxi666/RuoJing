@@ -9,7 +9,7 @@ const fixture = (): Settings => ({
   model3d: { default: 'parametric', tripo: { api_key: 'tripo-key' }, meshy: { api_key: 'meshy-key' }, hunyuan3d_local: { base_url: 'http://localhost:8081' } },
   engines: { godot_path: '', blender_path: '', cocos_creator_path: '', unity_path: '', unreal_path: '', browser_path: '', node_path: '', godot_source: '', cocos_source: '' },
   creation: { engine: 'web', dimension: '2d', mode: 'team', quality: 'high', project_directory: '' }, appearance: { theme: 'light', reduce_motion: false },
-  agent: { web_art_direction: true, web_game_mind: false, web_game_mind_draft: false, web_game_mind_handoff: true, web_game_mind_motion: true, web_player_observer: false, web_game_mind_art_guidance: false, web_game_mind_preview_guidance: true, web_free_creation: false, web_playtest_polish: true, web_delivery_polish: true, web_decision_probe: true, web_level_transfer: true, web_decision_recheck: true, max_steps: 24, max_fix_rounds: 2, max_replans: 1, context_budget: 160000, max_parallel_tools: 4, llm_compaction: true, max_context_retries: 3, max_continuations: 1, max_task_output_tokens: 262144, max_task_seconds: 1800, max_run_tokens: 0, max_session_resumes: 0, session_resume_escalate_model: false, directed_team_notes: false, staged_run_workspace: false, auto_direct_web: false, producer_handoff_review: false, auto_permission_reviewer: false, status_line: false, native_image_input: true, window_scaled_limits: false, quality_report_preview: true, tool_output_synopsis: true, task_continuity: false, inspect_run_status: false, memory_hybrid: false, memory_shadow: false, deferred_mcp_tools: false, agent_goal_loop: false, max_subagents: 4, max_subagent_steps: 8, max_subagent_output_tokens: 8192, max_subagent_seconds: 300 }, concurrency: { tasks: 4, subagents: 2, llm: 4, image: 2, model3d: 2, blender: 1, engine: 1 },
+  agent: { web_art_direction: true, web_game_mind: false, web_game_mind_draft: false, web_game_mind_handoff: true, web_game_mind_motion: true, web_player_observer: false, web_game_mind_art_guidance: false, web_game_mind_preview_guidance: true, web_free_creation: false, web_playtest_polish: true, web_delivery_polish: true, web_decision_probe: true, web_level_transfer: true, web_decision_recheck: true, max_steps: 24, max_fix_rounds: 2, max_replans: 1, context_budget: 160000, auto_compact_token_limit: 320000, max_parallel_tools: 4, llm_compaction: true, max_context_retries: 3, max_continuations: 1, max_task_output_tokens: 262144, max_task_seconds: 1800, max_run_tokens: 0, max_session_resumes: 0, session_resume_escalate_model: false, directed_team_notes: false, staged_run_workspace: false, auto_direct_web: false, producer_handoff_review: false, auto_permission_reviewer: false, status_line: false, native_image_input: true, window_scaled_limits: false, quality_report_preview: true, tool_output_synopsis: true, task_continuity: false, inspect_run_status: false, memory_hybrid: false, memory_shadow: false, deferred_mcp_tools: false, agent_goal_loop: false, max_subagents: 4, max_subagent_steps: 8, max_subagent_output_tokens: 8192, max_subagent_seconds: 300 }, concurrency: { tasks: 4, subagents: 2, llm: 4, image: 2, model3d: 2, blender: 1, engine: 1 },
   memory: { enabled: true, items: [{ id: 'sample', text: '中文界面', enabled: true }] },
 })
 
@@ -99,6 +99,13 @@ test('runtime recovery settings import with bounds and old backups retain new de
   assert.equal(old.agent.max_context_retries, 3)
   const next = readSettingsBackup(JSON.stringify({ agent: { context_budget: 48000, max_parallel_tools: 2 }, llm: { max_retries: 0 } }), current).next
   assert.equal(next.agent.context_budget, 48000)
+  assert.equal(next.agent.auto_compact_token_limit, 0)
+  assert.equal(old.agent.auto_compact_token_limit, 320000)
+  const custom = { agent: { auto_compact_token_limit: 250000, context_budget: 48000 } }
+  assert.equal(readSettingsBackup(JSON.stringify(custom), current).next.agent.auto_compact_token_limit, 250000)
+  for (const value of [-1, 2000001, 0.5]) {
+    assert.throws(() => readSettingsBackup(JSON.stringify({ agent: { auto_compact_token_limit: value } }), current))
+  }
   assert.equal(next.llm.max_retries, 0)
   const recovery = readSettingsBackup(JSON.stringify({ agent: { llm_compaction: false, max_context_retries: 0 } }), current).next
   assert.equal(recovery.agent.llm_compaction, false)

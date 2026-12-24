@@ -131,7 +131,7 @@ Godot、Unity、Unreal Engine、Blender 等由用户安装的外部工具，及�
 | 项目 | 当前可核对的版本与来源 | 许可证／参考方式 | 源码纳入量 |
 | --- | --- | --- | --- |
 | Codex | 用户提供的 main 源码快照；Cargo 工作区版本为占位 `0.0.0`，原参考提交未记录；[来源](https://github.com/openai/codex) | Apache-2.0；工具并发、修改校验、上下文处理与会话日志设计 | 0 行 |
-| DeepSeek Harness | 本地 `0.2.1-alpha.2`；[来源](https://github.com/deepseek-ai/deepseek-harness) | MIT；压缩、输出留存、重试、JSONL 持久化等设计 | 0 行 |
+| DeepSeek Harness | 设计参考为本地 `0.2.1-alpha.2`，SDK 适配对照本地 `0.3.0-rc.4`；[来源](https://github.com/deepseek-ai/deepseek-harness) | MIT；压缩、输出留存、重试、JSONL 持久化等设计；测试夹具 `core/tests/fixtures/dsh_subagent_send_message.json` 由其 `snapshots/sdk/subagent-send-message` 精简得到 | 0 行源码；1 个测试夹具 |
 | PilotDeck | 本地清单 `0.1.0`；[来源](https://github.com/OpenBMB/PilotDeck) | AGPL-3.0；按既有开发记录，仅参考 README 的工作空间、白盒记忆与常驻任务产品说明 | 0 行 |
 | Dify | 本地 web 清单 `1.17.1`；[来源](https://github.com/langgenius/dify) | Dify Open Source License（修改的 Apache-2.0）；只参考画布交互 | 0 行 |
 | guizang-game-skill | 本地工作区快照，无版本号；[来源](https://github.com/op7418/guizang-game-skill) | AGPL-3.0；只参考动作游戏制作清单覆盖的问题范围，`ruojing_craft` 技能包为独立撰写 | 0 行 |

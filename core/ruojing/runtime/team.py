@@ -1238,7 +1238,11 @@ class Team:
             self._save(run)
             version = self.services.storage.history.capture(run["project_id"], kind="run_end", label=run["prompt"],
                 run=run, parent_id=run.get("base_version_id"), identity=run["version_id"])
-            self.services.bus.publish("project.version", run["project_id"], self.services.storage.history.public(version))
+            # A read-only check also saves a version. It must not trigger the
+            # creator's separate, potentially billable canvas extraction.
+            event = self.services.storage.history.public(version)
+            event["purpose"] = run.get("purpose", "creation")
+            self.services.bus.publish("project.version", run["project_id"], event)
         except (OSError, ValueError, KeyError) as error:
             run["history_error"] = str(error)
             self._emit(run, "log", {"level": "error", "message": "工程版本保存失败：" + str(error)})
@@ -2572,6 +2576,10 @@ class Team:
         if owner is None:
             # Planning, plan revisions, steering and recovery each have a durable journal identity.
             owner, field = run.setdefault("producer_sessions", {}), ctx.session_id
+        if runtime == "deepseek_harness" and owner.get(field):
+            # SDK callbacks cover only the new turn. _add_usage replaces each
+            # task ledger, so carry forward its already settled requests.
+            ctx.state["deepseek_previous_calls"] = run.get("session_model_calls", {}).get(ctx.session_id, ())
 
         def persist(session_id):
             if owner.get(field) != session_id:

@@ -53,7 +53,7 @@ AGENT_FEATURES = {
     "status_line": AgentFeature(False, "实验", "每步工具结果末尾附一行步数、上下文、用量、预算与耗时，只陈述事实。可配对比较预算暂停、请求数与交付，真实配对待完成"),
     "native_image_input": AgentFeature(True, "稳定", "自动识别当前制作模型的看图能力，手动声明优先。支持时直传最多 4 张图片，"
                                       "自由创作时无法直传的截图交给已配置的视觉模型复核。可比较视觉问题发现、返工轮次与输入 Token"),
-    "window_scaled_limits": AgentFeature(False, "实验","按模型窗口放宽上下文字符预算和单条工具结果上限。可配对比较上下文裁剪次数、缓存命中、回读翻页与总用量，真实配对待完成"),
+    "window_scaled_limits": AgentFeature(False, "实验", "按模型窗口放宽备用字符预算和单条工具结果上限。大窗口的自动压缩 Token 阈值单独设置。"),
     "llm_compaction": AgentFeature(True, "稳定", "已有压缩与恢复回归，独立配对待完成", web_comparison=False),
     # 保留已移除的键以兼容旧设置和备份。
     "dsl_check_source_context": AgentFeature(False, "已移除", "受控修复省一次读取，真实复测中开关组仍先读文件，未证明节省", web_comparison=False),

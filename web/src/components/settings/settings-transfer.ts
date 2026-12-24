@@ -103,7 +103,7 @@ export function readSettingsBackup(text: string, current: Settings): { next: Set
       } else {
         if (typeof value !== typeof original) throw new Error(`${name} 的数据类型不正确。`)
         if (typeof value === 'number') {
-          const ranges: Record<string, [number, number]> = { 'llm.temperature': [0, 2], 'llm.max_tokens': [256, 131072], 'llm.max_retries': [0, 8], 'llm.max_stream_retries': [0, 5], 'agent.max_steps': [0, 100], 'agent.max_fix_rounds': [0, 5], 'agent.max_replans': [0, 3], 'agent.context_budget': [16000, 2000000], 'agent.max_context_retries': [0, 5], 'agent.max_continuations': [0, 3], 'agent.max_task_output_tokens': [1024, 2000000], 'agent.max_task_seconds': [60, 86400], 'agent.max_run_tokens': [0, 100000000], 'agent.max_session_resumes': [0, 3] }
+          const ranges: Record<string, [number, number]> = { 'llm.temperature': [0, 2], 'llm.max_tokens': [256, 131072], 'llm.max_retries': [0, 8], 'llm.max_stream_retries': [0, 5], 'agent.max_steps': [0, 100], 'agent.max_fix_rounds': [0, 5], 'agent.max_replans': [0, 3], 'agent.context_budget': [16000, 2000000], 'agent.auto_compact_token_limit': [0, 2000000], 'agent.max_context_retries': [0, 5], 'agent.max_continuations': [0, 3], 'agent.max_task_output_tokens': [1024, 2000000], 'agent.max_task_seconds': [60, 86400], 'agent.max_run_tokens': [0, 100000000], 'agent.max_session_resumes': [0, 3] }
           Object.assign(ranges, { 'agent.max_subagents': [0, 8], 'agent.max_subagent_steps': [1, 24],
             'agent.max_subagent_output_tokens': [1024, 65536], 'agent.max_subagent_seconds': [30, 600],
             'agent.verification_reserve': [0, 0.5], 'agent.repair_reserve': [0, 0.5],
@@ -127,6 +127,9 @@ export function readSettingsBackup(text: string, current: Settings): { next: Set
         result[key] = typeof value === 'string' && name.startsWith('llm.team_fusion.') ? value.trim() : value
       }
     }
+    // Legacy backups with a custom character limit should continue to enforce it.
+    if (path === 'agent' && Object.hasOwn(changes, 'context_budget') && changes.context_budget !== 160000
+      && !Object.hasOwn(changes, 'auto_compact_token_limit')) result.auto_compact_token_limit = 0
     // A key saved for one provider must never be sent to an imported different endpoint.
     if (Object.hasOwn(changes, 'base_url') && result.base_url !== base.base_url && Object.hasOwn(base, 'api_key')) result.api_key = ''
     // Complete connections exported before protocol selection used Chat Completions.

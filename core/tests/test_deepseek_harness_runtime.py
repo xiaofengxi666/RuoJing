@@ -15,7 +15,7 @@ from ruojing.submissions import RunInput
 
 
 def install_fake_harness(monkeypatch, calls, *, tool_calls=1, start_error=False, block_run=False,
-                         assistant_text="完成"):
+                         assistant_text="完成", notifications=None, fail_after_events=False, returned_only=()):
     package = types.ModuleType("deepseek_harness")
 
     class Config:
@@ -30,9 +30,21 @@ def install_fake_harness(monkeypatch, calls, *, tool_calls=1, start_error=False,
 
         def run(self, prompt, *, on_notification):
             calls["prompt"] = prompt
+            if notifications is not None:
+                roots = []
+                for session_id, event in notifications:
+                    if session_id == self.id:
+                        roots.append(event)
+                    on_notification(SimpleNamespace(method="session.event",
+                                                    payload={"sessionId": session_id, "event": event}))
+                if fail_after_events:
+                    raise RuntimeError("transport closed")
             if block_run:
                 calls["entered"].set()
                 calls["closed_event"].wait(timeout=5)
+            if notifications is not None:
+                return SimpleNamespace(session_id=self.id, final_response=assistant_text,
+                                       finish_reason="completed", events=[*roots, *returned_only])
             (self.workspace / "harness-output.txt").write_text("generated", encoding="utf-8")
             on_notification(SimpleNamespace(method="session.event", payload={
                 "event": {"type": "tool/call", "data": {
@@ -235,7 +247,9 @@ def test_deepseek_harness_redacts_streamed_and_final_text(services, monkeypatch)
 
 def test_deepseek_harness_closes_when_cancelled(services, monkeypatch):
     calls = {}
-    install_fake_harness(monkeypatch, calls, block_run=True)
+    install_fake_harness(monkeypatch, calls, block_run=True, notifications=[
+        ("child", _event(1, "assistant/message", usage={"inputTokens": 10, "outputTokens": 2})),
+    ])
     service = services(lambda *_: None)
     project = service.storage.create_project("Harness cancelled", "web", "2d")
     service.settings.update({"agent": {
@@ -248,6 +262,9 @@ def test_deepseek_harness_closes_when_cancelled(services, monkeypatch):
     context.state["runtime_settings"] = service.settings.section("agent")
     runner = DeepSeekHarnessAgent(context, system="system", max_steps=1)
 
+    recorded = []
+    context.report_usage = lambda usage, records: recorded.append(usage.copy())
+
     async def cancel_run():
         task = asyncio.create_task(runner.run("制作游戏"))
         assert await asyncio.to_thread(calls["entered"].wait, 5)
@@ -258,3 +275,182 @@ def test_deepseek_harness_closes_when_cancelled(services, monkeypatch):
     asyncio.run(cancel_run())
 
     assert calls["closed"] is True
+    assert recorded == [{"prompt_tokens": 10, "completion_tokens": 2}]
+    assert not runner.result.diagnostics["usage_complete"]
+
+
+ROOT = "harness-session-fixture"
+
+
+def _event(seq, kind, **data):
+    return {"seq": seq, "type": kind, "data": data}
+
+
+def _tree_context(services):
+    service = services(lambda *_: None)
+    project = service.storage.create_project("Harness tree", "web", "2d")
+    return ToolContext(service, project["id"], run_id="run_tree", task_id="task", session_id="task:task",
+                       role="agent", permission_mode="auto")
+
+
+def _message(text):
+    return {"content": [{"type": "text", "text": text}]}
+
+
+def test_tree_accounts_each_attempt_once_without_mixing_sessions(services, monkeypatch):
+    ctx = _tree_context(services)
+    usage = dict(inputTokens=10, outputTokens=5, cacheReadTokens=3, cacheWriteTokens=2)
+    stream = [{"type": "chunk", "chunk": {"type": "usage", "usage": usage}}]
+    child = _event(3, "assistant/message", message=dict(_message("child only"), source={"model": "child-model"}),
+                   stream=stream)
+    child_call = _event(4, "tool/call", callId="same", name="edit")
+    result = _event(5, "tool/result", message=dict(_message("ok"), source={"callId": "same"}))
+    install_fake_harness(monkeypatch, {}, notifications=[
+        (ROOT, _event(1, "step/start")),
+        (ROOT, _event(2, "assistant/attempt", stream=stream)),
+        (ROOT, _event(3, "assistant/message", message=_message("root only"), usage=usage, stream=stream)),
+        (ROOT, _event(4, "tool/call", callId="same", name="read")),
+        ("child", child), ("child", child), ("child", child_call), ("child", child_call),
+        (ROOT, result), ("child", result), ("child", result),
+        ("child", _event(6, "assistant/message", usage={"inputTokens": True, "outputTokens": 4})),
+    ])
+    outcome = asyncio.run(DeepSeekHarnessAgent(ctx, system="", max_steps=2).run("run"))
+    assert outcome.status == "completed" and outcome.steps == 2
+    assert outcome.usage == dict(prompt_tokens=45, completion_tokens=15)
+    assert len({c["request_id"] for c in outcome.model_calls}) == len(outcome.model_calls) == 4
+    failed, root, nested, missing = outcome.model_calls
+    assert failed["status"] == "failed" and failed["cached_tokens"] == 3
+    assert root["cache_creation_tokens"] == 2 and not root["dsh_descendant"]
+    assert nested["model"] == "child-model" and nested["dsh_descendant"]
+    assert missing["prompt_tokens"] is None and missing["completion_tokens"] is None
+    assert outcome.diagnostics["usage_available"] and not outcome.diagnostics["usage_complete"]
+    assert outcome.diagnostics["missing_usage_calls"] == 1 and outcome.diagnostics["descendant_calls"] == 2
+    events = ctx.services.bus.history(ctx.run_id)
+    assert "child only" not in json.dumps(events)
+    completed = [e["data"] for e in events if e["type"] == "tool.completed"]
+    assert [(e["dsh_session_id"], e["tool"]) for e in completed] == [(ROOT, "read"), ("child", "edit")]
+    assert len({e["call_id"] for e in completed}) == 2
+
+
+def test_tree_limit_keeps_root_text_and_partial_usage(services, monkeypatch):
+    ctx = _tree_context(services)
+    install_fake_harness(monkeypatch, {}, notifications=[
+        (ROOT, _event(1, "assistant/message", message=_message("parent"), usage=dict(inputTokens=4, outputTokens=3))),
+        (ROOT, _event(2, "tool/call", callId="a", name="subagent")),
+        ("child", _event(1, "assistant/message", message=_message("child"), usage=dict(inputTokens=5, outputTokens=6))),
+        ("child", _event(2, "tool/call", callId="b", name="write")),
+    ])
+    outcome = asyncio.run(DeepSeekHarnessAgent(ctx, system="", max_steps=1).run("test"))
+    assert outcome.termination_reason == "max_steps" and outcome.steps == 2
+    assert outcome.text == "parent" and outcome.usage == dict(prompt_tokens=9, completion_tokens=9)
+    assert not outcome.diagnostics["usage_complete"] and not outcome.diagnostics["step_limit_enforced"]
+
+
+def test_result_fills_only_missing_numbered_root_receipts(services, monkeypatch):
+    ctx = _tree_context(services)
+    usage = dict(inputTokens=6, outputTokens=3)
+    install_fake_harness(monkeypatch, {}, notifications=[
+        (ROOT, _event(0, "assistant/message", usage=usage)),
+        (ROOT, _event(1, "tool/call", callId="first", name="read")),
+    ], returned_only=[
+        _event(2, "assistant/message", usage=usage),
+        _event(3, "tool/call", callId="second", name="read"),
+    ])
+    outcome = asyncio.run(DeepSeekHarnessAgent(ctx, system="", max_steps=2).run("test"))
+    assert outcome.steps == 2 and len(outcome.model_calls) == 2
+    assert outcome.usage == dict(prompt_tokens=12, completion_tokens=6)
+    assert all(c["cached_tokens"] is None and c["cache_creation_tokens"] is None for c in outcome.model_calls)
+    assert outcome.diagnostics["usage_complete"]
+
+
+def test_transport_failure_and_resume_keep_distinct_receipts(services, monkeypatch):
+    ctx = _tree_context(services)
+    previous = _event(7, "assistant/message", usage=dict(inputTokens=8, outputTokens=1))
+    install_fake_harness(monkeypatch, {}, notifications=[(ROOT, previous)], fail_after_events=True)
+    reported = []
+    ctx.report_usage = lambda usage, records: reported.append(list(records))
+    runner = DeepSeekHarnessAgent(ctx, system="", max_steps=2)
+    with pytest.raises(DeepSeekHarnessError, match="transport closed"):
+        asyncio.run(runner.run("test"))
+    assert runner.result.diagnostics["usage_available"] and not runner.result.diagnostics["usage_complete"]
+    run = dict(runtime="deepseek_harness", session_model_calls={ctx.session_id: reported[0]})
+    owner = dict(deepseek_harness_session_id=ROOT)
+    options = Team(ctx.services)._session_options(run, ctx, owner)
+    options.pop("runtime")
+    install_fake_harness(monkeypatch, {}, notifications=[
+        (ROOT, previous), (ROOT, _event(8, "assistant/message", usage=dict(inputTokens=2, outputTokens=3))),
+    ])
+    outcome = asyncio.run(DeepSeekHarnessAgent(ctx, system="", max_steps=2, **options).run("resume"))
+    assert len(reported[-1]) == 2 and len(reported[0]) == 1
+    assert outcome.usage == dict(prompt_tokens=10, completion_tokens=4)
+
+
+def test_recorded_sdk_snapshot_keeps_root_reply_and_tree_usage(services, monkeypatch):
+    # Contract check against an event stream recorded by the Harness itself, not hand-written events.
+    fixture = json.loads((Path(__file__).parent / "fixtures" / "dsh_subagent_send_message.json").read_text("utf-8"))
+    notifications = [tuple(item) for item in fixture["notifications"]]
+    root_id = notifications[0][0]
+    calls = {}
+    install_fake_harness(monkeypatch, calls, assistant_text="STARTED", notifications=notifications)
+    package = sys.modules["deepseek_harness"]
+    package.DeepSeekHarness.start_session = lambda self: types.SimpleNamespace(
+        id=root_id, run=lambda prompt, *, on_notification: _replay(notifications, root_id, on_notification))
+    ctx = _tree_context(services)
+
+    outcome = asyncio.run(DeepSeekHarnessAgent(ctx, system="", max_steps=4).run("run"))
+
+    assert outcome.status == "completed" and outcome.text == "STARTED"
+    assert outcome.steps == 2
+    assert outcome.usage == dict(prompt_tokens=40, completion_tokens=20)
+    assert outcome.diagnostics["descendant_calls"] == 2 and outcome.diagnostics["usage_complete"]
+    completed = [e["data"] for e in ctx.services.bus.history(ctx.run_id) if e["type"] == "tool.completed"]
+    assert [(e["tool"], e["ok"]) for e in completed] == [("subagent", True), ("send_message", True)]
+
+
+def _replay(notifications, root_id, on_notification):
+    for session_id, event in notifications:
+        on_notification(SimpleNamespace(method="session.event", payload={"sessionId": session_id, "event": event}))
+    roots = [event for session_id, event in notifications if session_id == root_id]
+    return SimpleNamespace(session_id=root_id, final_response="STARTED", finish_reason="completed", events=roots)
+
+
+def test_reasoning_effort_is_sent_only_when_configured(services, monkeypatch):
+    service = services(lambda *_: None)
+    project = service.storage.create_project("Harness effort", "web", "2d")
+    seen = []
+    for effort in ("", "max"):
+        calls = {}
+        install_fake_harness(monkeypatch, calls, tool_calls=0)
+        service.settings.update({"agent": {"deepseek_harness_reasoning_effort": effort}})
+        context = ToolContext(service, project["id"], role="web_engineer", permission_mode="auto")
+        context.state["runtime_settings"] = service.settings.section("agent")
+        asyncio.run(DeepSeekHarnessAgent(context, system="", max_steps=1).run("run"))
+        seen.append(getattr(calls["config"], "reasoning_effort", None))
+    assert seen == [None, "max"]
+
+
+def test_runtime_stderr_tail_is_kept_per_process_and_redacted(services, monkeypatch):
+    import logging
+    calls = {}
+    install_fake_harness(monkeypatch, calls, tool_calls=0)
+    package = sys.modules["deepseek_harness"]
+    original_start = package.DeepSeekHarness.start_session
+
+    def start_session(self):
+        self.client = SimpleNamespace(_proc=SimpleNamespace(pid=4242))
+        log = logging.getLogger("deepseek_harness.runtime")
+        log.info("dsh runtime[%d] stderr: %s", 4242, "fatal: key sk-fixture-secret rejected")
+        log.info("dsh runtime[%d] stderr: %s", 9999, "another run")
+        return original_start(self)
+
+    package.DeepSeekHarness.start_session = start_session
+    service = services(lambda *_: None)
+    project = service.storage.create_project("Harness stderr", "web", "2d")
+    service.settings.update({"agent": {"deepseek_harness_api_key": "sk-fixture-secret"}})
+    context = ToolContext(service, project["id"], role="web_engineer", permission_mode="auto")
+    context.state["runtime_settings"] = service.settings.section("agent")
+
+    outcome = asyncio.run(DeepSeekHarnessAgent(context, system="", max_steps=1).run("run"))
+
+    assert outcome.diagnostics["runtime_stderr_tail"] == ["fatal: key [REDACTED] rejected"]
+    assert not any(type(h).__name__ == "_StderrTail" for h in logging.getLogger("deepseek_harness.runtime").handlers)

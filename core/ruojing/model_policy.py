@@ -11,10 +11,20 @@ ReasoningEffort = Literal["auto", "off", "low", "medium", "high", "max", Respons
 RESPONSES_MODES = get_args(ResponsesMode)
 REASONING_EFFORTS = get_args(ReasoningEffort)
 _ASTRA_RELAYS = {"8888.name", "api.orange30.top"}
+MAAS_FLASH = "deepseek-v4.1-flash-1017"
 
 
-def reasoning_protocol(base_url: str, model: str, protocol: str = "openai") -> str | None:
-    host, name = urlsplit(base_url).hostname, model.strip().lower()
+def reasoning_protocol(base_url: str, model: str, protocol: str = "openai", *, managed=False) -> str | None:
+    endpoint, name = urlsplit(base_url), model.strip().lower()
+    host = endpoint.hostname
+    # MaaS standard V2 only. Other compatible endpoints can have different thinking controls.
+    maas_v2 = (endpoint.scheme == "https"
+               and endpoint.netloc.lower() in {"api.modelarts-maas.com", "api.modelarts-maas.com:443"}
+               and endpoint.path.rstrip("/") == "/v2" and not endpoint.query and not endpoint.fragment)
+    if protocol == "openai" and name == MAAS_FLASH and (managed or maas_v2):
+        return "maas"
+    if managed:
+        return None
     if protocol == "openai" and host == "api.deepseek.com" and name == "deepseek-flash":
         return "deepseek"
     if host == "api.openai.com" or host in _ASTRA_RELAYS:
