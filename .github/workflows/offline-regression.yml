@@ -66,7 +66,7 @@ jobs:
         run: node scripts/build_template_tuning.mjs --check
       - name: Fast backend regression and four standalone rule suites (offline)
         run: >-
-          python -m pytest tests -q "@tests/fast-ci.args" -p no:cacheprovider
+          python -m pytest tests -q "@tests/fast-ci.args" -p no:cacheprovider --durations=30
           "--basetemp=${{ runner.temp }}/rjpt"
   dsl:
     strategy:
@@ -110,7 +110,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
-      - run: python -m pip install --require-hashes --only-binary=:all: -r ../core/requirements.lock
+      - run: >-
+          python -m pip install --require-hashes --only-binary=:all: -r ../core/requirements.lock
       - run: npm run contracts:check
       - run: npm test
       - run: npm run build
@@ -133,7 +134,8 @@ jobs:
           python-version: '3.12.8'
           cache: pip
           cache-dependency-path: core/requirements.lock
-      - run: python -m pip install --require-hashes --only-binary=:all: -r requirements.lock
+      - run: >-
+          python -m pip install --require-hashes --only-binary=:all: -r requirements.lock
       - name: Play the bundled Web templates
         shell: pwsh
         run: >-
@@ -274,7 +276,7 @@ jobs:
         run: npm --prefix ../dsl ci
       - name: Full backend regression (offline)
         run: >-
-          python -m pytest tests -q -rs -p no:cacheprovider -o faulthandler_timeout=45
+          python -m pytest tests -q -rs -p no:cacheprovider --durations=30 -o faulthandler_timeout=45
           "--basetemp=${{ runner.temp }}/ruojing-pytest"
           "--junitxml=${{ runner.temp }}/ruojing-full.xml"
       - name: Upload full regression results

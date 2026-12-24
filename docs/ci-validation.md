@@ -1,10 +1,39 @@
 # CI 与安装包验证
 
+## 独立测试环境
+
+在 Windows 上复现后端 CI 时，可从仓库根目录用 uv 建立独立的 Python 3.12.8 环境。以下命令只同步 `.validation\ci-py312`，保留本机已有的开发环境。请将该目录专用于回归测试，`uv pip sync` 会移除其中未列入锁文件的包。
+
+```powershell
+$venv = Join-Path (Get-Location) '.validation\ci-py312'
+$python = Join-Path $venv 'Scripts\python.exe'
+if (-not (Test-Path -LiteralPath $venv)) {
+    uv venv --python 3.12.8 $venv
+    if ($LASTEXITCODE -ne 0) { throw '创建测试环境失败' }
+}
+uv pip sync --python $python --require-hashes --only-binary :all: --strict core\requirements.lock core\requirements-test.lock
+if ($LASTEXITCODE -ne 0) { throw '同步锁定依赖失败' }
+
+Push-Location core
+try {
+    $temp = '..\.pt-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+    & $python -m pytest tests -q -rs "@tests/fast-ci.args" -p no:cacheprovider --basetemp=$temp --durations=30
+} finally {
+    Pop-Location
+}
+```
+
+去掉 `"@tests/fast-ci.args"` 可运行全量测试。每次使用新的短临时目录，避免 Windows 路径过长或并发测试共用目录。pytest 会清空指定的 `--basetemp`，请勿指向存放个人文件的目录。
+
+浏览器用例需要可启动的 Edge 或 Chrome，涉及 DSL 和 TypeScript 的用例还需安装对应的 Node.js 依赖。引擎未被自动发现时，可在当前 PowerShell 会话用 `$env:GODOT` 指定 Godot 4 的可执行文件。Web 的原生粒子渲染用例还需设置 `$env:RUOJING_RENDER_TESTS = '1'`。
+
 ## 快速与全量回归
 
 [Offline regression](../.github/workflows/offline-regression.yml) 保留 push、pull request 和手动触发时的后端定向回归、前端完整测试及生产构建，并增加以下全量后端入口：
 
 快速回归由 pytest 从 `core/tests/` 发现用例。新测试默认参加每次 push 和 pull request。若某个文件只需全量运行，在 `core/tests/fast-ci.args` 加一行 `--ignore=tests/test_文件名.py`。Windows 开发机可在 `core/` 执行 `python -m pytest tests -q "@tests/fast-ci.args" -p no:cacheprovider --basetemp=E:/rjpt` 复现 CI 的选择，加 `--collect-only` 可查看用例清单。`E:/rjpt` 应指向本机专供 pytest 使用的短临时目录。
+
+快速和全量回归都用 `--durations=30` 输出耗时最长的 30 个阶段。比较耗时时，先核对测试范围、平台、跳过项和实际运行的浏览器。日志中的 `setup`、`call` 和 `teardown` 分别表示准备、测试调用和清理，同一用例可能出现多次。
 
 协议测试记录创作端和独立商店的 OpenAPI 声明及运行时工具定义，还通过 HTTP 检查项目创建、列表、详情和商店状态的实际响应。协议有意变更时，在 `core/` 选择对应的测试更新基线。例如，以下 PowerShell 命令仅更新创作端 OpenAPI 快照。检查快照差异后，在常规模式重跑该测试。
 

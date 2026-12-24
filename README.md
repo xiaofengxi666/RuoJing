@@ -283,12 +283,16 @@ RuoJing/
 
 ### 测试
 
-完成源码安装后，在仓库根目录执行：
+完成源码安装并在根目录的 `.venv` 中安装 pytest 后，可在仓库根目录执行以下命令。若要复现 CI 的依赖版本，参见[独立测试环境](docs/ci-validation.md#独立测试环境)。
 
 ```powershell
 Push-Location core
-..\.venv\Scripts\python.exe -m pytest
-Pop-Location
+try {
+    $temp = '..\.pt-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+    ..\.venv\Scripts\python.exe -m pytest -p no:cacheprovider --basetemp=$temp --durations=30
+} finally {
+    Pop-Location
+}
 
 npm --prefix web test
 npm --prefix web run build
