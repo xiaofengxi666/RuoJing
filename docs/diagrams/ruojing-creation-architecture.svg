@@ -259,7 +259,7 @@
       <use href="#overview" transform="translate(44 151) scale(1.34)"/>
       <text class="capability" x="106" y="176">项目概览</text>
     </a>
-    <a href="../../core/ruojing/world_model.py">
+    <a href="../../core/ruojing/world/model.py">
       <title>游戏世界模型关联规则、参数、操作和当前版本的试玩观测。</title>
       <use href="#world" transform="translate(44 212) scale(1.34)"/>
       <text class="capability" x="106" y="237">游戏世界模型</text>

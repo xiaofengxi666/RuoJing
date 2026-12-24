@@ -1,6 +1,6 @@
 # 雾潮突围 · 用操作历史重建首门加成
 
-2026-12-24 · [原版记录](routes.jsonl) · [读取副本前保存的预测](forecasts.json) · [副本读数](probes.jsonl) · [核对结果](summary.json) · [重建实现](../../../core/ruojing/world_gate_history.py) · [复核脚本](../../../core/scripts/verify_fog_history.py) · [测试](../../../core/tests/test_world_gate_history.py)
+2026-12-24 · [原版记录](routes.jsonl) · [读取副本前保存的预测](forecasts.json) · [副本读数](probes.jsonl) · [核对结果](summary.json) · [重建实现](../../../core/ruojing/world/gate_history.py) · [复核脚本](../../../core/scripts/verify_fog_history.py) · [测试](../../../core/tests/test_world_gate_history.py)
 
 **8 组新历史的决策时门值均重建成功，全部与浏览器内部读数精确相同。** 将换左或等待各自推演到过门当步，16 条分支的门值、选门和兵力均与浏览器相符。仅用决策时已有的门值计算收益，8 组中有 2 组会判错方向。两组在操作之后都还能继续向左门射击。
 
@@ -27,8 +27,8 @@
 
 ## 重建与验真如何分开
 
-1. **原版核对。** Windows，Edge 159.0.4402.78 无头模式。原版共 32 页，16 次独立复跑全部一致。合并得到 38 个不同的非空输入前缀，共同前缀无漂移。每页在采集时核对回执、截图和输入，离线再核对版本、视口、时钟、采样时刻和[逐步严格签名](../../../core/ruojing/world_state.py)。未将复跑当成更多样本。
-2. **历史重建。** [重建函数](../../../core/ruojing/world_gate_history.py)接收从点击开始至分支点的输入、虚拟采样时刻和各次公开状态。按[帧时钟](../../../core/ruojing/world_steering.py)保留余数，将方向键、等待和空格键映射到本版规则。QuickJS 从初始状态按原始顺序运行，逐个前缀运行两遍，轨迹摘要一致后读取 `gates[0].left.value`。按[页面精度](../../../core/ruojing/game_starters/tpl_00000000cb01/game/src/main.js#L389)比对坐标和其余规则可核对字段。粒子、画质、声音、音乐继续参加浏览器之间的精确比较。
+1. **原版核对。** Windows，Edge 159.0.4402.78 无头模式。原版共 32 页，16 次独立复跑全部一致。合并得到 38 个不同的非空输入前缀，共同前缀无漂移。每页在采集时核对回执、截图和输入，离线再核对版本、视口、时钟、采样时刻和[逐步严格签名](../../../core/ruojing/world/state.py)。未将复跑当成更多样本。
+2. **历史重建。** [重建函数](../../../core/ruojing/world/gate_history.py)接收从点击开始至分支点的输入、虚拟采样时刻和各次公开状态。按[帧时钟](../../../core/ruojing/world/steering.py)保留余数，将方向键、等待和空格键映射到本版规则。QuickJS 从初始状态按原始顺序运行，逐个前缀运行两遍，轨迹摘要一致后读取 `gates[0].left.value`。按[页面精度](../../../core/ruojing/game_starters/tpl_00000000cb01/game/src/main.js#L389)比对坐标和其余规则可核对字段。粒子、画质、声音、音乐继续参加浏览器之间的精确比较。
 3. **单次操作推演。** 重建当前值时不需要候选动作。若传入换左和等待，分别从同一历史重放，并各自多执行这一次动作。核对[过门事件](../../../core/ruojing/game_starters/tpl_00000000cb01/game/src/rules.js#L87)的索引、方向和前后人数。保存的预测中 `outcomes` 按换左、等待排列。推演不接收分支后的公开状态、内部读数或过门结果。
 4. **独立读数。** 预测保存后，另开 16 页。仅在临时副本的入口追加一个只读函数，复制决策时和过门当步的内部状态。规则文件保持原样。逐步公开状态与原版完整相同，每组两个副本在分支前的内部状态摘要也一致。以副本中的数值核对重建，以原版的 `gatesPassed` 和 `squad` 核对所选门和兵力。每次离线复核也重算预测，与预存文件逐项比对。
 

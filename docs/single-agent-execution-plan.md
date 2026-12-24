@@ -4,14 +4,14 @@
 
 ## 现有规划与恢复
 
-专家团由制作人调用 `submit_plan` 提交任务依赖图，可选计划确认，调度器按依赖执行。失败后的重新规划受 `agent.max_replans` 限制。单智能体启动时用整段需求创建一项任务，摘要固定为「单智能体独立制作与自测」。自定义流程会把用户勾选的固定步骤附到任务指令中，作为本次制作范围。完整 Web 游戏交付时，运行时核对最终工程版本的引擎校验、运行和桌面键鼠、手机触控试玩证据。[专家团规划](expert-runtime.md#使用-codex-或-claude-code-运行专家团) · [失败后重新规划](expert-runtime.md#失败后重新规划) · [单智能体入口](../core/ruojing/runtime/team.py#L1176) · [Web 交付判定](../core/ruojing/runtime/agent_delivery.py#L96)
+专家团由制作人调用 `submit_plan` 提交任务依赖图，可选计划确认，调度器按依赖执行。失败后的重新规划受 `agent.max_replans` 限制。单智能体启动时用整段需求创建一项任务，摘要固定为「单智能体独立制作与自测」。自定义流程会把用户勾选的固定步骤附到任务指令中，作为本次制作范围。完整 Web 游戏交付时，运行时核对最终工程版本的引擎校验、运行和桌面键鼠、手机触控试玩证据。[专家团规划](expert-runtime.md#使用-codex-或-claude-code-运行专家团) · [失败后重新规划](expert-runtime.md#失败后重新规划) · [单智能体入口](../core/ruojing/runtime/team.py#L1198) · [Web 交付判定](../core/ruojing/runtime/agent_delivery.py#L96)
 
 - 服务重启后，符合现有恢复条件的运行从执行日志和检查点接续。[会话持久化与重启恢复](expert-runtime.md#会话持久化与重启恢复)
-- 任务已以 `incomplete/max_steps` 结束且有新进展时，协调器 `_resume_sessions` 可在原会话追加步数。常规续步次数由 `max_session_resumes` 控制，默认 `0`。原生 Agent 在任务运行中也可因近期有效产出延长步数，由 `max_continuations` 控制，默认 `1`，并受剩余预算和进展条件约束。[协调器续步](../core/ruojing/runtime/team.py#L2273) · [Agent 循环内延长](../core/ruojing/runtime/agent.py#L1075) · [默认配置](../core/ruojing/agent_features.py)
+- 任务已以 `incomplete/max_steps` 结束且有新进展时，协调器 `_resume_sessions` 可在原会话追加步数。常规续步次数由 `max_session_resumes` 控制，默认 `0`。原生 Agent 在任务运行中也可因近期有效产出延长步数，由 `max_continuations` 控制，默认 `1`，并受剩余预算和进展条件约束。[协调器续步](../core/ruojing/runtime/team.py#L1768) · [Agent 循环内延长](../core/ruojing/runtime/agent.py#L1075) · [默认配置](../core/ruojing/agent_features.py)
 
 ## 步骤清单与任务卡
 
-1. 在原制作任务上增加可选的执行计划字段。计划记录版本号和有序步骤，每步有稳定 ID、简短目标、状态和可选证据引用。状态为待办、进行中、已完成或阻塞。调度、产出检查、续步和 `_delivery_state` 读取 `tasks[]` 中的制作任务及其实际工具结果。[交付判定](../core/ruojing/runtime/team.py#L1440)
+1. 在原制作任务上增加可选的执行计划字段。计划记录版本号和有序步骤，每步有稳定 ID、简短目标、状态和可选证据引用。状态为待办、进行中、已完成或阻塞。调度、产出检查、续步和 `_delivery_state` 读取 `tasks[]` 中的制作任务及其实际工具结果。[交付判定](../core/ruojing/runtime/team.py#L1308)
 2. 创作会话用 `update_execution_plan` 提交和更新计划，共用原任务的权限与预算。模型在发现新依赖、验证失败或收到用户补充时，可以调整剩余步骤并记录简短原因。计划改动沿用同一工作项的 ID。会话整理历史后，模型可省略 `steps` 回读当前清单。
 3. 计划版本和快照随工具回执写入执行日志，后续检查点保存该版本。回执落盘后发布带任务 ID 的更新事件。任务卡先读取运行快照，再按计划版本接收更新。重启时用检查点和其后的已确认回执恢复清单，补发尚未发布的更新。任务卡和运行回放按计划版本去重，回放显示当时保存的步骤。[会话状态持久化](../core/ruojing/runtime/rollout.py#L76) · [运行回放](run-replay.md)
 4. 验证步骤可以引用已有引擎工具回执或试玩报告。服务端按本次运行中的实际结果核对引用、通过状态和工程修订号。旧修订的报告仍可查阅，对应的验证步骤显示「待复验」。最终交付由现有验证规则使用当前版本的证据判定。[试玩证据](../core/ruojing/tools/playtest.py#L70)

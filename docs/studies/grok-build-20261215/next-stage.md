@@ -33,7 +33,7 @@
 
 ## 当前代码为何没有把冲突标成问题
 
-[试玩观测](../../../core/ruojing/playtesting.py)已经在同一步记录状态、页面文字和截图。[断言定义](../../../core/ruojing/playtesting.py)允许检查状态字段或页面文字。当前断言一次检查其中一种来源，尚无字段与屏幕标签之间的映射关系。[世界模型源码定位](../../../core/ruojing/world_source.py)重放时比较目标状态字段与操作前后值，再用等待作对照。它没有把已保存的页面文字纳入这项比较。定位弹窗会显示状态和原始前后截图，页面文字变化仍需创作者自行从截图或报告核对。
+[试玩观测](../../../core/ruojing/playtesting.py)已经在同一步记录状态、页面文字和截图。[断言定义](../../../core/ruojing/playtesting.py)允许检查状态字段或页面文字。当前断言一次检查其中一种来源，尚无字段与屏幕标签之间的映射关系。[世界模型源码定位](../../../core/ruojing/world/source.py)重放时比较目标状态字段与操作前后值，再用等待作对照。它没有把已保存的页面文字纳入这项比较。定位弹窗会显示状态和原始前后截图，页面文字变化仍需创作者自行从截图或报告核对。
 
 所以需要补的是相邻证据之间的明确关联。数值 HUD、明确的状态标签和游戏内文字可以用体验锁或用户确认的映射做确定性核对。普通 DOM 页面可以复用当前文字快照。Canvas、WebGL 和复杂排版可以继续呈现截图，等创作者确认诊断后再进入自动修复流程。
 
@@ -92,7 +92,7 @@
 - 成功运行使用本机 Edge 和固定种子，没有调用在线模型，也没有编译 Grok Build。该结果不支持产品质量排名。
 - 初次在受限沙箱内复跑时，Edge GPU 子进程因“拒绝访问”而终止，8 条结果均不完整。诊断日志保存在 .validation/grok-next-holdout-diag。按本机环境的权限流程在沙箱外重跑后，8 条均完成，原始数据保存在 .validation/grok-next-holdout-live，并复制到 holdout-rerun.json。研究脚本遇到基线浏览器重放错误时，会将试玩报告与浏览器日志复制到指定输出的 failures 目录，便于保留调试线索。
 
-关键实现见[试玩观测与断言](../../../core/ruojing/playtesting.py)、[世界模型证据](../../../core/ruojing/world_evidence.py)、[试玩源码定位](../../../core/ruojing/world_source.py)、[语义导航排序](../../../core/ruojing/engines/scripts/web_navigation.cjs)、[体验锁回归](../../../core/ruojing/project_baselines.py)和[运行版本撤回](../../../core/ruojing/history.py)。原 holdout 逐项记录在[holdout.json](holdout.json)，新增的复跑结果在[holdout-rerun.json](holdout-rerun.json)。
+关键实现见[试玩观测与断言](../../../core/ruojing/playtesting.py)、[世界模型证据](../../../core/ruojing/world/evidence.py)、[试玩源码定位](../../../core/ruojing/world/source.py)、[语义导航排序](../../../core/ruojing/engines/scripts/web_navigation.cjs)、[体验锁回归](../../../core/ruojing/project_baselines.py)和[运行版本撤回](../../../core/ruojing/history.py)。原 holdout 逐项记录在[holdout.json](holdout.json)，新增的复跑结果在[holdout-rerun.json](holdout-rerun.json)。
 
 本机可从仓库根目录用下列命令重跑。输出目录须为尚不存在的新目录。
 

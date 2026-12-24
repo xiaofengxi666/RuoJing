@@ -1,6 +1,6 @@
 # 雾潮突围 · 换道条件与横向分桶对照
 
-2026-12-24 · [46 页原版预演](routes.jsonl) · [12 页副本对照](boundary.jsonl) · [源码条件](../../../core/ruojing/world_steering.py) · [路线复核](../../../core/scripts/verify_fog_steering.py) · [边界干预](../../../core/scripts/verify_fog_boundary.py) · [专项测试](../../../core/tests/test_world_steering.py)
+2026-12-24 · [46 页原版预演](routes.jsonl) · [12 页副本对照](boundary.jsonl) · [源码条件](../../../core/ruojing/world/steering.py) · [路线复核](../../../core/scripts/verify_fog_steering.py) · [边界干预](../../../core/scripts/verify_fog_boundary.py) · [专项测试](../../../core/tests/test_world_steering.py)
 
 **仅按横坐标分桶仍会给出错误后继。** 固定前进距离、原目标车道、其余公开状态和完整操作，6 组中有 5 组的两条历史给出相同后继，其中只有 3 组与待检路线完全相符。两个反例都是反向移动 10 个逻辑步，历史恰好能到，待检路线还差一步。
 

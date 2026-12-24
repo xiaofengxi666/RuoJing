@@ -113,7 +113,10 @@ npm start      # 同上，但界面使用已构建的 web/dist
 │   │   │   ├── *_engineer.md
 │   │   │   └── qa.md
 │   │   ├── tools/          # 专家工具
-│   │   │   ├── builtin.py  # 内置工具
+│   │   │   ├── builtin.py  # 内置工具注册与模型、引擎操作
+│   │   │   ├── project_files.py # 工程概览、文件读取和符号导航
+│   │   │   ├── file_edits.py # 文件写入、编辑与批量修改
+│   │   │   ├── coordination.py # 提交计划和团队笔记
 │   │   │   └── playtest.py
 │   │   ├── acceptance.py    # 任务验收契约
 │   │   ├── visual.py        # 视觉问题、证据与复验
@@ -122,7 +125,15 @@ npm start      # 同上，但界面使用已构建的 web/dist
 │   │   ├── skilldev.py      # Skill 候选评测与发布
 │   │   ├── skillhub.py      # Agentic Hub 技能包导出
 │   │   ├── history.py       # 工程版本历史
-│   │   ├── playtesting.py  # 体验官执行
+│   │   ├── world/          # 世界状态、证据、预测和源码追溯
+│   │   ├── round_outcome.py # 搜索、报告和回放共用的回合判定
+│   │   ├── playtesting.py  # 浏览器生命周期与输入执行
+│   │   ├── playtest_scenarios.py # 试玩脚本、断言与截图安排
+│   │   ├── playtest_probes.py # 页面观测
+│   │   ├── playtest_audio.py # 声音复验路线
+│   │   ├── canvas_api.py   # 画布接口、保存和工作流编译
+│   │   ├── canvas_document.py # 文档结构与节点校验
+│   │   ├── canvas_brief.py # 设计文档、节点分组与任务说明
 │   │   ├── preview.py       # 独立游戏预览服务
 │   │   ├── security.py      # 配对、票据与来源边界
 │   │   ├── payments/        # Vibe Pay 独立商店
@@ -133,7 +144,13 @@ npm start      # 同上，但界面使用已构建的 web/dist
 │   │   ├── services.py     # 全局服务
 │   │   ├── runtime/        # Agent 运行时
 │   │   │   ├── agent.py    # 采样循环
-│   │   │   ├── team.py     # 专家团队编排
+│   │   │   ├── team.py     # 运行生命周期与专家团队编排
+│   │   │   ├── team_planning.py # 制作计划与审批
+│   │   │   ├── team_steering.py # 运行中的补充要求
+│   │   │   ├── team_context.py # 工具上下文与会话选项
+│   │   │   ├── team_usage.py # 用量记账与预算恢复
+│   │   │   ├── team_champions.py # 最佳候选的保存与恢复
+│   │   │   ├── team_publication.py # 候选校验、发布与记忆同步
 │   │   │   ├── prompts.py  # 系统提示、专家名单与任务说明拼装
 │   │   │   ├── plan_tasks.py # 任务记录与自动补齐的打磨/试玩/最终 QA
 │   │   │   ├── tools.py    # 工具系统
@@ -163,12 +180,21 @@ npm start      # 同上，但界面使用已构建的 web/dist
 │   │   ├── events.ts
 │   │   ├── feed.ts
 │   │   └── components/
+│   │       └── canvas/
+│   │           ├── CanvasPage.tsx # 项目选择与文档加载
+│   │           ├── CanvasEditor.tsx # 节点编辑与工作流交互
+│   │           ├── CanvasChanges.tsx # 变更对照和冲突选择
+│   │           ├── useCanvasEdits.ts # 字段修改来源与待同步统计
+│   │           ├── useCanvasPanels.ts # 两侧面板布局
+│   │           └── useCanvasRunJournal.ts # 执行记录恢复与保存确认
 │   └── dist/               # 构建产物（后端会伺服这个目录）
 └── desktop/                # Tauri 2 桌面壳
     ├── src-tauri/          # Rust：启动 core、窗口、桌面命令、NSIS 配置
     ├── splash/             # 启动画面
     └── scripts/            # 内置 Python、暂存 core、冒烟检查
 ```
+
+世界模型的 Python 模块已移到 [ruojing/world](../core/ruojing/world/)。直接引用内部实现的脚本需将 `from ruojing.world_model import world_snapshot` 改为 `from ruojing.world.model import world_snapshot`。其他模块同样把文件名前的 `world_` 改为包路径 `world.`。HTTP 路由和已有项目的存储格式保持不变。
 
 ## 测试
 

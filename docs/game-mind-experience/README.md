@@ -195,7 +195,7 @@ flowchart TD
 | --- | --- | --- |
 | [experience_goals.py](../../core/ruojing/experience_goals.py) | 作者可以设置跨版本体验问题，用既有玩法基线锁定桌面或手机路线，并提交保留、调整或停止的明确判断。系统复核的是对应版本的断言和回放证据 | 让体验问题关联只读观察记录，保留提出判断的人、适用版本和反例。模型预测不能代替作者的取舍 |
 | [game_mind.py](../../core/ruojing/game_mind.py) | 汇总项目信息，按阶段与条件选择、排列固定计划 | **新增体验规划器**，生成可证伪的假设、保护条件和对照局面 |
-| [world_model.py](../../core/ruojing/world_model.py) | 汇总设计关系、参数、回归要求和已观察轨迹，对比已发生的分支。无法预测未走过的落点 | **新增规则适配层**，将已观察、可求解、未验证分开，无法求解就走实机分支或保留未知 |
+| [world/model.py](../../core/ruojing/world/model.py) | 汇总设计关系、参数、回归要求和已观察轨迹，对比已发生的分支。无法预测未走过的落点 | **新增规则适配层**，将已观察、可求解、未验证分开，无法求解就走实机分支或保留未知 |
 | [mechanics.py](../../core/ruojing/mechanics.py)、[web_rules.py](../../core/ruojing/web_rules.py) | `_solve` 调用随包搜索器，覆盖冰面滑行、步行迷宫、翻灯阵列、单键换轨。另有 [Web 规则执行器](../../core/ruojing/rule_worker.py) 可对接入相应接口的作品执行动作并核对轨迹 | 为其他机制分别实现状态转移、合法操作与目标函数，或只用已支持的回放。此页的五站算法仅供本实验使用 |
 | [twin_search.py](../../core/ruojing/twin_search.py)、[player_twins.py](../../core/ruojing/player_twins.py) | 用 32×20 灰度和 12×8 边缘格探索画面，采样有无音频信号辅助判断变化。没有对玩家预期的建模 | 为观察者找待观察片段，区分探索使用的辅助信号和真正可见的线索 |
 | [player_prediction.py](../../core/ruojing/player_prediction.py)、[runtime/player_observer.py](../../core/ruojing/runtime/player_observer.py) | 本次新增。将独立单帧预测与当前版本真实输入的状态读数核对，允许弃答，未实测分支保持未知 | 采集玩家自己的历史和音频，扩展到跨局学习。先测误报及人与模型的分歧，再考虑自动改版 |

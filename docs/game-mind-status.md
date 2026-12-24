@@ -44,4 +44,4 @@
 - **求解与验收**已有基于本地规则的计划推荐、路线搜索、参数对照和部分验收预算预留。跨任务动态选择求解器、按体验假设持续做对照实验，仍需要创作者参与。
 - **共创**可在平行宇宙中示范、暂停点选，带着原版操作进入时光机，返回后再选择和锁定结果。新版 Web 启动模块提供编辑暂停。旧项目和自定义时钟请先[检查接入](game-mind-studio.md#检查共创接入)。平行试玩进入时光机使用近似回放，界面会列出可观测差异。参见[四款历史作品的迁移验证](studies/mind-coplay-20261215/README.md)。
 
-相关实现包括[项目计划](../core/ruojing/game_mind.py)、[世界模型](../core/ruojing/world_model.py)、[输入分支](../core/ruojing/playtest_branches.py)、[共创](../core/ruojing/co_play.py)、[参数融合](../core/ruojing/fusion.py)、[回归基线](../core/ruojing/project_baselines.py)、[逆向布局](../core/ruojing/design_levels.py)、[机制求解](../core/ruojing/mechanics.py)、[玩家分身](../core/ruojing/twin_search.py)、[设计经验](../core/ruojing/design_experiments.py)和[纪录片](../core/ruojing/documentary.py)。
+相关实现包括[项目计划](../core/ruojing/game_mind.py)、[世界模型](../core/ruojing/world/model.py)、[输入分支](../core/ruojing/playtest_branches.py)、[共创](../core/ruojing/co_play.py)、[参数融合](../core/ruojing/fusion.py)、[回归基线](../core/ruojing/project_baselines.py)、[逆向布局](../core/ruojing/design_levels.py)、[机制求解](../core/ruojing/mechanics.py)、[玩家分身](../core/ruojing/twin_search.py)、[设计经验](../core/ruojing/design_experiments.py)和[纪录片](../core/ruojing/documentary.py)。

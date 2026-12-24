@@ -31,14 +31,14 @@
 
 | 环节 | 当前工作区已经具备 | 建议补齐 |
 | --- | --- | --- |
-| 概览与世界模型 | [project_mind](../core/ruojing/game_mind.py#L176) 汇总文件、资产、记忆、历史和开发建议。[world_snapshot](../core/ruojing/world_model.py#L501) 按版组合画布、调参、回放和基线 | 把分散的记录关联到稳定节点。概览条目不直接当作图谱关系 |
+| 概览与世界模型 | [project_mind](../core/ruojing/game_mind.py#L176) 汇总文件、资产、记忆、历史和开发建议。[world_snapshot](../core/ruojing/world/model.py#L501) 按版组合画布、调参、回放和基线 | 把分散的记录关联到稳定节点。概览条目不直接当作图谱关系 |
 | 资产与体验 | [资产与实测](../core/ruojing/mind_media.py#L303) 按摘要、场景和步骤关联模型依赖、画布动作、预算与实拍 | 补充引擎原生事件、更多动态加载路径和目标设备采样 |
 | 影响与角色上下文 | [调参报告](../core/ruojing/tuning_impact.py) 关联配表、画布、决定与体验锁。[角色简报](../core/ruojing/runtime/tuning_review.py) 按任务角色和文件权限筛选 | 扩展到多参数、更多规则与资产依赖，保留每跳依据和未知项 |
-| 代码与运行线索 | [静态分析](../core/ruojing/engines/scripts/tuning_impact.cjs) 覆盖独立脚本和 HTML 内联脚本，定位参考[语义导航](../core/ruojing/web_navigation.py)。[操作与空等对照](../core/ruojing/world_source.py) 可辅助确认 | 补更多跨函数、异步与动态路径，扩大对照测试集 |
+| 代码与运行线索 | [静态分析](../core/ruojing/engines/scripts/tuning_impact.cjs) 覆盖独立脚本和 HTML 内联脚本，定位参考[语义导航](../core/ruojing/web_navigation.py)。[操作与空等对照](../core/ruojing/world/source.py) 可辅助确认 | 补更多跨函数、异步与动态路径，扩大对照测试集 |
 | 计划与契约 | [计划卡](../web/src/components/team/PlanReviewCard.tsx)展示变更范围，[契约草案](../core/ruojing/runtime/tuning_integration.py#L90)绑定执行图、文件、参数、静态接口和验收摘要 | 支持多参数、动态事件载荷和跨引擎接口 |
-| 并行与集成 | [调度器](../core/ruojing/runtime/team.py#L2000)按依赖并发执行。[内部集成任务](../core/ruojing/runtime/tuning_integration.py#L39)等所有上游结束后再放行最终试玩和 QA | 为有专用构建流程的项目接入对应编译器和测试 |
+| 并行与集成 | [调度器](../core/ruojing/runtime/team.py#L1358)按依赖并发执行。[内部集成任务](../core/ruojing/runtime/tuning_integration.py#L39)等所有上游结束后再放行最终试玩和 QA | 为有专用构建流程的项目接入对应编译器和测试 |
 | 回归与修复 | [回放](../core/ruojing/project_baselines.py)核对原始报告与截图。[修复派工](../core/ruojing/runtime/repair_plan.py)沿用预算，每轮重新集成和回放 | 对跨模块的未知归因提供人工裁定入口 |
-| 暂存与记忆 | [候选发布](../core/ruojing/run_staging.py)拒绝正式目录冲突。[回写](../core/ruojing/runtime/team.py#L1442)用固定版本和记忆 ID 去重。失败候选保留在运行记录中 | 设计候选占用空间提示和按需清理策略 |
+| 暂存与记忆 | [候选发布](../core/ruojing/run_staging.py)拒绝正式目录冲突。[回写](../core/ruojing/runtime/team_publication.py#L82)用固定版本和记忆 ID 去重。失败候选保留在运行记录中 | 设计候选占用空间提示和按需清理策略 |
 
 ## 第一阶段 · 从一次调参生成可审阅的影响报告
 
@@ -46,7 +46,7 @@
 
 **覆盖边界。** 本地 Node.js 与 TypeScript 负责解析。每次扫描最多 120 个文件，单文件 256,000 字节，合计 2,000,000 字节。跳过依赖、构建产物和敏感文件。支持常见配表读取、若境内置加载器、局部数据流和直接数值比较。脚本被索引不代表它在指定路线执行过。动态键、自定义加载和复杂跨函数传播可能遗漏，报告保留待核对项。实际回归始终按原始条件执行。
 
-[审批实现](../core/ruojing/runtime/team.py#L1879)先约束任务角色，再对计划、契约、报告和轮次计算摘要。确认前复核正式目录、候选、画布、回归要求和关联决定。修改意见触发新一轮分析，输入发生变化则需重新预查。关联运行跳过模板、脚手架与组件安装。以下持久化增量索引仍是演进目标。
+[审批实现](../core/ruojing/runtime/team_planning.py#L289)先约束任务角色，再对计划、契约、报告和轮次计算摘要。确认前复核正式目录、候选、画布、回归要求和关联决定。修改意见触发新一轮分析，输入发生变化则需重新预查。关联运行跳过模板、脚手架与组件安装。以下持久化增量索引仍是演进目标。
 
 ### 事实怎么保持新鲜
 
@@ -58,7 +58,7 @@
 
 - **版本分开记录。** [source_revision](../core/ruojing/storage.py#L879) 标识创作源文件，[game_revision](../core/ruojing/storage.py#L884) 用于 QA 并纳入适用的模型导入来源。画布、基线集合、已确认决策和解析器版本单独记摘要。基线集合包含 ID、修订与规范化场景。按项目、工作区和可见范围隔离缓存。
 - **事件加复核。** 在[存储写入通知](../core/ruojing/storage.py#L853)后标记受影响文件。打开分析、批准计划、完成集成和发布前重新核对内容。外部直接改表、同长度替换、移动或删除都要发现。扫描前后版本不同就丢弃本次结果，返回冲突后重算。事件仅用来提速。
-- **限制推断。** 沿声明绑定、可解析读写和验收要求遍历，记录每跳来源，按稳定键去重并防环。观测边用于推荐复测。动态访问、解析失败、权限不足和遍历截断都列为未知，不能据此跳过回归。[世界模型](../core/ruojing/world_model.py#L14)有显示上限，不能从已经裁剪的展示子图判断无影响。
+- **限制推断。** 沿声明绑定、可解析读写和验收要求遍历，记录每跳来源，按稳定键去重并防环。观测边用于推荐复测。动态访问、解析失败、权限不足和遍历截断都列为未知，不能据此跳过回归。[世界模型](../core/ruojing/world/model.py#L14)有显示上限，不能从已经裁剪的展示子图判断无影响。
 
 ### 如何从配表定位到首跳体验锁
 
@@ -67,7 +67,7 @@
 | 1. 读取参数 | 复用 [parse_tuning](../core/ruojing/game_tuning.py#L76)，以项目和参数 ID 建键。将当前值、单位及步长作为带版本的属性 | 识别 `tuning:jump_speed`，500 合规，475 不符合步长 |
 | 2. 解析内联脚本 | [脚本收集](../core/ruojing/tuning_impact.py) 保留 HTML 可执行脚本的原始偏移，送入[虚拟 JS/TS 工程](../core/ruojing/engines/scripts/web_navigation.cjs)，按 UTF-16 列号映射回原文件。不执行项目脚本 | 中文标签、多个脚本块、同名局部变量都应映射到正确的文件、行号和作用域 |
 | 3. 确认读取关系 | 先支持[示例的明确加载模式](../core/tests/fixtures/studio/index.html#L10)。跟踪固定路径的 `fetch`、`parameters` 及 `Object.fromEntries` 生成的 ID 到数值映射。按作用域解析静态属性访问 | `config.jump_speed` 命中第 34、42 行。同名字符串不建边。`config[id]` 动态写入标为待核对 |
-| 4. 对应验收要求 | 在局部数据流内追踪 `tests → won → phase`。核对[状态导出](../core/tests/fixtures/studio/index.html#L55)，用与 [WorldGraph.requirements](../core/ruojing/world_model.py#L150) 一致的字段语义匹配原始状态断言 | 列出「初次跳跃」第 1 步。判定钩子可改变运行结果，因此报告提示阈值冲突，由实测给出最终结论 |
+| 4. 对应验收要求 | 在局部数据流内追踪 `tests → won → phase`。核对[状态导出](../core/tests/fixtures/studio/index.html#L55)，用与 [WorldGraph.requirements](../core/ruojing/world/model.py#L150) 一致的字段语义匹配原始状态断言 | 列出「初次跳跃」第 1 步。判定钩子可改变运行结果，因此报告提示阈值冲突，由实测给出最终结论 |
 
 建议把解析结果存为可重建的本地索引。稳定键指向参数、文件内的作用域和符号，行号仅作当前版本的定位信息。每条边记录起点、终点、关系类型、来源位置、对应摘要和依据。先在完整可见范围内生成影响集合，再为角色挑选展示内容。已有的[独立试玩依赖分析](../core/ruojing/playtest_dependencies.py#L170)可辅助安排复测顺序，其结论仅适用于该次场景。
 
@@ -107,11 +107,11 @@ flowchart TD
     I -->|下一轮| A
 ```
 
-1. **评审后冻结。** [实际执行计划](../core/ruojing/runtime/team.py#L1850)在提交审批前就补齐自动任务和依赖。批准时绑定目标值、其他参数的原值、单位、范围、步长、文件分工、验收清单与完整路线。未声明配表负责人时默认分给已有 Web 工程师，若未选工程师则分给计划中的首位可写专家。其他修改文件需在任务 `owned_files` 声明。
+1. **评审后冻结。** [实际执行计划](../core/ruojing/runtime/team_planning.py#L258)在提交审批前就补齐自动任务和依赖。批准时绑定目标值、其他参数的原值、单位、范围、步长、文件分工、验收清单与完整路线。未声明配表负责人时默认分给已有 Web 工程师，若未选工程师则分给计划中的首位可写专家。其他修改文件需在任务 `owned_files` 声明。
 2. **分工前隔离。** [建立暂存副本](../core/ruojing/run_staging.py)时连大型二进制资源也独立复制，避免原地改写影响正式版。此模式独立于普通 Web 任务的暂存开关。失败时保留候选和运行诊断。
 3. **合流后检查。** [集成任务](../core/ruojing/runtime/tuning_integration.py#L168)不调用模型。除[配表](../core/ruojing/game_tuning.py)、[现有制作文件及素材引用](../core/ruojing/production_contract.py)、[Web 脚本语法与本地引用](../core/ruojing/engines/web.py#L377)，还比较字面量事件、监听名、`__ruojingResolveRule` 和可识别的顶层对象字段。动态名称、嵌套类型和运行时生成的载荷需要实测。TypeScript 解析不覆盖完整类型检查。
 4. **失败分流。** 可归因的静态错误或实测问题交给[修复计划](../core/ruojing/runtime/repair_plan.py)，受原有轮次、阶段预算、人工复核限制。每轮重新建集成、试玩和 QA 任务。即使再次生成相同字节，也必须取得新回放。跨阈值的关联断言实测失败时，提示复审，不改目标和断言。
-5. **验收后发布。** [交付门禁](../core/ruojing/runtime/team_delivery.py#L35)复核原始报告、截图、场景、运行和验收摘要。无体验锁时需要最终试玩或 QA 提供本版真实输入证据。[发布](../core/ruojing/runtime/team.py#L1408)核对候选文件清单与 QA 工程版本。成功后校验正式副本，固定版本 ID，按回执同步。若回写中断，恢复原运行即可重试。已验证的实测路线通过[世界模型证据视图](../core/ruojing/world_evidence.py)按需读取。
+5. **验收后发布。** [交付门禁](../core/ruojing/runtime/team_delivery.py#L35)复核原始报告、截图、场景、运行和验收摘要。无体验锁时需要最终试玩或 QA 提供本版真实输入证据。[发布](../core/ruojing/runtime/team_publication.py#L47)核对候选文件清单与 QA 工程版本。成功后校验正式副本，固定版本 ID，按回执同步。若回写中断，恢复原运行即可重试。已验证的实测路线通过[世界模型证据视图](../core/ruojing/world/evidence.py)按需读取。
 
 | 异常 | 下一步 | 正式版与证据 |
 | --- | --- | --- |
@@ -150,7 +150,7 @@ flowchart LR
 | [模型来源](../core/ruojing/asset_lineage.py)与工程资产 | 对照来源、导入时、目标文件三份摘要。源码字面量只用于导航。GLB 解析标准缓冲区与图片引用 | 同路径换文件、只换来源或改变交付清单都会影响工程版本。旧请求返回 409，重新读取得到本版状态 |
 | [模型预算](../core/ruojing/asset_delivery.py) | 交付清单声明上限，来源有效，稳定的本版静态报告与归档一致，测量对象的摘要与目标文件相同 | 缺少测量时显示「未测量」。超预算仍保留实测值、上限和原始报告 |
 | 动画与上报事件 | 读取二进制关键帧、受影响节点和可选标记。同一步有对应模型的绘制观测，事件序号连续，片段名唯一，才比对名称和毫秒时刻 | 老报告缺少观测步号时不猜测。画布设计、绘制提交、上报事件、最终视觉效果分别判断 |
-| [试玩证据](../core/ruojing/world_evidence.py) | 本版 Web 或有效 DSL 网页的完整实际输入报告，校验原始截图、连拍和录制帧。按步骤查看画面、音频总线峰值、字段变化与报告 | 预演、受控画面和失败结果不作为本版成功路线。没有采样时留空，画面可读性和手感由[作者确认](../core/ruojing/experience_goals.py) |
+| [试玩证据](../core/ruojing/world/evidence.py) | 本版 Web 或有效 DSL 网页的完整实际输入报告，校验原始截图、连拍和录制帧。按步骤查看画面、音频总线峰值、字段变化与报告 | 预演、受控画面和失败结果不作为本版成功路线。没有采样时留空，画面可读性和手感由[作者确认](../core/ruojing/experience_goals.py) |
 | [性能对照](../core/ruojing/playtest_assets.py) | 帧预算至少 60 个间隔。固定场景、种子、设备、视口、浏览器与主机，区分整条路线、压力步骤和独立压力补测 | 旧录制仅作为有明确来源的比较对象。条件不同或原件不可核对时不算差值。浏览器视口不能证明目标机型的表现 |
 
 **可复现样例。** [风筝升空](../core/scripts/mind_assets_fixture.py)用 Three.js 加载一个带 `Rise` 动作的 GLB。按空格后游戏上报 `lift`，动作时间 250 ms。可从[来源和预算](screenshots/game-mind/mind-assets.png)进入[动画事件](screenshots/game-mind/mind-motion.png)，再跳到[第 1 步实拍](screenshots/game-mind/mind-evidence.png)。[后端测试](../core/tests/test_mind_media.py)覆盖同路径换版、篡改、缺测和对照条件。[浏览器验收](../core/scripts/verify_mind_assets.mjs)会在隔离项目中录制和回放，检测到 Blender 时同时验证几何测量。参见[使用方法](iteration-workflow.md#核对素材和实机反馈)和[事件协议](api.md#gamemind-资产与实测)。
