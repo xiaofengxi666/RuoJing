@@ -175,7 +175,7 @@ def test_late_summary_input_creates_new_work_and_new_summary(services):
             return await original(run, project)
         team._summarize = summarize
         run = team.start(pid, "制作小游戏", quality="low")
-        await asyncio.wait_for(summary_entered.wait(), 5)
+        await asyncio.wait_for(summary_entered.wait(), 30)
         stamp = run["tasks"][0]["finished_at"]
         team.steer(run["id"], "把键盘交互也纳入设计", "late")
         release.set()

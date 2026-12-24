@@ -13,7 +13,7 @@ from conftest import FakeModel, creator_client, reply
 from ruojing import template_catalog
 from ruojing.events import now
 from ruojing.game_templates import MEADOW_TEMPLATE_ID, MEADOW_VENDOR_FILES
-from ruojing.playtesting import KEYS, probe_page
+from ruojing.playtesting import KEYS, check_expectation, probe_page
 from ruojing.postbox_template import POSTBOX_TEMPLATE_ID, RULES_FILE
 from ruojing.runtime.tools import ToolContext
 from ruojing.storage import new_id
@@ -36,6 +36,23 @@ def test_catalog_selects_before_reading_unrelated_manifests(tmp_path, monkeypatc
     assert [record.id for record, _, _ in template_catalog.catalog((selected.name,))] == [selected.name]
     with pytest.raises(ValueError, match="tpl_000000000000"):
         list(template_catalog.catalog())
+
+
+def test_fog_tide_checks_the_initial_squad_on_restart_before_the_first_gate():
+    # A slow renderer can pass the first doubling gate between the input and the next inspection.
+    restarted = {"state": {"phase": "run", "squad": 6}}
+    past_gate = {"state": {"phase": "run", "squad": 12}}
+    ids = {"fog-tide", "tpl_00000000cb01"}
+    routes = {(record.id, route.device): route for record, _, scenarios in template_catalog.catalog(ids)
+              for route in scenarios}
+    assert set(routes) == {(key, device) for key in ids for device in ("desktop", "mobile")}
+    for route in routes.values():
+        restart, running = route.steps[-2:]
+        assert restart.selector == "#restart"
+        assert check_expectation(restart.expect, {}, restarted)["passed"]
+        assert not check_expectation(restart.expect, {}, past_gate)["passed"]
+        assert check_expectation(running.expect, restarted, past_gate)["passed"]
+        assert not check_expectation(running.expect, restarted, {"state": {"phase": "lost"}})["passed"]
 
 
 @pytest.fixture

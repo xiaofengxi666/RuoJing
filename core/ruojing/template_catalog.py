@@ -161,6 +161,7 @@ async def run_catalog(browser, device, output, selected=()):
                   and bool(expected_input.intersection(report["input_actions"])))
             rows.append(dict(id=record.id, strategy=strategy, ok=ok, revision=report["revision"], areas=sorted(checks),
                              errors=report["errors"], blocked_requests=report["blocked_requests"],
+                             failed_checks=[check for check in report["checks"] if not check["passed"]],
                              report=str(destination / "report.json")))
             print(f"{record.id} {device} {strategy} {'OK' if ok else 'FAILED'}", file=sys.stderr, flush=True)
     result = dict(ok=bool(rows) and all(row["ok"] for row in rows), device=device, results=rows)

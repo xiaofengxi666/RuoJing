@@ -146,8 +146,9 @@ def _ordinary_target(root, name):
             metadata = filesystem_path(path).lstat()
         except FileNotFoundError:
             break
-        if (stat.S_ISLNK(metadata.st_mode)
-                or getattr(metadata, "st_reparse_tag", 0) == stat.IO_REPARSE_TAG_MOUNT_POINT):
+        is_junction = (hasattr(metadata, "st_reparse_tag")
+                       and metadata.st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT)
+        if stat.S_ISLNK(metadata.st_mode) or is_junction:
             raise PathError(f"变体路径不能包含符号链接或目录联接 {name}")
         ordinary = stat.S_ISREG if index == len(parts) - 1 else stat.S_ISDIR
         if not ordinary(metadata.st_mode):

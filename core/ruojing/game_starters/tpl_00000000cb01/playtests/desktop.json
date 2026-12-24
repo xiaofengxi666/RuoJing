@@ -177,21 +177,22 @@
     },
     {
       "action": "click",
-      "label": "再来一局",
+      "label": "再来一局，兵力重置为 6 人",
       "selector": "#restart",
-      "expect": {
-        "area": "restart",
-        "path": "phase",
-        "value": "run"
-      }
-    },
-    {
-      "action": "inspect",
-      "label": "重开后兵力回到 6 人",
+      "duration_ms": 0,
       "expect": {
         "area": "restart",
         "path": "squad",
         "value": 6
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "确认已重新出发",
+      "expect": {
+        "area": "restart",
+        "path": "phase",
+        "value": "run"
       }
     }
   ]

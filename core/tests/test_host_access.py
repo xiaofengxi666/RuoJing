@@ -78,6 +78,7 @@ def test_full_access_host_file_roundtrip_and_revision_guard(services, tmp_path):
     assert target.read_text() == "updated"
 
 
+@pytest.mark.usefixtures("restricted_child_workspace")
 def test_full_access_shell_runs_and_times_out_with_process_cleanup(services, tmp_path):
     svc = services(lambda *_: None)
     pid = svc.storage.create_project("主机终端", "web", "2d")["id"]

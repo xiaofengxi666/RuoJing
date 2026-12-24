@@ -122,7 +122,11 @@ class BrowserProtocolError(ValueError):
 class CDP:
     # Software WebGL can stall the first frame while compiling shaders.
     # The enclosing scenario deadline still bounds the entire replay.
-    PAGE_TIMEOUTS = {"Page.navigate": 30, "Page.captureScreenshot": 60}
+    PAGE_TIMEOUTS = {"Page.navigate": 60, "Page.captureScreenshot": 60}
+    # SwiftShader can delay the first user input just as much as a state read.
+    # Only standalone replays get this allowance. Never dispatch an input twice.
+    REPLAY_TIMEOUTS = {"Runtime.evaluate": 30, "Input.dispatchTouchEvent": 30,
+                       "Input.dispatchMouseEvent": 30, "Input.dispatchKeyEvent": 30}
 
     def __init__(self, socket, dependency_trace=None):
         self.socket = socket
@@ -812,8 +816,9 @@ async def _run_page(browser: str, game_dir: Path, output: Path, scenario: PlaySc
                 env=child_environment(), keep_descendants=True, **_spawn_options())
             timeout = SCENARIO_TIMEOUT_SECONDS
             if isinstance(scenario, ReplayScenario):
-                # Slow 3D replays spend time loading WebGL and capturing frames in addition to the scripted waits.
-                timeout = 2 * SCENARIO_TIMEOUT_SECONDS + scenario.step_budget_ms() / 1000
+                # Budget separately for WebGL startup, input/observation round trips and scripted waits.
+                # The clock starts before navigation, including the initial scene at full quality.
+                timeout += 2 * SCENARIO_TIMEOUT_SECONDS + scenario.step_budget_ms() / 1000
             # Edge may hand off to another process before it exposes a tab. Bound the
             # launcher and CDP setup separately from the game loading and input budget.
             lines = await _debug_port(Path(profile), process, browser, output / "browser.log")
@@ -824,8 +829,7 @@ async def _run_page(browser: str, game_dir: Path, output: Path, scenario: PlaySc
                                    proxy=None, compression=None) as socket:
                     cdp = CDP(socket, dependency_trace)
                     if isinstance(scenario, ReplayScenario):
-                        # Software WebGL can also block a state read just after a capture.
-                        cdp.timeouts["Runtime.evaluate"] = 30
+                        cdp.timeouts.update(CDP.REPLAY_TIMEOUTS)
                     cdp.origin = origin
                     performance = PerformanceProbe(cdp)
                     clock = _LabClock(cdp) if lab_virtual_clock else None

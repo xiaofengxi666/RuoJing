@@ -168,6 +168,11 @@ window.__ruojingReady=true
         assert seen == {row["id"] for row in plan["items"]}
         state = result["steps"][-1]["observation"]["state"]
         if prompt == HARBOR:
+            # The pre-laid-out blessing cards must stay hidden until departure.
+            screens = {shot["label"]: shot["runtime"]["visible_components"] for shot in result["screenshots"]}
+            assert screens["ready"] == ["hero-profile"]
+            assert screens["press-1"] == ["relic-draft"]
+            assert screens["press-3"] == ["battle-hud"]
             assert state["heroId"] == "fox" and state["relicId"] == "moon" and 0 < state["energy"] < 100
             assert state["avatar"] == "50%"
         else:

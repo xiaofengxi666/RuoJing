@@ -12,12 +12,15 @@ pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows jobs an
 PYTHON = sys._base_executable
 
 
+@pytest.mark.usefixtures("restricted_child_workspace")
 def test_windows_low_integrity_keeps_stdio_and_denies_medium_directory_writes(tmp_path, monkeypatch):
     monkeypatch.delenv("RUOJING_PROCESS_SANDBOX", raising=False)
+    (tmp_path / "fixture.txt").write_text("readable")
     code = """
 import os, sys
 from pathlib import Path
 
+assert Path("fixture.txt").read_text() == "readable"
 cache = Path(os.environ["LOCALAPPDATA"]) / "nested"
 cache.mkdir(exist_ok=True)
 (cache / "sample.txt").write_text(sys.stdin.readline().strip())
@@ -44,6 +47,7 @@ print(cache / "sample.txt", flush=True)
     assert cache_path.endswith("sample.txt")
 
 
+@pytest.mark.usefixtures("restricted_child_workspace")
 def test_windows_preserves_shell_quoting_with_restricted_token(tmp_path, monkeypatch):
     monkeypatch.delenv("RUOJING_PROCESS_SANDBOX", raising=False)
     command = subprocess.list2cmdline([PYTHON, "-c", "print('shell ok')"])

@@ -4,7 +4,7 @@ import { mountHeroProfile, mountRelicDraft, mountBattleHud } from './ruojing-ui.
 export function mountHarborJourney(root, { profile = {}, draft = {}, battleOptions }) {
   if (typeof battleOptions !== 'function') throw new TypeError('请提供 battleOptions(hero, relicId)')
   const shell = document.createElement('div')
-  shell.style.cssText = 'width:100%;height:100%;display:grid;grid-template-rows:minmax(0,1fr) auto'
+  shell.style.cssText = 'position:relative;width:100%;height:100%;display:grid;grid-template-rows:minmax(0,1fr) auto'
   const stage = document.createElement('div')
   stage.style.cssText = 'min-width:0;min-height:0;overflow:auto'
   const depart = document.createElement('button')
@@ -17,6 +17,20 @@ export function mountHarborJourney(root, { profile = {}, draft = {}, battleOptio
   let panel = mountHeroProfile(stage, profile)
   let phase = 'profile', hero, relicId
 
+  // Lay out the cards at their final size while the player chooses a hero.
+  // Keep the next screen out of focus, hit testing and the accessibility tree.
+  const draftStage = document.createElement('div')
+  draftStage.style.cssText = 'position:absolute;inset:0;overflow:auto;visibility:hidden'
+  draftStage.inert = true
+  function prepareDraft() {
+    shell.append(draftStage)
+    return mountRelicDraft(draftStage, { ...draft, onChoose(id, round) {
+      if (phase !== 'draft' || draft.onChoose?.(id, round) === false) return false
+      return beginBattle(id)
+    } })
+  }
+  let prepared = draft.chosenId ? null : prepareDraft()
+
   function beginBattle(id) {
     if (phase !== 'draft') return false
     const options = battleOptions(hero, id)
@@ -24,6 +38,9 @@ export function mountHarborJourney(root, { profile = {}, draft = {}, battleOptio
     relicId = id
     phase = 'battle'
     panel.destroy()
+    prepared?.destroy()
+    prepared = null
+    draftStage.remove()
     panel = mountBattleHud(stage, {
       heroId: hero.id, name: hero.name, avatar: hero.avatar, level: hero.level,
       health: hero.hp, maxHealth: hero.hp, ...options,
@@ -40,10 +57,10 @@ export function mountHarborJourney(root, { profile = {}, draft = {}, battleOptio
     // Restoring a saved blessing must not grant its reward a second time.
     if (draft.chosenId) return beginBattle(draft.chosenId)
     panel.destroy()
-    panel = mountRelicDraft(stage, { ...draft, onChoose(id, round) {
-      if (draft.onChoose?.(id, round) === false) return false
-      return beginBattle(id)
-    } })
+    panel = prepared ?? prepareDraft()
+    prepared = null
+    draftStage.inert = false
+    draftStage.style.visibility = ''
   })
   return {
     state: () => ({ phase, heroId: hero?.id, relicId }),
@@ -53,6 +70,7 @@ export function mountHarborJourney(root, { profile = {}, draft = {}, battleOptio
     },
     destroy() {
       phase = 'closed'
+      prepared?.destroy()
       panel.destroy()
       shell.remove()
     },

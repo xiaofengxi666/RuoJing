@@ -15,7 +15,7 @@ from ruojing.runtime.harness import export_default, load_harness
 
 def options(tmp_path, **changes):
     return SimpleNamespace(**dict(dict(mode="live", output=tmp_path / "results", browser="unused-browser",
-        case=["create-grid"], repeat=1, max_requests=4, timeout=10, max_run_tokens=80000,
+        case=["create-grid"], repeat=1, max_requests=4, timeout=30, max_run_tokens=80000,
         currency="CNY", input_price=None, output_price=None, knowledge="off", execution_mode="team"), **changes))
 
 

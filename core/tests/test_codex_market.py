@@ -167,6 +167,7 @@ def test_mcp_ownership_retries_and_masking(tmp_path):
     assert not any(m["id"] == restored["id"] for m in lib.entries("mcps"))
 
 
+@pytest.mark.usefixtures("restricted_child_workspace")
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js is required for the packaged stdio servers")
 @pytest.mark.parametrize(("slug", "key", "tool"), [
     ("data-analytics", "dataAnalyticsWidgets", "render_chart"),

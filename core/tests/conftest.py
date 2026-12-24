@@ -1,4 +1,5 @@
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -11,6 +12,18 @@ from ruojing.llm import ChatResult, ToolCall  # noqa: E402
 
 
 TEST_AUTH_TOKEN = "fixture-creator-token-only-for-tests-0123456789"
+
+
+@pytest.fixture
+def restricted_child_workspace(tmp_path):
+    """Let the same Windows account access its fixtures after dropping admin rights."""
+    if sys.platform == "win32":
+        # pytest creates tmp_path with mode 0700. On an elevated runner the owner
+        # can be Administrators, which the restricted child cannot use. Grant
+        # only the current user access, keeping the mandatory integrity label.
+        identity = subprocess.check_output(["whoami.exe", "/user", "/fo", "csv", "/nh"])
+        sid = identity.strip().rsplit(b",", 1)[-1].strip(b'"').decode("ascii")
+        subprocess.run(["icacls.exe", str(tmp_path), "/grant", f"*{sid}:(OI)(CI)M"], check=True)
 
 
 @pytest.fixture(autouse=True)
