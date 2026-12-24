@@ -102,7 +102,7 @@ def build_package() -> bytes:
     files["manifest.json"] = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode()
     files["README.md"] = _readme(team, skills)
     files["LICENSE"] = (ROOT / "LICENSE").read_bytes()
-    files["NOTICE"] = (SOURCE / "NOTICE").read_bytes() + (PACK / "NOTICE").read_bytes()
+    files["NOTICE"] = (SOURCE / "NOTICE").read_bytes() + b"\n" + (PACK / "NOTICE").read_bytes()
     files[AVATAR] = (ROOT / "web/public/logo.png").read_bytes()
 
     prefix = f"{slug}-{VERSION}"

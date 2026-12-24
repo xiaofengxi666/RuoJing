@@ -2,6 +2,7 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 /.pt-*/
+/.p-oj23a/
 /.rjcu[0-9]*/
 /.rjiv[0-9]*/
 /.rjs[0-9]*/
@@ -27,6 +28,7 @@ release/
 *.tsbuildinfo
 *.egg-info/
 core/build/
+/core/logs/
 .env
 .env.*
 !.env.example
@@ -43,6 +45,9 @@ core/build/
 /.claude/settings.local.json
 
 # 仅在本地保留的申报材料与任务说明
+/1.txt
+/答辩材料/
+/若境 RuoJing 华为ICT大赛创新赛答辩*.pptx
 /中国算谷人工智能大赛_若境_创新实践材料/
 /中国算谷人工智能大赛_若境_创新实践材料.zip
 /高风险高收益的新分支任务.txt

@@ -1,0 +1,22 @@
+# 源码、测试快照和文档在各平台统一使用 LF。
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 归档补丁用一个空格标识空白上下文行。
+docs/studies/**/*.diff whitespace=-blank-at-eol
+
+*.bin binary
+*.blend binary
+*.docx binary
+*.glb binary
+*.ico binary
+*.jpg binary
+*.mp4 binary
+*.png binary
+*.pptx binary
+*.wasm binary
+*.webm binary
+*.webp binary
+*.xlsx binary
+*.zip binary
