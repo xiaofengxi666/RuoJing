@@ -599,12 +599,12 @@ export type PixelComparison = {
 }
 export type VisualSetup = { scene: string; state: string; camera: string; time_ms: number }
 type RecordedStep = Pick<Schemas['PlayStep'], 'selector' | 'selector_index' | 'button' | 'key' | 'hold' | 'allow_blocked' | 'end_x' | 'end_y'> & {
-  action: string; label: string; expect?: { source?: string; path: string; operator: string; value: unknown; win_guard?: Record<string, string> | null } | null
+  action: string; label: string; expect?: { source?: string; path: string; operator: string; value: unknown; tolerance?: number; win_guard?: Record<string, string> | null } | null
 }
 export type RecordedScenario = { name: string; device: string; entry?: string; steps: RecordedStep[]; seed?: number | null; width?: number | null; height?: number | null; visual_setup?: VisualSetup | null }
 export type ProjectBaseline = { id: string; revision: number; version_id: string; evidence_id: string | null; source_revision: string; scenario: RecordedScenario; source?: 'template' | 'example' | 'recorded' }
 export type RecordedPlayEvent = { kind: 'key' | 'click' | 'touch' | 'wait'; t: number; code: string; duration_ms: number; x: number; y: number; selector: string; state?: Record<string, unknown> | null }
-export type RecordedBaselineExpect = { area: 'start' | 'controls' | 'progress' | 'ending' | 'restart' | 'layout' | 'feedback'; source: 'state' | 'text' | 'event'; path: string; operator: 'equals' | 'not_equals' | 'greater_than' | 'less_than' | 'contains' | 'changed' | 'unchanged'; value: string | number | boolean | null }
+export type RecordedBaselineExpect = { area: 'start' | 'controls' | 'progress' | 'ending' | 'restart' | 'layout' | 'feedback'; source: 'state' | 'text' | 'event'; path: string; operator: 'equals' | 'not_equals' | 'greater_than' | 'less_than' | 'contains' | 'changed' | 'unchanged'; value: string | number | boolean | null; tolerance?: number }
 export type RecordedBaselinePayload = {
   name: string; expected_revision: string; device: 'desktop' | 'mobile'
   width?: number; height?: number; seed?: number; events: RecordedPlayEvent[]

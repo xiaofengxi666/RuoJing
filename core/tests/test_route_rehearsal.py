@@ -46,6 +46,8 @@ def test_unmapped_input_cannot_credit_a_true_check(tmp_path, extra):
 
 @pytest.mark.parametrize("expected,verdict,rate", [
     (dict(area="ending", value="playing"), "stable", 1),
+    (dict(area="feedback", path="score", value=0.1, tolerance=0.1), "stable", 1),
+    (dict(area="feedback", path="score", value=0.1, tolerance=0.09), "fails", 0),
     (dict(area="ending", value="won"), "fails", 0),
     (Expectation.victory({"phase": "over", "result": "win"}), "fails", 0),
 ])

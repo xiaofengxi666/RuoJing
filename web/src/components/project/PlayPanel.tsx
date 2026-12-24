@@ -21,6 +21,7 @@ import { experimentFrame, previewCommand } from '../../preview-command'
 import { regressionSummary } from '../../playtest-regression'
 import { buildTextExpectation, formatRecordedEvent, MAX_TIMELINE_EVENTS, MAX_TIMELINE_MS, summarizeStateDiff, usePreviewRecorder } from '../../playtest-recorder'
 import { baselineCapacity } from '../../playtest-recorder-utils'
+import { metricExpectation, recordedMetrics } from '../../recording-metrics'
 import { RuntimeTraceDetails, RuntimeTraceToggle, useRuntimeEntityTrace, type SourceLocation } from '../canvas/RuntimeEntityTrace'
 import './play-issues.css'
 
@@ -61,6 +62,8 @@ export default function PlayPanel({ project, initialAction, active = false, vers
   const [startingTake, setStartingTake] = useState(false)
   const [recordName, setRecordName] = useState('真人录制路线')
   const [recordExpectText, setRecordExpectText] = useState('')
+  const [metricPath, setMetricPath] = useState('')
+  const [margin, setMargin] = useState('')
   const [recordSaving, setRecordSaving] = useState(false)
   const [recordError, setRecordError] = useState('')
   const [recordSaved, setRecordSaved] = useState('')
@@ -79,6 +82,10 @@ export default function PlayPanel({ project, initialAction, active = false, vers
   const baselineIncomplete = recorder.clipped || recorder.precise.length > capacity
   const lastInput = recorder.precise.at(-1)
   const autoStateDiff = summarizeStateDiff(recorder.initialState, recorder.finalState)
+  const metrics = recorder.recording ? [] : recordedMetrics(recorder.finalState)
+  const metric = metrics.find(item => item.path === metricPath)
+  const metricCheck = metricExpectation(metric, margin)
+  const hasExpectation = metricPath ? !!metricCheck : !!(autoStateDiff || recordExpectText.trim())
   const canRecordBaseline = supportsRegression && !!src && loadedFrameSrc === frameSrc && !tuningPreview && !tuningDraft && !active && !loading && !!previewRevision && (!latestRevision || previewRevision === latestRevision)
 
   // load can fire before the game has finished fetching its levels or tuning.
@@ -104,6 +111,7 @@ export default function PlayPanel({ project, initialAction, active = false, vers
         if (controller.signal.aborted) return
         window.clearTimeout(timeout)
         setStartingTake(false)
+        setMetricPath('')
         recorder.start()
       }).catch(reason => {
         if (!controller.signal.aborted) stop('未开始录制。' + errMsg(reason))
@@ -126,7 +134,7 @@ export default function PlayPanel({ project, initialAction, active = false, vers
   }
 
   const saveRecordedBaseline = async () => {
-    if (!previewRevision || !recorder.events.length || recordSaving || baselineIncomplete) return
+    if (!previewRevision || !recorder.events.length || recordSaving || baselineIncomplete || !hasExpectation) return
     setRecordSaving(true)
     setRecordError('')
     setRecordSaved('')
@@ -140,7 +148,7 @@ export default function PlayPanel({ project, initialAction, active = false, vers
         events: recorder.events,
         initial_state: recorder.initialState,
         final_state: recorder.finalState,
-        expect: buildTextExpectation(recordExpectText) ?? null,
+        expect: metricCheck ?? buildTextExpectation(recordExpectText) ?? null,
       })
       baselineSaved(`已通过浏览器重放验证并冻结为回归基线：${response.item.scenario.name}（${response.verification.detail}）`)
       recorder.clear()
@@ -275,7 +283,7 @@ export default function PlayPanel({ project, initialAction, active = false, vers
               onClick={() => {
                 setRecordError(''); setRecordSaved('')
                 if (recorder.recording) recorder.stop()
-                else recorder.start()
+                else { setMetricPath(''); recorder.start() }
               }}>
               {recorder.recording ? <Square size={13} /> : <Circle size={13} />}
               {recorder.recording ? `停止录制（${recorder.precise.length}）` : '录制基线'}
@@ -341,6 +349,7 @@ export default function PlayPanel({ project, initialAction, active = false, vers
                     <span className="play-recorder-meta">
                       {recorder.clipped ? '录制不完整，无法直接冻结为回归基线。'
                         : baselineIncomplete ? '含等待超出 40 步或 60 秒。可在「对比路线」选取前 ' + capacity + ' 次输入以内的片段。'
+                        : metric ? `复测末步 · ${metric.path} = ${metric.value} ± ${metricCheck?.tolerance ?? '待填写'}`
                         : autoStateDiff ? '自动识别状态变化 · ' + autoStateDiff : '未检测到只读状态变化，请填写预期页面文本作为断言'}
                     </span>
                     <span className="grow" />
@@ -349,14 +358,29 @@ export default function PlayPanel({ project, initialAction, active = false, vers
                   </div>
                   {!baselineIncomplete && <div className="play-recorder-form">
                     <input value={recordName} onChange={e => setRecordName(e.target.value)} placeholder="回归基线名称" maxLength={120} aria-label="回归基线名称" disabled={recordSaving} />
-                    <input value={recordExpectText} onChange={e => setRecordExpectText(e.target.value)}
+                    {metrics.length > 0 && <select aria-label="复测指标" value={metricPath} disabled={recordSaving} onChange={event => {
+                      const next = metrics.find(item => item.path === event.target.value)
+                      setMetricPath(next?.path ?? '')
+                      setMargin(next?.suggested ? String(next.suggested) : '')
+                    }}>
+                      <option value="">自动识别或页面文本</option>
+                      {metrics.map(item => <option key={item.path} value={item.path}>{item.kind} · {item.path} = {item.value}</option>)}
+                    </select>}
+                    {metric ? <label>绝对容差 ± <input type="number" step="any" min="0" required value={margin}
+                      disabled={recordSaving} aria-invalid={!metricCheck} aria-label="绝对容差"
+                      onChange={event => setMargin(event.target.value)} /></label>
+                    : <input value={recordExpectText} onChange={e => setRecordExpectText(e.target.value)}
                       placeholder={autoStateDiff ? '可选：覆盖为预期页面文本' : '必填：预期页面包含文本（如 得分/通关）'}
-                      maxLength={120} aria-label="预期页面文本" disabled={recordSaving} />
-                    <button type="button" className="primary small" disabled={recordSaving || !canRecordBaseline || (!autoStateDiff && !recordExpectText.trim())}
+                      maxLength={120} aria-label="预期页面文本" disabled={recordSaving} />}
+                    <button type="button" className="primary small" disabled={recordSaving || !canRecordBaseline || !hasExpectation}
                       onClick={() => void saveRecordedBaseline()}>
                       {recordSaving ? <LoaderCircle size={13} className="spin" /> : <ClipboardCheck size={13} />}
                       {recordSaving ? '浏览器验证中…' : '验证并冻结为回归基线'}
                     </button>
+                    {metric && <small className="play-recorder-meta play-metric-note">
+                      {metricCheck ? '默认建议为录制末值绝对值的 5%，可按游戏中该字段的单位调整。' : '请填写大于 0 的有限数值。'}
+                      仅检查回放末步的数值，手感和节奏仍需真人试玩确认。
+                    </small>}
                   </div>}
                   {recordError && <p role="alert" className="play-recorder-err">{recordError}</p>}
                 </>

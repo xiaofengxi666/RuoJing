@@ -14,6 +14,9 @@
 .play-recorder-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .play-recorder-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--danger); flex: none; }
 .play-recorder-form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.play-recorder-form select { max-width: 100%; min-width: 0; height: 30px; font-size: 12px; }
+.play-recorder-form .play-metric-note { flex: 1 0 100%; line-height: 1.6; }
+.play-recorder-form label input[type="number"] { width: 106px; min-width: 0; }
 .play-recorder-form input { min-width: 160px; flex: 1 1 180px; padding: 5px 9px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 12px; }
 .play-recorder-meta { color: var(--text-dim); font-size: 12px; }
 .play-recorder-msg { font-size: 12px; color: var(--good, #2e7d32); }

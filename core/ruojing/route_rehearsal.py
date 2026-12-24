@@ -168,7 +168,7 @@ def judge(steps, inputs: InputMap, rows: list) -> list:
                 actual = cell["value"]
                 prior = previous.get(path) or {}
                 before = prior.get("value") if not prior.get("missing") else None
-                passed = expectation_holds(expect.operator, expect.value, actual, before,
+                passed = expectation_holds(expect.operator, expect.value, actual, before, tolerance=expect.tolerance,
                                            previous_null="value" in prior and not prior.get("missing") and before is None)
                 result = dict(status="passed" if passed else "failed", path=path, actual=actual, previous=before)
         results.append(result)

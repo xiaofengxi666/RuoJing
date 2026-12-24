@@ -1,6 +1,8 @@
 """Play and replay inputs, assertion contracts and capture plans."""
 import json
+import math
 import re
+from decimal import Decimal
 from typing import Annotated, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
@@ -43,6 +45,8 @@ class PlayAssertion(BaseModel):
 
 
 class Expectation(PlayAssertion):
+    tolerance: float | None = Field(None, gt=0, strict=True, allow_inf_nan=False,
+                                    description="录制的数值状态允许的绝对偏差，包含两端，不适用于固定验收项")
     criterion_id: str | None = Field(None, pattern=r"^[a-z][a-z0-9_]{0,39}$", description="对应固定验收清单的 playtest 项 id")
     check_id: str | None = Field(None, pattern=r"^[a-z][a-z0-9_]{0,39}$", description="设计契约硬性失败条件引用的断言 ID")
     win_guard: dict[Literal["phase", "status"], str] | None = Field(
@@ -58,6 +62,14 @@ class Expectation(PlayAssertion):
         return cls(area="ending", path=outcome.field, value=fields[outcome.field], win_guard=guard)
 
     @model_validator(mode="after")
+    def validate_tolerance(self):
+        if self.tolerance is not None and (
+                self.source != "state" or self.operator != "equals" or type(self.value) not in (int, float)
+                or not math.isfinite(self.value) or self.criterion_id or self.check_id or not self.path.strip()):
+            raise ValueError("容差仅适用于独立的数值状态等值检查")
+        return self
+
+    @model_validator(mode="after")
     def validate_win_guard(self):
         if self.win_guard is not None and (
                 self.source != "state" or self.area != "ending" or self.operator != "equals"
@@ -70,6 +82,8 @@ class Expectation(PlayAssertion):
     @model_serializer(mode="wrap")
     def serialize(self, handler):
         data = handler(self)
+        if self.tolerance is None:
+            data.pop("tolerance", None)
         if self.win_guard is None:
             data.pop("win_guard", None)
         return data
@@ -437,7 +451,10 @@ def check_expectation(expect: Expectation, before: dict, after: dict) -> dict:
         elif previous is missing:
             previous = None
         actual = _state_value(after, expect.path)
-    ok = expectation_holds(expect.operator, expect.value, actual, previous, **metadata)
+    tolerance = getattr(expect, "tolerance", None)
+    ok = expectation_holds(expect.operator, expect.value, actual, previous, tolerance=tolerance, **metadata)
+    if tolerance is not None and (after.get("stateError") or after.get("nonfinite")):
+        ok = False
     if getattr(expect, "win_guard", None) is not None:
         fields = after.get("state")
         fields = fields if isinstance(fields, dict) else {}
@@ -448,10 +465,16 @@ def check_expectation(expect: Expectation, before: dict, after: dict) -> dict:
     return {**expect.model_dump(), "actual": actual, "previous": previous, "passed": ok, **metadata}
 
 
-def expectation_holds(operator: str, expected, actual, previous, *, previous_null=False) -> bool:
+def expectation_holds(operator: str, expected, actual, previous, *, previous_null=False, tolerance=None) -> bool:
     """Shared by real playtests and offline route rehearsal so both judge a value the same way."""
     if actual is None:
         return False
+    if tolerance is not None:
+        if operator != "equals" or any(type(v) not in (int, float) or type(v) is float and not math.isfinite(v)
+                                       for v in (expected, actual, tolerance)):
+            return False
+        # Use the decimal values as displayed to the creator, including at the two boundaries.
+        return tolerance > 0 and abs(Decimal(str(actual)) - Decimal(str(expected))) <= Decimal(str(tolerance))
     if operator == "equals":
         if type(actual) in (int, float) and type(expected) in (int, float):
             return actual == expected

@@ -52,7 +52,7 @@ button { background: #f9db99; border: none; border-radius: 16px; padding: 12px; 
     window.__ruojingRules = { createState: () => ({ phase: 'ready' }), step: state => state }
     window.__ruojingPredicates = () => [{ id: 'land', label: '到达浮岛', conditions: ['已蓄力', '跳跃速度足够'] }]
     window.__ruojingSetTuning = (id, value) => { config[id] = value; return value }
-    window.__ruojingInspect = () => ({ phase, ticks, player })
+    window.__ruojingInspect = () => ({ phase, ticks, player: { ...player, speed: phase === 'ready' ? 0 : config.speed } })
     window.__ruojingReady = true
   })
 </script></body></html>

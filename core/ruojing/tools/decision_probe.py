@@ -253,7 +253,7 @@ def _recheck_outcome(trial, baseline, reports, scenario, window, slide):
         return "unverified"
     expect = scenario.steps[end].expect
     previous = measured_outcome(reports["original"], end - 1, metric)
-    if not expectation_holds(expect.operator, expect.value, original["value"], previous):
+    if not expectation_holds(expect.operator, expect.value, original["value"], previous, tolerance=expect.tolerance):
         return "regressed"
     if other["matches_original"]:
         return "still_equal"

@@ -58,7 +58,8 @@ def confirmed(route, report):
             if (not check.get("passed") or check.get("path") != expect.path or check.get("operator") != expect.operator
                     or not isinstance(state, dict) or observation.get("stateError") or observation.get("nonfinite")
                     or not expectation_holds("equals", state.get(expect.path), check.get("actual"), None)
-                    or not expectation_holds(expect.operator, expect.value, check["actual"], check.get("previous"))):
+                    or not expectation_holds(expect.operator, expect.value, check["actual"], check.get("previous"),
+                                              tolerance=expect.tolerance)):
                 return False
     return inputs == report.get("input_actions")
 

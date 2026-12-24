@@ -143,6 +143,48 @@ try {
   assert.deepEqual(browser.errors, [])
   assert.deepEqual(browser.consoleErrors, [])
   console.log('PASS goal tracking, lock replay, responsive layout, feedback opt-in, replacement, archival and zero creation runs')
+
+  await evaluate('location.hash = ' + JSON.stringify('#/projects/' + pid + '/play'))
+  const record = '.play-preview-column .panel-toolbar button:has(.lucide-circle):enabled'
+  await ready(record)
+  await evaluate(`window.addEventListener('message', function onStart(event) {
+    if (event.source !== document.querySelector('.play-frame')?.contentWindow || event.data?.type !== 'ruojing.record.started') return
+    window.removeEventListener('message', onStart)
+    window.recordingReady = true
+  })`)
+  await click(record)
+  await ready('.play-recorder.active')
+  await waitFor('window.recordingReady && document.activeElement === document.querySelector(".play-frame")', 'recording handshake')
+  const key = { code: 'Space', key: ' ', windowsVirtualKeyCode: 32 }
+  await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key })
+  await sleep(250)
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
+  await waitFor(find('.play-recorder.active strong') + '?.textContent.includes("1 步")')
+  await click('.play-recorder.active button.primary')
+  const metric = 'select[aria-label="复测指标"]'
+  const tolerance = 'input[aria-label="绝对容差"]'
+  const save = '.play-recorder-form button.primary'
+  await ready(metric + ' option[value="player.speed"]')
+  await set('input[aria-label="回归基线名称"]', '自动化验收水平速度')
+  await set(metric, 'player.speed')
+  await ready(tolerance)
+  assert.equal(await evaluate(find(tolerance) + '.valueAsNumber'), 10)
+  await set(tolerance, '0')
+  await ready(save + ':disabled')
+  await set(tolerance, '2.5')
+  await ready(save + ':enabled')
+  await browser.screenshot(path.join(output, 'metric.png'))
+  await click(save)
+  await waitFor(find('.play-recorder-msg') + '?.innerText.includes("自动化验收水平速度")', 'Freeze measured baseline', 60000)
+  const saved = (await api('/playtest-baselines')).items.find(item => item.scenario.name === '自动化验收水平速度')
+  const expect = saved.scenario.steps.at(-1).expect
+  assert.equal(expect.path, 'player.speed')
+  assert.equal(expect.value, 200)
+  assert.equal(expect.tolerance, 2.5)
+  assert.deepEqual(await api('/runs'), [])
+  assert.deepEqual(browser.errors, [])
+  assert.deepEqual(browser.consoleErrors, [])
+  console.log('PASS recorded speed, suggested and custom tolerances, rejected zero, browser replay and persisted baseline')
 } catch (error) {
   if (browser) {
     await browser.screenshot(path.join(output, 'failure.png')).catch(() => {})

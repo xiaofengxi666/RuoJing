@@ -7169,6 +7169,11 @@ export interface components {
              * @enum {string}
              */
             source?: "state" | "text" | "event";
+            /**
+             * Tolerance
+             * @description 录制的数值状态允许的绝对偏差，包含两端，不适用于固定验收项
+             */
+            tolerance?: number | null;
             /** Value */
             value?: string | number | boolean | null;
             /**

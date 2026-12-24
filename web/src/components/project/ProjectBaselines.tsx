@@ -26,6 +26,7 @@ export function BaselineEditor({ version, items, limit, busy, save }: {
       </select></label>
       {record && <ol>{record.scenario?.steps.map((step, index) => <li key={index}>{step.label}{step.expect && <small>
         {' · '}{step.expect.path} {step.expect.operator} {JSON.stringify(step.expect.value)}
+        {step.expect.tolerance != null && <> ± {step.expect.tolerance}</>}
         {step.expect.win_guard && <> · 同步确认获胜{Object.entries(step.expect.win_guard).map(([path, value]) =>
           <span key={path}> · {path} equals {JSON.stringify(value)}</span>)}</>}
       </small>}</li>)}</ol>}
