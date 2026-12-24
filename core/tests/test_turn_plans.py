@@ -30,7 +30,9 @@ def test_two_rounds_can_plan_more_than_one_edit_but_still_need_an_actual_replay(
     assert proof.status == "confirmed" and proof.trials[proof.best_index].score == 10
     assert "新路线 0，原路线 1" in proof.suggestion and "首次领先，5 比 1" in proof.suggestion
     assert "取舍" in proof.suggestion
-    fresh.states[3]["sent"] += 1
+    # Re-read the changed observation so the complete state signatures reflect the drift.
+    fresh.report["steps"][2]["observation"]["state"]["sent"] += 1
+    fresh = Trace.read(fresh.report)
     stale = summary("score", original, first, proposal, fresh)
     assert stale.status == "unstable" and "首次领先" not in stale.suggestion
 
@@ -63,7 +65,8 @@ def test_no_reversal_claim_for_different_or_unaligned_rounds(change):
     if change == "interim":
         a.final["phase"] = "play"
     elif change == "diverged":
-        a.states[1]["fuel"] += 1
+        a.report["steps"][0]["observation"]["state"]["fuel"] += 1
+        a = Trace.read(a.report)
     elif change == "time":
         b.scenario.steps[3].duration_ms += 12
     elif change == "held":

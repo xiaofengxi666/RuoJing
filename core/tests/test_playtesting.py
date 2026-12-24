@@ -203,7 +203,7 @@ def test_protocol_timeout_reports_method_and_deadline(monkeypatch):
     async def run():
         cdp = CDP(Socket())
         try:
-            monkeypatch.setitem(cdp.PAGE_TIMEOUTS, "Page.captureScreenshot", 0.01)
+            monkeypatch.setitem(cdp.timeouts, "Page.captureScreenshot", 0.01)
             with pytest.raises(BrowserProtocolError, match=r"Page.captureScreenshot.*超时.*0\.01"):
                 await cdp.send("Page.captureScreenshot")
             assert not cdp.pending
@@ -211,6 +211,31 @@ def test_protocol_timeout_reports_method_and_deadline(monkeypatch):
             await cdp.close()
 
     asyncio.run(run())
+
+
+def test_replay_only_credits_actual_screenshot_time():
+    from ruojing.playtesting import CDP, _capture_still
+
+    class Tab:
+        timeouts = CDP.PAGE_TIMEOUTS
+
+        async def send(self, method, params):
+            assert method == "Page.captureScreenshot" and params == {"format": "png"}
+            await asyncio.sleep(.01)
+            return {"data": "frame"}
+
+    async def check():
+        async with asyncio.timeout(5) as deadline:
+            original = deadline.when()
+            await _capture_still(Tab(), {"format": "png"})
+            assert deadline.when() == original
+            before = asyncio.get_running_loop().time()
+            shot = await _capture_still(Tab(), {"format": "png"}, deadline)
+            elapsed = asyncio.get_running_loop().time() - before
+            assert shot["data"] == "frame"
+            assert 0 < deadline.when() - original <= elapsed + .001
+
+    asyncio.run(check())
 
 
 def test_browser_start_and_page_navigation_have_separate_timeouts(tmp_path, monkeypatch):

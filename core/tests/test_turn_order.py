@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from ruojing.play_lab import _change
-from ruojing.play_lab_search import achieved, next_route, order_variants, reward
+from ruojing.play_lab_search import Trace, achieved, next_route, order_variants, reward
 from ruojing.playtesting import Expectation, PlayStep
 from ruojing.turn_order import maker_trade
 from test_play_lab import MODEL, key, summary, trial
@@ -34,6 +34,12 @@ def delivery(number, route="12121", *, device="desktop", wait=False, offers=True
         trace.scenario.device = "mobile"
         trace.scenario.steps = [PlayStep(action="touch", selector="#" + s.key, label=s.label,
                                          duration_ms=s.duration_ms) if s.action == "key" else s for s in steps]
+        trace.report.update(device=device, scenario=trace.scenario.model_dump(),
+                            input_actions=[s.action for s in trace.scenario.steps if s.action != "wait"])
+        trace.report["capture_environment"].update(width=390, height=844)
+        for row, step in zip(trace.report["steps"], trace.scenario.steps, strict=True):
+            row["action"] = step.model_dump()
+        trace = Trace.read(trace.report)
     return trace
 
 

@@ -6353,6 +6353,19 @@
             "title": "Source",
             "type": "string"
           },
+          "tolerance": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "录制的数值状态允许的绝对偏差，包含两端，不适用于固定验收项",
+            "title": "Tolerance"
+          },
           "value": {
             "anyOf": [
               {
@@ -9455,8 +9468,94 @@
         "title": "GoalSnapshot",
         "type": "object"
       },
+      "GodotAlternative": {
+        "properties": {
+          "build_sha": {
+            "title": "Build Sha",
+            "type": "string"
+          },
+          "comparable_steps": {
+            "title": "Comparable Steps",
+            "type": "integer"
+          },
+          "engine_version": {
+            "title": "Engine Version",
+            "type": "string"
+          },
+          "first_difference": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Difference"
+          },
+          "fps": {
+            "const": 60,
+            "default": 60,
+            "title": "Fps",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "report_sha": {
+            "title": "Report Sha",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "runner_sha": {
+            "title": "Runner Sha",
+            "type": "string"
+          },
+          "scenario_sha": {
+            "title": "Scenario Sha",
+            "type": "string"
+          },
+          "scene": {
+            "title": "Scene",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/GodotStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "engine_version",
+          "build_sha",
+          "scenario_sha",
+          "runner_sha",
+          "report_sha",
+          "scene",
+          "steps",
+          "name",
+          "comparable_steps",
+          "first_difference"
+        ],
+        "title": "GodotAlternative",
+        "type": "object"
+      },
       "GodotObservation": {
         "properties": {
+          "alternatives": {
+            "items": {
+              "$ref": "#/components/schemas/GodotAlternative"
+            },
+            "title": "Alternatives",
+            "type": "array"
+          },
           "build_sha": {
             "title": "Build Sha",
             "type": "string"

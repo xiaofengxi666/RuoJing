@@ -21,6 +21,19 @@ POSTBOX_GAME = ROOT / "game_starters/tpl_00000000d311/game"
 ENV_SUITE_FILE = "playtests/rj-env.json"
 
 
+@pytest.mark.parametrize("seed", [0, 0x7fffffff, 0x80000000, 0xffffffff])
+def test_rule_replay_preserves_unsigned_seed(tmp_path, seed):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/rules.js").write_text("""
+export function createState(seed) { return {seed}; }
+export function step(state, action) { return {...state, remainder: state.seed % 4}; }
+""", encoding="utf8")
+    suite = RuleSuite(seed=seed, routes=[dict(name="seed", actions=["move"],
+                                              expect={"seed": seed, "remainder": seed % 4})])
+    result = asyncio.run(simulate_rules(tmp_path, suite))
+    assert result["ok"], result
+
+
 @pytest.mark.parametrize("name", [
     "examples/tile-stack", "examples/fog-tide", "examples/merge-drop",
     "game_starters/tpl_00000000ec01", "game_starters/tpl_00000000d311", "game_starters/tpl_00000000ca01",

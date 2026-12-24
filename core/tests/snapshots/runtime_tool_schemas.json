@@ -1060,6 +1060,19 @@
                           ],
                           "type": "string"
                         },
+                        "tolerance": {
+                          "anyOf": [
+                            {
+                              "exclusiveMinimum": 0,
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "description": "录制的数值状态允许的绝对偏差，包含两端，不适用于固定验收项"
+                        },
                         "value": {
                           "anyOf": [
                             {
@@ -3106,6 +3119,19 @@
                                   ],
                                   "type": "string"
                                 },
+                                "tolerance": {
+                                  "anyOf": [
+                                    {
+                                      "exclusiveMinimum": 0,
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "default": null,
+                                  "description": "录制的数值状态允许的绝对偏差，包含两端，不适用于固定验收项"
+                                },
                                 "value": {
                                   "anyOf": [
                                     {
@@ -3491,6 +3517,19 @@
                             "event"
                           ],
                           "type": "string"
+                        },
+                        "tolerance": {
+                          "anyOf": [
+                            {
+                              "exclusiveMinimum": 0,
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "description": "录制的数值状态允许的绝对偏差，包含两端，不适用于固定验收项"
                         },
                         "value": {
                           "anyOf": [
@@ -4377,6 +4416,19 @@
                                       ],
                                       "type": "string"
                                     },
+                                    "tolerance": {
+                                      "anyOf": [
+                                        {
+                                          "exclusiveMinimum": 0,
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null,
+                                      "description": "录制的数值状态允许的绝对偏差，包含两端，不适用于固定验收项"
+                                    },
                                     "value": {
                                       "anyOf": [
                                         {
@@ -4762,6 +4814,19 @@
                                 "event"
                               ],
                               "type": "string"
+                            },
+                            "tolerance": {
+                              "anyOf": [
+                                {
+                                  "exclusiveMinimum": 0,
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null,
+                              "description": "录制的数值状态允许的绝对偏差，包含两端，不适用于固定验收项"
                             },
                             "value": {
                               "anyOf": [

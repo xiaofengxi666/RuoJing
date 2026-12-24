@@ -286,11 +286,14 @@ def test_recording_frame_hashes_are_part_of_the_verified_report(visual):
         get_evidence(ctx, entry["id"])
 
 
-def test_lpips_reports_missing_package_without_loading_or_downloading(monkeypatch):
+@pytest.mark.parametrize("missing,reason", [("torch", "PyTorch"), ("lpips", "lpips")])
+def test_lpips_reports_missing_package_without_loading_or_downloading(monkeypatch, missing, reason):
+    # Exercise each optional dependency independently, including on minimal CI workers.
+    monkeypatch.setitem(sys.modules, "torch", None if missing == "torch" else types.ModuleType("torch"))
     monkeypatch.setitem(sys.modules, "lpips", None)
     monkeypatch.setattr(visual_lpips, "_load_model", lambda: pytest.fail("must not construct the network"))
     status = visual_lpips.availability()
-    assert status["available"] is False and "lpips" in status["reason"]
+    assert status["available"] is False and reason in status["reason"]
     assert visual_lpips.compare(png("red"), png("blue")) == status
 
 

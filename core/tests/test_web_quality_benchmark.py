@@ -810,10 +810,11 @@ def test_worker_resumes_only_one_truncated_main_response(tmp_path, monkeypatch, 
             return [item["tool_call_id"] for item in request["messages"] if item["role"] == "tool"]
 
         opening = tool_ids(requests[0])
-        expected = ["rj_starter_project", "rj_starter_0", "rj_starter_1", "rj_starter_2"]
-        if not free_creation:
-            expected.append("rj_starter_3")  # Guided creation also preloads the bootstrap module.
-        assert opening == expected
+        # Both modes preload only the editable scaffold. Vendor APIs are looked up on demand.
+        assert opening == ["rj_starter_project", "rj_starter_0", "rj_starter_1", "rj_starter_2"]
+        reads = [call["function"] for message in requests[0]["messages"]
+                 for call in message.get("tool_calls", []) if call["function"]["name"] == "read_file"]
+        assert [json.loads(read["arguments"])["path"] for read in reads] == ["index.html", "style.css", "src/main.js"]
         assert tool_ids(requests[2]) == tool_ids(requests[3]) == [*opening, "read", "once"]
     if fault == "recover":
         assert result["status"] == "incomplete" and result["pause_reason"] is None

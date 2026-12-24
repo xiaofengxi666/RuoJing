@@ -127,6 +127,7 @@ class CDP:
     def __init__(self, socket, dependency_trace=None):
         self.socket = socket
         self.dependency_trace = dependency_trace
+        self.timeouts = self.PAGE_TIMEOUTS.copy()
         self.sequence = 0
         self.pending = {}
         self.errors = []
@@ -147,7 +148,7 @@ class CDP:
         message = {"id": number, "method": method, "params": params or {}}
         if session and self.session:
             message["sessionId"] = self.session
-        timeout = self.PAGE_TIMEOUTS.get(method, 10)
+        timeout = self.timeouts.get(method, 10)
         try:
             await self.socket.send(json.dumps(message))
             return await asyncio.wait_for(future, timeout)
@@ -508,6 +509,23 @@ PROBE_ARGS = ["--disable-gpu", "--use-angle=swiftshader", "--enable-unsafe-swift
               "--autoplay-policy=no-user-gesture-required"]
 
 
+async def _capture_still(cdp, png, replay_timeout=None):
+    if replay_timeout is None:
+        return await cdp.send("Page.captureScreenshot", png)
+    # Standalone routes take up to eight stills. Charge the actual WebGL readback
+    # time to the bounded screenshot command, not to the scripted gameplay.
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    deadline = replay_timeout.when()
+    limit = cdp.timeouts["Page.captureScreenshot"]
+    replay_timeout.reschedule(deadline + limit)
+    try:
+        return await cdp.send("Page.captureScreenshot", png)
+    finally:
+        if not replay_timeout.expired():
+            replay_timeout.reschedule(deadline + min(limit, loop.time() - started))
+
+
 def _launch_args(browser: str, profile: str, extra: tuple[str, ...] = ()) -> list[str]:
     return [browser, *extra, f"--user-data-dir={profile}", *BROWSER_ARGS]
 
@@ -805,6 +823,9 @@ async def _run_page(browser: str, game_dir: Path, output: Path, scenario: PlaySc
                 async with connect(f"ws://127.0.0.1:{int(lines[0])}{lines[1]}", max_size=16_000_000,
                                    proxy=None, compression=None) as socket:
                     cdp = CDP(socket, dependency_trace)
+                    if isinstance(scenario, ReplayScenario):
+                        # Software WebGL can also block a state read just after a capture.
+                        cdp.timeouts["Runtime.evaluate"] = 30
                     cdp.origin = origin
                     performance = PerformanceProbe(cdp)
                     clock = _LabClock(cdp) if lab_virtual_clock else None
@@ -947,7 +968,7 @@ async def _run_page(browser: str, game_dir: Path, output: Path, scenario: PlaySc
                             observation = await cdp.evaluate(expression)
                             runtime = await cdp.evaluate(snapshot) if production else None
                             requested = round((time.monotonic() - started) * 1000)
-                            frame = await cdp.send("Page.captureScreenshot", png)
+                            frame = await _capture_still(cdp, png, scenario_timeout if isinstance(scenario, ReplayScenario) else None)
                             if runtime and runtime.pop("tracking_paints", False):
                                 runtime["paint_transforms"] = await cdp.evaluate("window.__rjProductionProbe.paintTransforms()")
                             (output / name).write_bytes(base64.b64decode(frame["data"]))

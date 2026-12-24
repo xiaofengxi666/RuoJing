@@ -8,6 +8,12 @@ import sys
 import quickjs
 
 
+def _js_seed(seed: int) -> float:
+    # On LP64 the QuickJS binding can narrow a Python int through signed int32.
+    # The double conversion is exact for all uint32 seeds on every platform.
+    return float(seed)
+
+
 _BOOT = """
 Object.defineProperty(Math, 'random', {value() { throw Error('Use the supplied seed'); }, configurable:false, writable:false});
 Object.defineProperty(globalThis, 'Date', {value:undefined, configurable:false, writable:false});
@@ -198,7 +204,7 @@ def experience(payload):
             for index in range(payload["seeds"]):
                 seed = (payload["first_seed"] + index) & 0xffffffff
                 try:
-                    result = json.loads(run(seed, encoded, payload["profile"], max_steps, payload["reward_state"]))
+                    result = json.loads(run(_js_seed(seed), encoded, payload["profile"], max_steps, payload["reward_state"]))
                 except quickjs.JSException as error:
                     raise ValueError(f"种子 {seed}：{error}") from error
                 if not result["rewardSeen"]:
@@ -393,7 +399,7 @@ def rehearse(payload):
     results = []
     for plan in plans:
         try:
-            results.append(json.loads(run(payload["seed"], config, plan, paths)))
+            results.append(json.loads(run(_js_seed(payload["seed"]), config, plan, paths)))
         except quickjs.JSException as error:
             raise ValueError(f"规则执行出错：{error}") from error
     return dict(tick_seconds=dt, variants=results)
@@ -419,7 +425,7 @@ def replay(advance, seed, config, route):
         trace.update(data)
         trace.update(b"\n")
 
-    raw = advance(seed, config)
+    raw = advance(_js_seed(seed), config)
     record(raw)
     counts = route.get("repetitions") or [1] * len(route["actions"])
     for action, repeat in zip(route["actions"], counts, strict=True):
@@ -515,7 +521,7 @@ def batch(payload):
                 try:
                     trace = requested.get((seed, tuple(pattern))) if requested and pattern else None
                     args = (*options, True) if trace is not None else options
-                    result = json.loads(run(seed, encoded, profile, payload["max_steps"], *args))
+                    result = json.loads(run(_js_seed(seed), encoded, profile, payload["max_steps"], *args))
                     state = result["state"].encode("utf-8")
                     if len(state) > 262144:
                         raise ValueError("Rule state exceeds 256 KiB")

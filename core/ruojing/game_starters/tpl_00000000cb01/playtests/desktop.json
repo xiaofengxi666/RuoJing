@@ -26,12 +26,12 @@
       "action": "wait",
       "label": "射击加码门并穿过两道左门",
       "wait_for_state": true,
-      "duration_ms": 40000,
+      "duration_ms": 25000,
       "capture": true,
       "expect": {
         "area": "progress",
-        "path": "phase",
-        "value": "pick"
+        "path": "gatesPassed.1",
+        "value": "left"
       }
     },
     {
@@ -45,9 +45,22 @@
       }
     },
     {
+      "action": "wait",
+      "label": "等第一组选卡出现后立即换道",
+      "wait_for_state": true,
+      "duration_ms": 19000,
+      "expect": {
+        "area": "progress",
+        "path": "phase",
+        "value": "pick"
+      }
+    },
+    {
       "action": "key",
       "label": "选第一张强化卡并向右换道",
-      "hold": ["Digit1"],
+      "hold": [
+        "Digit1"
+      ],
       "key": "ArrowRight",
       "expect": {
         "area": "controls",
@@ -68,11 +81,11 @@
       "action": "wait",
       "label": "连过两道 ×2 门，绕开左侧尸群",
       "wait_for_state": true,
-      "duration_ms": 50000,
+      "duration_ms": 33000,
       "expect": {
         "area": "progress",
-        "path": "phase",
-        "value": "pick"
+        "path": "gatesPassed.3",
+        "value": "right"
       }
     },
     {
@@ -86,9 +99,22 @@
       }
     },
     {
+      "action": "wait",
+      "label": "等第二组选卡出现后立即换道",
+      "wait_for_state": true,
+      "duration_ms": 22000,
+      "expect": {
+        "area": "progress",
+        "path": "phase",
+        "value": "pick"
+      }
+    },
+    {
       "action": "key",
       "label": "第二次选强化卡并向左换道",
-      "hold": ["Digit1"],
+      "hold": [
+        "Digit1"
+      ],
       "key": "ArrowLeft",
       "expect": {
         "area": "controls",
