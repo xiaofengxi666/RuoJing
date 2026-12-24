@@ -181,7 +181,7 @@ def _visual_score(playtests):
 def _art_tiebreak(champion, candidate):
     if not champion.get("art_profile") or not candidate.get("art_profile"):
         return None
-    if champion["revision"] == candidate["revision"] or rank_tuple(champion) != rank_tuple(candidate):
+    if champion["revision"] == candidate["revision"]:
         return None
     for field in ("engine", "baselines", "criteria", "playtests", "production"):
         if champion["coverage"].get(field) != candidate["coverage"].get(field):
@@ -274,8 +274,13 @@ def evaluate_checkpoint(run: dict, storage, pid: str, *, delivery_passed: bool =
     return metrics
 
 
-def rank_tuple(metrics: dict) -> tuple:
+def rank_tuple(metrics: dict, *, iteration=False) -> tuple:
     """Rank functional evidence first. Art requires a paired comparison, never an absolute sum."""
+    plays = metrics.get("playtest_ok_count", 0)
+    if iteration:
+        # Old journals only recorded the aggregate check count. A successful
+        # exploratory launch with zero assertions must not win an edit rollback.
+        plays = metrics.get("checked_route_count", 0 if metrics.get("playtest_checks_passed") == 0 else plays)
     return (
         int(bool(metrics.get("delivery_passed"))),
         int(metrics.get("level") == "gameplay"),
@@ -287,7 +292,7 @@ def rank_tuple(metrics: dict) -> tuple:
         -int(metrics.get("major_count", 0)),
         int(metrics.get("production_passed", 0)),
         int(metrics.get("acceptance_passed", 0)),
-        int(metrics.get("playtest_ok_count", 0)),
+        int(plays),
         int(metrics.get("playtest_checks_passed", 0)),
         -int(metrics.get("minor_count", 0)),
     )
@@ -313,7 +318,7 @@ def classify_transition(champion: dict | None, candidate: dict) -> dict:
     floor_regressed = bool(floor_reasons)
     champ_rank = rank_tuple(champion)
     cand_rank = rank_tuple(candidate)
-    art = _art_tiebreak(champion, candidate) if not gaps and not floor_regressed else None
+    art = _art_tiebreak(champion, candidate) if not gaps and not floor_regressed and champ_rank == cand_rank else None
     promoted = not gaps and not floor_regressed and (cand_rank > champ_rank or (art or {}).get("status") == "preferred")
     regressed = floor_regressed or (not gaps and cand_rank < champ_rank)
     return {
@@ -649,7 +654,7 @@ def _production_reports(storage, pid, run_id, checksum, entries, *, invalid=None
             yield report
 
 
-def _playtest_metrics(playtests, *, failed_evidence=()):
+def _route_checks(playtests, *, failed_evidence=()):
     coverage = {}
     assertions = {}
     for entry in effective_attempts(playtests):
@@ -666,7 +671,12 @@ def _playtest_metrics(playtests, *, failed_evidence=()):
         passed = sum(1 for check in entry.get("checks") or []
                      if check.get("passed") and check.get("operator") != "unchanged")
         assertions[identity] = min(passed, assertions.get(identity, passed))
-    return coverage, sum(assertions[key] for key, status in coverage.items() if status == "passed")
+    return coverage, [assertions[key] for key, status in coverage.items() if status == "passed"]
+
+
+def _playtest_metrics(playtests, *, failed_evidence=()):
+    coverage, counts = _route_checks(playtests, failed_evidence=failed_evidence)
+    return coverage, sum(counts)
 
 
 def evaluate_single_agent_checkpoint(
@@ -705,20 +715,25 @@ def evaluate_single_agent_checkpoint(
     devices = ((contract or {}).get("web_coverage") or {}).get("devices", ())
     increment = run.get("maker_plan") and not run.get("agent_game_gate")
     targets, failed_evidence = [], set()
+    separate_targets = {}
     visual_status = "unverified"
     if increment and devices:
         from .review_findings import collect_findings
         from .target_evidence import assess_targets
         plan = run["maker_plan"]
-        findings = collect_findings(engine_checks, playtests, invalid, revision, require_visual=plan.get("require_visual"))
+        findings = collect_findings(engine_checks, playtests, invalid, revision, require_visual=plan.get("require_visual"),
+                                    run=run, storage=storage)
         targets, _ = assess_targets(plan, playtests, findings)
         visual_status, _ = findings.criterion({"visual"})
+        if any(c["id"] == "undo" for c in contract["criteria"]):
+            separate_targets = {key: findings.increment_criterion(key, plan)[0] for key in ("target", "undo")}
         # A passing script can still have measured a stale counter or missed
         # the requested frame rate. Keep the same verdict as final acceptance.
-        failed_evidence.update(identity for f in findings.ordered() if f["level"] == "P0" and f["area"] == "target"
+        failed_evidence.update(identity for f in findings.ordered() if f["level"] == "P0" and f["area"] in {"target", "undo"}
                                for identity in f["evidence"])
-    routes, playtest_checks_passed = _playtest_metrics(playtests, failed_evidence=failed_evidence)
-    playtest_ok_count = sum(status == "passed" for status in routes.values())
+    routes, counts = _route_checks(playtests, failed_evidence=failed_evidence)
+    playtest_checks_passed = sum(counts)
+    playtest_ok_count = len(counts)
     playtest_failed_count = sum(status == "failed" for status in routes.values())
     # Distinguish an attempted but inconclusive measurement from an untested edit.
     pending_play = "unverified" in routes.values()
@@ -761,7 +776,9 @@ def evaluate_single_agent_checkpoint(
             action = method.removeprefix("engine_")
             criteria[criterion["id"]] = latest_checks.get(action, "unverified")
         elif method == "playtest":
-            if playtest_failed_count > 0:
+            if criterion["id"] in separate_targets:
+                criteria[criterion["id"]] = separate_targets[criterion["id"]]
+            elif playtest_failed_count > 0:
                 criteria[criterion["id"]] = "failed"
             elif not invalid and not pending_play and playtest_ok_count > 0 and (
                     not devices or not (run.get("agent_game_gate") or increment) or gameplay):
@@ -810,6 +827,7 @@ def evaluate_single_agent_checkpoint(
              else "runnable" if engine and engine_ok else "candidate")
     return {
         "level": level,
+        "checked_route_count": sum(n > 0 for n in counts),
         "invalid_evidence": bool(invalid),
         "pending_measurement": pending_measurement,
         "revision": revision,
@@ -834,7 +852,7 @@ def evaluate_single_agent_checkpoint(
     }
 
 
-def classify_agent_transition(champion: dict | None, candidate: dict) -> dict:
+def classify_agent_transition(champion: dict | None, candidate: dict, *, iteration=False) -> dict:
     """Compare a single-agent candidate checkpoint against the retained champion."""
     pending = candidate.get("pending_measurement") or candidate.get("invalid_evidence")
     if pending and (not champion or not _same_requirements(champion, candidate)
@@ -909,9 +927,9 @@ def classify_agent_transition(champion: dict | None, candidate: dict) -> dict:
     floor_regressed = bool(floor_reasons)
     if pending and not floor_regressed:
         return dict(promoted=False, regressed=False, critical_regression=False, reasons=["当前版本采集未完成，待补测"])
-    champ_rank = rank_tuple(champion)
-    cand_rank = rank_tuple(candidate)
-    art = _art_tiebreak(champion, candidate) if not floor_regressed else None
+    champ_rank = rank_tuple(champion, iteration=iteration)
+    cand_rank = rank_tuple(candidate, iteration=iteration)
+    art = _art_tiebreak(champion, candidate) if not floor_regressed and champ_rank == cand_rank else None
     promoted = (
         not floor_regressed
         and not engine_failed
@@ -1012,7 +1030,8 @@ def record_agent_champion_checkpoint(
             champion_state.update(previous)
         champion = champion_state.get("best_metrics")
 
-    transition = classify_agent_transition(champion, metrics)
+    iteration = (run.get("maker_plan") or {}).get("scope") == "iteration"
+    transition = classify_agent_transition(champion, metrics, iteration=iteration)
     if invalidated:
         transition.update(promoted=False)
     if transition["promoted"] and transition.get("art_comparison"):

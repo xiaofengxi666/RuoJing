@@ -118,12 +118,12 @@ def test_final_free_creation_preview_cannot_open_another_repair_turn(services, f
     assert final["delivery_eligible"] and [first["status"], second["status"]] == ["incomplete"] * 2
 
 
-@pytest.mark.parametrize("obstacle", ["pages", "time", "steps", "tokens", "changed", "repeat", "failure", "none"])
+@pytest.mark.parametrize("obstacle", ["pages", "undo_pages", "time", "steps", "tokens", "changed", "repeat", "failure", "none"])
 def test_evidence_retry_is_bounded_by_existing_budget(monkeypatch, obstacle):
     state = dict(step=5, route_budget_exhausted=obstacle == "tokens")
-    ctx = SimpleNamespace(state=dict(acceptance={}, used_playtest_pages=PLAYTEST_PAGE_LIMIT if obstacle == "pages" else 4))
+    ctx = SimpleNamespace(state=dict(acceptance={}, used_playtest_pages=PLAYTEST_PAGE_LIMIT if obstacle.endswith("pages") else 4))
     candidate = dict(revision="r3", round=3, contract_hash=contract_hash({}), final_recheck=obstacle == "repeat",
-                     findings=[dict(area="target", level="unverified"),
+                     findings=[dict(area="undo" if obstacle == "undo_pages" else "target", level="unverified"),
                                dict(area="visual", level="P1" if obstacle == "failure" else "P2")])
     result = SimpleNamespace(diagnostics=dict(candidates=[candidate]))
 

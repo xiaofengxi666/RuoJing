@@ -95,7 +95,7 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
                               and guide == team.services.engine_for(project).guide(project["dimension"])))
         if bundled_focus and not free:
             from .web_creation import creation_guide
-            guide = creation_guide(guide)
+            guide = creation_guide(guide, silent=run["game_production"].get("silent", False))
         if (scoped and (harness is None or harness.id == "default"
                         and guide == team.services.engine_for(project).guide(project["dimension"]))):
             guide = maker_scope.engine_guide(guide, plan["scope"])
@@ -180,8 +180,14 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
             if scoped:
                 dynamic.append(maker_scope.brief(plan))
             elif free and run["game_production"].get("autonomous"):
+                from . import requirement_rules
                 from .web_creation import AUTONOMOUS_BRIEF
                 dynamic.append(AUTONOMOUS_BRIEF)
+                if forecast := requirement_rules.design_brief(run):
+                    dynamic.append(forecast)
+                if rules := run["game_production"].get("play_rules"):
+                    if guidance := requirement_rules.brief(rules):
+                        dynamic.append(guidance)
                 if decision := run["game_production"].get("free_decision"):
                     dynamic.append("试玩时留意" + decision["focus"] + "。若为逐回合游戏，双端可用相同 seed，"
                                    "桌面从开始到重开走一条完整按键路线，结算步截图，保留实际回合计数和胜负状态。"
@@ -213,6 +219,11 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
                     from .web_creation import craft_brief
                     dynamic.append(craft_brief(silent=policy["silent"], reuse=bool(kit and kit["status"] == "installed")))
                 dynamic.append(production_prompt(policy))
+                if policy.get("play_rules") and role.id == "agent":
+                    from .requirement_rules import active
+                    if active(run):
+                        dynamic.append("交稿后若境将按题面指定的按键、按钮和观测字段核对双端主路线与必测反例。"
+                                       "请为补测留出工具步数和试玩页数，其他成品要求仍须完成。")
         if not run.get("character_stage") and not run.get("computer_use"):
             dynamic.append(iteration_prompt(run))
         deferred_mcp = (run.get("runtime_settings") or {}).get("deferred_mcp_tools") is True
@@ -224,6 +235,10 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
             from .web_creation import filter_auto_skills
             reference = filter_auto_skills(reference, run, task,
                                            omit={"game-modeling", "game-art", "game-qa"} if plan["scope"] == "prototype" else None)
+        elif (bundled_focus and project["dimension"] == "2d"
+              and (run.get("generation_options") or {}).get("model3d") is False):
+            from .web_creation import filter_auto_skills
+            reference = filter_auto_skills(reference, run, task, omit={"game-modeling"})
         dynamic.append(context_prompt(reference, role.id, query=query,
                                       skill_ids=(task or {}).get("skill_ids") or None,
                                       generation_options=run.get("generation_options"), deferred_mcp_tools=deferred_mcp))

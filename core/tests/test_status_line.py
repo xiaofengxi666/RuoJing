@@ -56,7 +56,8 @@ def test_inspect_status_returns_session_counters_without_exposing_plan_or_prompt
     assert status["task"]["prompt_tokens"] == 1000 and status["task"]["completion_tokens"] == 50
     assert status["task"]["remaining_output_tokens"] == 262144 - 50
     assert status["context"]["window_tokens"] == 1048576 and status["context"]["used_percent"] > 0
-    assert status["context"]["chars"] > 0 and status["context"]["char_budget"] == 160000
+    assert status["context"]["chars"] > 0 and status["context"]["char_budget"] == 2_000_000
+    assert status["context"]["auto_compact_token_limit"] == 320_000
     assert status["plan"] == dict(total=3, unfinished=2, blocked=1)
     assert status["run_budget"]["remaining"] == 500000 - 1050
 

@@ -108,9 +108,12 @@ def test_pending_measurement_needs_later_clean_replay_and_never_hides_gameplay(f
     ("browser", None, "passed"), ("browser", "browser", "unverified"), ("late", "late", "unverified"),
     ("late", None, "passed"), ("capture", None, "unverified"), ("browser", "gameplay", "failed"),
     ("blocked", None, "failed"), ("gameplay", None, "failed"), ("browser", "spent", "unverified"),
-    ("browser", "steered", "unverified"), ("browser", "stale", "unverified")])
+    ("browser", "steered", "unverified"), ("browser", "stale", "unverified"),
+    ("browser", "changed_during_retry", "unverified")])
 def test_baseline_retries_only_matching_transient_measurement_within_budget(fault, extra, expected, monkeypatch):
     rows = [attempt(fault), attempt(extra)]
+    if extra == "changed_during_retry":
+        rows[1] = attempt(revision="v3")
     rows[1]["id"] = "pt_second"
     budget = dict(used_playtest_pages=PLAYTEST_PAGE_LIMIT - int(extra != "spent"))
     ctx = SimpleNamespace(state=dict(playtests={}), run_id="run", project_id="pid",
@@ -129,9 +132,11 @@ def test_baseline_retries_only_matching_transient_measurement_within_budget(faul
     final = asyncio.run(retry_measurement(ctx, baseline, result, budget, lambda: extra != "steered"))
     attempted = fault not in {"blocked", "gameplay"} and extra not in {"spent", "steered", "stale"}
     assert final["status"] == expected
-    assert ("previous_attempt" in final) is attempted
+    assert ("previous_attempt" in final) is (attempted and extra != "changed_during_retry")
     assert budget["used_playtest_pages"] == PLAYTEST_PAGE_LIMIT - int(not attempted and extra != "spent")
-    if attempted:
+    if extra == "changed_during_retry":
+        assert final["revision"] == "v2" and "版本变化" in final["detail"]
+    elif attempted:
         assert final["previous_attempt"] == result and result["evidence_id"] != final["evidence_id"]
 
 

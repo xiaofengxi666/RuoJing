@@ -252,12 +252,37 @@ def verified_template(services, identity):
     return record, directory, scenarios
 
 
+def _retry_original(store, project, run):
+    """Retry a failed first request only on the unchanged original starter. Never reapply a template."""
+    if (project.get("engine") != "web" or not project.get("initial_scaffold_revision")
+            or run.get("mode") != "agent" or run.get("runtime") != "native" or not run.get("agent_game_gate")
+            or run.get("creation_stage") != "deliver" or run.get("harness_id") != "default"):
+        return None
+    latest = store.run_index.latest_delivery(project["id"])
+    if (not latest or latest.get("status") != "failed"
+            or latest.get("admission_sequence") != run["admission_sequence"] - 1):
+        return None
+    old = store.find_run(latest["id"], include_events=False)
+    if ((old.get("remix_route") or {}).get("kind") != "original"
+            or not (old.get("game_production") or {}).get("creation_focus")
+            or len(old.get("tasks", [])) != 1 or match_template(run["prompt"], project["dimension"]) is not None):
+        return None
+    task = old["tasks"][0]
+    if (task.get("termination_reason") != "model_error" or task.get("steps") != 1 or task.get("artifacts")
+            or (task.get("diagnostics") or {}).get("progress_calls")
+            or store.game_revision(project["id"]) != project["initial_scaffold_revision"]):
+        return None
+    return dict(kind="original", reason="首次模型请求失败，工程仍是原始脚手架")
+
+
 def select(services, project, run):
     if (project.get("source") != "created" or project.get("example_id") or project.get("template_source")
-            or project.get("plugin_type") or run.get("admission_sequence") != 1 or run.get("skill_ids")
+            or project.get("plugin_type") or not run.get("admission_sequence") or run.get("skill_ids")
             or run.get("team_id") or run.get("workflow") == "custom" or run.get("production_route") in {"html", "blender"}):
         return None
     store = services.storage
+    if run["admission_sequence"] != 1:
+        return _retry_original(store, project, run)
     initial = store.game_revision(project["id"])
     if initial != project.get("initial_scaffold_revision") and store.list_game_files(project["id"]):
         return None

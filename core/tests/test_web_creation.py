@@ -1,13 +1,17 @@
 """The first original Web build keeps the full delivery contract and tool permissions."""
 import asyncio
 import json
+import re
 from types import SimpleNamespace
 
 import pytest
 
 from conftest import call, reply, tool_results
+from ruojing.engines.web import PRODUCTION_KIT, VENDOR_DIR
+from ruojing.engines.web_vendor import MODULES
 from ruojing.quality import FREE_GATES, HIGH_GATES, STANDARD_GATES
 from ruojing.runtime.agent import Agent
+from ruojing.runtime.creation_policy import creator_role
 from ruojing.runtime.roles import Role
 from ruojing.runtime.team import Team
 from ruojing.runtime.tools import ToolContext, ToolOutput, registry
@@ -79,11 +83,22 @@ def test_focused_maker_reads_then_uses_authorized_tools_without_an_exploration_t
     assert "Math.random" in system and "### 游戏状态观测" in system
     assert run["tasks"][0]["diagnostics"]["creation_context"] == dict(status="ready", reads=len(SCAFFOLD))
     assert len(tool_results(messages)) == 1 + len(SCAFFOLD)
-    assert "async function bootstrapGame(" in str(tool_results(messages))
+    assert "async function bootstrapGame(" not in str(tool_results(messages))
+    assert all(name in system for name in ("bootstrapGame", "createSynthAudio", "createJuice", "createGameUI", "loadTuning"))
+    assert 'lookup_api(query="vendor")' in system and "game-modeling v" not in system
+    assert [json.loads(call["function"]["arguments"])["path"] for message in messages
+            for call in message.get("tool_calls", []) if call["function"]["name"] == "read_file"] == list(SCAFFOLD)
     assert PRELOADED in messages[-1]["content"]
     assert "discover_tools" in tools and "engine_export" not in tools
     assert "engine_export" in service.model.requests[1]["tools"]
     assert "#18222a" in service.storage.read_game_file(pid, "style.css")
+    # Only the automatically attached 3D skill is omitted. Do not mutate the run snapshot.
+    assert any(item["id"] == "game-modeling" for item in run["context"]["skills"])
+    role = creator_role(service.roles, "web")
+    team = Team(service)
+    project = service.storage.get_project(pid)
+    for override in (dict(skill_ids=["game-modeling"]), dict(generation_options={"model3d": True})):
+        assert "game-modeling v" in team._system(role, project, {**run, **override})
 
 
 def test_creation_receipt_keeps_failures_and_page_count_ahead_of_repeated_states():
@@ -143,6 +158,7 @@ def test_free_creation_expands_only_after_a_new_real_browser_preview(services, v
     assert diagnostics["free_preview"]["ok"] and diagnostics["free_preview"]["step"] == 3
     first, second, third, fourth = service.model.requests[:4]
     assert "# 自由创作" in first["messages"][0]["content"]
+    assert 'lookup_api(query="vendor")' in first["messages"][0]["content"]
     assert "从玩家的第一局" not in first["messages"][0]["content"]
     assert "bootstrapGame({" not in str(tool_results(first["messages"]))
     for request in (first, second):
@@ -218,17 +234,21 @@ def test_gameplay_gap_is_only_closed_by_replaying_the_same_scenario():
     scenario = dict(steps=steps, name="连击", device="desktop", seed=1)
     passed = dict(ok=True, name="连击", scenario=scenario, screenshots=[{}], checks=checks,
                   device="desktop", input_actions=["key"])
-    timing = [dict(step=i, target_ms=i * 1000, late_ms=3) for i in range(len(steps))]
+    timing = [dict(step=i, target_ms=i * 1000, actual_ms=i * 1000 + 3, late_ms=3) for i in range(len(steps))]
     passed["input_timing"] = timing
+    passed["capture_trial"] = dict(aligned=True, input_timing=timing)
     failed = dict(passed, ok=False, checks=[dict(checks[1], passed=False)],
-                  input_timing=[dict(timing[1], late_ms=300)])
-    changed = dict(passed, scenario=dict(scenario, steps=[*steps[:-1], dict(steps[-1], at_ms=5000)]))
+                  input_timing=[dict(timing[1], actual_ms=1300, late_ms=300)])
+    changed_timing = [*timing[:-1], dict(timing[-1], target_ms=5000, actual_ms=5003)]
+    changed = dict(passed, scenario=dict(scenario, steps=[*steps[:-1], dict(steps[-1], at_ms=5000)]),
+                   input_timing=changed_timing, capture_trial=dict(aligned=True, input_timing=changed_timing))
     assert _gameplay_gaps([failed, changed], ["desktop"]) == ["desktop 试玩失败或缺少截图：连击"]
     assert _gameplay_gaps([failed, changed, passed], ["desktop"]) == []
     assert _gameplay_gaps([failed, passed], ["desktop", "mobile"]) == ["mobile 缺少当前版本的玩法试玩"]
     from ruojing.runtime.evolution import _playtest_metrics
     reduced = dict(passed, scenario=dict(scenario, steps=[dict(s, burst=False, capture=False) for s in steps]))
     assert not _gameplay_gaps([failed, reduced], ["desktop"])
+    assert _gameplay_gaps([failed, dict(reduced, capture_trial=None)], ["desktop"])
     assert list(_playtest_metrics([failed, reduced])[0].values()) == ["passed"]
     late_capture = dict(reduced, capture_trial=dict(aligned=True, input_timing=failed["input_timing"]))
     assert _gameplay_gaps([failed, late_capture], ["desktop"])
@@ -249,7 +269,11 @@ def test_guide_is_frozen_and_unknown_chapters_are_preserved(services):
     service = services(lambda *_: pytest.fail("no model"))
     project = service.storage.create_project("考古", "web", "2d")
     original = service.engine_for(project).guide("2d")
-    assert len(creation_guide(original)) < .6 * len(original)
+    assert len(creation_guide(original)) < .2 * len(original)
+    assert "createSynthAudio" not in creation_guide(original, silent=True)
+    assert "按要求保持静音" in creation_guide(original, silent=True)
+    three = service.engine_for(project).guide("3d")
+    assert creation_guide(three) == three
     assert creation_guide("自订指南") == "自订指南"
     assert "## 附录\n自定义" in creation_guide(original + "\n## 附录\n自定义")
     assert "audio.prepare" not in craft_brief(silent=True)
@@ -258,6 +282,35 @@ def test_guide_is_frozen_and_unknown_chapters_are_preserved(services):
     ctx.harness = None
     assert asyncio.run(lookup_api(ctx, LookupArgs(query="web"))) == original
     assert "drawSprite" in asyncio.run(lookup_api(ctx, LookupArgs(query="drawSprite")))
+
+
+def test_vendor_lookup_matches_bundled_exports_and_never_grants_edit_access(services):
+    svc = services(lambda *_: pytest.fail("no model"))
+    pid = svc.storage.create_project("接口", "web", "2d")["id"]
+    svc.ensure_scaffold(pid)
+    ctx = ToolContext(svc, pid)
+
+    def lookup(query):
+        return asyncio.run(lookup_api(ctx, LookupArgs(query=query)))
+
+    index = lookup(" vendor ")
+    assert len(index) < 900 and "编辑前先 read_file" in index
+    names = {f"ruojing-{name}.js" for name in MODULES}
+    assert names == {name for name in PRODUCTION_KIT if name.endswith(".js")} | {"ruojing-movement.js"}
+    for module, (symbols, _, _) in MODULES.items():
+        filename = f"ruojing-{module}.js"
+        source = (VENDOR_DIR / filename).read_text(encoding="utf-8")
+        exports = re.findall(r"^export (?:async )?function (\w+)\(", source, re.M)
+        assert set(exports) == set(symbols)
+        page = lookup(module)
+        assert module in index and page == lookup("../vendor/" + filename)
+        assert len(page) < 650 and "vendor/" + filename in page
+        for symbol in exports:
+            assert symbol in page and lookup(symbol.upper()) == page
+    assert "audio.play" in lookup("createSynthAudio") and "createGameUI" not in lookup("createSynthAudio")
+    assert not ctx.state.get("file_revisions")
+    ok, output = asyncio.run(registry.call(ctx, "read_file", {"path": "vendor/ruojing-bootstrap.js"}, ["read_file"]))
+    assert ok and "async function bootstrapGame(" in output.text and ctx.state["file_revisions"]
 
 
 @pytest.mark.parametrize("free", [False, True])
@@ -270,7 +323,7 @@ def test_preload_needs_an_unchanged_scaffold_and_real_reads(services, change, mo
         acceptance=dict(goal=GOAL), game_production={"creation_focus": True, "free_creation": free, "gates": HIGH_GATES}))
     agent = Agent(Role("agent", "制作", "", "", ["read_file", "read_project", "play_game", "edit_file"]),
                   service.model, registry, ctx, system="制作")
-    assert fresh_files(ctx) == (SCAFFOLD[:3] if free else SCAFFOLD)
+    assert fresh_files(ctx) == SCAFFOLD == ("index.html", "style.css", "src/main.js")
     if change == "user":
         service.storage.write_game_bytes(pid, "style.css", b"/* user style */")
     elif change == "scope":

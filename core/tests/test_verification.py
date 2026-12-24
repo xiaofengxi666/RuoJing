@@ -60,8 +60,12 @@ def test_fixed_pipeline_preserves_source_settings_and_evidence(services, scripte
     async def run():
         team = Team(svc)
         monkeypatch.setattr(team, "_recover", lambda *_: pytest.fail("verification must not repair"))
-        value = start(team, pid)
-        await team.active[value["id"]]
+        with svc.bus.subscribe(pid) as events:
+            value = start(team, pid)
+            await team.active[value["id"]]
+        versions = [e["data"] for e in (events.get_nowait() for _ in range(events.qsize()))
+                    if e["type"] == "project.version" and e["data"].get("kind") == "run_end"]
+        assert [v["purpose"] for v in versions] == ["verification"]
         assert value["status"] == "completed", value["error"]
         assert [t["role"] for t in value["tasks"]] == ["playtester", "qa"]
         assert value["verification"]["contract_origin"] == "post_creation"

@@ -1,6 +1,7 @@
 """Restart the real maker between device routes and inspect its next multimodal request."""
 import asyncio
 import base64
+from copy import deepcopy
 import hashlib
 import json
 from types import SimpleNamespace
@@ -12,8 +13,11 @@ from ruojing.acceptance import contract_hash
 from ruojing.mind_playthrough import FILE, Playthrough
 from ruojing.runtime import mind_delivery
 from ruojing.runtime.agent import Agent
+from ruojing.runtime.draft_context import delivery_images
+from ruojing.runtime.native_images import REFS_KEY
+from ruojing.runtime.request_guards import PROVENANCE_KEY, PROVENANCE_RUNTIME
 from ruojing.runtime.team import Team
-from ruojing.runtime.tools import ToolContext
+from ruojing.runtime.tools import ToolContext, registry
 from ruojing.tools.playtest import used_playtest_pages
 from test_mind_delivery import complete_prototype, example
 from test_native_images import PNG, VISION
@@ -116,6 +120,77 @@ def test_reuse_latest_retry_and_idle_without_more_pages(archived):
     assert used_playtest_pages(agent.ctx.state) == 4
 
 
+@pytest.mark.parametrize("case", ["seen", "first", "manual", "user", "steering", "model", "changed", "revision",
+                                  "unmarked", "runtime", "text"])
+def test_only_seen_automatic_pairs_retire_on_the_request_copy(case):
+    refs = [dict(path=device, sha256=device, mind_played="v1") for device in ("mobile", "desktop")]
+    feedback = {"role": "user", "content": "自动结果", PROVENANCE_KEY: PROVENANCE_RUNTIME, REFS_KEY: refs}
+    state = dict(mind_attempted="v1")
+    history = [feedback]
+    first, batch, removed = delivery_images(history, state, "maker")
+    assert first == history and removed == 0 and batch[1] == {"mobile", "desktop"}
+    state["mind_seen_frames"] = batch[0]
+    if case != "first":
+        history.append(dict(role="assistant", tool_calls=[dict(id="next")]))
+    if case == "manual":
+        feedback["role"] = "tool"
+    if case == "user":
+        feedback.pop(PROVENANCE_KEY)
+    if case == "steering":
+        state["steering_seen"] = True
+    if case == "changed":
+        refs[0]["sha256"] = "new"
+    if case == "revision":
+        state["mind_attempted"] = "v2"
+    if case == "unmarked":
+        refs[1].pop("mind_played")
+    if case == "runtime":
+        history[-1][PROVENANCE_KEY] = PROVENANCE_RUNTIME
+    if case == "text":
+        history[-1] = dict(role="assistant", content="截断回复")
+    original = deepcopy(history)
+    out, _, removed = delivery_images(history, json.loads(json.dumps(state)), "other" if case == "model" else "maker")
+    assert original == history
+    if case == "seen":
+        assert removed == 2 and REFS_KEY not in out[0] and out[0]["content"].startswith(feedback["content"])
+        assert out[1:] == history[1:]
+    else:
+        assert out == original and not removed
+
+
+@pytest.mark.parametrize("case", ["complete", "partial", "length", "content_filter", "no_tools"])
+def test_delivery_pair_requires_all_images_sent_and_a_usable_reply(services, monkeypatch, case):
+    response = reply("检查中") if case == "no_tools" else reply("", call("read_project"))
+    if case in ("length", "content_filter"):
+        response.finish_reason = case
+    svc = services(lambda *_: response)
+    svc.settings.update({"llm": {"model": "seer", "model_limits": VISION}, "agent": {"native_image_input": True}})
+    pid = svc.storage.create_project("双端实拍", "web", "2d")["id"]
+    ctx = ToolContext(svc, pid, role="web_engineer")
+    agent = Agent(svc.roles[ctx.role], svc.model, registry, ctx, system="制作")
+    refs = []
+    for device in ("mobile", "desktop"):
+        path = f"runtime/visual/pair/{device}.png"
+        target = svc.storage.project_dir(pid) / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"changed" if case == "partial" and device == "desktop" else PNG)
+        refs.append(dict(path=path, mime="image/png", sha256=hashlib.sha256(PNG).hexdigest(), mind_played="v"))
+
+    async def send(task, result):
+        agent.execution["mind_attempted"] = "v"
+        feedback = {"role": "user", "content": "实测", PROVENANCE_KEY: PROVENANCE_RUNTIME, REFS_KEY: refs}
+        await agent._chat([*agent._history, feedback], agent._tool_specs(), result, agent.model_purpose)
+        return result
+
+    monkeypatch.setattr(agent, "_run", send)
+    asyncio.run(agent.run("检查双端"))
+    request, = svc.model.requests
+    sent = [p for m in request["messages"] if isinstance(m["content"], list) for p in m["content"]
+            if p.get("type") == "image_url"]
+    assert len(sent) == (1 if case == "partial" else 2)
+    assert bool(agent.execution.get("mind_seen_frames")) == (case == "complete")
+
+
 @pytest.mark.parametrize("stop_after", [1, 2])
 def test_delivery_resumes_with_the_original_device_frames(services, monkeypatch, stop_after):
     maker = []
@@ -129,6 +204,8 @@ def test_delivery_resumes_with_the_original_device_frames(services, monkeypatch,
                 return reply("初稿完成。")
             if len(maker) == 3:
                 return reply("", call("write_file", path=FILE, content=json.dumps(example(), ensure_ascii=False)))
+            if len(maker) == 4:
+                return reply("", call("read_project"))
         return reply("请核对试玩结果")
 
     svc = services(script)
@@ -184,3 +261,6 @@ def test_delivery_resumes_with_the_original_device_frames(services, monkeypatch,
               for msg in feedback[result + 1:] if isinstance(msg["content"], list)
               for part in msg["content"] if part["type"] == "image_url"]
     assert hashes == executions[0][:2] + executions[1][:2]
+    assert "image_url" not in str(maker[4])
+    assert maker[4][result]["content"].startswith(feedback[result]["content"])
+    assert run["tasks"][0]["diagnostics"]["mind_context_saved"]["delivery_images"] >= len(hashes)

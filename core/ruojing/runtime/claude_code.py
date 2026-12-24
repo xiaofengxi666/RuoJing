@@ -12,7 +12,6 @@ from pathlib import Path
 from ..sandbox import start_process
 from .adapters import AgentResult, AgentRuntimeError
 from .cli_tools import CliToolCalls
-from .hooks import dispatch as dispatch_hook, remember_notes
 from .rollout import RecoveryRequired, SessionJournal, restore_state, rollout_dir, saved_state
 from .tool_scope import ToolScope
 from .tools import ToolContext, ToolOutput
@@ -525,26 +524,12 @@ class ClaudeCodeAgent(CliToolCalls):
         if self.ctx.report_usage:
             self.ctx.report_usage(self.result.usage, self.result.model_calls)
 
-    async def _before_finish(self):
-        check = self.ctx.state.get("engine_checks", {}).get("validate", {})
-        current_revision = self.ctx.services.storage.game_revision(self.ctx.project_id)
-        outcome = await dispatch_hook(self.ctx, "before_finish", status=self.result.status,
-            changed_files=[item["path"] for item in self.ctx.state.get("file_changes", [])],
-            validation_current=bool(check.get("ok") and check.get("revision") == current_revision))
-        remember_notes(self.ctx, outcome)
-        if outcome.blocked:
-            self.result.status = "incomplete"
-            self.result.termination_reason = "hook_blocked"
-            self.result.text = "；".join(outcome.notes)
-        if self.ctx.report_usage:
-            self.ctx.report_usage(self.result.usage, self.result.model_calls)
-
     def _restore_journal_state(self):
         tool_keys = set()
         for event in self.journal.events:
             data = event["data"]
             key = data.get("key")
-            if event["type"] == "tool.started" and isinstance(key, str) and key.startswith("claude_code:"):
+            if event["type"] == "tool.started" and isinstance(key, str) and key.startswith(("claude_code:", "rule_check:")):
                 tool_keys.add(key)
             if event["type"] == "tool.completed":
                 restore_state(self.ctx, data.get("state", {}))

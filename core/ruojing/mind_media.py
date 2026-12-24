@@ -301,7 +301,9 @@ def _goal_routes(store, pid, revision, reports, checks, warnings):
 
 
 def asset_graph(store, pid, expected_revision, fps=None):
-    revision = store.game_revision(pid)
+    # Linked screenshots and measurements are evidence. A same-size edit that keeps
+    # its modification time must not leave them attached to the new content.
+    revision = store.game_revision(pid, verify_content=True)
     if revision != expected_revision:
         raise FileConflictError("工程或模型来源已改变，请刷新项目概览。")
     canvas = media_canvas(store, pid)
@@ -347,7 +349,7 @@ def asset_graph(store, pid, expected_revision, fps=None):
             raise FileConflictError("体验锁已变化，请重新读取。")
     elif engine not in BROWSER_ENGINES:
         warnings.append("此引擎仅显示工程资产和画布设计，浏览器实测适用于 Web 与导出网页的 DSL。")
-    if store.game_revision(pid) != revision or media_canvas(store, pid) != canvas:
+    if store.game_revision(pid, verify_content=True) != revision or media_canvas(store, pid) != canvas:
         raise FileConflictError("读取期间工程、画布或模型来源已变化，请刷新概览。")
     return MindAssetGraph(revision=revision, canvas_revision=(canvas or {}).get("revision"),
         assets=list(assets.values()), animations=animations, routes=routes, goal=goal, human=human,

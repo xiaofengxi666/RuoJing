@@ -12,6 +12,7 @@ from ruojing.runtime.request_guards import PROVENANCE_KEY, PROVENANCE_RUNTIME
 from ruojing.runtime.tool_receipts import make_tool_receipt, TOOL_RECEIPT_KEY
 from ruojing.tools.playtest import digest, verified_playtest_report
 from test_mind_delivery import create, prototype
+from test_mind_scene import TEXT, add
 
 
 def example():
@@ -92,6 +93,46 @@ def test_compact_only_seen_runtime_preview(case):
         assert shorter[key] == entry[key]
     assert shorter["last_observation"] == dict(state=dict(phase="playing"))
     assert stats == dict(preview_images=2, preview_chars=len(messages[2]["content"]) - len(out[2]["content"]))
+
+
+@pytest.mark.parametrize("case", ["ok", "first", "runtime", "bad_receipt", "template", "failed"])
+def test_opening_compacts_only_seen_verified_reads(case):
+    messages, ctx, diagnostics = example()
+    del messages[4:]
+    add(messages, "write_file", dict(path="main.js", content=TEXT), "saved")
+    page = "\n".join(f"{n:>5}| {line}" for n, line in enumerate(TEXT.splitlines(), 1))
+    add(messages, "read_file", dict(path="main.js", source="template" if case == "template" else "game"),
+        page, ok=case != "failed")
+    if case == "bad_receipt":
+        messages[-1][TOOL_RECEIPT_KEY]["output_sha256"] = "stale"
+    if case != "first":
+        add(messages, "read_project", {}, "latest")
+        if case == "runtime":
+            messages[-2][PROVENANCE_KEY] = PROVENANCE_RUNTIME
+    original = deepcopy(messages)
+    out, stats = compact_opening(messages, ctx, diagnostics, 5)
+    assert messages == original and out[-1] == original[-1]
+    if case == "ok":
+        assert "逐行一致" in out[7]["content"] and stats["read_chars"] > 400
+        assert stats["preview_images"] == 2
+    else:
+        assert "read_chars" not in stats and out[7] == original[7]
+
+
+def test_seen_overview_preserves_design_world_diagnostics_and_user_text():
+    messages, ctx, diagnostics = example()
+    project = dict(files=["game.js"], assets=[], creation_state=dict(actions=["action"] * 80),
+                   world_model={"focus": ["play"], "errors": ["bad state"]}, design_doc="one   two\nthree")
+    raw = json.dumps(project, indent=1)
+    add(messages, "read_project", {"game_mind": True}, raw)
+    messages[-2][PROVENANCE_KEY] = PROVENANCE_RUNTIME
+    add(messages, "read_project", {"world_focus": "play"}, raw)
+    add(messages, "read_project", {}, raw)
+    original = deepcopy(messages)
+    out, stats = compact_opening(messages, ctx, diagnostics, 6)
+    assert original == messages and out[-1] == messages[-1] and out[-5] == messages[-5]
+    assert json.loads(out[-3]["content"]) == project
+    assert stats["project_chars"] == len(raw) - len(out[-3]["content"]) > 0
 
 
 def test_automatic_mobile_preview_visible_once_before_its_context_is_reduced(services):

@@ -10,6 +10,7 @@ from ruojing.runtime import agent_delivery
 from ruojing.runtime.draft_context import compact_delivery
 from ruojing.runtime.mind_draft import draft_brief
 from ruojing.runtime.native_images import REFS_KEY, MAX_REQUEST_IMAGES, RETIRED_NOTE
+from ruojing.runtime.request_guards import PROVENANCE_KEY, PROVENANCE_RUNTIME
 from ruojing.runtime.tool_receipts import make_tool_receipt, TOOL_RECEIPT_KEY
 
 DRAFT = dict(reason="maker", previews=[dict(id="p", device="mobile", ok=True, revision="v")])
@@ -85,6 +86,39 @@ def test_read_reference_requires_an_exact_successful_visible_write(case):
         assert out[:index] == before[:index] and out[index][TOOL_RECEIPT_KEY] == before[index][TOOL_RECEIPT_KEY]
     else:
         assert not stats and out == before
+
+
+@pytest.mark.parametrize("case", ["ok", "status", "unmarked", "ambiguous", "wrong_hash", "runtime_only", "wrong_page"])
+def test_reference_after_edit_needs_a_seen_matching_page(case):
+    messages = []
+    add(messages, "write_file", dict(path="game.js", content=TEXT), "saved")
+    add(messages, "edit_file", dict(path="game.js", edits=[
+        dict(old="代码" if case == "ambiguous" else "first", new="before"),
+        dict(old="last", new="after"),
+    ]), "edited")
+    if case == "wrong_hash":
+        messages[-1][TOOL_RECEIPT_KEY]["args_sha256"] = "bad"
+    if case in ("status", "unmarked"):
+        messages[-1]["content"] += "\n\n[运行状态] 第 2/10 步"
+        messages[-1]["_has_status_line"] = case == "status"
+    page = "    2| " + "代码" * 260 + "\n    3| " + ("last" if case == "wrong_page" else "after")
+    add(messages, "read_file", dict(path="game.js", offset=1), page)
+    if case == "status":
+        messages[-1]["content"] += "\n\n[本地任务预算] 第 3/10 步"
+        messages[-1]["_has_status_line"] = True
+    add(messages, "read_file", dict(path="game.js", offset=1), page)
+    if case == "runtime_only":
+        messages[-2][PROVENANCE_KEY] = PROVENANCE_RUNTIME
+    original = deepcopy(messages)
+    out, stats = compact_delivery(messages, DRAFT)
+    assert messages == original and out[-2:] == original[-2:]
+    if case in {"ok", "status"}:
+        assert "2–3" in out[5]["content"] and "edit_file" in out[5]["content"]
+        assert stats == {"read_chars": len(original[5]["content"]) - len(out[5]["content"])}
+        if case == "status":
+            assert out[5]["content"].endswith("\n\n[本地任务预算] 第 3/10 步")
+    else:
+        assert out == original and not stats
 
 
 @pytest.mark.parametrize("case", ["ok", "retired", "failed", "partial", "formal", "other", "wrong_hash", "steering"])

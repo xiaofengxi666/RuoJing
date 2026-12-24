@@ -1,6 +1,8 @@
-"""Project verified draft history into the maker's delivery requests without rewriting the journal."""
+"""Shorten verified Web creation history on the outbound copy only."""
 import json
 import re
+from copy import deepcopy
+from itertools import groupby
 
 from ..storage import content_revision
 from .native_images import REFS_KEY, RETIRED_NOTE, MAX_REQUEST_IMAGES
@@ -10,6 +12,33 @@ from .tool_receipts import TOOL_RECEIPT_KEY, make_tool_receipt
 MAX_INDEX_FILES = 8
 MAX_INDEX_CHARS = 480
 MAX_BODY = 200_000
+
+
+def delivery_images(messages, state, model):
+    """Retire one successful automatic pair only after a complete native send and maker turn."""
+    revision = state.get("mind_attempted")
+    if not revision or state.get("steering_seen"):
+        return messages, None, 0
+    responded = False
+    for index in range(len(messages) - 1, -1, -1):
+        msg = messages[index]
+        if msg.get("role") == "assistant" and msg.get(PROVENANCE_KEY) != PROVENANCE_RUNTIME and msg.get("tool_calls"):
+            responded = True
+        refs = msg.get(REFS_KEY)
+        if (not refs or msg.get("role") != "user" or msg.get(PROVENANCE_KEY) != PROVENANCE_RUNTIME
+                or not isinstance(msg.get("content"), str)
+                or not all(isinstance(ref, dict) and ref.get("mind_played") == revision
+                           and isinstance(ref.get("path"), str) and ref["path"] and ref.get("sha256") for ref in refs)):
+            continue
+        key = content_revision(json.dumps([model, refs], sort_keys=True).encode())
+        if not responded or state.get("mind_seen_frames") != key:
+            return messages, (key, {ref["path"] for ref in refs}), 0
+        reduced = dict(msg, content=msg["content"] + "\n此前已附这组自动试玩图，本轮仅保留实测记录。")
+        del reduced[REFS_KEY]
+        output = list(messages)
+        output[index] = reduced
+        return output, None, len(refs)
+    return messages, None, 0
 
 
 def _preview(message, raw, previews):
@@ -40,7 +69,7 @@ def _preview(message, raw, previews):
 
 
 def compact_opening(messages, ctx, diagnostics, step):
-    """Retire only the automatic mobile probe after an actual maker response.
+    """Compact seen reads and the automatic mobile probe after an actual maker response.
 
     The explicit draft workflow has its own handoff. A later manual preview,
     a failed result and every formal route retain their complete messages.
@@ -64,21 +93,10 @@ def compact_opening(messages, ctx, diagnostics, step):
             or entry.get("ok") is not True or not entry.get("input_actions")
             or entry.get("errors") or entry.get("blocked_inputs") or entry.get("blocked_requests")):
         return messages, {}
-    latest = max((i for i, msg in enumerate(messages) if msg.get("role") == "assistant"
-                  and msg.get(PROVENANCE_KEY) != PROVENANCE_RUNTIME and msg.get("tool_calls")), default=-1)
-    for index, msg, name, raw, _ in _confirmed(messages, only_id="rj_mind_preview"):
-        if (name != "play_game" or index >= latest or messages[index - 1].get(PROVENANCE_KEY) != PROVENANCE_RUNTIME):
-            continue
-        reduced = _preview(msg, raw, [entry])
-        if reduced is not msg:
-            output = list(messages)
-            output[index] = reduced
-            return output, dict(preview_chars=len(msg["content"]) - len(reduced["content"]),
-                                preview_images=len(msg.get(REFS_KEY) or ()))
-    return messages, {}
+    return _compact_history(messages, [entry], opening=True)
 
 
-def _read_reference(args, content, body):
+def _read_reference(args, content, body, *, edited=False):
     """Recognize the exact numbered page of a still-visible successful write, including partial reads."""
     if args.get("source", "game") != "game" or not body or len(content) < 400:
         return content
@@ -93,30 +111,39 @@ def _read_reference(args, content, body):
     numbered = "\n".join(f"{n:>5}| {line}" for n, line in enumerate(lines[start:end], start+1))
     if page != numbered:
         return content
-    return (f"第 {start+1}–{end} 行与上文该文件的 write_file 内容逐行一致。"
+    source = "write_file 和后续 edit_file 合并后的" if edited else "write_file 的"
+    return (f"第 {start+1}–{end} 行与上文该文件 {source}内容逐行一致。"
             + ("\n…（还有 " + footer if footer else ""))
 
 
-def _confirmed(messages, *, only_id=None):
+def _confirmed(messages, *, include_checks=False):
     """Pair within one assistant exchange. A provider may reuse IDs in a later exchange."""
-    calls = {}
+    calls, runtime = {}, False
     for index, msg in enumerate(messages):
         if msg.get("role") != "tool":
+            runtime = msg.get(PROVENANCE_KEY) == PROVENANCE_RUNTIME
             calls = {c["id"]: c["function"] for c in (msg.get("tool_calls") or ())
                      if isinstance(c, dict) and isinstance(c.get("id"), str) and isinstance(c.get("function"), dict)
                      and msg.get("role") == "assistant"}
             continue
         identity = msg.get("tool_call_id")
-        if only_id is not None and identity != only_id:
-            continue
         fn = calls.pop(identity, None) if isinstance(identity, str) else None
         receipt = msg.get(TOOL_RECEIPT_KEY) or {}
         name = (fn or {}).get("name")
         text = msg.get("content")
-        if (name not in ("read_file", "write_file", "edit_file", "play_game")
+        if runtime and name == "read_project":
+            continue  # Keep the preloaded project in the stable request prefix.
+        if (name not in ("read_file", "read_project", "write_file", "edit_file", "play_game")
+                and not (include_checks and name in ("engine_validate", "engine_run"))
                 or not isinstance(receipt, dict) or receipt.get("status") != "success" or not isinstance(text, str)):
             continue
-        raw = text.removesuffix("\n" + RETIRED_NOTE.format(limit=MAX_REQUEST_IMAGES)) if name == "play_game" else text
+        raw = text
+        if msg.get("_has_status_line") is True and name != "play_game":
+            head, sep, tail = text.rpartition("\n\n")
+            if sep and tail.startswith(("[运行状态] ", "[本地任务预算] ")) and "\n" not in tail:
+                raw = head
+        if name == "play_game":
+            raw = text.removesuffix("\n" + RETIRED_NOTE.format(limit=MAX_REQUEST_IMAGES))
         expected = make_tool_receipt(call_id=identity, tool_name=name, arguments=fn.get("arguments"), ok=True,
                                      output_text=raw, created_at=receipt.get("created_at"))
         if any(receipt.get(k) != expected[k] for k in ("tool_call_id", "tool_name", "args_sha256", "output_sha256")):
@@ -125,7 +152,7 @@ def _confirmed(messages, *, only_id=None):
 
 
 def _literal_edit(body, args):
-    """Only reproduce unambiguous small edits. The final byte digest must still match."""
+    """Only reproduce unambiguous small edits. Callers still check the digest or actual page."""
     edits = args.get("edits") or [args]
     if not body or not isinstance(edits, list) or len(edits) > 30:
         return None
@@ -144,25 +171,375 @@ def _literal_edit(body, args):
     return body
 
 
+def _file_args(arguments):
+    try:
+        args = json.loads(arguments)
+    except (TypeError, ValueError, RecursionError):
+        return None
+    if isinstance(args, dict) and isinstance(args.get("path"), str):
+        return args
+
+
+def _table(rows):
+    """Group only adjacent rows with matching columns. No inferred or missing fields."""
+    if not isinstance(rows, list) or len(rows) < 2 or not all(isinstance(row, dict) for row in rows):
+        return rows
+    tables = [dict(columns=list(columns), rows=[list(row.values()) for row in group])
+              for columns, group in groupby(rows, key=tuple)]
+    return tables[0] if len(tables) == 1 else dict(groups=tables)
+
+
+def _verification_report(name, raw):
+    try:
+        view = json.loads(raw)
+    except (TypeError, ValueError, RecursionError):
+        return raw
+    if not isinstance(view, dict):
+        return raw
+    if name == "play_game":
+        if view.get("ok") is not True or view.get("evidence_scope"):
+            return raw
+        for section, key in ((view, "checks"), (view, "screenshots"),
+                             (view.get("world_model"), "examples"), (view.get("last_observation"), "controls")):
+            if isinstance(section, dict) and key in section:
+                section[key] = _table(section[key])
+    compact = json.dumps(view, ensure_ascii=False, separators=(",", ":"))
+    return compact if len(compact) < len(raw) else raw
+
+
+def _verified_sources(ctx, candidates):
+    """Only index the two entry files supplied by successful full writes and their exact edits."""
+    if not candidates or not ctx.state.get("file_revisions"):
+        return {}
+    store = ctx.services.storage
+    current = {}
+    for path, body in candidates.items():
+        try:
+            digest, size = store.game_file_digest(ctx.project_id, path, verify_content=True)
+            if size <= MAX_BODY * 4 and digest == content_revision(body.encode("utf-8")):
+                current[path] = body
+        except (ValueError, OSError):
+            continue
+    return current
+
+
+def _edited_source(ctx, args):
+    """An edit has no full write payload. Use only a subsequent read of the entire registered file."""
+    from ..tools.builtin import ReadFileArgs
+
+    store, pid = ctx.services.storage, ctx.project_id
+    try:
+        spec = ReadFileArgs.model_validate(args, strict=True)
+        if spec.offset or spec.source != "game" or spec.path not in {"index.html", "src/main.js"}:
+            return
+        known = ctx.state.get("file_revisions", {}).get(store.game_file_key(pid, spec.path))
+        if not known or store.game_file_digest(pid, spec.path)[1] > MAX_BODY * 4:
+            return
+        lines, total, digest = store.read_game_file_page(pid, spec.path, 0, spec.limit)
+        if digest == known and lines and len(lines) == total:
+            body = "\n".join(lines) + "\n"
+            if len(body) <= MAX_BODY:
+                return body
+    except (OSError, ValueError):
+        return
+
+
+def _short_page(raw, args, body, *, can_read=True):
+    """Keep both ends of an older page only when every numbered line still matches."""
+    if len(raw) < 1800 or _read_reference(args, raw, body) == raw:
+        return raw
+    # Prefer complete numbered lines. A minified page can have no line breaks.
+    head, tail = raw[:480], raw[-320:]
+    if "\n" in head:
+        head = head.rsplit("\n", 1)[0]
+    if "\n" in tail:
+        tail = tail.split("\n", 1)[1]
+    note = "旧页中段省略，可按原参数用 read_file 复查" if can_read else "旧页中段省略"
+    return head + f"\n…（{note}）…\n" + tail
+
+
+def _play_page(text):
+    """Keep the numbered code and archive ID, without recommending a hidden reader."""
+    from ..tools.builtin import PAGE_CONTINUATION
+    from .quality_preview import archived_reference
+
+    # Only a standalone, canonical footer may change. A line in the source
+    # (even a copy of the hint) carries a line number and must stay intact.
+    page, _, footer = text.rpartition("\n")
+    archive = ""
+    if footer.startswith("（共 ") and (reference := archived_reference(footer)):
+        archive = "\n" + footer.partition("用 read_tool_output(")[0] + f"归档编号 {reference}。）"
+        text = page
+        page, _, footer = text.rpartition("\n")
+    if footer.endswith(PAGE_CONTINUATION + "）"):
+        label = footer.removesuffix(PAGE_CONTINUATION + "）")
+        if re.fullmatch(r"…（还有 [1-9][0-9]* 行", label):
+            text = page + "\n" + label + "未展示）"
+    return text + archive
+
+
+def _focus_starter(output):
+    """Only the runtime's scaffold preview can mention fetching its original."""
+    from .starter_context import STARTER_SCRIPT_GUIDE
+
+    for i, msg in enumerate(output):
+        if (msg.get("role") != "assistant" or msg.get(PROVENANCE_KEY) != PROVENANCE_RUNTIME
+                or not msg.get("tool_calls")):
+            continue
+        for j, call in enumerate(msg["tool_calls"], i + 1):
+            if j >= len(output) or output[j].get("role") != "tool":
+                break
+            reply = output[j]
+            if (isinstance(call, dict) and call.get("id") == reply.get("tool_call_id") == "rj_starter_2"
+                    and isinstance(call.get("function"), dict) and call["function"].get("name") == "read_file"
+                    and reply.get("content") == STARTER_SCRIPT_GUIDE):
+                output[j] = dict(reply, content="已核对 src/main.js 初始移动示例。")
+                return
+
+
+def _current_page(ctx, args, raw, body):
+    """Confirm the exact requested page. Never copy an archive into model history."""
+    from ..tools.builtin import ReadFileArgs, numbered_page
+    from .context import ToolOutputPreview, excerpt
+    from .quality_preview import archived_reference
+    from .tools import ToolFailure
+
+    try:
+        spec = ReadFileArgs.model_validate(args, strict=True)
+    except ValueError:
+        return False
+    if spec.source != "game":
+        return False
+    lines = body.splitlines()
+    page = numbered_page(lines[spec.offset:spec.offset + spec.limit], spec.offset, len(lines))
+    if raw == page:
+        return True
+    preview, _, suffix = raw.rpartition("\n")
+    ref = archived_reference(suffix)
+    if (not ref or not preview or not suffix.startswith(f"（共 {len(page)} 字符；")
+            or ctx.state.get("output_references", {}).get(ref) != f"runtime/{ref}.txt"):
+        return False
+    try:
+        # The length is bounded by a verified write and at most 4,000 numbered lines.
+        # The extra character rejects a matching prefix with a substituted tail.
+        if ctx.archived_text(ref, len(page) + 1) != page:
+            return False
+    except (ToolFailure, OSError, ValueError):
+        return False
+    if excerpt(page, len(preview)) == preview:
+        return True
+    synopsis = ToolOutputPreview.parse(page, ctx)
+    return bool(synopsis and synopsis.render(len(preview)) == preview)
+
+
+def _complete_page(args, raw):
+    """A whole file shown at once in canonical numbered form, with no continuation or archive."""
+    if args.get("source", "game") != "game" or args.get("offset", 0) != 0:
+        return False
+    lines = raw.split("\n")
+    return all(line.startswith(f"{n:>5}| ") for n, line in enumerate(lines, 1))
+
+
+def _read_before_play(messages, latest, reads, sources, checks, ctx, *, confirmed=()):
+    """Recognize a complete, successful read batch, optionally alongside engine checks."""
+    if latest < 0:
+        return False
+    calls = messages[latest].get("tool_calls")
+    if not isinstance(calls, list) or not calls:
+        return False
+    results = messages[latest + 1:latest + 1 + len(calls)]
+    if (len(calls) != len(results)
+            or any(msg.get("role") in ("assistant", "tool") and msg.get(PROVENANCE_KEY) != PROVENANCE_RUNTIME
+                   for msg in messages[latest + 1 + len(calls):])):
+        return False
+    checked = {i for i, _, raw, args in reads if latest < i <= latest + len(calls) and args["path"] in sources
+               and (i in confirmed or _current_page(ctx, args, raw, sources[args["path"]]))}
+    if not checked:
+        return False
+    # _confirmed has already checked the IDs and hashes of each accepted result.
+    # Reject incomplete, reordered, ambiguous and mixed batches.
+    for i, (call, msg) in enumerate(zip(calls, results), latest + 1):
+        if (i not in checked and i not in checks or not isinstance(call, dict)
+                or not call.get("id") or call["id"] != msg.get("tool_call_id")):
+            return False
+    return True
+
+
+def _omit_write(output, index, msg, args):
+    """Omit a confirmed body in the request copy. Tool IDs may recur in later exchanges."""
+    start = index - 1
+    while start >= 0 and output[start].get("role") == "tool":
+        start -= 1
+    calls = output[start]["tool_calls"]
+    matches = [pos for pos, call in enumerate(calls)
+               if isinstance(call, dict) and call.get("id") == msg["tool_call_id"]]
+    if len(matches) != 1:
+        return False
+    pos, = matches
+    call = calls[pos]
+    # Do not put a reusable placeholder in the content field.
+    del args["content"]
+    fn = dict(call["function"], arguments=json.dumps(args, ensure_ascii=False))
+    output[start] = dict(output[start], tool_calls=[*calls[:pos], dict(call, function=fn), *calls[pos + 1:]])
+    return True
+
+
+def compact_verification(messages, tools, ctx, execution, *, focus=None):
+    """Preserve checks, failures and code. Adapt reading advice only on the request copy."""
+    from ..verification import TOOLS
+    from .play_hints import candidates as play_candidates
+    from .web_creation import compact_tool_guides
+
+    shown = {s["function"]["name"] for s in tools or ()}
+    if (ctx.role != "agent" or ctx.subagent_id or not ctx.state.get("single_agent")
+            or ctx.budget_phase != "verify" or ctx.verification_revision or execution.get("steering_seen")
+            or not ctx.state.get("file_changes") or not ctx.token_budget or ctx.budget_stage_id is not None
+            or ctx.token_budget.data["version"] != 2 or not ctx.token_budget.data.get("verification_reserve")
+            or ctx.tool_ceiling is None or not shown <= ctx.tool_ceiling <= TOOLS
+            or "read_file" not in shown or ctx.project["engine"] != "web"):
+        return messages, tools, 0
+    output = list(messages)
+    writes, reads, candidates, edits = {}, [], {}, {}
+    checks, sides, folded, hints = set(), set(), [], {}
+    iteration = focus and (ctx.state.get("maker_plan") or {}).get("scope") == "iteration"
+    for index, msg, name, raw, arguments in _confirmed(messages, include_checks=bool(focus)):
+        if name in ("engine_validate", "engine_run"):
+            checks.add(index)
+            continue
+        if name in {"read_project", "play_game"}:
+            shorter = _verification_report(name, raw)
+            if shorter != raw:
+                output[index] = dict(msg, content=shorter + msg["content"][len(raw):])
+            continue
+        if (name not in {"read_file", "write_file", "edit_file"} or not (args := _file_args(arguments))
+                or args.get("source", "game") != "game"):
+            continue
+        if name == "edit_file":
+            path = args["path"]
+            # Replay only exact, unambiguous edits on a visible full write.
+            # _verified_sources still requires the result to match the current file.
+            if path in candidates and (body := _literal_edit(candidates[path], args)) is not None:
+                candidates[path] = body
+                continue
+            candidates.pop(path, None)
+            if iteration and "play_game" in shown and path in {"index.html", "src/main.js"}:
+                edits[path] = index
+            continue
+        if name == "read_file":
+            if focus and args["path"] not in {"index.html", "src/main.js"} and _complete_page(args, raw):
+                # A complete page of another file (style.css) leaves nothing
+                # unread. It may accompany the first play, and still folds as before.
+                sides.add(index)
+            if len(raw) >= 400:
+                reads.append((index, msg, raw, args))
+            continue
+        body = args.get("content")
+        edits.pop(args["path"], None)
+        candidates.pop(args["path"], None)
+        if not isinstance(body, str) or len(body) < 400:
+            continue
+        if not _omit_write(output, index, msg, args):
+            continue
+        folded.append(index)
+        writes[args["path"]] = index
+        if args["path"] in {"index.html", "src/main.js"} and len(body) <= MAX_BODY:
+            candidates[args["path"]] = body
+    if not writes and not edits:
+        return messages, tools, 0
+    last = max(writes.values(), default=-1)
+    latest = max((i for i, msg in enumerate(messages) if msg.get("role") == "assistant"
+                  and msg.get("tool_calls") and msg.get(PROVENANCE_KEY) != PROVENANCE_RUNTIME), default=-1)
+    # The iteration plan has checked the base version and ruled out any play
+    # on the current revision. Keep older observations in the transcript.
+    first_play = "play_game" in shown and (not ctx.state.get("playtests") or iteration)
+    older = any(args["path"] in candidates and writes[args["path"]] < i < latest and len(raw) >= 1800
+                for i, _, raw, args in reads)
+    sources = _verified_sources(ctx, candidates) if first_play or older else {}
+    # Pair the edited source with the same fresh page and batch checks as a full write.
+    # Never index a page on its own, or infer the edited bytes from a fuzzy replacement.
+    edited, confirmed = {}, set()
+    if edits:
+        for index, _, raw, args in reads:
+            path = args["path"]
+            if (path in edits and edits[path] < latest < index and path not in sources
+                    and (body := _edited_source(ctx, args)) and _current_page(ctx, args, raw, body)):
+                sources[path] = body
+                edited[path] = edits[path]
+                confirmed.add(index)
+    controls = fields = False
+    if first_play:
+        for path, body in sources.items():
+            options = play_candidates(body, entry=sources.get("index.html", "") if path == "src/main.js" else "")
+            hint = options.text()
+            limit = min(480, len(body) // 2)
+            if options.bindings and len(hint) > limit:
+                hint = options._replace(bindings=()).text()
+            if hint and len(hint) <= limit:
+                hints[edited[path] if path in edited else writes[path]] = hint
+                controls |= bool(options.keys or options.buttons)
+                fields |= bool(options.fields)
+    focused = (focus in {"play_game", "engine_validate", "engine_run"} and focus in shown
+               and first_play and controls and fields
+               and _read_before_play(messages, latest, reads, sources, checks | sides, ctx, confirmed=confirmed))
+    if focused:
+        # Keep any pending engine checks in scope. The normal tool set returns next turn.
+        allowed = {"play_game", focus}
+        if focus == "engine_validate":
+            allowed.add("engine_run")
+        tools = [tool for tool in tools if tool["function"]["name"] in allowed]
+        _focus_starter(output)
+        for index in edited.values():
+            if index in hints:
+                msg = messages[index]
+                output[index] = dict(msg, content=msg["content"] + hints[index])
+    elif not writes:
+        return messages, tools, 0
+    can_read = not focused and not execution.get("verification_finish")
+    suffix = "，可用 read_file 核对当前文件。" if can_read else "。"
+    note = "验证时省略了写入正文" + suffix
+    for index in folded:
+        msg = messages[index]
+        output[index] = dict(msg, content=msg["content"] + "\n" + note + hints.get(index, ""))
+    for index, msg, raw, args in reads:
+        path = args["path"]
+        if index < last and (index < writes.get(path, 0) or path.startswith("vendor/ruojing-")):
+            note = "制作时的读取正文已省略" + suffix
+            output[index] = dict(msg, content=note + msg["content"][len(raw):])
+            continue
+        page = raw
+        if path in sources and path not in edited and writes[path] < index < latest:
+            page = _short_page(raw, args, sources[path], can_read=can_read)
+        if focused:
+            page = _play_page(page)
+        if page != raw:
+            output[index] = dict(msg, content=page + msg["content"][len(raw):])
+    if ctx.harness:
+        tools = deepcopy(tools)
+        compact_tool_guides(tools, ctx.harness.tool_guides)
+    return output, tools, len(writes)
+
+
+def _record_write(bodies, name, args):
+    path = args["path"]
+    body = args.get("content") if name == "write_file" else _literal_edit(bodies.get(path), args)
+    if isinstance(body, str) and 0 < len(body) <= MAX_BODY:
+        bodies[path] = body
+    else:
+        bodies.pop(path, None)
+
+
 def _visible_drafts(messages):
     bodies = {}
     for _, _, name, _, arguments in _confirmed(messages):
         if name not in ("write_file", "edit_file"):
             continue
-        try:
-            args = json.loads(arguments)
-        except (TypeError, ValueError, RecursionError):
+        if not (args := _file_args(arguments)):
             continue
-        if not isinstance(args, dict) or not isinstance(path := args.get("path"), str):
-            continue
+        path = args["path"]
         if (not re.fullmatch(r"[\w.-]+(?:/[\w.-]+)*", path) or len(path) > 90
                 or any(part in (".", "..") for part in path.split("/"))):
             continue
-        body = args.get("content") if name == "write_file" else _literal_edit(bodies.get(path), args)
-        if isinstance(body, str) and 0 < len(body) <= MAX_BODY:
-            bodies[path] = body
-        else:
-            bodies.pop(path, None)
+        _record_write(bodies, name, args)
     return bodies
 
 
@@ -212,31 +589,52 @@ def compact_delivery(messages, draft, *, step=None):
             and step > draft["handoff_step"])
     if draft.get("reason") != "maker" and not seen:
         return messages, {}
-    writes, stats = {}, {}
+    return _compact_history(messages, draft.get("previews", ()))
+
+
+def _compact_history(messages, previews, *, opening=False):
+    writes, edited, stats = {}, set(), {}
     output = list(messages)
-    latest = max((i for i, msg in enumerate(messages) if msg.get("role") == "assistant"), default=-1)
+    latest = max((i for i, msg in enumerate(messages) if msg.get("role") == "assistant"
+                  and msg.get(PROVENANCE_KEY) != PROVENANCE_RUNTIME
+                  and (not opening or msg.get("tool_calls"))), default=-1)
     for index, msg, name, raw, arguments in _confirmed(messages):
         text = msg["content"]
         if name == "play_game":
-            reduced = _preview(msg, raw, draft.get("previews", ()))
+            if opening and (index >= latest or msg.get("tool_call_id") != "rj_mind_preview"
+                            or messages[index - 1].get(PROVENANCE_KEY) != PROVENANCE_RUNTIME):
+                continue
+            reduced = _preview(msg, raw, previews)
             if reduced is not msg:
                 output[index] = reduced
                 stats["preview_chars"] = stats.get("preview_chars", 0) + len(text) - len(reduced["content"])
                 stats["preview_images"] = stats.get("preview_images", 0) + len(msg.get(REFS_KEY) or ())
             continue
-        try:
-            args = json.loads(arguments)
-        except (TypeError, ValueError, RecursionError):
+        if index >= latest:
             continue
-        if not isinstance(args, dict) or not isinstance(path := args.get("path"), str):
-            continue
-        if name == "write_file" and isinstance(args.get("content"), str):
-            writes[path] = args["content"]
-        elif name == "edit_file":
-            writes.pop(path, None)
-        elif name == "read_file" and index < latest and path in writes:
-            shorter = _read_reference(args, text, writes[path])
-            if len(shorter) < len(text):
-                output[index] = dict(msg, content=shorter)
-                stats["read_chars"] = stats.get("read_chars", 0) + len(text) - len(shorter)
+        if name == "read_project":
+            # Keep every field, including world diagnostics and recovery instructions.
+            if len(raw) < 400 or "\n" not in raw:
+                continue
+            try:
+                shorter = json.dumps(json.loads(raw), ensure_ascii=False, separators=(",", ":"))
+            except (ValueError, RecursionError):
+                continue
+            key = "project_chars"
+        else:
+            if not (args := _file_args(arguments)):
+                continue
+            path = args["path"]
+            if name in ("write_file", "edit_file"):
+                _record_write(writes, name, args)
+                if name == "edit_file":
+                    edited.add(path)
+                else:
+                    edited.discard(path)
+                continue
+            shorter = _read_reference(args, raw, writes.get(path), edited=path in edited)
+            key = "read_chars"
+        if len(shorter) < len(raw):
+            output[index] = dict(msg, content=shorter + text[len(raw):])
+            stats[key] = stats.get(key, 0) + len(raw) - len(shorter)
     return output, stats

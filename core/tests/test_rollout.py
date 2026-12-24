@@ -332,9 +332,15 @@ def test_uncertain_mutation_requires_explicit_api_resolution(services, monkeypat
     marker = svc.storage.game_dir(pid) / "once.txt"
     stamp = marker.stat().st_mtime_ns if marker.exists() else None
     with creator_client(monkeypatch) as http:
+        async def wait_for_execution():
+            active = http.app.state.team.active.get(run["id"])
+            if active is not None:
+                await asyncio.wait_for(asyncio.shield(active), timeout=10)
+
         detail = http.get(f"/api/runs/{run['id']}").json()
         assert detail["status"] == "interrupted"
         assert len(svc.model.requests) == 1  # Automatic startup did not repeat anything.
+        assert detail["pending_calls"], detail.get("recovery_error") or detail.get("error")
         pending = detail["pending_calls"][0]
         assert http.post(f"/api/runs/{run['id']}/resume", json={"resolutions": [
             dict(session_id="wrong", key=pending["key"], decision=decision)]}).status_code == 409
@@ -343,7 +349,8 @@ def test_uncertain_mutation_requires_explicit_api_resolution(services, monkeypat
         response = http.post(f"/api/runs/{run['id']}/resume", json={"resolutions": [
             dict(session_id=pending["session_id"], key=pending["key"], decision=decision)]})
         assert response.status_code == 200
-        # The scripted model has no waits; a subsequent request observes its completed turn.
+        # Resume schedules execution. Wait for the checkpoint and final status to be committed.
+        http.portal.call(wait_for_execution)
         result = http.get(f"/api/runs/{run['id']}").json()
         assert result["status"] == "completed", result
         assert marker.read_text("utf-8") == "once"

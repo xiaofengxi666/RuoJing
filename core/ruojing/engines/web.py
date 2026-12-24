@@ -17,6 +17,7 @@ from ..paths import filesystem_path
 from ..storage import write_archive
 from .base import BuildResult, Engine, run_process, write_if_missing
 from .web_dependencies import stylesheet_references
+from .web_vendor import lookup_vendor
 from .rule_source import RULE_MODULE, inspect_rule_source
 from .web_markers import residual_warnings, unfinished_parts
 
@@ -328,7 +329,7 @@ class WebEngine(Engine):
     def lookup_api(self, query: str) -> str:
         if query.strip().casefold() == "drawsprite":
             return (Path(__file__).with_name("guides") / "web-draw-sprite.md").read_text("utf-8")
-        return "可查阅的 Web 示例为 drawSprite（Canvas 2D 精灵图绘制）。"
+        return lookup_vendor(query) or "可查 drawSprite、vendor、内置模块文件名或导出名，如 createJuice。"
 
     def node(self) -> str | None:
         return find_executable(self.settings.get("engines.node_path", ""), "NODE", ["node"])

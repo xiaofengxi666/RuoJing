@@ -15,7 +15,7 @@ def current_delivery(store, pid, *, revision=None):
 
 def delivery_snapshot(store, pid, *, revision=None):
     project = store.get_project(pid)
-    revision = revision or store.game_revision(pid)
+    revision = revision or store.game_revision(pid, verify_content=True)
     result = dict(accepted=False, state="unverified", current_revision=revision,
                   current_source_revision=store.source_revision(pid), run_id=None,
                   version_id=None, acceptance=None, results=[], issues=[],
@@ -90,6 +90,8 @@ def delivery_snapshot(store, pid, *, revision=None):
                     from .runtime.tuning_integration import verified_reports
                     verified_reports(store, run, revision)
                 evidence = {url for row in result["results"] if row.get("expect") and row["required"] for url in row["evidence"]}
+                rule_check = qa.get("rule_evidence_version") == 1
+                originals = []
                 entries = experience.get("evidence", [])
                 if run.get("maker_plan") and not run.get("agent_game_gate"):
                     if not entries or not experience.get("evidence_ids"):
@@ -102,11 +104,17 @@ def delivery_snapshot(store, pid, *, revision=None):
                     if run.get("agent_game_gate") or run.get("maker_plan") or entry.get("report_url") in evidence:
                         from .tools.playtest import verify_playtest_files
                         report = verify_playtest_files(store, pid, entry)
+                        if rule_check:
+                            originals.append(report)
                         evidence.discard(report.get("report_url"))
                     else:
                         validate_visual_sources(store, pid, entry.get("visual_review"))
                 if evidence:
                     raise ValueError("固定断言的原始试玩报告缺失")
+                if rule_check:
+                    from .runtime.rule_evidence import verify_saved
+                    rules = [r for r in result["results"] if r["id"].startswith("rule_") and r["method"] == "playtest"]
+                    verify_saved(run, originals, revision, rules)
             except (ValueError, OSError, KeyError):
                 result.update(state="incomplete", reason="已保存的视觉证据或试玩报告缺失或发生变化，请重新验证。")
             else:

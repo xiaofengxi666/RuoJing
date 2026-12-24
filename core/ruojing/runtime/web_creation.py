@@ -3,6 +3,7 @@ import re
 from functools import lru_cache
 
 from ..art_review import ART_STANDARD
+from ..engines.web_vendor import vendor_index
 from ..quality import FREE_GATES, HIGH_GATES
 
 
@@ -13,7 +14,8 @@ SPECIALIZED = re.compile(
     re.I,
 )
 
-SCAFFOLD = ("index.html", "style.css", "src/main.js", "vendor/ruojing-bootstrap.js")
+# Read only editable examples up front. API documentation does not establish a vendor file revision.
+SCAFFOLD = ("index.html", "style.css", "src/main.js")
 FREE_TOOLS = frozenset({"read_project", "read_file", "write_file", "edit_file", "play_game", "ask_user"})
 DELIVERY_TOOLS = frozenset({"engine_validate", "engine_run", "save_production_contract", "check_production_quality",
                             "review_playtest", "read_runtime_errors", "read_tool_output", "lookup_api"})
@@ -40,6 +42,8 @@ SHORT_GUIDES = {
     "save_production_contract": "可分批保存，提交的每项须完整。已有文件先读，P0 绑定局内 check_id。",
     "review_playtest": "用当前任务 evidence_id 看实机截图，时序用 mode=temporal 查看录制。不能推断手感。改后重拍。",
 }
+DEFERRED_PLAY_GUIDE = ("实机冷启动，须含前置步骤。手机 touch，桌面 key/click，按真实字段断言。"
+                       "禁止伪造状态。音频检测、录制、预设和单文件参数用 discover_tools(query=\"play_game\") 展开。")
 
 
 @lru_cache(maxsize=1)
@@ -63,8 +67,7 @@ def compact_tool_guides(tools, guides, *, defer_play=False):
             if defer_play:
                 for key in ("audio_check", "record", "visual_setup", "standalone"):
                     fields.pop(key, None)
-                fn["description"] = ("实机冷启动，须含前置步骤。手机 touch，桌面 key/click，按真实字段断言。"
-                                     "禁止伪造状态。音频检测、录制、预设和单文件参数用 discover_tools(query=\"play_game\") 展开。")
+                fn["description"] = DEFERRED_PLAY_GUIDE
                 deferred = True
                 continue
             primary = fields["steps"]["items"]["properties"]
@@ -115,8 +118,11 @@ def focus_web_creation(project, run, *, resume_free=False):
 
 def autonomous_delivery(run):
     """Freeze the actual checks on this run. Saved legacy free runs keep their old contract."""
+    from .requirement_rules import freeze
+
     policy = run["game_production"]
     policy.update(autonomous=True, gates=list(FREE_GATES))
+    freeze(run)
     # Keep advisory intent without enabling manual tools or the full
     # production contract. A free game need not supply any extra files.
     if (probe := policy.get("decision_probe")) and not probe.get("transfer_only") and probe.get("focus") and probe.get("source"):
@@ -139,9 +145,11 @@ AUTONOMOUS_BRIEF = """# 自由创作
 复杂项目先理清核心循环、状态与模块边界，约定素材尺寸、锚点、碰撞范围和音频触发时机，按需制作。
 尽早用 play_game 真实操作，给关键步骤加 capture=true。对照实际拿到的画面和操作结果，自行判断哪里值得修改，改后再玩。
 最终版用桌面键鼠和手机触控分别跑通一局。在 play_game 的 expect 中用 area 标明 start、controls、progress、ending、restart。
+完整桌面路线每个 key 步可附对应触控按钮 selector（如 #jump），自动补测手机。也可在玩法就绪时写 playthrough.json 试两端，steps 依次标 mark 为 start、core、peak、ending、restart，填 label、状态 path 和预期 value，操作填 key 与 touch，等待填 wait 毫秒。
+仅当首个计分窗口内最多得一次、计数从 0 到 1，可在计划顶层填 hit_window_ms=[起,止]，头两步为 at_ms=0 开局和窗内定时 core 命中，追加提前和重复输入检查。以实测报告为准。
 在 controls 或 progress 步断言输入造成的变化，并拍下这一刻。可断言可见文字，也可用同步只读的 window.__ruojingInspect 返回真实状态。
-若需要共创调参、编辑暂停或规则推演，可查 lookup_api(query="web")，按需用 bootstrapGame 和 rule 接入已有玩法。
-完成后直接说明体验、试玩发现与改动。后台会自动校验并运行当前版本。还需工具时用 discover_tools。"""
+内置启动、共创调参、音效与界面可查 lookup_api(query="vendor") 或导出名。工具未列出时先用 discover_tools。
+完成后直接说明体验、试玩发现与改动。后台会自动校验并运行当前版本。"""
 
 
 def fresh_files(ctx):
@@ -150,7 +158,7 @@ def fresh_files(ctx):
     revision = (policy.get("component_plan") or {}).get("revision") or ctx.project.get("initial_scaffold_revision")
     if not revision or revision != ctx.services.storage.game_revision(ctx.project_id):
         return ()
-    return SCAFFOLD[:3] if policy.get("free_creation") else SCAFFOLD
+    return SCAFFOLD
 
 
 ART_DIRECTION = (
@@ -308,6 +316,45 @@ def mind_brief(*, silent, prompt="", art_guidance=False, delivery=False):
     )
 
 
+def _preview_fields(function, *, burst=False):
+    fields = function["parameters"]["properties"]
+    function["parameters"]["properties"] = {k: fields[k] for k in ("name", "device", "seed", "steps")}
+    step = fields["steps"]["items"]
+    keys = ("action", "label", "key", "selector", "x", "y", "duration_ms", "at_ms", "capture")
+    if burst:
+        keys += ("burst",)
+    step["properties"] = {key: step["properties"][key] for key in keys}
+
+
+def preloaded_tools(tools, ctx, *, first):
+    """Describe the verified reads while the scaffold is intact. Defer assertions one turn."""
+    for spec in tools:
+        fn = spec["function"]
+        if fn["name"] == "read_project":
+            fn["description"] = fn["description"].replace("开始工作前先调用。", "已预读，按需查看完整清单。", 1)
+        elif fn["name"] == "read_file":
+            fields = fn.get("parameters", {}).get("properties", {})
+            if "source" in fields:
+                # Narrow only this request. Explicit reads still use the full validator.
+                allowed = ["game"]
+                if (ctx.project.get("template_source") or {}).get("reference_archive"):
+                    allowed.append("template")
+                if (ctx.state.get("production") or {}).get("reference"):
+                    allowed.append("quality")
+                if len(allowed) == 1:
+                    del fields["source"]
+                else:
+                    fields["source"] = dict(fields["source"], enum=allowed,
+                                            description="game 读取当前工程。已有参考可用路径 . 列目录。")
+        elif fn["name"] == "write_file" and fn["description"] == SHORT_GUIDES["write_file"]:
+            fn["description"] = "新建或整体写入。已预读三个初始文件，其他文件覆盖前先读，版本冲突须重读合并。"
+        elif first and fn["name"] == "play_game" and fn["description"] == DEFERRED_PLAY_GUIDE:
+            fn["description"] = ("实机冷启动，手机 touch，桌面 key/click，关键步骤用 capture 留图。"
+                                 "下一轮提供断言，完整参数可用 discover_tools(query=\"play_game\") 展开。")
+            _preview_fields(fn)
+    return sorted(tools, key=lambda spec: spec["function"]["name"] != "write_file")
+
+
 def opening_tools(agent, tools):
     """Keep the first route small. The regular validator and permissions still apply."""
     if (agent.execution.get("steering_seen") or agent.execution.get("free_preview_seen")
@@ -331,13 +378,7 @@ def opening_tools(agent, tools):
                                        "随后可用 wait 和 duration_ms 等到动作完成再截图。")
         else:
             function["description"] += " 首次只试开始和一两次关键操作，最多六步。已有冷启动和末步截图。"
-        fields = function["parameters"]["properties"]
-        function["parameters"]["properties"] = {k: fields[k] for k in ("name", "device", "seed", "steps")}
-        step = fields["steps"]["items"]
-        keys = ("action", "label", "key", "selector", "x", "y", "duration_ms", "at_ms", "capture")
-        if draft:
-            keys += ("burst",)
-        step["properties"] = {key: step["properties"][key] for key in keys}
+        _preview_fields(function, burst=draft)
     return tools
 
 
@@ -373,7 +414,7 @@ def free_brief(*, silent):
              "音乐与动作音共用 #mute。内置 audio 可在 init 中 await audio.prepare?.()，手势后 "
              "audio.startMusic()，动作 audio.play(频率)，开关 audio.mute(!audio.muted)。"
              "自制 WebAudio 时分别在 music 和 sfx 静音控制后的真实输出上接分析器，"
-             "参考 vendor/ruojing-production.js。")
+             "可查 lookup_api(query=\"production\")。")
     return (
         "# 自由创作\n先做出你认为最值得玩的版本。自行决定画风、构图、玩法细节和技术方案。"
         "尽早用 play_game 实际操作并看画面，再自主决定改什么。首次试玩后会提供交付细节，先不用写设计文档。"
@@ -385,7 +426,7 @@ def free_brief(*, silent):
         "可用 vendor/ruojing-bootstrap.js 的 await bootstrapGame({inspect,onSuspend,async init({tuning,audio,rule}){…}}) "
         "自动接入状态和调参，使用前先写 tuning.json，version=1，parameters 数组至少四项，单项格式 "
         '{"id":"speed","name":"速度","value":3,"min":1,"max":5,"step":1}。'
-        + sound + CO_PLAY_BRIEF + "完整 API 见 lookup_api(query=\"web\")。"
+        + sound + CO_PLAY_BRIEF + "内置接口查 lookup_api(query=\"vendor\")，完整指南查 web。"
     )
 
 
@@ -502,22 +543,36 @@ def manual_delivery(policy, review=""):
     )
 
 
-def creation_guide(text):
-    """Only replace the known, bundled general-purpose chapters. The full guide is available on demand."""
-    omit = {"## 制作质量与设计", "## 3D（three.js）", "### GLB 交付规格与运行引用", "### 游戏状态观测"}
+def creation_guide(text, *, silent=False):
+    """Condense the stock 2D guide. Keep additional chapters and the full guide in lookup_api."""
+    known = {"# 网页小游戏规范（2D）", "## 制作质量与设计", "## 结构", "## 2D（Canvas 2D）", "## 3D（three.js）",
+             "## 通用要求", "## 自检流程", "## 实际试玩与只读观测", "### GLB 交付规格与运行引用", "### 游戏状态观测"}
     sections = re.split(r"(?m)(?=^#{2,3} )", text)
     headings = [section.partition("\n")[0].strip() for section in sections]
-    if not omit.issubset(headings):
+    if not known.issubset(headings):
         return text
-    return "".join(section for name, section in zip(headings, sections) if name not in omit) + (
+    extra = "".join(section for name, section in zip(headings, sections) if name not in known)
+    return (
+        "# 网页小游戏规范（2D）\n"
+        "index.html 以 type=module 加载 src/main.js。用原生 JS、相对路径和本地资源，离线可玩，"
+        "不依赖构建或外部网络。异步加载期间设 window.__ruojingReady=false，首屏可玩再置 true。\n"
+        + vendor_index(silent=silent) + "\n"
+        "## 输入与画面\n"
+        "Canvas 用 CSS 像素，像素比上限 2，resize 同步画面和命中范围。只用一个循环，dt 上限 0.05 秒。"
+        "重开清空输入、计时和实体，避免重复绑定。处理 keyup、pointercancel 和丢失捕获，失焦清键暂停，"
+        "主动恢复时重置帧时间。兼顾安全区和小屏，触区至少 44px，手机关键文字建议 16px，辅助 14px。\n"
         "### 游戏状态观测\n"
         "若采用 src/rules.js，它是独立的纯规则模块，无 import、DOM、Math.random 或真实时钟。"
-        "从 src/main.js 传入种子、调参和逻辑 tick。bootstrapGame 的 init 接收数值对象 tuning，按 tuning.参数id 读写游戏规则。"
-        "bootstrapGame 的 inspect() 同步返回只读 JSON（≤8KB），给出当前 phase 和玩法实际使用的字段。"
-        "不得改变局面、加测试捷径或为断言伪造状态。play_game 从冷启动使用真实输入，"
+        "从 src/main.js 传入种子、调参和逻辑 tick。init 中按 tuning.参数id 取数值。"
+        "inspect() 同步返回只读 JSON（≤8KB），给出当前 phase 和真实字段，不改局面、不加测试捷径、不伪造状态。\n"
+        "## 自检流程\n"
+        "交付前移除续写标记，运行 engine_validate、engine_run，检查 read_runtime_errors。"
+        "play_game 从冷启动使用真实输入，"
         "expect 填 criterion_id=gameplay、area、path 和预期 value。手机用 touch 命中唯一可交互目标，"
-        "按下即切屏时防止松手误触下一屏。失败先核对实际状态、布局和监听。"
-        "完整指南（仿真、取景、事件、负向检查等）可用 lookup_api(query=\"web\") 查阅。"
+        "按下即切屏时防止松手误触。测暂停恢复、连续重开、资源失败和双端布局。"
+        + ("按要求保持静音。" if silent else "静音复测用 #mute 或 [data-rj-mute]，自定义选择器和动作回位见 audio_check。")
+        + "单文件交付用 bundle_web_game，另对产物做 standalone 试玩。完整指南见 lookup_api(query=\"web\")。\n"
+        + extra
     )
 
 

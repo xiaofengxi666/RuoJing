@@ -24,8 +24,9 @@ from . import task_continuity
 from .rollout import JournalError, RecoveryRequired, RunPaused
 from .budget import OptionalRequestSkipped, RunBudgetPause, RunTokenBudget
 from .hooks import dispatch as dispatch_hook, remember_notes, require as require_hook
-from ..llm import LLMError, cached_tokens, cache_creation_tokens, reasoning_notice, supports_reasoning_control, tracked_chat
-from ..model_policy import ModelCapabilityError, connection_config, has_images, model_profile, prepare_request, request_model, select_model
+from ..llm import LLMError, cached_tokens, cache_creation_tokens, reasoning_notice, tracked_chat
+from ..model_policy import (ModelCapabilityError, connection_config, has_images, model_profile, prepare_request,
+                            reasoning_protocol, request_model, select_model)
 from ..pricing import price_snapshot
 from ..task_changes import capture as capture_changes, record_change
 from ..operations import error_code, error_category
@@ -272,7 +273,7 @@ class ToolContext:
         raise pause from None
 
     async def chat(self, messages, tools=None, *, budget_defer_safe=False, role_purpose=None, optional=False,
-                   isolated_input=False, **kwargs):
+                   isolated_input=False, review_eligible=None, **kwargs):
         """Model-backed tools share the run allowance, including their vision calls.
 
         budget_defer_safe means this handler has performed no user-content or
@@ -315,7 +316,8 @@ class ToolContext:
             raise LLMError(str(error), code=error.code) from None
         # 视觉工具要求在有限输出内写出结构化结论；自动思考强度下，支持思考控制的模型（deepseek-flash）
         # 实测会把 1600–4000 的输出额度全部用于推理、正文为空。自动时关闭思考，用户手动指定的强度不变。
-        controllable = supports_reasoning_control(cfg["base_url"], kwargs["model"], cfg.get("protocol", "openai"))
+        controllable = reasoning_protocol(cfg["base_url"], kwargs["model"], cfg.get("protocol", "openai"),
+                                          managed=cfg.get("managed_cloud"))
         if effort == "auto" and has_images(messages) and controllable:
             effort = "off"
         kwargs.update(max_tokens=limit, reasoning_effort=effort)
@@ -349,7 +351,7 @@ class ToolContext:
                     identity.append(ordinal)
                 reply = await self.token_budget.chat(provider, messages, tools,
                     identity=identity, stage_id=self.budget_stage_id, connection=connection, optional=optional, role=self.role,
-                    phase=self.budget_phase,
+                    phase=self.budget_phase, review_eligible=review_eligible,
                     accounting=lambda: price_snapshot(cfg, kwargs["model"]),
                     on_replay=lambda: record.update(budget_replay=True),
                     on_accounting=record.update, check_pause=check_pause, **kwargs)
@@ -372,7 +374,9 @@ class ToolContext:
             raise
         except LLMError as error:
             record.update(status="failed", error_code=error.code)
-            if error.rejected:  # 明确拒绝的请求用量为 0，而不是未知
+            if error.code == "build_budget":  # Local admission failed before the provider saw the request.
+                record.update(prompt_tokens=0, completion_tokens=0)
+            elif error.rejected:  # 明确拒绝的请求用量为 0，而不是未知
                 record.update(prompt_tokens=0, completion_tokens=0, http_status=error.status)
             if not optional:
                 self.pause_for_provider_error(error, deferred_tool=deferred_tool)

@@ -216,6 +216,16 @@ class ReadFileArgs(BaseModel):
     limit: int = Field(200, ge=1, le=4000, description="最多读取行数，需要多段时在同一步发出多个调用")
 
 
+PAGE_CONTINUATION = "，用 offset 继续读取；需要多段时在同一步一起发出"
+
+
+def numbered_page(chunk, offset, total):
+    """Canonical read_file text, including the exact continuation count."""
+    body = "\n".join(f"{i + offset + 1:>5}| {line}" for i, line in enumerate(chunk))
+    more = total - offset - len(chunk)
+    return body + (f"\n…（还有 {more} 行{PAGE_CONTINUATION}）" if more > 0 else "")
+
+
 def _file_versions(ctx: ToolContext) -> dict[str, str]:
     return ctx.state.setdefault("file_revisions", {})
 
@@ -263,7 +273,7 @@ async def read_file(ctx: ToolContext, args: ReadFileArgs):
     if args.source == "quality":
         reference = ctx.state.get("production", {}).get("reference")
         if not reference:
-            raise ToolFailure("本轮没有制作参考")
+            raise ToolFailure("本轮没有制作参考", error_code="REFERENCE_UNAVAILABLE")
         chunk, total = await asyncio.to_thread(
             ctx.services.templates.quality_reference_page, reference, args.path, args.offset, args.limit)
         if chunk is None:
@@ -283,10 +293,8 @@ async def read_file(ctx: ToolContext, args: ReadFileArgs):
         ctx.writable_state().setdefault("file_revisions", {})[file_key] = revision
         if chunk is None:
             return {"path": args.path, "binary": True, "size": total, "revision": revision}
-    body = "\n".join(f"{i + args.offset + 1:>5}| {line}" for i, line in enumerate(chunk))
     more = total - args.offset - len(chunk)
-    # 片段读取本身省上下文，贵的是一步只读一段：每多一步都要重发整段历史，提示放在模型决定下一步的位置。
-    text = body + (f"\n…（还有 {more} 行，用 offset 继续读取；需要多段时在同一步一起发出）" if more > 0 else "")
+    text = numbered_page(chunk, args.offset, total)
     if more > 0 and args.source == "game" and args.path.lower().endswith(".md"):
         target = safe_join(storage.game_dir(ctx.project_id), args.path)
         headings, total_headings = await asyncio.to_thread(_markdown_headings_after, target, args.offset + len(chunk))

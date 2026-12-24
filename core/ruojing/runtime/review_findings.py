@@ -102,6 +102,15 @@ class Findings:
             return "failed", defects
         return ("unverified" if defects else "passed"), defects
 
+    def increment_criterion(self, identity, plan):
+        """Use the same grouping at checkpoint and publication."""
+        areas = {identity}
+        if identity == "target":
+            areas.add("baseline")
+            if not plan.get("require_visual"):
+                areas.add("visual")
+        return self.criterion(areas)
+
 
 def _scope(report):
     return (report.get("run_id"), report.get("revision"), report.get("contract_hash"),
@@ -119,7 +128,9 @@ def _assertion_findings(findings, report, area, prefix=""):
             continue
         links[index] = (index, check.get("source"), check.get("path"), check.get("operator"),
                         repr(check.get("value")), repr(check.get("actual")))
-        item = findings.add(area, "P0", prefix + _assertion_detail(report, check), report["id"],
+        # An explicitly bound undo failure must not invalidate a separate clean restart.
+        bound = "undo" if area == "target" and check.get("criterion_id") == "undo" else area
+        item = findings.add(bound, "P0", prefix + _assertion_detail(report, check), report["id"],
                             scope=scope, assertion=links[index])
         action = _input_details(report, index)
         item.update(step=index, device=report["device"], path=check.get("path"),
@@ -133,7 +144,7 @@ def _report_findings(findings, report, require_visual):
     scope = _scope(report)
     failures = reviewable_failures(report)
     links = {}
-    if not report["ok"]:
+    if playtest_status(report) != "passed":
         links = _assertion_findings(findings, report, "target")
         if not links:
             detail = observed_failure(report) or f'{report["device"]} 试玩未通过，{report["name"]}'

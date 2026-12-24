@@ -24,7 +24,7 @@ from ..playtest_regression import (canvas_qa_prompt, device_coverage, linked_cri
 from ..playtesting import DEVICE_INPUTS, PlayScenario, run_scenario, scenario_key, is_controlled_visual
 from ..slide_evidence import slide_contract
 from ..visual_temporal import temporal_facts, facts_summary, select_review_frames, frame_label
-from ..visual_context import visual_context, visual_context_prompt
+from ..visual_context import playtest_context_prompt, review_checks_text, visual_context
 from ..visual_diff import pixel_comparison
 from ..runtime.native_images import native_main_vision
 from ..runtime.playtest_images import art_image, mind_frames, playtest_image
@@ -248,16 +248,7 @@ async def record_playtest(ctx: ToolContext, args: PlayScenario, *, ordinary=Fals
                              or ("performance" in needs and any(s.purpose == "peak" for s in args.steps)))
     if (policy.get("autonomous") and not preview_only and not args.visual_setup and not args.standalone
             and args.entry == "index.html" and not args.timed_capture()):
-        # Keep the maker's actions and assertions intact. Use spare frame slots
-        # for the actual change, even when the maker only requested an end shot.
-        slots = 7 - len({len(args.steps) - 1, *(i for i, step in enumerate(args.steps) if step.capture)})
-        steps = list(args.steps)
-        for i, step in enumerate(args.steps[:-1]):
-            if (slots and not step.capture and step.action in DEVICE_INPUTS[args.device] and step.expect
-                    and step.expect.area in {"controls", "progress"} and step.expect.operator != "unchanged"):
-                steps[i] = step.model_copy(update={"capture": True})
-                slots -= 1
-        args = args.model_copy(update={"steps": steps})
+        args = autonomous_captures(args)
     mind_preview = draft_preview or (ctx.active_call_key or "").startswith(MIND_PREVIEW_KEY)
     mind = (policy.get("game_mind") and ctx.run_id and ctx.project["engine"] == "web"
             and (not preview_only or mind_preview) and not args.visual_setup and not args.standalone
@@ -287,8 +278,11 @@ async def record_playtest(ctx: ToolContext, args: PlayScenario, *, ordinary=Fals
                 raise ToolFailure(f"当前任务已用 {used_playtest_pages(ctx.state)}/{PLAYTEST_PAGE_LIMIT} 页，"
                                   f"为最终双端 A/B 及补测预留 {reserve} 页。请复用本版局内截图评审，"
                                   "确认 quality-routes.json 后直接提交，运行时会补验四路。")
-            hint = ("；其余页面已预留给当前版本尚未通过的保存路线"
-                    if remaining < PLAYTEST_PAGE_LIMIT - used_playtest_pages(ctx.state) else "")
+            reserved = remaining < PLAYTEST_PAGE_LIMIT - used_playtest_pages(ctx.state)
+            if reserved and not saved_routes and policy.get("play_rules") and not policy.get("game_mind"):
+                raise ToolFailure("本次未试玩。余下页面优先用于最终版本的必测操作，请勿重复探索。"
+                                  "可用文字交稿，由系统核对缺项。", error_code="PLAYTEST_RESERVED")
+            hint = "；其余页面已预留给当前版本尚未通过的保存路线" if reserved else ""
             raise ToolFailure("当前任务的 12 次试玩额度不足以执行本路线及所选复测" + hint)
         ctx.progress(f"正在启动隔离浏览器试玩：{args.name}（{args.device}，共 {len(args.steps)} 步）")
         from ..mind_balance import PREFIX as balance_prefix, trial_page
@@ -306,7 +300,7 @@ async def record_playtest(ctx: ToolContext, args: PlayScenario, *, ordinary=Fals
             if options and storage.game_revision(ctx.project_id) != revision:
                 raise ToolFailure("准备试玩快照时工程版本已改变，请重新验证")
             scenario = args.model_copy(update={"entry": "index.html"}) if options else args
-            if measured and needs.intersection({"button", "coop", "landing_jump"}):
+            if measured and needs.intersection({"button", "coop", "landing_jump", "undo"}):
                 options["trace_controls"] = True
             if mind and args.device == "mobile" and not args.record and ctx.verification_revision is None:
                 if args.width is None and args.height is None:
@@ -534,6 +528,18 @@ def saved_choices_for_playtest(ctx, game):
         return routes
 
 
+def autonomous_captures(args):
+    """Use spare frame slots for actual changes without modifying actions or assertions."""
+    slots = 7 - len({len(args.steps) - 1, *(i for i, step in enumerate(args.steps) if step.capture)})
+    steps = list(args.steps)
+    for i, step in enumerate(args.steps[:-1]):
+        if (slots and not step.capture and step.action in DEVICE_INPUTS[args.device] and step.expect
+                and step.expect.area in {"controls", "progress"} and step.expect.operator != "unchanged"):
+            steps[i] = step.model_copy(update={"capture": True})
+            slots -= 1
+    return args.model_copy(update={"steps": steps})
+
+
 def route_page_cost(scenario, policy, *, include_performance=True):
     gates = policy.get("gates", ())
     audio = not policy.get("silent") and not scenario.has_manual_audio() and (
@@ -592,6 +598,15 @@ def available_playtest_pages(ctx, routes, revision, *, scenario=None):
     if reserve := manual_delivery_reserve(ctx, routes):
         return max(0, remaining - reserve)
     if not routes:
+        # Runtime walkthroughs and original failure replays have their own ordered
+        # admission checks. Apply the shared reserve to maker tools inside the lane.
+        key = getattr(ctx, "active_call_key", None)
+        if key and not key.startswith("free:") and (ctx.state.get("game_production") or {}).get("play_rules"):
+            from ..runtime import play_budget
+            if play_budget.enabled(ctx):
+                # Previews cannot supply delivery evidence, even with the same inputs.
+                preview = key.startswith(CHOICE_PREVIEW_KEY) or getattr(ctx, "draft_preview", False)
+                return play_budget.manual_pages(ctx, revision, None if preview else scenario, remaining)
         return remaining
     policy = ctx.state["game_production"]
     checksum = contract_hash(ctx.state["acceptance"]) if ctx.state.get("acceptance") else None
@@ -836,6 +851,61 @@ def is_temporal_issue(item) -> bool:
     return isinstance(item, dict) and str((item.get("origin") or {}).get("label", "")).startswith("录制")
 
 
+def _verified_review(ctx, evidence):
+    """Eligibility for a limited budget transfer, never a visual or delivery verdict."""
+    from ..verification import TOOLS
+
+    if (ctx.budget_phase != "verify" or ctx.role != "agent" or ctx.subagent_id or ctx.polish_candidate
+            or ctx.tool_ceiling is None or not ctx.tool_ceiling <= TOOLS or "review_playtest" not in ctx.tool_ceiling
+            or ctx.active_tool != "review_playtest" or not ctx.active_call_key or not ctx.run_id
+            or not ctx.state.get("single_agent") or ctx.budget_stage_id is not None or ctx.verification_revision
+            or not ctx.token_budget or ctx.token_budget.data["version"] != 2 or not ctx.state.get("acceptance")
+            or not evidence.get("report_sha") or ctx.project["engine"] != "web"):
+        return False
+    revision = evidence["revision"]
+    checks = ctx.state.get("engine_checks", {})
+    if not all(checks.get(key, {}).get("ok") is True and checks[key].get("revision") == revision
+               for key in ("validate", "run")):
+        return False
+    contract = contract_hash(ctx.state["acceptance"])
+    retired = ctx.state.get("retired_playtests", ())
+
+    def eligible(row):
+        return (row.get("revision") == revision and row.get("run_id") == ctx.run_id
+                and row.get("contract_hash") == contract and row.get("id") not in retired
+                and not row.get("evidence_scope") and not is_controlled_visual(row)
+                and not (row.get("scenario") or {}).get("standalone"))
+
+    def passed(row):
+        return (eligible(row) and row.get("ok") is True and row.get("screenshots") and row.get("checks")
+                and not any(row.get(k) for k in ("errors", "blocked_requests", "blocked_inputs", "nonfinite_state"))
+                and all(c.get("passed") is True for c in row["checks"])
+                and any(c.get("area") == "progress" for c in row["checks"])
+                and bool(DEVICE_INPUTS.get(row.get("device"), set()).intersection(row.get("input_actions", ()))))
+
+    if not eligible(evidence) or ctx.state.get("playtests", {}).get(evidence["id"]) is not evidence:
+        return False
+    try:
+        if not passed(verify_capture(ctx, evidence)):
+            return False
+    except (KeyError, ValueError, OSError, TypeError):
+        return False
+    paired = False
+    for entry in ctx.state.get("playtests", {}).values():
+        if entry.get("revision") != revision:
+            continue
+        if playtest_status(entry) == "failed" or any(
+                not isinstance(issue, dict) or issue.get("severity") in {"major", "blocker"}
+                for issue in (entry.get("visual_review") or {}).get("issues", ())):
+            return False
+        if not paired and entry.get("device") != evidence["device"] and eligible(entry) and entry.get("report_sha"):
+            try:
+                paired = passed(verify_capture(ctx, entry))
+            except (KeyError, ValueError, OSError, TypeError):
+                return False
+    return paired and ctx.services.storage.game_revision(ctx.project_id) == revision
+
+
 def task_visual_ledger(ctx):
     ledger = visual_ledger(ctx.state.get("playtests", {}).values(), ctx.state.get("visual_obligations", []))
     revision = ctx.services.storage.game_revision(ctx.project_id)
@@ -989,8 +1059,8 @@ async def review_playtest(ctx: ToolContext, args: VisualReviewArgs):
         + "\n固定视觉标准：" + json.dumps(criteria, ensure_ascii=False)
         + "\n历史待复查问题：" + json.dumps([item for item in active_visual_issues({"issues": prior_issues})
                                        if is_temporal_issue(item) == temporal], ensure_ascii=False)
-        + "\n实际检查：" + json.dumps(evidence["checks"], ensure_ascii=False)[:6000]
-        + visual_context_prompt(review_context)
+        + "\n实际检查：" + review_checks_text(evidence["checks"])
+        + playtest_context_prompt(review_context)
         + static_block}]
     if captured_failures:
         content[0]["text"] += ("\n若画面本身能直接印证同一操作的失败现象，可在该 defect 填 corroborates_step，"
@@ -1123,16 +1193,20 @@ async def review_playtest(ctx: ToolContext, args: VisualReviewArgs):
                         [{key: value for key, value in item.items() if key != "heatmap"} for item in comparisons], ensure_ascii=False)
     except (ValueError, OSError) as error:
         raise ToolFailure(str(error)) from None
+    # Only the image request spends verification tokens. Keep the caller's phase and tool permissions.
     reviewer = ctx
     if (ctx.active_tool == "review_playtest" and ctx.active_call_key and ctx.state.get("single_agent")
-            and ctx.budget_phase in {None, "build"}
+            and ctx.budget_phase in {None, "build", "repair"}
             and ctx.token_budget and ctx.token_budget.data["version"] == 2 and ctx.token_budget.data.get("verification_reserve")
             and ctx.run_id and evidence.get("run_id") == ctx.run_id and evidence.get("report_sha")
+            and args.evidence_id not in ctx.state.get("retired_playtests", ())
+            and evidence.get("contract_hash") == (contract_hash(contract) if contract else ctx.state.get("baseline_contract_hash"))
             and not evidence.get("evidence_scope") and not is_controlled_visual(evidence)
             and not (evidence.get("scenario") or {}).get("standalone")):
         reviewer = replace(ctx, budget_phase="verify")
     async with ctx.lane("llm"):
         reply = await reviewer.chat([{"role": "user", "content": content}], budget_defer_safe=True, optional=ctx.polish_candidate,
+            review_eligible=lambda: _verified_review(ctx, evidence),
             model=ctx.services.settings.get("llm.vision_model") or None, max_tokens=5200 if art_frames else 4000)
     try:
         if reply.finish_reason in {"length", "content_filter"}:

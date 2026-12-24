@@ -9,7 +9,7 @@ import pytest
 from PIL import Image
 
 from conftest import reply
-from ruojing.acceptance import normalize_contract
+from ruojing.acceptance import contract_hash, normalize_contract
 from ruojing.game_production import RUBRIC
 from ruojing.llm import LLMError
 from ruojing.runtime.budget import RunBudgetPause, RunTokenBudget
@@ -60,6 +60,52 @@ def review(ctx, entry, **kwargs):
     return asyncio.run(review_playtest(ctx, VisualReviewArgs(evidence_id=entry["id"], focus="检查布局和参考图", **kwargs)))
 
 
+@pytest.mark.parametrize("managed,effort,finish", [
+    (False, "auto", "stop"), (False, "high", "stop"), (True, "auto", "stop"), (False, "auto", "length"),
+])
+def test_maas_image_review_effort_on_wire_and_saved_evidence(visual, monkeypatch, managed, effort, finish):
+    import httpx
+    from test_llm import client, event
+
+    svc, ctx, records, response = visual
+    flash = "deepseek-v4.1-flash-1017"
+    svc.settings.update({"llm": {"vision_model": flash}})
+    cfg = dict(svc.settings.section("llm"), api_key="fixture", model="text", vision_model=flash,
+               base_url="https://managed.example/v1" if managed else "https://api.modelarts-maas.com/v2",
+               managed_cloud=managed, protocol="openai", reasoning_effort=effort, max_tokens=8192)
+    original = svc.settings.section
+    monkeypatch.setattr(svc.settings, "section", lambda key, **kw: cfg if key == "llm" else original(key, **kw))
+    svc.model, requests = client(monkeypatch, [
+        httpx.Response(200, text=event({"content": json.dumps(response)}, finish))])
+    svc.model._config = lambda: cfg
+    result = review(ctx, records[0])
+    body, = requests
+    assert body["model"] == flash and body["max_completion_tokens"] == 4000
+    assert body["thinking"] == {"type": "disabled" if effort == "auto" else "enabled"}
+    assert body.get("reasoning_effort") == (None if effort == "auto" else effort)
+    saved = get_evidence(ctx, records[0]["id"])
+    if finish == "length":
+        assert "视觉评审响应不完整" in result.text and "visual_review" not in saved
+    else:
+        assert saved["visual_review"]["observations"] == response["observations"]
+
+
+def test_playtest_review_compresses_request_only_and_keeps_saved_context(visual):
+    svc, ctx, records, _ = visual
+    prompt = "玩家从森林中找出三个物品，收集后每次更新进度，最后弹出重开按钮。" * 3
+    ctx.visual_context = lambda: dict(user_request=prompt, task=dict(instructions=prompt))
+    ctx.state["acceptance"] = dict(goal=prompt, criteria=[])
+    entry = records[0]
+    review(ctx, entry)
+    text = svc.model.requests[-1]["messages"][0]["content"][0]["text"]
+    assert text.count(prompt) == 1 and text.count("检查布局和参考图") == 1
+    table = json.loads(text.split("\n实际检查：")[1].splitlines()[0])
+    assert [dict(zip(table["columns"], row)) for row in table["rows"]] == entry["checks"]
+    saved = get_evidence(ctx, entry["id"])["visual_review"]["review_context"]
+    assert saved["task"]["instructions"] == saved["acceptance"]["goal"] == saved["user_request"] == prompt
+    assert saved["focus"] == "检查布局和参考图"
+
+
 def test_missing_feedback_needs_new_evidence_before_repeating_auto_review(visual):
     svc, ctx, records, response = visual
     ctx.state["game_production"] = dict(gates=["visual"], auto_visual_review=True)
@@ -76,28 +122,33 @@ def test_missing_feedback_needs_new_evidence_before_repeating_auto_review(visual
     assert len(svc.model.requests) == 2
 
 
-def metered_review(visual, tmp_path, used=89788, **scenario):
+def metered_review(visual, tmp_path, phase, used=None, **scenario):
     svc, ctx, records, _ = visual
     ctx.run_id = "run_review"
     ctx.role = "agent"
     ctx.active_tool = "review_playtest"
     ctx.active_call_key = "4:0"
+    ctx.budget_phase = phase
     ctx.state["single_agent"] = True
+    ctx.state["acceptance"] = dict(goal="检查双端布局", criteria=[])
+    if used is None:
+        # Snow station regression: 20% held for verification leaves only 4,139 for repair.
+        used = 150000 - 30000 - 4139 if phase == "repair" else 89788
     ctx.token_budget = RunTokenBudget(tmp_path, 150000, baseline=dict(prompt_tokens=used),
                                       verification_reserve=.2, repair_reserve=.15)
     for entry in records:
-        entry.update(run_id=ctx.run_id, scenario=scenario)
+        entry.update(run_id=ctx.run_id, scenario=scenario, contract_hash=contract_hash(ctx.state["acceptance"]))
         data = json.dumps(entry).encode()
         _atomic_write(svc.storage.project_dir(ctx.project_id) / entry["directory"] / "report.json", data)
         entry["report_sha"] = hashlib.sha256(data).hexdigest()
     return ctx, records
 
 
-@pytest.mark.parametrize("phase", [None, "build", "verify"])
+@pytest.mark.parametrize("phase", [None, "build", "verify", "repair"])
 def test_both_issued_reviews_spend_verification_without_changing_agent_phase(visual, tmp_path, monkeypatch, phase):
     monkeypatch.setattr("ruojing.runtime.budget.estimate_tokens", lambda *args, **kwargs: 9000)
-    ctx, records = metered_review(visual, tmp_path)
-    ctx.budget_phase = phase
+    ctx, records = metered_review(visual, tmp_path, phase)
+    used = ctx.token_budget.snapshot()["used"]
     for index, entry in enumerate(records):
         ctx.active_call_key = f"4:{index}"
         review(ctx, entry)
@@ -106,14 +157,16 @@ def test_both_issued_reviews_spend_verification_without_changing_agent_phase(vis
     assert len(ctx.services.model.requests) == 2
     restored = RunTokenBudget(tmp_path, 150000)
     assert restored.snapshot()["phase_used"] == dict(build=0, verify=30, repair=0)
-    assert restored.snapshot()["used"] == 89818
+    assert restored.snapshot()["used"] == used + 30
     assert len({item["accounting"]["request_id"] for item in restored.data["entries"]}) == 2
 
 
-@pytest.mark.parametrize("reason", ["legacy", "team", "other_run", "unbound", "standalone", "other_tool", "setup"])
-def test_review_reserve_requires_current_single_agent_browser_evidence(visual, tmp_path, monkeypatch, reason):
+@pytest.mark.parametrize("phase", ["build", "repair"])
+@pytest.mark.parametrize("reason", ["legacy", "team", "other_run", "unbound", "standalone", "other_tool", "setup",
+                                    "missing_key", "scoped", "changed_contract", "retired"])
+def test_review_reserve_requires_current_single_agent_browser_evidence(visual, tmp_path, monkeypatch, reason, phase):
     monkeypatch.setattr("ruojing.runtime.budget.estimate_tokens", lambda *args, **kwargs: 9000)
-    ctx, records = metered_review(visual, tmp_path, standalone=reason == "standalone",
+    ctx, records = metered_review(visual, tmp_path, phase, standalone=reason == "standalone",
                                   visual_setup={"scene": "demo"} if reason == "setup" else None)
     if reason == "legacy":
         ctx.token_budget.data["version"] = 1
@@ -125,19 +178,95 @@ def test_review_reserve_requires_current_single_agent_browser_evidence(visual, t
         records[0].pop("report_sha")
     elif reason == "other_tool":
         ctx.active_tool = "view_image"
+    elif reason == "missing_key":
+        ctx.active_call_key = None
+    elif reason == "scoped":
+        records[0]["evidence_scope"] = "strategy_observation"
+    elif reason == "changed_contract":
+        ctx.state["acceptance"]["goal"] = "另一个验收目标"
+    elif reason == "retired":
+        ctx.state["retired_playtests"] = [records[0]["id"]]
     with pytest.raises(LLMError) as error:
         review(ctx, records[0])
     assert error.value.code == "build_budget" and not ctx.services.model.requests
 
 
+@pytest.mark.parametrize("phase", ["build", "repair"])
 @pytest.mark.parametrize("used,error", [(127300, LLMError), (149900, RunBudgetPause)])
-def test_review_never_borrows_repair_or_exceeds_total(visual, tmp_path, monkeypatch, used, error):
+def test_review_never_borrows_repair_or_exceeds_total(visual, tmp_path, monkeypatch, used, error, phase):
     monkeypatch.setattr("ruojing.runtime.budget.estimate_tokens", lambda *args, **kwargs: 9000)
-    ctx, records = metered_review(visual, tmp_path, used)
+    ctx, records = metered_review(visual, tmp_path, phase, used)
     with pytest.raises(error):
         review(ctx, records[0])
     assert not ctx.services.model.requests and not ctx.token_budget.data["entries"]
     assert "visual_review" not in records[0]
+
+
+@pytest.mark.parametrize("reason", [
+    "eligible", "one_device", "failed", "no_progress", "missing_check", "stale", "no_input",
+    "tampered_frame", "different_contract", "retired", "standalone", "preview", "team",
+    "optional_scope", "wrong_role", "nested", "wrong_phase", "old_review", "no_readonly_ceiling",
+])
+def test_last_visual_request_needs_both_current_browser_reports(visual, tmp_path, monkeypatch, reason):
+    from ruojing.verification import TOOLS
+
+    ctx, records = metered_review(visual, tmp_path, "verify", used=127000)
+    monkeypatch.setattr("ruojing.runtime.budget.estimate_tokens", lambda *args, **kwargs: 8000)
+    ctx.tool_ceiling = TOOLS
+    revision = records[0]["revision"]
+    ctx.state["engine_checks"] = {a: dict(revision=revision, ok=True) for a in ("validate", "run")}
+    other = records[1]
+    if reason == "one_device":
+        ctx.state["playtests"].pop(other["id"])
+    elif reason == "failed":
+        ctx.state["playtests"]["another"] = dict(other, ok=False, errors=["操作失败"])
+    elif reason == "no_progress":
+        other["checks"] = [dict(area="start", passed=True)]
+    elif reason == "missing_check":
+        del ctx.state["engine_checks"]["run"]
+    elif reason == "stale":
+        ctx.state["engine_checks"]["validate"]["revision"] = "earlier"
+    elif reason == "no_input":
+        other["input_actions"] = ["key"]
+    elif reason == "tampered_frame":
+        (ctx.services.storage.project_dir(ctx.project_id) / other["directory"] / "frame-0.png").write_bytes(b"x")
+    elif reason == "different_contract":
+        other["contract_hash"] = "stale"
+    elif reason == "retired":
+        ctx.state["retired_playtests"] = [other["id"]]
+    elif reason == "standalone":
+        other["scenario"] = {"standalone": True}
+    elif reason == "preview":
+        other["evidence_scope"] = "choice_preview"
+    elif reason == "team":
+        ctx.state["single_agent"] = False
+    elif reason == "optional_scope":
+        ctx.verification_revision = revision
+    elif reason == "wrong_role":
+        ctx.role = "qa"
+    elif reason == "nested":
+        ctx.subagent_id = "sub"
+    elif reason == "wrong_phase":
+        ctx.budget_phase = "repair"
+    elif reason == "old_review":
+        ctx.state["playtests"]["another"] = dict(other, visual_review={"issues": [{"severity": "blocker"}]})
+    elif reason == "no_readonly_ceiling":
+        ctx.tool_ceiling = None
+    if reason in {"no_progress", "no_input", "different_contract", "standalone", "preview"}:
+        data = json.dumps({k: v for k, v in other.items() if k != "report_sha"}).encode()
+        _atomic_write(ctx.services.storage.project_dir(ctx.project_id) / other["directory"] / "report.json", data)
+        other["report_sha"] = hashlib.sha256(data).hexdigest()
+    if reason == "eligible":
+        review(ctx, records[0])
+        entry, = ctx.token_budget.data["entries"]
+        assert entry["phase"] == "verify" and entry["verified_review"]
+        assert entry["output_limit"] == 3750
+        assert len(ctx.services.model.requests) == 1 and ctx.budget_phase == "verify"
+    else:
+        with pytest.raises(LLMError, match="验证阶段"):
+            review(ctx, records[0])
+        assert not ctx.services.model.requests and not ctx.token_budget.data["entries"]
+        assert "visual_review" not in records[0]
 
 
 def report(ctx, records, passed=True):

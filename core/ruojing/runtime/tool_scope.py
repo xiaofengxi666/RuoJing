@@ -1,11 +1,64 @@
 """Tool permissions, discovery and per-request visibility shared by runtime adapters."""
+from typing import NamedTuple
+
 from ..library import catalog_for, indexed_knowledge_for, knowledge_for
 from . import task_continuity
-from . import maker_scope
+from . import maker_scope, requirement_rules
 from .creation_policy import expert_generation_tools, generation_allows_tool
 from .production_routes import route_allows_tool
 from .roles import Role
 from .tools import ToolContext, ToolRegistry
+
+
+def has_free_walk(ctx):
+    """A plan alone should not trigger a playtest of the starter game."""
+    if not (ctx.state.get("game_production") or {}).get("autonomous"):
+        return False
+    from ..mind_playthrough import FILE
+    changed = {c["path"] for c in ctx.state.get("file_changes", ()) if not c.get("deleted")}
+    return FILE in changed and any(path.lower().endswith((".js", ".mjs", ".html")) for path in changed)
+
+
+class VerificationScope(NamedTuple):
+    tools: frozenset[str]
+    reason: str
+
+    def notice(self, specs, *, hint=None):
+        """Name only checks that survived the role, capabilities and request filters."""
+        shown = {spec["function"]["name"] for spec in specs or ()}
+        checks = [name for name in ("engine_validate", "engine_run", "play_game", "review_playtest",
+                                    "check_production_quality", "check_game_rules", "check_model_delivery",
+                                    "compare_player_strategies", "read_runtime_errors") if name in shown]
+        options = hint or ("可用 " + "、".join(checks) + " 补齐缺项。" if checks else "")
+        return f"本轮仅验证。{self.reason}，已禁用写入，无需查找写工具。{options}无法核实时如实报告。"
+
+
+def verification_scope(execution: dict, state: dict) -> VerificationScope | None:
+    """Keep the read-only ceiling and its explanation together, including after resume."""
+    recheck = execution.get("candidate_recheck")
+    verifying = execution.get("budget_phase") == "verify"
+    shortfall = execution.get("mind_verify_only") if not execution.get("steering_seen") else None
+    if not (recheck or verifying or shortfall):
+        return None
+
+    from ..verification import TOOLS
+    from ..tools.playtest import PLAYTEST_PAGE_LIMIT, used_playtest_pages
+
+    allowed = TOOLS
+    pages = PLAYTEST_PAGE_LIMIT - used_playtest_pages(state)
+    if recheck:
+        reason = "本版修复次数已用完"
+    elif verifying:
+        reason = "验证阶段需要保留当前版本"
+    else:
+        allowed = allowed | {"check_production_quality"}
+        reason = f"{shortfall}不足以支持改版后的双端复验"
+    if pages < 2 or len(state.get("strategy_comparisons", ())) >= 2:
+        allowed = allowed - {"compare_player_strategies"}
+    if pages <= 0:
+        allowed = allowed - {"play_game"}
+        reason = f"{reason}，试玩页数已用完" if recheck or verifying else "试玩页数已用完，无法复验改动"
+    return VerificationScope(allowed, reason)
 
 
 def _role_tools(role, registry, ctx):
@@ -227,7 +280,8 @@ class ToolScope:
             if (self.ctx.state.get("game_production") or {}).get("autonomous"):
                 delivery = delivery - {"save_production_contract"}
             loaded = delivery.union(loaded)
-        elif self.free_creation and (execution.get("mind_opening") or execution.get("candidate_revision")):
+        elif self.free_creation and (execution.get("mind_opening") or execution.get("candidate_revision")
+                                     or has_free_walk(self.ctx) or requirement_rules.ready(self.ctx.state)):
             loaded = {"engine_validate", "engine_run"}.union(loaded)
         catalog = {name: spec["description"].split("\n", 1)[0] for name, spec in optional.items()}
         self.ctx.state["discoverable_tools"] = catalog
@@ -247,15 +301,25 @@ class ToolScope:
         return visible
 
     def present(self, tools: list[dict], execution: dict) -> None:
-        if "discover_tools" in self.allowed_tools or self.deferred_mcp:
+        verifying = execution.get("budget_phase") == "verify"
+        if verifying:
+            # Verification can narrow a single request even without tool discovery.
+            execution["verification_tools_step"] = execution["step"]
+        if verifying or self._read_focus(execution) or "discover_tools" in self.allowed_tools or self.deferred_mcp:
             execution["presented_tools"] = [spec["function"]["name"] for spec in tools]
         if "discover_tools" in self.allowed_tools:
             execution["presented_catalog_hash"] = self.ctx.state.get("tool_catalog_hash")
         if self.deferred_mcp:
             execution["presented_mcp"] = dict(self.ctx.state.get("mcp_promotions", {}))
 
+    @staticmethod
+    def _read_focus(execution: dict) -> bool:
+        return "read_focus_step" in execution and execution["read_focus_step"] == execution.get("step")
+
     def call_scope(self, allowed: list[str], execution: dict) -> list[str]:
-        if "discover_tools" not in self.allowed_tools and not self.deferred_mcp:
+        verifying = (execution.get("budget_phase") == "verify" and "verification_tools_step" in execution
+                     and execution["verification_tools_step"] == execution.get("step"))
+        if not verifying and not self._read_focus(execution) and "discover_tools" not in self.allowed_tools and not self.deferred_mcp:
             return allowed
         # A model may guess a hidden name in the same batch as its load request.
         # Accept only schemas from the request that produced this batch, including after recovery.

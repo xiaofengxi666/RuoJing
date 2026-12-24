@@ -42,6 +42,54 @@ _BEHAVIORS = {
     "victory_animation": r"(?:胜利|获胜|通关).{0,6}(?:动画|动效)|victory animation",
 }
 
+_UNDO = re.compile(r"撤回|撤销|悔棋|\bundo\b", re.I)
+
+
+def _wants_undo(text):
+    """Separate gameplay instructions from reverting a source edit or naming a button."""
+    for clause in re.split(r"[。；;，,\n]", re.sub(_QUOTED, "", text)):
+        if not _UNDO.search(clause):
+            continue
+        if re.search(r"(?:撤回|撤销).{0,12}(?:改动|修改|提交|更改|补充要求|上条|消息)"
+                     r"|\bundo\s+(?:(?:the|last|previous|my|your|recent|code)\s+)*(?:changes?|edits?|commits?)\b"
+                     r"|(?:删除|删掉|移除|去掉|无需|不需要|不要|不支持|remove|without).{0,8}(?:撤回|撤销|悔棋|undo)", clause, re.I):
+            continue
+        if DISPLAY.search(clause) and not re.search(r"功能|逻辑|失效|无效|无法|操作|上一步|恢复|\b(?:move|action)\b", clause, re.I):
+            continue
+        return True
+    return False
+
+
+def _undo_key(text):
+    # Do not bind the start or restart key mentioned earlier in the same request.
+    for clause in re.split(r"[。；;，,\n]", text):
+        if not _UNDO.search(clause):
+            continue
+        key = re.search(r"(?:键盘|快捷键|按键|按|\bkey\s+)\s*(?:Key)?([A-Z])(?=\s|键|撤|悔|$)"
+                        r"|(?<![a-z])([A-Z])\s*键?\s*(?:撤回|撤销|悔棋)"
+                        r"|(?:撤回|撤销|悔棋|\bundo)\s*(?:键|按键|快捷键|with|using)\s*(?:为|是|用|[:：])?\s*"
+                        r"(?:Key)?([A-Z])(?![a-z])", clause, re.I)
+        if key:
+            return "Key" + next(group.upper() for group in key.groups() if group)
+
+
+def _undo_guards(text):
+    """Only require lockouts requested by the user. A general undo may be multi-level."""
+    guards = []
+    if re.search(r"只能?撤[回销](?:一|1)步|仅限?撤[回销](?:一|1)步|单步撤[回销]|\bsingle[- ]step undo\b", text, re.I):
+        guards.append("repeat")
+    for sentence in re.split(r"[。；;\n.!]", text):
+        if not _UNDO.search(sentence) or not re.search(
+                r"无效|不可|不允许|不能|不得|禁用|禁止|不生效|无反应|不改变|\b(?:disabled|ignored|cannot|no effect)\b",
+                sentence, re.I):
+            continue
+        for name, pattern in (("repeat", r"连续|重复|再次撤|第二次撤|\b(?:twice|repeated)\b"),
+                              ("ending", r"结算|终局|游戏结束|通关后|\b(?:game over|ending)\b"),
+                              ("restart", r"重开|重新开始|新局|\brestart\b")):
+            if name not in guards and re.search(pattern, sentence, re.I):
+                guards.append(name)
+    return guards
+
 
 def _requirements(text):
     """Quoted copy and appended background do not define gameplay requirements."""
@@ -51,7 +99,10 @@ def _requirements(text):
 
 
 def _behaviors(text):
-    return [key for key, pattern in _BEHAVIORS.items() if re.search(pattern, text, re.I)]
+    needs = [key for key, pattern in _BEHAVIORS.items() if re.search(pattern, text, re.I)]
+    if _wants_undo(text):
+        needs.append("undo")
+    return needs
 
 
 def local_request(prompt):
@@ -134,6 +185,20 @@ def _plan(scope, targets, require_visual):
     if "restart" in goals + preserve:
         plan["from_ending"] = bool(re.search(r"结算|胜利|失败后|通关|终局|game over|victory", requested, re.I))
         plan["reset_moves"] = bool(re.search(r"步数|计步|moves\b", requested, re.I))
+    if "undo" in goals + preserve:
+        plan["undo_guards"] = _undo_guards(requested)
+        # Bind explicitly requested observations to the contract, even if the game omits them.
+        restore = " ".join(re.findall(r"(?:恢复|还原|restore)[^。，,；;\n]{0,90}", requested, re.I))
+        plan["undo_fields"] = [key for key, pattern in (
+            ("count", r"计数|次数|\bcount\b"), ("score", r"得分|分数|积分|\bscore\b"),
+            ("moves", r"步数|\bmoves\b"), ("board", r"棋盘|棋面|盘面|\bboard\b"),
+            ("position", r"位置|坐标|\bposition\b"),
+            ("item", r"邮票|卡牌|物品|\b(?:item|card)\b"),
+        ) if re.search(pattern, restore, re.I)]
+        if key := _undo_key(requested):
+            plan["undo_key"] = key
+        if re.search(r"#undo(?![a-zA-Z0-9_-])", requested):
+            plan["undo_button"] = "undo"
     if "小屏" in device_text:
         plan["max_width"] = 360
     if "performance" in goals + preserve:
@@ -171,7 +236,30 @@ def revised_acceptance(run, revision):
     return increment_contract(plan, goal)
 
 
-def evidence_brief(plan):
+def _undo_brief(plan):
+    text = ("实测撤回。先做两次改变局面的操作，用真实撤回键或撤回按钮退回一步，保留第一次进度。"
+            "前两步和撤回输入都用 expect.area=progress 核对同一状态字段，撤回时 capture 并填 expect.criterion_id=undo。"
+            "通过 __ruojingInspect 暴露当前局面、计数和分数等相关值，核对是否一起恢复。")
+    if fields := plan.get("undo_fields"):
+        text += "恢复字段 " + "、".join(fields) + "。"
+        if "item" in fields:
+            text += "当前物品可用 caption 或 item 等标识。"
+        if "position" in fields:
+            text += "位置可用 position 或 x、y 坐标。"
+    if key := plan.get("undo_key"):
+        text += f"桌面撤回用 {key}。"
+    elif "desktop" in plan["devices"] and not plan.get("undo_button"):
+        text += "可识别 KeyZ 或有明确撤回标识的按钮。"
+    if button := plan.get("undo_button"):
+        text += f"按钮应实际命中 #{button}。"
+    labels = {"repeat": "连续第二次", "ending": "结算后", "restart": "重开后"}
+    if guards := plan.get("undo_guards"):
+        text += ("同一路线再核对" + "、".join(labels[g] for g in guards)
+                 + "撤回无效，断言局面不变。手机可实拍同一撤回按钮已禁用或隐藏且 canUndo=false。")
+    return text
+
+
+def evidence_brief(plan, *, include_undo=True):
     """Only the constraints that apply to this change enter the maker's context."""
     needs = set(plan.get("goals", ())) | set(plan.get("preserve", ()))
     if plan.get("area") == "restart":
@@ -186,6 +274,8 @@ def evidence_brief(plan):
     if "restart" in needs:
         parts.append(("进入结算后" if plan.get("from_ending") else "取得进度后")
                      + "实际重开，用 expect.area=restart 核对新局与重置值。")
+    if include_undo and "undo" in needs:
+        parts.append(_undo_brief(plan))
     if "landing_jump" in needs:
         parts.append("同一 seed 用 at_ms 连续起跳，核对按下时 grounded 与离地变化，用 justLanded 或 frame=lastLandingFrame 证明落地时点。")
     if "coop" in needs:
@@ -206,15 +296,20 @@ def increment_contract(plan, prompt):
         dict(id="run", method="engine_run", description="启动检查通过", procedure="启动本版并核对运行错误。"),
         dict(id="target", method="playtest", description="核对本轮改动",
              procedure=("用截图核对界面与目标文字。" if interface else "用真实输入和断言核对受影响的行为并保留截图。")
-                       + evidence_brief(plan)),
+                       + evidence_brief(plan, include_undo=False)),
     ]
+    areas = [plan.get("area") or ("layout" if interface else "controls")]
+    if "undo" in plan.get("goals", ()) or "undo" in plan.get("preserve", ()):
+        criteria.append(dict(id="undo", method="playtest", description="撤回恢复上一步的局面",
+                             procedure=_undo_brief(plan), regression="undo" in plan.get("preserve", ())))
+        if "progress" not in areas:
+            areas.append("progress")
     if plan["require_visual"]:
         criteria.append(dict(id="visual", method="visual_review", description="独立视觉评审",
                              procedure="核对指定设备实拍与本轮界面要求。"))
     goal = prompt.strip()[:2000]
     return normalize_contract(dict(goal=goal if len(goal) >= 2 else "验证本轮改动", scope="increment", criteria=criteria,
-                                   web_coverage=dict(devices=plan["devices"],
-                                       areas=[plan.get("area") or ("layout" if interface else "controls")])),
+                                   web_coverage=dict(devices=plan["devices"], areas=areas)),
                               "web")
 
 

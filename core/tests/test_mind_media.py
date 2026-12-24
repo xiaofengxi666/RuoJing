@@ -1,6 +1,7 @@
 """GameMind joins declarations with observed media without promoting them to acceptance."""
 import asyncio
 import json
+import os
 from copy import deepcopy
 
 import pytest
@@ -33,6 +34,25 @@ def test_authoring_projection_is_read_only_and_revision_guarded(creator, monkeyp
     snapshots = iter([None, {"revision": "later"}])
     monkeypatch.setattr(mind_media, "media_canvas", lambda *_: next(snapshots))
     assert creator.get(url, params=params).status_code == 409
+
+
+def test_preserved_timestamp_cannot_keep_old_asset_revision(creator):
+    store = creator.app.state.services.storage
+    pid = store.create_project("等长改写", "web", "2d")["id"]
+    store.write_game_file(pid, "index.html", "<script>let hp=8</script>")
+    url = f"/api/projects/{pid}/game-mind/assets"
+    old = store.game_revision(pid)
+    assert creator.get(url, params=dict(expected_revision=old)).status_code == 200
+    path = store.game_dir(pid) / "index.html"
+    stamp = path.stat()
+    path.write_bytes(path.read_bytes().replace(b"hp=8", b"hp=9"))
+    os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    assert path.stat().st_size == stamp.st_size
+    assert creator.get(url, params=dict(expected_revision=old)).status_code == 409
+    current = store.game_revision(pid, verify_content=True)
+    assert current != old
+    response = creator.get(url, params=dict(expected_revision=current))
+    assert response.status_code == 200 and response.json()["revision"] == current
 
 
 def test_glb_timeline_dependency_and_canvas(creator):

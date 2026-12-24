@@ -6,8 +6,56 @@ from ruojing.runtime.rollout import restore_state, saved_state
 from ruojing.runtime.team import Team
 from ruojing.runtime.tools import ToolContext, registry
 from ruojing.visual import digest
-from ruojing.visual_context import visual_context
+from ruojing.visual_context import playtest_context_prompt, review_checks_text, visual_context
 from test_view_image import PNG
+
+
+def test_review_checks_use_columns_only_when_lossless_and_smaller():
+    checks = [dict(step=i, label=f"步骤 {i}", actual={"x": i}, previous=None, passed=i != 4) for i in range(9)]
+    checks[-1] = dict(reversed(list(checks[-1].items())))
+    raw = json.dumps(checks, ensure_ascii=False, separators=(",", ":"))
+    text = review_checks_text(checks)
+    assert len(text) < len(raw)
+    table = json.loads(text)
+    assert [dict(zip(table["columns"], row)) for row in table["rows"]] == checks
+    checks[4]["error"] = "按钮被挡住"
+    assert json.loads(review_checks_text(checks)) == checks
+    assert json.loads(review_checks_text([])) == []
+
+
+def test_review_checks_preserve_late_failure_before_truncating_successes():
+    checks = [dict(step=i, actual="x" * 500, passed=True) for i in range(30)]
+    checks.extend([dict(step=30, error="未进入结算", passed=False), dict(step=31, blocked_input=True)])
+    text = review_checks_text(checks)
+    result = json.loads(text)
+    assert len(text) <= 6000 and result["truncated"]
+    assert result["total"] == 32 and result["non_passing"] == 2
+    assert result["checks"][-2:] == checks[-2:]
+    assert len(result["checks"]) < 32
+
+
+def test_large_failed_observation_keeps_the_step_and_explicit_truncation():
+    checks = [dict(step=1, passed=True), dict(step=2, check_id="restart", passed=False, actual="x" * 10000)]
+    text = review_checks_text(checks)
+    assert len(text) <= 6000
+    result = json.loads(text)
+    assert result["truncated"] and result["non_passing"] == 1
+    assert result["checks"] == [checks[0], dict(step=2, check_id="restart", passed=False, truncated=True)]
+
+
+def test_playtest_prompt_only_collapses_exact_request_copies():
+    request = "保留原来所有按钮的名称和行为。" * 6
+    context = dict(user_request=request, task=dict(instructions=request), acceptance=dict(goal=request),
+                   steering=[dict(text=request + "还要支持触控")], focus="开场画面")
+    original = json.dumps(context)
+    view = json.loads(playtest_context_prompt(context).splitlines()[-1])
+    assert json.dumps(context) == original
+    assert view["task"]["instructions"] == view["acceptance"]["goal"] == "同 user_request"
+    assert view["user_request"] == request and view["steering"] == context["steering"]
+    context["task"]["instructions"] += "。"
+    context["acceptance"] = {"excerpt": request, "truncated": True}
+    view = json.loads(playtest_context_prompt(context).splitlines()[-1])
+    assert view["task"] == context["task"] and view["acceptance"] == context["acceptance"]
 
 
 def test_every_image_review_gets_live_task_specs_prior_findings_and_recovery(services):

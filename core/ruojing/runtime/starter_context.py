@@ -2,6 +2,7 @@
 import hashlib
 import json
 import re
+from dataclasses import replace
 
 from ..engines.web import VENDOR_DIR
 from ..llm import ToolCall
@@ -11,7 +12,7 @@ from ..rule_batch import PLAN_FILE
 from ..web_rules import read_rule_file
 from .context import request_size
 from .request_guards import PROVENANCE_KEY, PROVENANCE_RUNTIME
-from .web_creation import PRELOADED, fresh_files
+from .web_creation import PRELOADED, SCAFFOLD, fresh_files
 
 
 REQUIRED = ("game-design.json", "src/main.js", "tuning.json")
@@ -24,6 +25,14 @@ REPAIR_TOOLS = TOOLS | {"search_files", "read_tool_output", "engine_validate", "
                        "check_production_quality", "review_playtest", "ask_user", "discover_tools", "inspect_run_status"}
 CONTROLLER_ONLY = re.compile(r"(?:(?<![不非])(?:只|仅)(?:允许|能|可)?(?:修改|改动|编辑|改)|(?<!not )\bonly (?:edit|change|modify))"
                              r"\s*`?src/main\.js(?![\w./-])", re.I | re.ASCII)
+# In “提供只读的观测函数” the adjective describes a feature, not how to work.
+# Remove only that phrase for intent detection so a separate “先读源码” still wins.
+READ_ONLY_FEATURE = re.compile(r"(?:提供|实现|添加|新增|定义|暴露|保留)(?:一个)?\s*只读的?")
+RESEARCH_FIRST = re.compile(
+    r"(?:先|只|仅).{0,8}(?:[读查]|调研|分析|梳理|看.{0,6}(?:代码|源码|文件|工程|文档))|"
+    r"(?:先别|暂不|禁止|不要|不得).{0,6}(?:写|改|动手)|\b(?:do not|don't)\s+(?:write|edit|modify)\b|"
+    r"\b(?:first|only)\s+(?:read|inspect|review|research|analy[sz]e)|"
+    r"\b(?:read|inspect|review|research|analy[sz]e)\b.{0,48}\b(?:first|before)\b", re.I)
 PUZZLE_REQUEST = re.compile(r"解谜|益智|拼图|推箱|华容道|\b(?:puzzle|sokoban)\b", re.I)
 PUZZLE_HINT = ("小型确定性解谜的可解性检查：玩家位置、所有可变对象和共享资源共同构成一个局面。"
                "若修复涉及能否完成目标，按完整局面枚举合法后续并去重，直至能同时达成目标或穷尽；"
@@ -93,7 +102,7 @@ def _starter_files(game):
 def _has_room(agent, tools):
     messages, cost, window = agent._context_usage(tools)
     if (request_size(messages, tools) + 36000 > agent.context.budget_for(window)
-            or window and cost + 12000 > window):
+            or window and cost + 12000 > (agent._compact_threshold(window) or window)):
         return False
     if agent.ctx.token_budget:
         budget = agent.ctx.token_budget.snapshot()
@@ -101,6 +110,46 @@ def _has_room(agent, tools):
         if budget["limit"] and budget["remaining"] - held < cost + 12000:
             return False
     return True
+
+
+STARTER_SCRIPT_GUIDE = "已核对 src/main.js 初始移动示例，可直接用 write_file 替换。需要原文时用 read_file。"
+
+
+def _opening_view(policy, overview):
+    """Shorten only the verified, empty Web project. Explicit reads stay complete."""
+    if (not policy.get("free_creation") or policy.get("component_plan") or policy.get("game_mind_draft")
+            or overview.model_text is not None):
+        return {}
+    try:
+        project = json.loads(overview.text)
+    except ValueError:
+        return {}
+    if (not isinstance(project, dict) or project.get("assets") != [] or project.get("design_doc")
+            or project.get("template_reference") or not isinstance(project.get("files"), list)
+            or not all(isinstance(p, str) for p in project["files"])):
+        return {}
+    files = [p for p in project["files"] if not p.startswith("vendor/")]
+    if set(files) != set(SCAFFOLD):
+        return {}
+    if policy.get("game_mind"):
+        if "creation_state" in project or not project.get("game_mind"):
+            return {}
+    else:
+        creation = project.get("creation_state")
+        if (project.get("file_count") != len(project["files"]) or not isinstance(creation, dict)
+                or creation.keys() - {"actions", "model_imports", "model_delivery", "scene_sources", "recovery", "scope"}
+                or not isinstance(creation.get("actions"), list)
+                or any(not isinstance(a, dict) or not a.get("available") for a in creation["actions"])
+                or any(creation.get(k) != [] for k in ("model_imports", "scene_sources", "recovery"))
+                or creation.get("model_delivery") != dict(configured=False, status="not_configured", models=[])):
+            return {}
+        del project["creation_state"]
+        project["files"] = files
+        project["bundled_file_count"] = project["file_count"] - len(files)
+    return {
+        "read_project": json.dumps(project, ensure_ascii=False, separators=(",", ":")),
+        "src/main.js": STARTER_SCRIPT_GUIDE,
+    }
 
 
 async def preload_starter(agent, tools):
@@ -132,13 +181,6 @@ async def preload_starter(agent, tools):
                  for index, path in enumerate(paths)]
         results.extend(await agent._calls(reads, ["starter:" + path for path in paths]))
         calls.extend(reads)
-    agent._history.append({"role": "assistant", "content": None, PROVENANCE_KEY: PROVENANCE_RUNTIME,
-                           "tool_calls": [{"id": call.id, "type": "function",
-                                           "function": {"name": call.name, "arguments": call.arguments}}
-                                          for call in calls]})
-    for call, (ok, output) in zip(calls, results, strict=True):
-        agent.append_tool_result({"role": "tool", "tool_call_id": call.id, "content": output.text}, call, ok, output)
-        agent.result.artifacts.extend(item for item in output.artifacts if item not in agent.result.artifacts)
     status = "incomplete"
     if (len(results) == 1 + len(paths) and all(ok for ok, output in results)
             and all(output.model_text is None and "…（还有" not in output.text and "用 read_tool_output(" not in output.text
@@ -151,12 +193,30 @@ async def preload_starter(agent, tools):
             current = False
         status = "ready" if current and not agent._has_steering(interrupt_only=False) else "stale"
     key = "creation_context" if creation else "starter_context"
+    if status == "ready" and creation and "src/main.js" in paths:
+        from .starter_main import remember
+        remember(agent)
     agent.result.diagnostics[key] = dict(status=status, reads=len(results) - 1)
+    research = creation and RESEARCH_FIRST.search(READ_ONLY_FEATURE.sub(" ", goal))
+    view = {}
     if (status == "ready" and creation and agent.compact_creation and "discover_tools" in agent.allowed_tools
-            and {"write_file", "play_game"}.issubset(agent._call_scope())):
+            and {"write_file", "play_game"}.issubset(agent._call_scope()) and not research):
         policy = ctx.state["game_production"]
         agent.execution["opening_watch"] = ((policy.get("component_plan") or {}).get("revision")
                                             or ctx.project.get("initial_scaffold_revision"))
+        view = _opening_view(policy, results[0][1])
+        if view:
+            agent.execution["light_opening"] = True
+    agent._history.append({"role": "assistant", "content": None, PROVENANCE_KEY: PROVENANCE_RUNTIME,
+                           "tool_calls": [{"id": call.id, "type": "function",
+                                           "function": {"name": call.name, "arguments": call.arguments}}
+                                          for call in calls]})
+    for i, (call, (ok, output)) in enumerate(zip(calls, results, strict=True)):
+        if brief := view.get(paths[i - 1] if i else "read_project"):
+            # Receipts still hash the actual tool output, not this model-facing view.
+            output = replace(output, model_text=brief)
+        agent.append_tool_result({"role": "tool", "tool_call_id": call.id, "content": output.text}, call, ok, output)
+        agent.result.artifacts.extend(item for item in output.artifacts if item not in agent.result.artifacts)
     if status == "ready" and not creation:
         focus_controller(agent, goal)
     text = PRELOADED if creation else HINT
@@ -168,7 +228,7 @@ async def preload_starter(agent, tools):
         from .mind_draft import begin
         if begin(agent):
             text += "这三个初始示例文件已登记当前版本，可直接重写。"
-        else:
+        elif not research:
             text += ("内置启动、调参和合成音频接口已在 GameMind 说明中给出，通常无需再查运行库。"
                      "本轮优先用 write_file 替换 src/main.js。index.html 已有 #game 画布，可在脚本内创建界面。"
                      "遵守用户对文件和制作方式的要求。")

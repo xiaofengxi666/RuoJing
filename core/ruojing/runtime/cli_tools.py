@@ -3,6 +3,7 @@ import json
 
 from ..credentials import REDACTED
 from ..providers.task_receipts import fingerprint
+from .hooks import dispatch as dispatch_hook, remember_notes
 from .rollout import RecoveryRequired, RunPaused, SessionJournal, saved_state
 from .tools import ToolOutput
 
@@ -37,6 +38,24 @@ class CliToolCalls:
 
     def __init__(self):
         self._unlogged_calls = {}
+
+    async def _before_finish(self):
+        check = self.ctx.state.get("engine_checks", {}).get("validate", {})
+        current_revision = self.ctx.services.storage.game_revision(self.ctx.project_id)
+        outcome = await dispatch_hook(self.ctx, "before_finish", status=self.result.status,
+            changed_files=[item["path"] for item in self.ctx.state.get("file_changes", [])],
+            validation_current=bool(check.get("ok") and check.get("revision") == current_revision))
+        remember_notes(self.ctx, outcome)
+        if outcome.blocked:
+            self.result.status = "incomplete"
+            self.result.termination_reason = "hook_blocked"
+            self.result.text = "；".join(outcome.notes)
+        elif self.result.status == "completed" and (self.ctx.state.get("game_production") or {}).get("play_rules"):
+            from .cli_verification import verify_web_rules
+            async with self._tool_lock:
+                await verify_web_rules(self)
+        if self.ctx.report_usage:
+            self.ctx.report_usage(self.result.usage, self.result.model_calls)
 
     def _tool_event(self, kind, data):
         if self.journal:

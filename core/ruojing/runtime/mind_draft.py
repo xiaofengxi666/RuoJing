@@ -94,7 +94,7 @@ def begin(agent):
 def fold_scaffold(messages):
     """Only fold this runtime's verified stock reads on the model-facing copy."""
     from .web_creation import SCAFFOLD
-    names = {f"rj_starter_{i}": path for i, path in enumerate(SCAFFOLD[:3])}
+    names = {f"rj_starter_{i}": path for i, path in enumerate(SCAFFOLD)}
     return [{**msg, "content": f"已核对初始示例 {names[msg['tool_call_id']]}，可重写。需原文请调用 read_file。"}
             if msg.get("role") == "tool" and msg.get("tool_call_id") in names
             and (msg.get(TOOL_RECEIPT_KEY) or {}).get("tool_name") == "read_file" else msg for msg in messages]

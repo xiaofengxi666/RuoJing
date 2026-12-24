@@ -9,6 +9,8 @@ from ruojing.runtime.team import Team
 
 @pytest.mark.parametrize("patch", [
     {"agent": {"context_budget": 15999}}, {"agent": {"context_budget": 2000001}},
+    {"agent": {"auto_compact_token_limit": -1}}, {"agent": {"auto_compact_token_limit": 2000001}},
+    {"agent": {"auto_compact_token_limit": 10.5}}, {"agent": {"auto_compact_token_limit": True}},
     {"agent": {"max_parallel_tools": 0}}, {"agent": {"max_parallel_tools": 17}},
     {"llm": {"max_retries": -1}}, {"llm": {"max_retries": 9}},
     {"agent": {"max_context_retries": -1}}, {"agent": {"max_context_retries": 6}},
@@ -37,6 +39,7 @@ def test_run_freezes_runtime_budget_and_persists_diagnostics(services):
         team = Team(svc)
         run = team.start(project["id"], "提供设计建议", mode="expert", role="designer")
         svc.settings.update({"agent": {"max_steps": 64, "context_budget": 16000, "max_parallel_tools": 1,
+                                        "auto_compact_token_limit": 0,
                                         "llm_compaction": False, "max_context_retries": 0, "task_continuity": False,
                                         "deferred_mcp_tools": False, "agent_goal_loop": False,
                                         "inspect_run_status": False, "memory_shadow": False}})
@@ -44,6 +47,7 @@ def test_run_freezes_runtime_budget_and_persists_diagnostics(services):
         assert run["runtime_settings"]["max_steps"] == 48
         assert run["production"]["max_steps"] == 48
         assert run["runtime_settings"]["context_budget"] == 160000
+        assert run["runtime_settings"]["auto_compact_token_limit"] == 320000
         assert run["runtime_settings"]["llm_compaction"] is True
         assert run["runtime_settings"]["task_continuity"] is True
         assert run["runtime_settings"]["deferred_mcp_tools"] is True

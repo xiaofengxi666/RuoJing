@@ -14,6 +14,7 @@ _NEED = {
     "button": "改字后按钮的点击或触控、结果变化与实拍",
     "button_width": "按钮最小宽度符合要求的实拍与计算样式",
     "restart": "取得进度后真实重开，核对新局状态和重置值的 expect.area=restart 断言与截图",
+    "undo": "已有进度后再操作一次并撤回的状态断言和实拍，需保留上一步进度",
     "landing_jump": "同种子定时起跳、落地时收到第二次输入的状态及再次离地的断言与实拍",
     "coop": "两位玩家分别操作、共同进展、通关、重开后的断言与实拍",
     "gameplay": "原有操作与游戏进展的实测断言",
@@ -151,6 +152,141 @@ def _restart(report, plan, *, after=-1):
     return result
 
 
+_UNDO_FIELDS = {
+    "count": ("count", "counter", "checkedCount"),
+    "score": ("score", "points"),
+    "moves": ("moves", "steps", "turns"),
+    "board": ("board", "grid", "cells", "tiles"),
+    "position": ("position", "pos", "playerPosition"),
+    "item": ("item", "currentItem", "itemId", "card", "currentCard", "caption", "stamp", "stampId"),
+}
+_UNDO_LOCKS = {"repeat": "连续第二次", "ending": "结算后", "restart": "重开后"}
+
+
+def _undo_control(step, frame, plan):
+    """Resolve the recorded input, never the maker's step label or assertion name."""
+    action = step["action"]
+    if action["action"] == "key":
+        if plan.get("undo_button") and not plan.get("undo_key"):
+            return None
+        key = action.get("key", "")
+        return key if key == plan.get("undo_key", "KeyZ") else None
+    if plan.get("undo_key") and action["action"] == "click":
+        return None
+    selector, point = action.get("selector"), step.get("input_point")
+    for control in frame.get("controls", ()):
+        identity = control.get("id") or ""
+        if plan.get("undo_button") and identity != plan["undo_button"]:
+            continue
+        if not (re.fullmatch(r"(?:btn[-_]?)?undo(?:[-_]?(?:btn|button|move))?", identity, re.I)
+                or re.search(r"撤回|撤销|悔棋|\bundo\b", control.get("text", ""), re.I)):
+            continue
+        if not control.get("interactable"):
+            continue
+        if point:
+            if not (control["x"] <= point[0] < control["x"] + control["width"]
+                    and control["y"] <= point[1] < control["y"] + control["height"]):
+                continue
+        elif not identity or selector != "#" + identity:
+            continue
+        return identity or selector
+
+
+def _undo_difference(expected, actual, fields, index):
+    missing = None
+    for key in sorted(fields):
+        if key not in expected or key not in actual:
+            missing = missing or key
+            continue
+        if expected[key] != actual[key] or type(expected[key]) is not type(actual[key]):
+            return "P0", (f"第 {index} 步撤回后 {key} 不符，实际 {str(actual[key])[:80]}，"
+                          f"预期 {str(expected[key])[:80]}")
+    if missing:
+        return "unverified", f"第 {index} 步撤回缺少 {missing} 观测"
+
+
+def _undo(report, plan):
+    """Check a decision and its inverse within one route, including requested lockouts."""
+    frames = _observations(report)
+    inputs = {s["index"] for s in _inputs(report)}
+    requested = set(plan.get("undo_guards", ()))
+    verified = set()
+    progress = False
+    decision = applied = None
+    guard = None
+    missing = "缺少" + _NEED["undo"]
+    for step in report["steps"]:
+        i = step["index"]
+        frame = frames.get(i - 1, {})
+        before, after = _state(frame), _state(frames[i])
+        action = step["action"]["action"]
+        check = step.get("check") or {}
+        if step.get("error") or step.get("reloaded"):
+            return "unverified", "撤回路线中断，需在同一局内验证"
+        if action in {"inspect", "wait"}:
+            continue
+        if i not in inputs:
+            decision = guard = None
+            continue
+        control = _undo_control(step, frame, plan)
+        path = check.get("path")
+        observed = (check.get("source") == "state" and check.get("passed") and path in before and path in after
+                    and check.get("actual") == after[path] and check.get("previous") == before[path])
+        changed = (observed and path not in {"phase", "status", "screen", "canUndo"} and _changed(step)
+                   and check.get("area") in {"progress", "controls"})
+        if control:
+            if guard in requested and applied and control == applied[0]:
+                fields = applied[1] | {"phase"} if "phase" in before else applied[1]
+                if issue := _undo_difference(before, after, fields, i):
+                    return issue
+                if observed and path in fields and before[path] == after[path]:
+                    verified.add(guard)
+            elif decision and decision[1] == before:
+                original, _, field, prior = decision
+                fields = {field} | ({"phase"} if "phase" in original else set())
+                for name, aliases in _UNDO_FIELDS.items():
+                    present = set(aliases).intersection(original)
+                    if name == "position" and "position" in plan.get("undo_fields", ()) and not present:
+                        present = {"x", "y"}
+                    if name in plan.get("undo_fields", ()) and not present:
+                        fields.add(name)
+                    fields.update(present)
+                if issue := _undo_difference(original, after, fields, i):
+                    return issue
+                if prior and changed and path in fields and _captured(report, step):
+                    applied = control, fields
+                    guard = "repeat"
+                elif not prior:
+                    missing = "只验证了第一步撤回，请先取得进度，再做一次操作并撤回，排除整局重置"
+                progress = prior
+            decision = None
+        else:
+            decision = guard = None
+            if check.get("area") in {"start", "restart"} or _phase(after) in _NON_PLAYING or after.get("canUndo") is False:
+                progress = False
+            if _phase(after) in _END and check.get("area") == "ending" and observed:
+                guard = "ending"
+            elif check.get("area") == "restart" and observed and _changed(step) and _phase(after) not in _NON_PLAYING:
+                guard, progress = "restart", False
+            elif (changed and after.get("canUndo") is not False
+                  and _phase(before) not in _NON_PLAYING and _phase(after) not in _NON_PLAYING):
+                decision = before, after, path, progress
+                progress = True
+
+        # A disabled or hidden mobile control is evidence of unavailability, not a dispatched tap.
+        if (report["device"] == "mobile" and applied and guard in requested and after.get("canUndo") is False
+                and _captured(report, step) and any(c.get("id") == applied[0] and not c.get("interactable")
+                and (c.get("enabled") is False or c.get("visible") is False)
+                for c in frames[i].get("controls", ()))):
+            verified.add(guard)
+    if not applied:
+        return "unverified", missing
+    if requested - verified:
+        labels = "、".join(label for name, label in _UNDO_LOCKS.items() if name in requested - verified)
+        return "unverified", f"缺少{labels}撤回无效的状态断言或手机禁用实拍"
+    return "passed", ""
+
+
 def _grounded(state):
     for key in ("grounded", "onGround", "isGrounded", "on_ground"):
         if isinstance(state.get(key), bool):
@@ -264,7 +400,7 @@ def _performance(report, plan):
 
 _MATCH = dict(button=_button, button_width=_button_width, landing_jump=_landing_jump,
               victory_animation=_victory, gameplay=_gameplay)
-_MEASURE = dict(restart=_restart, performance=_performance, coop=_coop)
+_MEASURE = dict(restart=_restart, performance=_performance, coop=_coop, undo=_undo)
 
 
 def target_report(plan, device, reports, *, findings=None):
@@ -277,27 +413,29 @@ def target_report(plan, device, reports, *, findings=None):
     needs = list(dict.fromkeys([*plan.get("goals", ()), *plan.get("preserve", ())]))
     if plan.get("area") == "restart" and "restart" not in needs:
         needs.append("restart")
-    errors = []
+    errors, undo_errors = [], []
     target = None
     if plan["scope"] == "edit" or plan.get("label"):
         target = next((r for r in rows if _visible(r, plan)), None)
         if not target:
             errors.append(("unverified", "缺少显示目标文字的实拍" if plan.get("label") else "缺少本轮界面截图", ""))
-    if plan["scope"] == "prototype" or (plan["scope"] != "edit" and not plan.get("goals") and not plan.get("area")):
+    if plan["scope"] == "prototype" or (plan["scope"] != "edit" and not (set(plan.get("goals", ())) - {"undo"})
+                                        and not plan.get("area")):
         target = next((r for r in rows if any(_changed(s) for s in _inputs(r))), None)
         if not target:
             errors.append(("unverified", "缺少真实输入后可观察到状态变化的 expect 断言与截图", ""))
     for need in needs:
         if need in _MEASURE:
+            issues = undo_errors if need == "undo" else errors
             samples = [(*_MEASURE[need](r, plan), r) for r in rows]
             failed = [(level, detail, r["id"]) for level, detail, r in samples if level == "P0"]
             passed = next((r for level, _, r in samples if level == "passed"), None)
             if failed:
-                errors.extend(failed)
+                issues.extend(failed)
             elif not passed:
                 missing = "缺少性能采样" if need == "performance" else "缺少" + _NEED[need]
                 level, detail, row = samples[0] if samples else ("unverified", missing, {})
-                errors.append((level, detail, row.get("id", "")))
+                issues.append((level, detail, row.get("id", "")))
             target = target or passed
             continue
         match = next((r for r in rows if _MATCH[need](r, plan) and (need != "button" or _visible(r, plan))), None)
@@ -306,11 +444,14 @@ def target_report(plan, device, reports, *, findings=None):
         elif not target or need in {"button", "victory_animation"}:
             target = match
     if findings is not None:
-        failed_route = any(not r["ok"] and r["device"] == device for r in reports)
-        for level, detail, evidence in errors:
-            if not failed_route or level != "unverified":
-                findings.add("target", level, f"{device} {detail}", evidence)
-    return None if errors else target
+        # Suppress a redundant missing-evidence message only for the failed criterion on this device.
+        failed_routes = {r["id"] for r in reports if not r["ok"] and r["device"] == device}
+        for area, issues in (("target", errors), ("undo", undo_errors)):
+            reported = any(f["area"] == area and failed_routes.intersection(f["evidence"]) for f in findings.items.values())
+            for level, detail, evidence in issues:
+                if not reported or level != "unverified":
+                    findings.add(area, level, f"{device} {detail}", evidence)
+    return None if errors or undo_errors else target
 
 
 def assess_targets(plan, reports, findings):

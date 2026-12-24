@@ -539,6 +539,12 @@ class Team:
             if route or resume_free:
                 if route:
                     run["remix_route"] = route
+                if (runtime in CLI_RUNTIMES and run.get("agent_game_gate") and creation_stage == "deliver"
+                        and project["dimension"] == "2d" and not verification and not routes
+                        and not run.get("project_baselines") and not run.get("attachments") and not run.get("canvas")
+                        and not context.get("canvas_graph") and run.get("harness_id") == "default"):
+                    from .requirement_rules import freeze
+                    freeze(run, explicit_only=True)
                 if focus_web_creation(project, run, resume_free=resume_free):
                     free = (runtime_settings.get("web_free_creation") is True and not require_visual_review
                             and not run.get("goal_mode") and not runtime_settings.get("agent_goal_loop"))
@@ -570,7 +576,7 @@ class Team:
                         if (runtime_settings.get("web_art_direction") and not verification and not run.get("computer_use")
                                 and not run.get("validation_brief") and not run.get("iteration_feedback")):
                             run["game_production"]["art_direction"] = True
-                if route:
+                if route and run["admission_sequence"] == 1:
                     from ..creation_kits import plan_components
                     plan_components(project, run, route)
         if project["engine"] == "web":
@@ -2562,7 +2568,9 @@ class Team:
             levels = {item["level"] for item in rounds[-1].get("findings", ())}
             if "unverified" in levels and not levels.intersection({"P0", "P1"}):
                 return
-        if entry.get("regressed") or rank_tuple(best_metrics) > rank_tuple(entry["metrics"]):
+        iteration = (run.get("maker_plan") or {}).get("scope") == "iteration"
+        if (entry.get("regressed") or rank_tuple(best_metrics, iteration=iteration)
+                > rank_tuple(entry["metrics"], iteration=iteration)):
             self._restore_agent_champion(
                 run, task=task, reason="单智能体结束时末版弱于已验证最佳检查点",
                 failed_revision=entry["revision"],

@@ -7,10 +7,10 @@ from ..acceptance_checks import declarative_results
 from ..game_production import device_rubrics, gameplay_frames, production_results
 from ..llm import ToolCall
 from ..playtesting import CORE_AREAS, is_controlled_visual, scenario_key
-from ..playtest_evidence import effective_attempts, engine_status, verified_attempts
+from ..playtest_evidence import effective_attempts, engine_status, timing_confirmed, verified_attempts
 from ..quality_routes import comparison_problem, observed_choice, route_specs
 from ..visual import active_visual_issues
-from . import goal_review
+from . import goal_review, rule_evidence
 from .review_findings import collect_findings, observed_failure
 from .workflows import is_model_asset_request, is_presentation_request
 
@@ -98,6 +98,8 @@ def device_evidence(device, entries):
     areas = set()
     observed_input = False
     for entry in routes:
+        if entry["ok"] and not timing_confirmed(entry):
+            return f"{device} {entry['name']} 输入或截图复测时序未确认，请按原路线补测"
         if not entry["ok"] or not entry["screenshots"]:
             return f"{device} 试玩失败或缺少截图：{entry['name']}"
         actions = entry["scenario"]["steps"]
@@ -277,9 +279,9 @@ async def review_delivery_frames(agent, *, quality_results=()):
     return len(attempts) > prior
 
 
-def verify_session_delivery(ctx, run, *, results=None, candidate=None):
+def verify_session_delivery(ctx, run, *, results=None, candidate=None, play_repair=None):
     run["retired_playtests"] = ctx.state.get("retired_playtests", ())
-    task = dict(id=ctx.task_id, engine_checks=ctx.state.get("engine_checks", {}),
+    task = dict(id=ctx.task_id, diagnostics=dict(play_repair=play_repair), engine_checks=ctx.state.get("engine_checks", {}),
                 playtests=list(ctx.state.get("playtests", {}).values()))
     delivery = verify_agent_delivery(ctx.services.storage, run, [task])
     if candidate is not None:
@@ -313,6 +315,11 @@ def verify_agent_delivery(storage, run, tasks, *, legacy_contract=None):
                               if issue.get("severity") in {"blocker", "major"})
     records, verified, invalid = verified_attempts(storage, run["project_id"], attempts)
     problems.extend(invalid)
+    for task in tasks:
+        if repair := (task.get("diagnostics") or {}).get("play_repair"):
+            from .play_repair import replay_problem
+            if issue := replay_problem(repair, run["id"], checksum, verified):
+                problems.append(issue)
     choice_values = {}
     choice_failed = False
     policy = run.get("game_production") or {}
@@ -369,7 +376,10 @@ def verify_agent_delivery(storage, run, tasks, *, legacy_contract=None):
             rows[-1].update(choice_values=choice_values, choice_relation=requirement.get("relation", "different"))
             if choice_failed:
                 rows[-1]["status"] = "failed"
+    rules = rule_evidence.results(run, verified, revision) if legacy_contract is None else []
     play_errors = [row["detail"] for row in rows if row.get("expect") and row["required"] and row["status"] != "passed"]
+    play_errors.extend(row["detail"] for row in rules if row["status"] != "passed")
+    rows.extend(rules)
     gameplay_detail = "；".join(problems + play_errors) or next((row["detail"] for row in rows if row["method"] == "playtest"), "")
     if legacy_contract is None and (production := run.get("game_production")):
         quality = production_results(storage.game_dir(run["project_id"]), production, verified, revision)
@@ -395,6 +405,8 @@ def verify_agent_delivery(storage, run, tasks, *, legacy_contract=None):
     run.update(final_qa_id=final["id"], final_playtest_id=final["id"])
     final["qa"] = dict(kind="runtime", passed=not missing, summary=summary, revision=revision,
                        contract_hash=checksum, checks=checks, issues=issues, acceptance_results=rows)
+    if rules:
+        final["qa"]["rule_evidence_version"] = 1
     final["experience"] = dict(kind="runtime", passed=not (problems or play_errors), summary=gameplay_detail, revision=revision,
                                contract_hash=checksum, evidence=records, evidence_ids=[e["id"] for e in records],
                                issues=issues, suggestions=[], unverified=problems + play_errors)
@@ -406,6 +418,9 @@ def verify_agent_delivery(storage, run, tasks, *, legacy_contract=None):
             if not any(row["device"] == device and not row["ok"] for row in routes):
                 if missing_play := device_evidence(device, routes):
                     findings.add("target", "unverified", missing_play)
+        for row in rules:
+            if row["status"] == "unverified":
+                findings.add("target", "unverified", row["detail"])
         for row in rows:
             if row["id"].startswith("production_") and row["status"] != "passed":
                 findings.add(row["id"], "P0" if row["status"] == "failed" else "unverified", row["detail"][:400])

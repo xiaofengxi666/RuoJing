@@ -7,7 +7,7 @@ from ..acceptance import contract_hash
 from ..game_production import captured_input
 from ..llm import ToolCall
 from ..model_policy import model_vision
-from ..playtest_evidence import failure_kind, verified_attempts
+from ..playtest_evidence import failure_kind, gameplay_key, verified_attempts
 from ..playtesting import is_controlled_visual
 from ..visual import active_visual_issues
 from .agent_delivery import device_evidence
@@ -82,7 +82,8 @@ def _replay(ctx, revision, device, current):
     rows = [row for row in current if row["device"] == device]
     for row in rows:
         if failure_kind(row) in {"browser", "late", "capture"}:
-            return row["scenario"]
+            if sum(gameplay_key(r) == gameplay_key(row) for r in rows) == 1:
+                return row["scenario"]
     if rows:
         return
     versions = dict.fromkeys(row.get("revision") for row in ctx.state.get("playtests", {}).values())
@@ -234,7 +235,8 @@ async def prepare_submission(agent):
             if used_playtest_pages(ctx.state) >= PLAYTEST_PAGE_LIMIT:
                 break
             if scenario := _replay(ctx, revision, device, current):
-                if output := await _call(agent, revision, "play_game", scenario):
+                retry = any(p["device"] == device for p in current)
+                if output := await _call(agent, revision, "play_game", scenario, retry=retry):
                     images.extend(output.images or ())
                     replayed.append(device)
     if replayed:

@@ -8,6 +8,7 @@ from ..capability_status import capability_availability, capability_is_available
 from ..library import MAX_SELECTED_SKILLS, SKILL_BUDGET
 from .adapters import RuntimeId
 from .creation_policy import GenerationOptions, expert_generation_tools
+from .harness_bridge import GAME_TOOLS
 from .production_routes import ProductionRoute, route_allows_tool
 from .roles import Role
 
@@ -84,7 +85,8 @@ def check_skill_recipients(skills: list[dict], roles: list[Role]) -> None:
 def _unavailable_reason(cid, tool, users, options, route, runtime, available, mcp):
     if not route_allows_tool(route, tool):
         return "route"
-    if runtime in {"jiuwenswarm", "deepseek_harness"}:
+    if runtime == "jiuwenswarm" or (runtime == "deepseek_harness" and (mcp or tool not in GAME_TOOLS)):
+        # The Harness bridge serves RuoJing's game tools only; user MCP servers are not forwarded.
         return "runtime"
     if mcp and mcp["enabled"] and not mcp["workspace_enabled"]:
         return "workspace"

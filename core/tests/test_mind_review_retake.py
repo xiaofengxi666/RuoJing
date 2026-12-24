@@ -241,6 +241,8 @@ def test_maker_automatically_reviews_new_outcomes_on_just_the_missing_device(ser
                 assert {"play_game", "review_playtest"} <= names
                 assert not names & {"write_file", "edit_file", "discover_tools"}
                 assert "继续验证" in str(messages)
+                notice = messages[-1]["content"]
+                assert all(part in notice for part in ("仅验证", "禁用写入", "play_game", "review_playtest"))
             return reply("", call("play_game", **extra))
         return reply("完成")
 

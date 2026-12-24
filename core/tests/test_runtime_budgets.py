@@ -39,6 +39,39 @@ def test_deepseek_chat_completions_effort_payload(monkeypatch, effort):
         assert "temperature" not in body
 
 
+@pytest.mark.parametrize("effort", ["auto", "off", "low", "medium", "high", "max"])
+def test_maas_v2_flash_uses_one_output_limit_and_documented_efforts(monkeypatch, effort):
+    model, requests = client(monkeypatch, [httpx.Response(200, text=event({"content": "ok"}, "stop"))])
+    model._config = lambda: dict(base_url="https://api.modelarts-maas.com/v2/", api_key="test",
+                                 model="deepseek-v4.1-flash-1017", reasoning_effort=effort, max_tokens=8192)
+    asyncio.run(model.chat([], max_tokens=4000))
+    body, = requests
+    assert body["max_completion_tokens"] == 4000 and "max_tokens" not in body
+    if effort == "auto":
+        assert "thinking" not in body and "reasoning_effort" not in body
+    elif effort == "off":
+        assert body["thinking"] == {"type": "disabled"} and "reasoning_effort" not in body
+    else:
+        assert body["thinking"] == {"type": "enabled"}
+        assert body["reasoning_effort"] == ("high" if effort == "medium" else effort)
+
+
+def test_maas_auto_preserves_maker_default_then_reduces_after_cutoff(services, monkeypatch):
+    svc = services(lambda *_: pytest.fail("use the HTTP adapter"))
+    svc.settings.update({"llm": {"base_url": "https://api.modelarts-maas.com/v2", "protocol": "openai",
+                                  "model": "deepseek-v4.1-flash-1017", "api_key": "fixture",
+                                  "reasoning_effort": "auto", "truncation_max_tokens": 0}})
+    svc.model, requests = client(monkeypatch, [
+        httpx.Response(200, text=event({"content": "partial"}, "length")),
+        httpx.Response(200, text=event({"content": "done"}, "stop"))])
+    svc.model._config = lambda: svc.settings.section("llm")
+    result = asyncio.run(expert(svc).run("explain"))
+    assert result.status == "completed"
+    first, second = requests
+    assert "thinking" not in first and "reasoning_effort" not in first
+    assert second["thinking"] == {"type": "disabled"}
+
+
 @pytest.mark.parametrize("preset,sent", [("auto", None), ("off", "none"), ("low", "low"), ("medium", "medium"),
                                         ("high", "high"), ("max", "max")])
 @pytest.mark.parametrize("endpoint", ["https://8888.name/v1", "https://api.orange30.top/v1"])
@@ -100,6 +133,14 @@ def test_astra_63_chat_omits_responses_only_features(monkeypatch, preset, expect
     ("https://other.example/v1", "deepseek-flash"),
     ("https://api.deepseek.com.example/v1", "deepseek-flash"),
     ("https://api.deepseek.com", "deepseek-chat"),
+    ("https://api.modelarts-maas.com/v1", "deepseek-v4.1-flash-1017"),
+    ("https://api.modelarts-maas.com/V2", "deepseek-v4.1-flash-1017"),
+    ("https://api.modelarts-maas.com/v2?abc", "deepseek-v4.1-flash-1017"),
+    ("https://api.modelarts-maas.com/v2#abc", "deepseek-v4.1-flash-1017"),
+    ("http://api.modelarts-maas.com/v2", "deepseek-v4.1-flash-1017"),
+    ("https://api.modelarts-maas.com.example/v2", "deepseek-v4.1-flash-1017"),
+    ("https://api.modelarts-maas.com/v2", "deepseek-v4.1-flash-1017-test"),
+    ("https://api.modelarts-maas.com/v2", "glm-5.4"),
 ])
 def test_other_endpoints_and_unverified_models_keep_original_payload(monkeypatch, endpoint, model_name):
     model, requests = client(monkeypatch, [httpx.Response(200, text=event({"content": "ok"}, "stop"))])

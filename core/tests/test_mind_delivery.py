@@ -93,6 +93,43 @@ def test_budget_guards_remaining_pages_time_tokens_and_requests():
     assert Agent._budget_tools(agent) == agent.allowed_tools
 
 
+def test_repair_with_no_pages_shows_only_available_checks_until_steered(services):
+    from ruojing.runtime.agent import Agent
+    from ruojing.runtime.roles import Role
+    from ruojing.runtime.tools import registry
+    from ruojing.tools.playtest import PLAYTEST_PAGE_LIMIT
+
+    service = services(lambda *_: pytest.fail("no model needed"))
+    project = service.storage.create_project("仅补验", "web", "2d")
+    policy = dict(creation_focus=True, free_creation=True, game_mind=True)
+    ctx = ToolContext(service, project["id"], role="agent", state=dict(
+        single_agent=True, game_production=policy, used_playtest_pages=PLAYTEST_PAGE_LIMIT))
+    role = Role("agent", "制作", "", "", ["read_file", "edit_file", "write_file", "play_game",
+                                      "engine_validate", "review_playtest", "compare_player_strategies"])
+    agent = Agent(role, service.model, registry, ctx, system="制作")
+    agent.execution = dict(step=8, mind_opening=True, free_preview_seen=True, mind_verify_only="试玩页数")
+    agent._enter_budget_phase("verify", announce=False)
+    agent._enter_budget_phase("repair", announce=False)
+
+    def present():
+        tools = agent._tool_specs()
+        agent._present_tools(tools)
+        return set(agent._call_scope()), agent._request_tail(tools)
+
+    names, tail = present()
+    assert {"review_playtest", "engine_validate"} <= names
+    assert not names & {"edit_file", "write_file", "discover_tools", "play_game", "compare_player_strategies"}
+    notice = tail[-1]["content"]
+    assert all(part in notice for part in ("仅验证", "试玩页数已用完", "禁用写入", "engine_validate", "review_playtest"))
+    assert all(part not in notice for part in ("play_game", "engine_run", "compare_player_strategies"))
+    assert not agent._request_tail(agent._tool_specs(), "summary")
+    assert ctx.budget_phase == "repair"
+
+    agent.execution["steering_seen"] = 1
+    names, tail = present()
+    assert {"write_file", "edit_file", "discover_tools"} <= names and not tail
+
+
 def test_mobile_exploration_is_automatic_and_excluded_from_delivery(services):
     def script(messages, tools):
         return prototype() if len(service.model.requests) == 1 else reply("暂未完成。")

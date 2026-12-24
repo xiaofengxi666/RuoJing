@@ -15,7 +15,6 @@ from .rollout import JournalError, RecoveryRequired, SessionJournal, restore_sta
 from .tool_scope import ToolScope
 from .tools import ToolContext, ToolOutput
 from .codex_app_server import CodexAppServerError, CodexAppServerTransport
-from .hooks import dispatch as dispatch_hook, remember_notes
 
 
 class CodexAgent(CliToolCalls):
@@ -150,7 +149,7 @@ class CodexAgent(CliToolCalls):
         for event in self.journal.events:
             data = event["data"]
             key = data.get("key")
-            if event["type"] == "tool.started" and isinstance(key, str) and key.startswith("codex:"):
+            if event["type"] == "tool.started" and isinstance(key, str) and key.startswith(("codex:", "rule_check:")):
                 tool_keys.add(key)
             if event["type"] == "tool.completed":
                 restore_state(self.ctx, data.get("state", {}))
@@ -463,20 +462,6 @@ class CodexAgent(CliToolCalls):
         self.result.usage = totals
         if self.ctx.report_usage:
             self.ctx.report_usage(totals, ordered_calls)
-
-    async def _before_finish(self):
-        check = self.ctx.state.get("engine_checks", {}).get("validate", {})
-        current_revision = self.ctx.services.storage.game_revision(self.ctx.project_id)
-        outcome = await dispatch_hook(self.ctx, "before_finish", status=self.result.status,
-            changed_files=[item["path"] for item in self.ctx.state.get("file_changes", [])],
-            validation_current=bool(check.get("ok") and check.get("revision") == current_revision))
-        remember_notes(self.ctx, outcome)
-        if outcome.blocked:
-            self.result.status = "incomplete"
-            self.result.termination_reason = "hook_blocked"
-            self.result.text = "；".join(outcome.notes)
-        if self.ctx.report_usage:
-            self.ctx.report_usage(self.result.usage, self.result.model_calls)
 
     def _finish_journal(self):
         if not self.journal:

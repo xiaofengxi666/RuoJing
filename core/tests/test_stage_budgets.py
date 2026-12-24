@@ -138,6 +138,95 @@ def test_stage_cli_and_validation():
 PRICED = {"input": 2.0, "output": 8.0, "cache_read": 0.2, "currency": "CNY"}
 
 
+def _visual_options(call):
+    return dict(identity=["s", "tool", call, "id", "review_playtest"], role="agent",
+                phase="verify", max_tokens=2000, review_eligible=lambda: True)
+
+
+@pytest.mark.parametrize("weighted", [False, True])
+def test_review_reserve_once_including_concurrency_replay_and_restart(tmp_path, monkeypatch, weighted):
+    from ruojing.llm import LLMError
+
+    monkeypatch.setattr("ruojing.runtime.budget.estimate_tokens", lambda *a, **kw: 400)
+
+    async def scenario():
+        ledger = RunTokenBudget(tmp_path, 10000, baseline=dict(prompt_tokens=8200), cost_weighted=weighted,
+                                verification_reserve=.2, repair_reserve=.15)
+        sent = []
+
+        async def chat(*args, **kwargs):
+            assert "review_eligible" not in kwargs
+            sent.append(kwargs["max_tokens"])
+            await asyncio.sleep(0)
+            return reply("ok")
+
+        provider = SimpleNamespace(chat=chat)
+        outcomes = await asyncio.gather(*(ledger.chat(provider, [], **_visual_options(i)) for i in ("1", "2")),
+                                        return_exceptions=True)
+        assert isinstance(outcomes[1], LLMError) and outcomes[1].code == "build_budget"
+        assert sent == [650] and ledger.data["entries"][0]["verified_review"]
+        restored = RunTokenBudget(tmp_path, 10000)
+        assert restored._phase_hold("verify", 40000, raw=True, verified_review=True) == 3000
+        await restored.chat(provider, [], **_visual_options("1"))
+        with pytest.raises(LLMError, match="验证阶段"):
+            await restored.chat(provider, [], **_visual_options("3"))
+        assert sent == [650] and len(restored.data["entries"]) == 1
+        assert restored.snapshot()["phase_used"] == dict(build=0, repair=0, verify=15)
+        assert not restored.data["blocked"] and restored.snapshot()["limit"] == 10000
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("reason", ["stage", "caller", "role", "unknown", "repair", "optional", "rejected", "half"])
+def test_visual_review_guard_keeps_existing_limits(tmp_path, monkeypatch, reason):
+    from ruojing.llm import LLMError
+    from ruojing.runtime.budget import OptionalRequestSkipped
+
+    monkeypatch.setattr("ruojing.runtime.budget.estimate_tokens", lambda *a, **kw: 900 if reason == "half" else 400)
+
+    async def scenario():
+        ledger = RunTokenBudget(tmp_path, 10000, baseline=dict(prompt_tokens=8200),
+                                verification_reserve=.2, repair_reserve=.15)
+        opts = _visual_options("1")
+        if reason == "stage":
+            ledger.add_stage("qa", 9000)
+            opts["stage_id"] = "qa"
+        elif reason == "caller":
+            opts["identity"][-1] = "view_image"
+        elif reason == "role":
+            opts["role"] = "playtester"
+        elif reason in ("unknown", "repair"):
+            ledger.data["entries"].append(dict(key="prior", phase="repair" if reason == "repair" else "build",
+                status="unknown" if reason == "unknown" else "completed", prompt_tokens=10, completion_tokens=10))
+        elif reason == "optional":
+            opts["optional"] = True
+        elif reason == "rejected":
+            opts["review_eligible"] = lambda: False
+        with pytest.raises(OptionalRequestSkipped if reason == "optional" else LLMError):
+            await ledger.chat(_cached_chat(0, 0, 0), [], **opts)
+        assert all(not e.get("verified_review") for e in ledger.data["entries"])
+        assert not ledger.data["blocked"]
+
+    asyncio.run(scenario())
+
+
+def test_priced_review_respects_raw_half_and_only_checks_evidence_on_shortage(tmp_path, monkeypatch):
+    async def scenario():
+        ledger = RunTokenBudget(tmp_path, 10000, cost_weighted=True, reference_price=PRICED,
+                                verification_reserve=.2, repair_reserve=.15)
+        rates = dict(PRICED, input=0, cache_read=0, output=0)
+        monkeypatch.setattr("ruojing.runtime.budget.estimate_tokens", lambda *a, **kw: 100)
+        opts = _visual_options("1")
+        opts["review_eligible"] = lambda: pytest.fail("ordinary allowance sufficed")
+        await ledger.chat(_cached_chat(35700, 100, 0), [], accounting=rates, **opts)
+        assert not ledger.data["entries"][0].get("verified_review")
+        await ledger.chat(_cached_chat(100, 1100, 0), [], accounting=rates, **_visual_options("2"))
+        assert ledger.data["entries"][-1]["output_limit"] == 1100
+        assert ledger.snapshot()["raw_used"] == 37000 and ledger.snapshot()["used"] == 0
+
+    asyncio.run(scenario())
+
+
 def _cached_chat(prompt, completion, cached):
     async def chat(*args, **kwargs):
         response = reply("ok")

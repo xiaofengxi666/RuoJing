@@ -79,11 +79,21 @@ def price_charge(entry, reference):
                 + entry["completion_tokens"] * output)
 
 
+class PhaseBudgetExceeded(LLMError):
+    """A local phase refusal before any reservation or provider call."""
+
+    def __init__(self, phase):
+        self.phase = phase
+        label = {"build": "制作", "verify": "验证", "repair": "修复"}[phase]
+        super().__init__(f"{label}阶段额度不足，已保存当前成果，剩余额度留给后续阶段。", code="build_budget")
+
+
 class OptionalRequestSkipped(Exception):
     """A discretionary request could not reserve its allowance immediately."""
 
 
 PHASES = ("build", "verify", "repair")
+MINIMUM_OUTPUT = 256
 
 
 class RunTokenBudget:
@@ -184,6 +194,34 @@ class RunTokenBudget:
             result["blocked"] = result["blocked"] or any(s["blocked"] for s in result["stages"].values())
         return result
 
+    def verification_balance(self):
+        """Ordinary headroom before a new request, excluding in-flight and reserved repair work."""
+        return self.phase_balance("verify")
+
+    def phase_balance(self, phase):
+        """Read-only estimate. Admission still happens under the ledger lock in chat()."""
+        if phase not in PHASES:
+            raise ValueError("预算阶段须为 build、repair 或 verify")
+        snapshot = self.snapshot()
+        held = self._phase_hold(phase, snapshot["limit"])
+        available = max(0, snapshot["remaining"] - held)
+        balance = dict(available=available, weighted=bool(snapshot.get("cost_weighted")))
+        if raw := snapshot.get("raw_limit"):
+            balance["raw_available"] = max(0, raw - snapshot["raw_used"] - snapshot["raw_reserved"]
+                                            - self._phase_hold(phase, raw, raw=True))
+        return balance
+
+    def request_estimate(self, phase, prompt, pricing, *, max_tokens=MINIMUM_OUTPUT):
+        """Plan for one ordinary response without assuming future cache hits."""
+        balance = self.phase_balance(phase)
+        minimum = min(MINIMUM_OUTPUT, max(1, max_tokens))
+        normal, read, write, output = (price_weights(pricing, self.data.get("reference_price"))
+                                       if balance["weighted"] else (1, 1, 1, 1))
+        charge = ceil(prompt * max(normal, read, write)) + ceil(minimum * output)
+        raw = prompt + minimum
+        return dict(balance, estimated=charge, raw_estimated=raw,
+                    fits=max_tokens > 0 and charge <= balance["available"] and raw <= balance.get("raw_available", raw))
+
     def _expected_hit(self, session, prompt, messages):
         """Estimate a discount only from a matching request prefix with observed cache hits."""
         if session is None:
@@ -199,7 +237,7 @@ class RunTokenBudget:
             return min(prompt, last["prompt_tokens"], last["cached_tokens"])
         return 0
 
-    def _phase_hold(self, phase, limit, *, raw=False, verified_repair=False):
+    def _phase_hold(self, phase, limit, *, raw=False, verified_repair=False, verified_review=False):
         """Preserve the unspent verification and repair allocations in the shared ledger."""
         verification = int(limit * self.data.get("verification_reserve", 0))
         repair = int(limit * self.data.get("repair_reserve", 0))
@@ -215,24 +253,27 @@ class RunTokenBudget:
         spent = sum(e["prompt_tokens"] + e["completion_tokens"] if raw else charged(e, self.data["cost_weighted"])
                     for e in self.data["entries"] if e.get("phase") == other)
         unspent = max(0, share - spent)
-        if verified_repair and phase == "repair":
+        if (verified_repair and phase == "repair") or (verified_review and phase == "verify"):
             return min(unspent, (share + 1) // 2)
         return unspent
 
-    def _output_allowance(self, stage_id, phase, prompt, input_charge, rate, minimum, output, *, optional, verified_repair=False):
+    def _output_allowance(self, stage_id, phase, prompt, input_charge, rate, minimum, output, *,
+                          optional, verified_repair=False, verified_review=False):
         scope = self.data if stage_id is None else self.data["stages"][stage_id]
         if not scope["limit"]:
             return output
         snapshot = self.snapshot(stage_id)
         minimum_charge = ceil(minimum * rate)
         headroom = snapshot["limit"] - snapshot["used"] - snapshot["reserved"] - input_charge
-        held = self._phase_hold(phase, scope["limit"], verified_repair=verified_repair) if stage_id is None else 0
+        held = self._phase_hold(phase, scope["limit"], verified_repair=verified_repair,
+                                verified_review=verified_review) if stage_id is None else 0
         raw_headroom, raw_held, raw_increase = output, 0, 0
         reserved = snapshot["reserved"]
         if raw_limit := snapshot.get("raw_limit"):
             raw_headroom = raw_limit - snapshot["raw_used"] - snapshot["raw_reserved"] - prompt
             if self.data["version"] == 2:
-                raw_held = self._phase_hold(phase, raw_limit, raw=True, verified_repair=verified_repair)
+                raw_held = self._phase_hold(phase, raw_limit, raw=True, verified_repair=verified_repair,
+                                            verified_review=verified_review)
             reserved = max(reserved, snapshot["raw_reserved"])
             raw_increase = (snapshot["raw_used"] + prompt + minimum + 3) // 4 - snapshot["used"]
 
@@ -248,8 +289,7 @@ class RunTokenBudget:
             # verification session can still use it when this task stops.
             may_verify = self.data["version"] == 2 and phase == "build" and snapshot["remaining"] > 0
             if within_run or may_verify:
-                label = {"build": "制作", "verify": "验证", "repair": "修复"}[phase]
-                raise LLMError(f"{label}阶段额度不足，已保存当前成果，剩余额度留给后续阶段。", code="build_budget")
+                raise PhaseBudgetExceeded(phase)
         if scope["blocked"] or available < minimum:
             required = max(input_charge + minimum_charge, raw_increase, scope["required"])
             scope.update(blocked=True, required=required)
@@ -294,7 +334,7 @@ class RunTokenBudget:
     async def chat(self, provider, messages, tools=None, *, identity, factor=1.0, stage_id=None,
                    on_admitted=lambda output: None, accounting=None, on_accounting=lambda data: None,
                    check_pause=lambda: None, connection=None, optional=False, role=None, phase=None,
-                   verified_repair=False, on_replay=None, **kwargs):
+                   verified_repair=False, review_eligible=None, verification_finish=False, on_replay=None, **kwargs):
         # Store only a request hash and the response. Credentials/callbacks are never part of the ledger.
         request = {key: value for key, value in kwargs.items() if not key.startswith("on_")}
         if connection:
@@ -311,9 +351,14 @@ class RunTokenBudget:
             raise ValueError("预算阶段须为 build、repair 或 verify")
         verified_repair = (verified_repair and phase == "repair" and role == "agent" and self.data["version"] == 2
                            and stage_id is None and not optional)
+        may_review = (review_eligible is not None and phase == "verify" and role == "agent"
+                      and self.data["version"] == 2 and stage_id is None and not optional and not tools
+                      and self.data.get("verification_reserve") and self.data.get("repair_reserve")
+                      and isinstance(identity, (list, tuple)) and len(identity) >= 5
+                      and identity[1] == "tool" and identity[4] == "review_playtest")
         prompt = estimate_tokens(messages, tools, factor=factor)
         output = max(1, int(kwargs["max_tokens"]))
-        minimal = min(256, output)
+        minimal = min(MINIMUM_OUTPUT, output)
         pricing = deepcopy(accounting() if callable(accounting) else accounting)
         weighted = bool(self.data.get("cost_weighted"))
         priced_ledger = weighted and self.data["version"] == 2
@@ -340,12 +385,30 @@ class RunTokenBudget:
                     value = json.loads(json.dumps(cached["reply"]))
                     value["tool_calls"] = [ToolCall(**call) for call in value["tool_calls"]]
                     return ChatResult(**value)
+                # After a restart only an identical settled handoff can be replayed.
+                # An interrupted request or changed options must not buy another turn.
+                if verification_finish and any(e.get("verification_finish") or e["status"] in {"unknown", "inflight"}
+                                               for e in self.data["entries"]):
+                    raise LLMError("简短交稿已尝试或有未结算的请求，已停止重复发送。", code="build_budget")
                 hit = self._expected_hit(session, prompt, messages) if cache_rate < normal_rate else 0
                 input_charge = ceil((prompt - hit) * max(normal_rate, cache_rate, write_rate) + hit * cache_rate)
                 scopes = (None,) if stage_id is None else (None, stage_id)
-                available = min(self._output_allowance(
-                    name, phase, prompt, input_charge, output_rate, minimal, output, optional=optional,
-                    verified_repair=verified_repair) for name in scopes)
+                borrowed = False
+                try:
+                    available = min(self._output_allowance(
+                        name, phase, prompt, input_charge, output_rate, minimal, output, optional=optional,
+                        verified_repair=verified_repair) for name in scopes)
+                except LLMError as error:
+                    # Only a local phase refusal may use this one-time allowance. Check under
+                    # the reservation lock, including after resume or concurrent settlement.
+                    if (error.code != "build_budget" or not may_review
+                            or any(e.get("verified_review") or e.get("phase") == "repair"
+                                   or e["status"] in {"inflight", "unknown"} for e in self.data["entries"])
+                            or not review_eligible()):
+                        raise
+                    available = self._output_allowance(None, phase, prompt, input_charge, output_rate,
+                                                       minimal, output, optional=False, verified_review=True)
+                    borrowed = True
                 if available >= minimal:
                     output = available
                     break
@@ -354,6 +417,10 @@ class RunTokenBudget:
                          phase=phase)
             if verified_repair:
                 entry["verified_repair"] = True
+            if borrowed:
+                entry["verified_review"] = True
+            if verification_finish:
+                entry["verification_finish"] = True
             if session is not None:
                 entry["session"] = session
             if priced_ledger:

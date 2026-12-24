@@ -20,6 +20,7 @@ from ruojing.always_on import AlwaysOn
 from ruojing.canvas_generation import CanvasGenerationJobs
 from ruojing.canvas_workflows import CanvasWorkflows
 from ruojing.llm import ChatResult, LLMError, ToolCall
+from ruojing.onboarding import OnboardingState
 from ruojing.runtime.team import Team
 from ruojing.security import Access
 from ruojing.services import Services
@@ -96,8 +97,8 @@ class ControlledModel:
                     raise LLMError('Fixture gateway disconnected', transport_error='ReadTimeout')
                 # UI smoke may use the default build-only presentation contract;
                 # the API journey also exercises a tagged behavioral criterion.
-                return response('play_game', **scenario('desktop' if not done else 'mobile',
-                    'journey' if '"id": "journey"' in system else None))
+                criterion = next((key for key in ('journey', 'gameplay') if f'"id": "{key}"' in system), None)
+                return response('play_game', **scenario('desktop' if not done else 'mobile', criterion))
             records = [json.loads(value) for value in done[:2]]
             if not all(record['ok'] for record in records):
                 return response('report_experience', passed=False, summary='真实浏览器发现寻路或重开失败',
@@ -120,6 +121,7 @@ class ControlledModel:
 async def lifespan(application):
     application.state.access = Access()
     svc = Services.create(args.output, model=ControlledModel())
+    application.state.onboarding = OnboardingState(svc.settings)
     team = Team(svc)
     execute = team._execute
     async def execute_fixture_run(run):

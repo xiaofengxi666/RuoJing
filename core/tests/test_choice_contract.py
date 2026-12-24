@@ -381,7 +381,10 @@ def test_automatic_review_reuses_other_route_rubric_and_charges_only_verificatio
     assert result.status == "completed", result.text
     assert set(result.diagnostics["route_evidence"][-1]["visual_attempts"]) == {"mobile"}
     assert ctx.budget_phase == "repair"
-    assert ctx.token_budget.snapshot()["phase_used"] == dict(build=0, repair=30, verify=15)
+    # The desktop review is manual and mobile is automatic. Only the maker reply spends repair.
+    assert [row["phase"] for row in ctx.token_budget.data["entries"]] == ["verify", "repair", "verify"]
+    assert ctx.token_budget.snapshot()["phase_used"] == dict(build=0, repair=15, verify=30)
+    assert all(not row.get("verified_review") for row in ctx.token_budget.data["entries"])
 
 
 @pytest.mark.parametrize("outcome", ["better", "tie", "regression", "failed_engine", "drift", "no_pages", "tokens",

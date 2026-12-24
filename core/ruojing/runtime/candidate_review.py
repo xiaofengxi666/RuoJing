@@ -25,7 +25,7 @@ def offer_final_recheck(agent, detail):
             or candidate.get("final_recheck") or state.get("route_budget_exhausted")
             or state["step"] > agent.max_steps or not _current(agent, candidate["revision"])
             or candidate["contract_hash"] != contract_hash(ctx.state["acceptance"])
-            or (any(f["area"] in {"target", "baseline", "production_input"} for f in blockers)
+            or (any(f["area"] in {"target", "undo", "baseline", "production_input"} for f in blockers)
                 and used_playtest_pages(ctx.state) >= PLAYTEST_PAGE_LIMIT)):
         return False
     agent._check_budget()
@@ -202,13 +202,9 @@ def verdict(storage, run, task, revision):
 
     rows = []
     for criterion in contract["criteria"]:
-        areas = {criterion["id"]}
-        if criterion["id"] == "target":
-            areas.add("baseline")
-        if criterion["id"] == "target" and not plan["require_visual"]:
-            areas.add("visual")
-        status, defects = findings.criterion(areas)
-        evidence = [row["report_url"] for row in records] if "target" in areas or "visual" in areas else [criterion["method"]]
+        status, defects = findings.increment_criterion(criterion["id"], plan)
+        evidence = ([row["report_url"] for row in records] if criterion["method"] in {"playtest", "visual_review"}
+                    else [criterion["method"]])
         rows.append({**criterion, "revision": revision, "status": status, "evidence": evidence,
                      "detail": "；".join(line(f) for f in defects)[:1200] or criterion["description"]})
     summary = "；".join(line(f) for f in blocks[:4]) or "本轮工程检查与目标范围的试玩已通过。"
@@ -219,7 +215,7 @@ def verdict(storage, run, task, revision):
     common = dict(kind="runtime", revision=revision, contract_hash=checksum)
     task["qa"] = dict(**common, passed=not blocks, summary=summary, checks=checks, issues=issues,
                       acceptance_results=rows, findings=ordered)
-    task["experience"] = dict(**common, passed=bool(records) and not any(f["area"] in {"target", "visual", "baseline"} for f in blocks),
+    task["experience"] = dict(**common, passed=bool(records) and not any(f["area"] in {"target", "visual", "baseline", "undo"} for f in blocks),
                               summary=summary, evidence=records, evidence_ids=[e["id"] for e in records],
                               issues=[], suggestions=list(dict.fromkeys(f["detail"] for f in ordered if f["level"] == "P2")),
                               unverified=[line(f) for f in blocks if f["level"] == "unverified"])
