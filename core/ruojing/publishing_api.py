@@ -56,7 +56,7 @@ def publication_info(pid: str, request: Request):
     store = storage(request, pid)
     project = store.get_project(pid)
     with store._lock:
-        revision = store.game_revision(pid)
+        revision = store.game_revision(pid, verify_content=True)
         delivery = current_delivery(store, pid, revision=revision)
         scope_issues = {}
         if delivery.get("build_issue"):
@@ -212,7 +212,7 @@ def export_publication(pid: str, body: PublicationIn, request: Request):
                 raise HTTPException(400, "；".join(issues))
             if body.scope == "trial" and not trial:
                 raise HTTPException(400, "尚无独立试玩目录，请先制作试玩版")
-            if store.game_revision(pid) != body.expected_revision:
+            if store.game_revision(pid, verify_content=True) != body.expected_revision:
                 raise HTTPException(409, "工程版本已改变，请重新检查后导出")
             source_revision = store.source_revision(pid)
             delivery = public_delivery(store, pid, body.expected_revision)
@@ -234,7 +234,7 @@ def export_publication(pid: str, body: PublicationIn, request: Request):
                     scope=body.scope, exported_at=now(), status="exported",
                     dependency_check={"status": "passed", "method": "static", "entry": "play/index.html"},
                     delivery=delivery, **({"cover": COVER_FILE} if cover else {}), files=files), ensure_ascii=False, indent=2))
-            if store.game_revision(pid) != body.expected_revision:
+            if store.game_revision(pid, verify_content=True) != body.expected_revision:
                 raise HTTPException(409, "导出期间工程发生变化，请停止外部编辑后重试")
         with archive_path.open("rb") as stream:
             archive_digest = hashlib.file_digest(stream, "sha256").hexdigest()

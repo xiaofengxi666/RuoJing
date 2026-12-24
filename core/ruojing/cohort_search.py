@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from .play_lab_search import (DIRECTIONS, LOSSES, MAX_ROUTE_MS, STARTS, WINS, Trace, action_key,
-                              action_name, phase, phase_field, reward, seed_route, signature)
+                              action_name, phase, phase_field, reward, seed_route)
 from .playtesting import DEVICE_INPUTS, PlayScenario, PlayStep
 from .strategy_search import COSTS, RESOURCES
 from .world_evidence import INVALID_RECORD
@@ -190,18 +190,18 @@ def observe(plan, trace, control=None):
     problem = trace.problem
     if not problem and control:
         for index in range(plan.step):
-            if index >= len(trace.states) or signature(trace.states[index]) != signature(control.states[index]):
+            if index >= len(trace.states) or trace.state_key(index) != control.state_key(index):
                 problem = f"第 {index} 步已与参照不同，不能对照" if index else "初始状态与参照不同，不能对照"
                 break
     stop = 0 if problem else terminal(trace)
-    seen, events = {signature(trace.states[0])}, {}
+    seen, events = {trace.state_key(0)}, {}
     for index in range(1, stop + 1):
         step, state = trace.scenario.steps[index - 1], trace.states[index]
-        key, ending = signature(state), phase(state)
+        key, ending = trace.state_key(index), phase(state)
         if ending in WINS | LOSSES:
             events[index] = "won" if ending in WINS else "lost"
         elif step.action in DEVICE_INPUTS[trace.scenario.device] or step.hold:
-            if key == signature(trace.states[index - 1]):
+            if key == trace.state_key(index - 1):
                 events[index] = "idle"
             elif key in seen:
                 events[index] = "loop"

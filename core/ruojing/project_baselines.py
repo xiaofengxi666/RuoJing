@@ -12,7 +12,9 @@ from .operations import OperationError
 from .playtest_evidence import effective_attempts, failure_kind, playtest_status
 from .playtesting import (Expectation, HOLD_LEAD_MS, KEYS, PlayScenario, PlayStep, ReplayScenario,
                           gameplay_checks, is_controlled_visual, scenario_key)
+from .round_outcome import WINS, phase, resolve_round
 from .storage import FileConflictError, _write_json, new_id, safe_join
+from .world_state import read_state
 
 MAX_BASELINES = 6
 _PHASE_KEYS = ("phase", "status", "mode", "screen", "state")
@@ -52,27 +54,8 @@ class RecordedBaselineIn(RecordedTraceIn):
     replace_expected_revision: int | None = Field(None, ge=1, strict=True)
 
 
-def observed_fields(value, prefix="", depth=0, out=None, *, arrays=False) -> dict[str, str | int | float | bool]:
-    result = {} if out is None else out
-    if arrays and isinstance(value, list):
-        value = {str(index): item for index, item in enumerate(value[:48])}
-    if not isinstance(value, dict) or depth > 3 or len(result) >= 48:
-        return result
-    for key, item in value.items():
-        if not isinstance(key, str) or not key or len(key) > 40 or "." in key:
-            continue
-        path = f"{prefix}.{key}" if prefix else key
-        if len(path) > 120:
-            continue
-        if isinstance(item, dict) or (arrays and isinstance(item, list)):
-            observed_fields(item, path, depth + 1, result, arrays=arrays)
-        elif isinstance(item, (str, int, float, bool)) and not (isinstance(item, float) and (item != item)):
-            if isinstance(item, str) and len(item) > 120:
-                continue
-            result[path] = item
-        if len(result) >= 48:
-            break
-    return result
+def observed_fields(value, *, arrays=False) -> dict[str, str | int | float | bool]:
+    return read_state({"state": value}, ignored=(), arrays=arrays).fields
 
 
 def infer_state_expectation(initial_state: dict | None, final_state: dict | None) -> Expectation | None:
@@ -81,10 +64,17 @@ def infer_state_expectation(initial_state: dict | None, final_state: dict | None
     after = observed_fields(final_state)
     if not after:
         return None
+    ending = resolve_round(after)
+    if ending.conflict:
+        return None
+    if ending.label in WINS and phase(before) not in WINS:
+        return Expectation.victory(after)
     for key in _PHASE_KEYS:
         if key in after and before.get(key) != after[key]:
             val = after[key]
             lowered_after = str(val).lower()
+            if lowered_after.strip() in WINS and ending.label not in WINS:
+                continue
             lowered_before = str(before.get(key, "")).lower()
             if lowered_after in _ENDING_VALUES:
                 area = "ending"
@@ -221,7 +211,8 @@ class ProjectBaselines:
         with self.storage._lock:
             path = self.replay_path(pid)
             report = json.loads(path.read_text("utf-8")) if path.exists() else None
-            return dict(current_revision=self.storage.game_revision(pid), items=self.regression_items(pid), report=report)
+            return dict(current_revision=self.storage.game_revision(pid, verify_content=True),
+                        items=self.regression_items(pid), report=report)
 
     def regression_items(self, pid):
         from .example_regression import example_scenarios
@@ -356,7 +347,10 @@ async def replay_baseline(ctx, baseline):
     from .runtime.tools import ToolFailure
     from .tools.playtest import record_playtest
 
-    result = dict(run_id=ctx.run_id, baseline_revision=baseline["revision"], revision=ctx.services.storage.game_revision(ctx.project_id))
+    # This fallback only labels an unverified attempt. record_playtest checks
+    # the actual bytes on both sides of playback and supplies the evidence revision.
+    result = dict(run_id=ctx.run_id, baseline_revision=baseline["revision"],
+                  revision=ctx.services.storage.game_revision(ctx.project_id))
     try:
         scenario_type = ReplayScenario if baseline.get("source") in {"template", "example"} else PlayScenario
         evidence, observation = await record_playtest(ctx, scenario_type.model_validate(baseline["scenario"]))
@@ -366,8 +360,18 @@ async def replay_baseline(ctx, baseline):
     if evidence.get("report_sha"):
         result["report_sha"] = evidence["report_sha"]
     checks = gameplay_checks(evidence)
-    failures = [f'{check["label"]}：{check["path"]} {check["operator"]} {json.dumps(check["value"], ensure_ascii=False)}，'
-                f'实际 {json.dumps(check["actual"], ensure_ascii=False)}' for check in checks if not check["passed"]]
+    failures = []
+    for check in checks:
+        if check["passed"]:
+            continue
+        detail = (f'{check["label"]}：{check["path"]} {check["operator"]} {json.dumps(check["value"], ensure_ascii=False)}，'
+                  f'实际 {json.dumps(check["actual"], ensure_ascii=False)}')
+        if check.get("win_guard") is not None:
+            detail += f'，本局未确认获胜，观测标签 {check.get("observed_phase") or "未知"}'
+            if check["win_guard"]:
+                detail += (f'，要求阶段 {json.dumps(check["win_guard"], ensure_ascii=False)}'
+                           f'，实际 {json.dumps(check.get("observed_guard"), ensure_ascii=False)}')
+        failures.append(detail)
     failures.extend(f'{c["label"]}：{c.get("detail") or "自检未通过"}' for c in evidence["checks"]
                     if c.get("source") == "self_test" and not c["passed"])
     if not evidence["ok"]:
@@ -395,6 +399,8 @@ async def retry_measurement(ctx, baseline, result, budget, ready):
     # No new maker step, model call, or mutation is required for the retry.
     budget["used_playtest_pages"] = used_playtest_pages(budget) + 1
     retry = await replay_baseline(ctx, baseline)
+    if retry["revision"] != result["revision"]:
+        return dict(result, detail="复测期间工程版本变化，请重新验证。")
     second = ctx.state["playtests"].get(retry.get("evidence_id"))
     if retry["status"] == "passed" and (not second or len(effective_attempts([first, second])) != 1):
         retry.update(status="unverified", detail="复测缺少与原路线一致的有效采样")
@@ -448,6 +454,8 @@ async def replay_project_baselines(services, pid, revision, *, baseline_id=None,
         results = []
         for baseline in baselines:
             assert_revision(store, pid, revision)
+            if report_path is None and not game_node_id and not extra_items:
+                context.state["hint_baseline"] = [baseline["id"], baseline["revision"]]
             result = await replay_baseline(context, baseline)
             scenario = baseline["scenario"]
             evidence = context.state.get("playtests", {}).get(result.get("evidence_id"))
@@ -465,6 +473,11 @@ async def replay_project_baselines(services, pid, revision, *, baseline_id=None,
             if target:
                 report.update(experience_goal_id=target["id"], experience_goal_token=target["token"])
             _write_json(report_path or store.baselines.replay_path(pid), report)
+            if report_path is None and not game_node_id and not extra_items:
+                from .world_hints import remember_hint
+                for item in results:
+                    if item["status"] == "failed" and item["evidence"]:
+                        remember_hint(store, pid, item["evidence"], baseline=item)
             return dict(current_revision=revision, items=baselines, report=report)
     finally:
         lease.close()

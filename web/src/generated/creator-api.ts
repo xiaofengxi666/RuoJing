@@ -2482,6 +2482,18 @@ export interface paths {
             };
         };
     };
+    "/api/projects/{pid}/game-mind/forecast": {
+        post: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            requestBody: { content: { "application/json": components["schemas"]["ForecastRequest"]; }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["TuningForecast"]; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
     "/api/projects/{pid}/game-mind/impact": {
         post: {
             parameters: { path: {
@@ -2890,6 +2902,17 @@ export interface paths {
             };
         };
     };
+    "/api/projects/{pid}/play-lab/hints": {
+        get: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["LabHints"]; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
     "/api/projects/{pid}/play-lab/pin": {
         post: {
             parameters: { path: {
@@ -2898,6 +2921,18 @@ export interface paths {
             requestBody: { content: { "application/json": components["schemas"]["LabPin"]; }; };
             responses: {
                 201: { headers: { [name: string]: unknown; }; content: { "application/json": unknown; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
+    "/api/projects/{pid}/play-lab/trace": {
+        post: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            requestBody: { content: { "application/json": components["schemas"]["LabTraceRequest"]; }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["LabRecording"]; }; };
                 422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
             };
         };
@@ -3051,7 +3086,9 @@ export interface paths {
     };
     "/api/projects/{pid}/playtests": {
         post: {
-            parameters: { path: {
+            parameters: { query?: {
+                trace_dependencies?: boolean;
+            }; path: {
                 pid: string;
             }; };
             requestBody: { content: { "application/json": components["schemas"]["PlayScenario"]; }; };
@@ -3681,6 +3718,54 @@ export interface paths {
             }; };
             responses: {
                 200: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["WorldModel"]; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
+    "/api/projects/{pid}/world-model/bindings": {
+        post: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            requestBody: { content: { "application/json": components["schemas"]["WorldBindingsRequest"]; }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["WorldBindings"]; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
+    "/api/projects/{pid}/world-model/experiment": {
+        post: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            requestBody: { content: { "application/json": components["schemas"]["WorldExperimentRequest"]; }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["WorldExperimentResult"]; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
+    "/api/projects/{pid}/world-model/godot": {
+        post: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            requestBody: { content: { "application/json": components["schemas"]["GodotObservationRequest"]; }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["GodotObservation"]; }; };
+                422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
+            };
+        };
+    };
+    "/api/projects/{pid}/world-model/rules": {
+        post: {
+            parameters: { path: {
+                pid: string;
+            }; };
+            requestBody: { content: { "application/json": components["schemas"]["WorldRulesRequest"]; }; };
+            responses: {
+                200: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["WorldRules"]; }; };
                 422: { headers: { [name: string]: unknown; }; content: { "application/json": components["schemas"]["HTTPValidationError"]; }; };
             };
         };
@@ -4954,6 +5039,15 @@ export interface components {
              */
             rearm_steps?: components["schemas"]["PlayStep"][];
         };
+        /** AuthorPosition */
+        AuthorPosition: {
+            /** Column */
+            column: number;
+            /** Line */
+            line: number;
+            /** Path */
+            path: string;
+        };
         /** AvatarMeta */
         AvatarMeta: {
             /**
@@ -5658,6 +5752,17 @@ export interface components {
             source_name: string;
             /** Warnings */
             warnings: string[];
+        };
+        /** CollectionSummary */
+        CollectionSummary: {
+            /** Count */
+            count: number;
+            /** Nearest */
+            nearest: components["schemas"]["RelativeTarget"][];
+            /** States */
+            states: {
+                [key: string]: number;
+            };
         };
         /** CommentIn */
         CommentIn: {
@@ -7066,6 +7171,13 @@ export interface components {
             source?: "state" | "text" | "event";
             /** Value */
             value?: string | number | boolean | null;
+            /**
+             * Win Guard
+             * @description 自动获胜锁在同一步复核胜负和所列结算阶段，空对象仍要求明确获胜
+             */
+            win_guard?: {
+                [key: string]: string;
+            } | null;
         };
         /** ExperienceEpisode */
         ExperienceEpisode: {
@@ -7620,6 +7732,71 @@ export interface components {
              */
             rotationY?: number;
         };
+        /** ForecastRequest */
+        ForecastRequest: {
+            /** Expected Canvas Revision */
+            expected_canvas_revision: string | null;
+            /** Expected Revision */
+            expected_revision: string;
+            /** Values */
+            values: {
+                [key: string]: number | [
+                    number,
+                    number
+                ];
+            };
+        };
+        /** ForecastRow */
+        ForecastRow: {
+            /** After */
+            after: boolean | null;
+            /** After Range */
+            after_range: [
+                number,
+                number
+            ] | null;
+            /** Before */
+            before: boolean | null;
+            /** Before Range */
+            before_range: [
+                number,
+                number
+            ] | null;
+            /** Column */
+            column: number;
+            /** Comparison */
+            comparison: boolean;
+            /** Fields */
+            fields: string[];
+            /** Hops */
+            hops: components["schemas"]["ForecastSite"][];
+            /** Line */
+            line: number;
+            /** Parameters */
+            parameters: string[];
+            /** Path */
+            path: string;
+            /** Rules */
+            rules: string[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "changed" | "possible" | "unchanged" | "unknown";
+            /** Text */
+            text: string;
+        };
+        /** ForecastSite */
+        ForecastSite: {
+            /** Column */
+            column: number;
+            /** Line */
+            line: number;
+            /** Path */
+            path: string;
+            /** Text */
+            text: string;
+        };
         /** ForkIn */
         ForkIn: {
             /** Expected Revision */
@@ -8042,6 +8219,61 @@ export interface components {
             /** Expected Snapshot */
             expected_snapshot: string;
         };
+        /** GodotObservation */
+        GodotObservation: {
+            /** Build Sha */
+            build_sha: string;
+            /** Engine Version */
+            engine_version: string;
+            /**
+             * Fps
+             * @default 60
+             * @constant
+             */
+            fps?: 60;
+            /** Report Sha */
+            report_sha: string;
+            /** Revision */
+            revision: string;
+            /** Runner Sha */
+            runner_sha: string;
+            /** Scenario Sha */
+            scenario_sha: string;
+            /** Scene */
+            scene: string;
+            /**
+             * Scope
+             * @default native_logic
+             * @constant
+             */
+            scope?: "native_logic";
+            /** Steps */
+            steps: components["schemas"]["GodotStep"][];
+        };
+        /** GodotObservationRequest */
+        GodotObservationRequest: {
+            /** Expected Revision */
+            expected_revision: string;
+        };
+        /** GodotStep */
+        GodotStep: {
+            /** Action */
+            action: string;
+            /** After */
+            after: boolean | number | string;
+            /** Before */
+            before: boolean | number | string;
+            /** End Frame */
+            end_frame: number;
+            /** Node */
+            node: string;
+            /** Property */
+            property: string;
+            /** Start Frame */
+            start_frame: number;
+            /** Step */
+            step: number;
+        };
         /** Habits */
         Habits: {
             /** Action Holds */
@@ -8293,12 +8525,91 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** LabDecision */
+        LabDecision: {
+            /** Applied */
+            applied: boolean;
+            /** Candidate Key */
+            candidate_key: string;
+            /** Candidates */
+            candidates: number;
+            /** Config Sha */
+            config_sha?: string | null;
+            /** Conflicts */
+            conflicts: number;
+            /** Hz */
+            hz?: number | null;
+            /** Logic Seed */
+            logic_seed?: number | null;
+            /** Mapping */
+            mapping?: string | null;
+            /** Page */
+            page: number;
+            /** Proposed */
+            proposed: number;
+            /** Reason */
+            reason: string;
+            /** Rules Sha */
+            rules_sha?: string | null;
+            /** Samples */
+            samples: number;
+            /**
+             * Strategy
+             * @enum {string}
+             */
+            strategy: "observed" | "one_step" | "quickjs" | "dsl" | "previous_inputs" | "fallback";
+        };
+        /** LabHint */
+        LabHint: {
+            /** Check Path */
+            check_path?: string | null;
+            /** Device */
+            device: string;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "failed_check" | "previous_inputs";
+            /** Reason */
+            reason: string;
+            /** Seed */
+            seed: number;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "ordinary" | "regression";
+            /** Source Revision */
+            source_revision: string;
+            /** Steps */
+            steps: number;
+        };
+        /** LabHints */
+        LabHints: {
+            /** Can Trace */
+            can_trace: boolean;
+            /** Items */
+            items: components["schemas"]["LabHint"][];
+            /** Revision */
+            revision: string;
+        };
         /** LabPin */
         LabPin: {
             /** Evidence Id */
             evidence_id: string;
             /** Expected Revision */
             expected_revision: string;
+        };
+        /** LabRecording */
+        LabRecording: {
+            /** Dependencies Complete */
+            dependencies_complete: boolean;
+            /** Report Url */
+            report_url: string;
+            /** Seed */
+            seed: number;
         };
         /** LabRequest */
         LabRequest: {
@@ -8315,6 +8626,19 @@ export interface components {
              * @enum {string}
              */
             goal?: "auto" | "win" | "score" | "explore";
+            /** Hint Id */
+            hint_id?: string | null;
+            /**
+             * Ordering
+             * @default off
+             * @enum {string}
+             */
+            ordering?: "off" | "shadow" | "rank";
+            /**
+             * Prefer Previous
+             * @default false
+             */
+            prefer_previous?: boolean;
             /** Route Id */
             route_id?: string | null;
         };
@@ -8324,6 +8648,8 @@ export interface components {
             best_index: number | null;
             /** Budget */
             budget: number;
+            /** Decisions */
+            decisions?: components["schemas"]["LabDecision"][];
             /** Detail */
             detail: string;
             /** Device */
@@ -8335,6 +8661,12 @@ export interface components {
             goal: "win" | "score" | "explore";
             /** Metric */
             metric: string | null;
+            /**
+             * Ordering
+             * @default off
+             * @enum {string}
+             */
+            ordering?: "off" | "shadow" | "rank";
             /** Revision */
             revision: string;
             /** Seed */
@@ -8350,6 +8682,13 @@ export interface components {
             suggestion: string;
             /** Trials */
             trials: components["schemas"]["LabTrial"][];
+        };
+        /** LabTraceRequest */
+        LabTraceRequest: {
+            /** Expected Revision */
+            expected_revision: string;
+            /** Route Id */
+            route_id: string;
         };
         /** LabTrial */
         LabTrial: {
@@ -10275,6 +10614,17 @@ export interface components {
             /** Expected Revision */
             expected_revision: string;
         };
+        /** RelativeTarget */
+        RelativeTarget: {
+            /** Distance */
+            distance: number;
+            /** Dx */
+            dx: number;
+            /** Dy */
+            dy: number;
+            /** Index */
+            index: number;
+        };
         /** ReleaseIn */
         ReleaseIn: {
             cover?: components["schemas"]["CoverChoice"] | null;
@@ -10499,6 +10849,33 @@ export interface components {
             /** Source Quote */
             source_quote?: string | null;
         };
+        /** RuleComparison */
+        RuleComparison: {
+            /** Limit */
+            limit: number;
+            /**
+             * Operator
+             * @enum {string}
+             */
+            operator: "<" | "<=" | ">" | ">=" | "==" | "===" | "!=" | "!==";
+            /** Reversed */
+            reversed: boolean;
+        };
+        /** RuleLocation */
+        RuleLocation: {
+            /** Column */
+            column: number;
+            comparison: components["schemas"]["RuleComparison"] | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "declaration" | "read";
+            /** Line */
+            line: number;
+            /** Path */
+            path: string;
+        };
         /** RuleRoute */
         RuleRoute: {
             /** Actions */
@@ -10513,6 +10890,26 @@ export interface components {
             name: string;
             /** Repetitions */
             repetitions?: number[] | null;
+        };
+        /** RuleSource */
+        RuleSource: {
+            /**
+             * Factor
+             * @enum {integer}
+             */
+            factor: 1 | 1000;
+            /** Sites */
+            sites: components["schemas"]["RuleLocation"][];
+            /**
+             * Slot
+             * @enum {string}
+             */
+            slot: "lift" | "gravity" | "vx" | "hp" | "power" | "armor" | "interval" | "delay" | "stock" | "cost" | "uses";
+            /** Symbol */
+            symbol: string;
+            tuning: components["schemas"]["TuningParameter"] | null;
+            /** Value */
+            value: number;
         };
         /** RuleSuite */
         RuleSuite: {
@@ -11081,6 +11478,7 @@ export interface components {
         };
         /** SourceFunction */
         SourceFunction: {
+            author?: components["schemas"]["AuthorPosition"] | null;
             /** Calls */
             calls: number;
             /** Column */
@@ -11214,6 +11612,7 @@ export interface components {
         };
         /** SourcePosition */
         SourcePosition: {
+            author?: components["schemas"]["AuthorPosition"] | null;
             /** Column */
             column: number;
             /** Line */
@@ -11593,6 +11992,17 @@ export interface components {
             /** Expected Revision */
             expected_revision: string;
         };
+        /** TransitionResult */
+        TransitionResult: {
+            /** After */
+            after: string | boolean | number;
+            /** Count */
+            count: number;
+            /** Route */
+            route: string;
+            /** Step */
+            step: number;
+        };
         /** TrialFrame */
         TrialFrame: {
             /** Fields */
@@ -11731,6 +12141,28 @@ export interface components {
             seed: number;
             /** Width */
             width: number;
+        };
+        /** TuningForecast */
+        TuningForecast: {
+            /** Canvas Revision */
+            canvas_revision: string | null;
+            /** Checks */
+            checks: components["schemas"]["ImpactCheck"][];
+            /** Design */
+            design: components["schemas"]["ImpactDesign"][];
+            /** Proposed */
+            proposed: {
+                [key: string]: [
+                    number,
+                    number
+                ];
+            };
+            /** Revision */
+            revision: string;
+            /** Rows */
+            rows: components["schemas"]["ForecastRow"][];
+            /** Warnings */
+            warnings: string[];
         };
         /** TuningImpact */
         TuningImpact: {
@@ -12276,6 +12708,120 @@ export interface components {
             /** Skill Presets */
             skill_presets?: string[] | null;
         };
+        /** WorldActionStats */
+        WorldActionStats: {
+            /**
+             * Attempt Count
+             * @default 0
+             */
+            attempt_count?: number;
+            /**
+             * No Op Count
+             * @default 0
+             */
+            no_op_count?: number;
+            /** Numeric Deltas */
+            numeric_deltas?: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            /** Outcome Counts */
+            outcome_counts?: {
+                [key: string]: number;
+            };
+            /** Samples */
+            samples?: components["schemas"]["WorldAttempt"][];
+        };
+        /** WorldAttempt */
+        WorldAttempt: {
+            /** Context */
+            context: {
+                [key: string]: string | boolean | number;
+            };
+            /** Duration Ms */
+            duration_ms: number;
+            /**
+             * Outcome Type
+             * @enum {string}
+             */
+            outcome_type: "win" | "loss" | "changed" | "boundary" | "no_op" | "unknown";
+            /** Route */
+            route: string;
+            /** Step */
+            step: number;
+        };
+        /** WorldBindings */
+        WorldBindings: {
+            /** Canvas Revision */
+            canvas_revision: string | null;
+            /** Comparable Count */
+            comparable_count: number;
+            contrast?: components["schemas"]["WorldContrast"] | null;
+            /** Experiments */
+            experiments?: components["schemas"]["WorldExperimentPlan"][];
+            /** Node Id */
+            node_id: string;
+            /** Revision */
+            revision: string;
+            /** Sites */
+            sites: components["schemas"]["WorldCodeSite"][];
+            /** Transitions */
+            transitions: components["schemas"]["WorldTransition"][];
+            /** Unknown Count */
+            unknown_count: number;
+            /** Warnings */
+            warnings: string[];
+        };
+        /** WorldBindingsRequest */
+        WorldBindingsRequest: {
+            /** Expected Canvas Revision */
+            expected_canvas_revision: string | null;
+            /** Expected Revision */
+            expected_revision: string;
+            /** Node Id */
+            node_id: string;
+        };
+        /** WorldCodeSite */
+        WorldCodeSite: {
+            /** Column */
+            column: number;
+            /** Event */
+            event: string | null;
+            /** Fields */
+            fields: string[];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "expose" | "write" | "config" | "read" | "key" | "listener" | "selector";
+            /** Line */
+            line: number;
+            /** Path */
+            path: string;
+            /** Rules */
+            rules: string[];
+            /** Symbol */
+            symbol: string | null;
+        };
+        /** WorldConditionCounts */
+        WorldConditionCounts: {
+            /** False Count */
+            false_count: number;
+            /** True Count */
+            true_count: number;
+        };
+        /** WorldContrast */
+        WorldContrast: {
+            /** Field */
+            field: string;
+            /** First */
+            first: number;
+            /** Second */
+            second: number;
+            /** Seed */
+            seed: number;
+        };
         /** WorldDecision */
         WorldDecision: {
             /** Alternate */
@@ -12298,6 +12844,99 @@ export interface components {
             /** Path */
             path: string;
         };
+        /** WorldExperimentPlan */
+        WorldExperimentPlan: {
+            /** Action */
+            action: string;
+            /** Before */
+            before: string | boolean | number;
+            /** Column */
+            column: number;
+            /** Condition */
+            condition: string;
+            /** Control Value */
+            control_value: number;
+            /** Device */
+            device: string;
+            /** Duration Ms */
+            duration_ms: number;
+            /** Field */
+            field: string;
+            /** Id */
+            id: string;
+            /** Limit Field */
+            limit_field?: string | null;
+            /** Limit Value */
+            limit_value?: number | null;
+            /** Line */
+            line: number;
+            /** Original */
+            original: string | boolean | number;
+            /** Path */
+            path: string;
+            result?: components["schemas"]["WorldExperimentResult"] | null;
+            /** Route */
+            route: string;
+            rule?: components["schemas"]["WorldRuleGuard"] | null;
+            /** Seed */
+            seed: number;
+            /** Step */
+            step: number;
+            /** Target */
+            target: string;
+            /** Test Value */
+            test_value: number;
+        };
+        /** WorldExperimentRequest */
+        WorldExperimentRequest: {
+            /**
+             * Compare Idle
+             * @default false
+             */
+            compare_idle?: boolean;
+            /** Expected Canvas Revision */
+            expected_canvas_revision: string | null;
+            /** Expected Revision */
+            expected_revision: string;
+            /** Node Id */
+            node_id: string;
+            /** Plan Id */
+            plan_id: string;
+        };
+        /** WorldExperimentResult */
+        WorldExperimentResult: {
+            /** Control */
+            control: components["schemas"]["WorldTrial"][];
+            /** Created At */
+            created_at: string;
+            idle?: components["schemas"]["WorldIdleComparison"] | null;
+            /** Plan Id */
+            plan_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "changed" | "same" | "not_reached" | "not_crossed" | "unstable";
+            /** Variant */
+            variant: components["schemas"]["WorldTrial"][];
+        };
+        /**
+         * WorldIdleComparison
+         * @description Repeat both values without the last input. A wait is never an acceptance run.
+         */
+        WorldIdleComparison: {
+            /** Before */
+            before: string | boolean | number;
+            /** Control */
+            control: components["schemas"]["WorldTrial"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "supported" | "counterexample" | "also_idle" | "unstable" | "inconclusive";
+            /** Variant */
+            variant: components["schemas"]["WorldTrial"][];
+        };
         /** WorldLink */
         WorldLink: {
             /** Count */
@@ -12318,18 +12957,30 @@ export interface components {
         };
         /** WorldModel */
         WorldModel: {
+            /** Action Stats */
+            action_stats: {
+                [key: string]: components["schemas"]["WorldActionStats"];
+            };
             /** Canvas Revision */
             canvas_revision: string | null;
             decision: components["schemas"]["WorldDecision"] | null;
             lab?: components["schemas"]["LabResult"] | null;
             /** Links */
             links: components["schemas"]["WorldLink"][];
+            native?: components["schemas"]["GodotObservation"] | null;
+            /**
+             * Native Available
+             * @default false
+             */
+            native_available?: boolean;
             /** Nodes */
             nodes: components["schemas"]["WorldNode"][];
             /** Revision */
             revision: string;
             /** Routes */
             routes: components["schemas"]["WorldRoute"][];
+            /** Rule Differences */
+            rule_differences?: components["schemas"]["WorldRuleDifference"][];
             /** Warnings */
             warnings: string[];
         };
@@ -12349,6 +13000,21 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** WorldObservation */
+        WorldObservation: {
+            /** Collections */
+            collections: {
+                [key: string]: components["schemas"]["CollectionSummary"];
+            };
+            /** Dropped Paths */
+            dropped_paths: string[];
+            /** Error */
+            error: string | null;
+            /** Step */
+            step: number;
+            /** Truncated */
+            truncated: boolean;
+        };
         /** WorldRoute */
         WorldRoute: {
             /** Device */
@@ -12357,6 +13023,8 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /** Observations */
+            observations?: components["schemas"]["WorldObservation"][];
             /** Report Url */
             report_url: string;
             /** Seed */
@@ -12365,7 +13033,56 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "preview" | "recorded" | "regression" | "delivery" | "task" | "exploration";
+            source: "preview" | "recorded" | "regression" | "delivery" | "task" | "exploration" | "diagnostic";
+        };
+        /** WorldRuleDifference */
+        WorldRuleDifference: {
+            /** Actual */
+            actual: number | boolean;
+            /** Before */
+            before: number | boolean;
+            /** Expected */
+            expected: number | boolean;
+            /** Field */
+            field: string;
+            /** Route */
+            route: string;
+            /** Rule */
+            rule: string;
+            /** Step */
+            step: number;
+        };
+        /** WorldRuleGuard */
+        WorldRuleGuard: {
+            /** Action */
+            action: string;
+            /** Column */
+            column: number;
+            /** Line */
+            line: number;
+            /**
+             * Path
+             * @constant
+             */
+            path: "src/rules.js";
+        };
+        /** WorldRules */
+        WorldRules: {
+            /** Canvas Revision */
+            canvas_revision: string | null;
+            /** Revision */
+            revision: string;
+            /** Sources */
+            sources: components["schemas"]["RuleSource"][];
+            /** Warnings */
+            warnings: string[];
+        };
+        /** WorldRulesRequest */
+        WorldRulesRequest: {
+            /** Expected Canvas Revision */
+            expected_canvas_revision: string | null;
+            /** Expected Revision */
+            expected_revision: string;
         };
         /** WorldSample */
         WorldSample: {
@@ -12379,6 +13096,11 @@ export interface components {
             };
             /** Duration Ms */
             duration_ms: number;
+            /**
+             * Outcome Type
+             * @enum {string}
+             */
+            outcome_type: "win" | "loss" | "changed" | "boundary" | "no_op" | "unknown";
             /** Route */
             route: string;
             /** Step */
@@ -12411,6 +13133,11 @@ export interface components {
             candidates: components["schemas"]["SourceFunction"][];
             /** Device */
             device: string;
+            /**
+             * Dsl
+             * @default false
+             */
+            dsl?: boolean;
             /** Duration Ms */
             duration_ms: number;
             /** Field */
@@ -12434,6 +13161,37 @@ export interface components {
             status: "matched" | "also_idle" | "no_match";
             /** Step */
             step: number;
+        };
+        /** WorldTransition */
+        WorldTransition: {
+            /** Action */
+            action: string;
+            /** Before */
+            before: string | boolean | number;
+            /** Context */
+            context: {
+                [key: string]: string | boolean | number;
+            };
+            /** Device */
+            device: string;
+            /** Duration Ms */
+            duration_ms: number;
+            /** Missing */
+            missing: string[];
+            /** Outcomes */
+            outcomes: components["schemas"]["TransitionResult"][];
+        };
+        /** WorldTrial */
+        WorldTrial: {
+            /** After */
+            after: string | boolean | number;
+            /** False Count */
+            false_count: number;
+            rule?: components["schemas"]["WorldConditionCounts"] | null;
+            /** State Sha */
+            state_sha: string;
+            /** True Count */
+            true_count: number;
         };
     };
     responses: never;

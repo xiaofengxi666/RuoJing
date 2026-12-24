@@ -599,7 +599,7 @@ export type PixelComparison = {
 }
 export type VisualSetup = { scene: string; state: string; camera: string; time_ms: number }
 type RecordedStep = Pick<Schemas['PlayStep'], 'selector' | 'selector_index' | 'button' | 'key' | 'hold' | 'allow_blocked' | 'end_x' | 'end_y'> & {
-  action: string; label: string; expect?: { source?: string; path: string; operator: string; value: unknown } | null
+  action: string; label: string; expect?: { source?: string; path: string; operator: string; value: unknown; win_guard?: Record<string, string> | null } | null
 }
 export type RecordedScenario = { name: string; device: string; entry?: string; steps: RecordedStep[]; seed?: number | null; width?: number | null; height?: number | null; visual_setup?: VisualSetup | null }
 export type ProjectBaseline = { id: string; revision: number; version_id: string; evidence_id: string | null; source_revision: string; scenario: RecordedScenario; source?: 'template' | 'example' | 'recorded' }
@@ -1082,6 +1082,8 @@ export type CreativeIdea = Schemas['CreativeIdea']
 export type WorldNode = Schemas['WorldNode']
 export type WorldLink = Schemas['WorldLink']
 export type LabRequest = Schemas['LabRequest']
+export type LabHint = Schemas['LabHint']
+export type LabDecision = Schemas['LabDecision']
 export type LabResult = Schemas['LabResult']
 export type LabTrial = Schemas['LabTrial']
 export type CohortRequest = Schemas['CohortRequest']

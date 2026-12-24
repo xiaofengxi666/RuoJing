@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { labDraft, labOutcome } from '../src/play-lab.ts'
+import { decisionText, hintTitle, labDraft, labOutcome } from '../src/play-lab.ts'
 import type { LabResult, LabTrial } from '../src/types.ts'
 
 const trial = (id: string, phase: string): LabTrial => ({
@@ -19,6 +19,17 @@ test('draft references the selected candidate and its separate replay, not the l
   assert.match(draft, /预演不计入交付/)
   assert.doesNotMatch(draft, /pt_other/)
   assert.equal(labOutcome(result.trials[0], 'score'), 'lost · score 0 · 新状态 1')
+})
+
+test('failed inputs and ordering suggestions are labelled separately from observed outcomes', () => {
+  const hint = { id: 'pt_123456', kind: 'failed_check', source: 'regression', reason: '', device: 'desktop',
+    seed: 0, source_revision: 'a'.repeat(64), steps: 2, check_path: 'score' } as const
+  assert.match(hintTitle(hint), /回归断言 · 第 2 步 score/)
+  assert.match(hintTitle({ ...hint, kind: 'previous_inputs' }), /旧版 aaaaaaaa · 输入复测/)
+  const decision = { page: 2, strategy: 'one_step', candidates: 4, proposed: 3, applied: false,
+    candidate_key: '1234', samples: 2, conflicts: 0, reason: '参考实测' } as const
+  assert.match(decisionText(decision), /建议第 3 项，实际仍试第 1 项/)
+  assert.match(decisionText({ ...decision, applied: true }), /改试第 3 项/)
 })
 
 test('unreliable runs never recommend a candidate as verified', () => {

@@ -1,4 +1,6 @@
 """The parameter preview joins source, design and replay requirements without changing them."""
+import asyncio
+import os
 from pathlib import Path
 
 import pytest
@@ -40,6 +42,130 @@ def endpoint(pid):
 def available(creator):
     if not web_navigation._runtime(creator.app.state.services.settings):
         pytest.skip("requires Node and TypeScript")
+
+
+def test_identical_analysis_reuses_only_static_results(creator, monkeypatch):
+    available(creator)
+    store = creator.app.state.services.storage
+    pid = studio(store)
+    original = web_navigation._query
+    calls = []
+
+    async def counted(*args):
+        calls.append(args[-1])
+        return await original(*args)
+
+    monkeypatch.setattr(web_navigation, "_query", counted)
+    body = change(store, pid)
+    responses = [creator.post(endpoint(pid), json=body) for _ in range(3)]
+    assert all(r.status_code == 200 and r.json() == responses[0].json() for r in responses)
+    assert len(calls) == 1
+    store.baselines.path(pid).write_text("[]", encoding="utf-8")
+    changed = creator.post(endpoint(pid), json=body).json()
+    assert changed["baseline_count"] == 0 and not changed["checks"]
+    assert changed["snapshot"] != responses[0].json()["snapshot"] and len(calls) == 1
+    creator.post(endpoint(pid), json=body | dict(value=400))
+    assert len(calls) == 2
+    source = (STUDIO / "index.html").read_bytes()
+    store.write_game_bytes(pid, "index.html", b"\n" + source)
+    moved = creator.post(endpoint(pid), json=change(store, pid)).json()
+    assert len(calls) == 3 and moved["reads"][0]["line"] == 35
+
+
+def test_preserved_timestamp_cannot_keep_old_world_revision_or_approve_impact(creator):
+    from ruojing.storage import FileConflictError
+    from ruojing.verification import assert_revision
+
+    store = creator.app.state.services.storage
+    pid = studio(store)
+    path = store.game_dir(pid) / "index.html"
+    for operation in ("world", "impact", "verification"):
+        old = change(store, pid)
+        stamp = path.stat()
+        source = path.read_bytes()
+        assert b"500" in source or b"501" in source
+        path.write_bytes(source.replace(b"500", b"501") if b"500" in source else source.replace(b"501", b"500"))
+        os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        if operation == "world":
+            assert creator.get(f"/api/projects/{pid}/world-model").json()["revision"] != old["expected_revision"]
+        elif operation == "impact":
+            assert creator.post(endpoint(pid), json=old).status_code == 409
+        else:
+            with pytest.raises(FileConflictError):
+                assert_revision(store, pid, old["expected_revision"])
+
+
+def test_analysis_cache_coalesces_and_isolates_authorized_snapshots(tmp_path, monkeypatch):
+    node, compiler = tmp_path / "node", tmp_path / "compiler"
+    node.write_bytes(b"node")
+    compiler.write_bytes(b"one")
+    root = tmp_path / "game"
+    stage = tmp_path / "staged"
+    for folder in (root, stage):
+        folder.mkdir()
+        (folder / "main.js").write_text("import './helper.js'", encoding="utf-8")
+        (folder / "helper.js").write_text("let score = 1", encoding="utf-8")
+    calls = []
+
+    async def query(runtime, files, request):
+        calls.append(list(files))
+        await asyncio.sleep(.01)
+        return dict(sites=[dict(paths=list(files))], warnings=[])
+
+    monkeypatch.setattr(web_navigation, "_query", query)
+
+    def analyze(folder=root, role="creator", allowed=lambda _: True):
+        return tuning_impact.analyze_sources((node, compiler), folder, ("pid", role),
+                                             dict(world=dict(field="score")), allowed=allowed)
+
+    async def concurrent():
+        return await asyncio.gather(*(analyze() for _ in range(6)))
+
+    results = asyncio.run(concurrent())
+    assert len(calls) == 1
+    results[0]["sites"][0]["paths"].clear()
+    assert len(results[1]["sites"][0]["paths"]) == 2
+    assert asyncio.run(analyze()) == results[1] and len(calls) == 1
+    asyncio.run(analyze(stage))
+    asyncio.run(analyze(role="designer"))
+    denied = asyncio.run(analyze(role="designer", allowed=lambda name: name != "helper.js"))
+    assert denied["sites"][0]["paths"] == ["main.js"] and len(calls) == 4
+    helper = root / "helper.js"
+    stamp = helper.stat()
+    helper.write_text("let score = 2", encoding="utf-8")
+    os.utime(helper, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    asyncio.run(analyze())
+    compiler.write_bytes(b"two")
+    asyncio.run(analyze())
+    assert len(calls) == 6
+
+
+def test_analysis_failures_are_not_reused_and_eviction_recomputes(tmp_path, monkeypatch):
+    runtime = tmp_path / "runtime"
+    runtime.write_bytes(b"one")
+    (tmp_path / "a.js").write_text("let x", encoding="utf-8")
+    responses = iter([TimeoutError(), dict(unavailable="failed"), dict(reads=["ok"], warnings=[]),
+                      dict(reads=[], warnings=[]), dict(reads=["recomputed"], warnings=[])])
+
+    async def query(*args):
+        value = next(responses)
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    def run(name):
+        return asyncio.run(tuning_impact.analyze_sources((runtime, runtime), tmp_path,
+                           ("pid", "creator"), dict(parameter=name)))
+
+    monkeypatch.setattr(web_navigation, "_query", query)
+    monkeypatch.setattr(web_navigation, "_CACHE_ENTRIES", 1)
+    monkeypatch.setattr(web_navigation, "_cache", web_navigation._cache.copy())
+    with pytest.raises(TimeoutError):
+        run("x")
+    assert run("x") == {"unavailable": "failed"}
+    assert run("x")["reads"] == run("x")["reads"] == ["ok"]
+    assert not run("y")["reads"]
+    assert run("x")["reads"] == ["recomputed"]
 
 
 def test_studio_joins_inline_reads_to_rule_and_baseline_without_writing(creator):

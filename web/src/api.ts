@@ -288,7 +288,17 @@ export const api = {
     request<import('./types').MindAssetGraph>('GET', `/api/projects/${enc(pid)}/game-mind/assets?expected_revision=${enc(revision)}${fps ? '&fps=' + fps : ''}`, undefined, signal),
   tuningImpact: (pid: string, body: components['schemas']['TuningImpactRequest'], signal?: AbortSignal) =>
     creator.POST('/api/projects/{pid}/game-mind/impact', { params: { path: { pid } }, body, signal }).then(responseData),
+  tuningForecast: (pid: string, body: components['schemas']['ForecastRequest'], signal?: AbortSignal) =>
+    request<components['schemas']['TuningForecast']>('POST', `/api/projects/${enc(pid)}/game-mind/forecast`, body, signal),
+  observeGodot: (pid: string, revision: string) =>
+    creator.POST('/api/projects/{pid}/world-model/godot', { params: { path: { pid } }, body: { expected_revision: revision } }).then(responseData),
   worldModel: (pid: string, signal?: AbortSignal) => request<import('./types').WorldModel>('GET', `/api/projects/${enc(pid)}/world-model`, undefined, signal),
+  worldRules: (pid: string, body: components['schemas']['WorldRulesRequest'], signal?: AbortSignal) =>
+    creator.POST('/api/projects/{pid}/world-model/rules', { params: { path: { pid } }, body, signal }).then(responseData),
+  worldBindings: (pid: string, body: components['schemas']['WorldBindingsRequest'], signal?: AbortSignal) =>
+    creator.POST('/api/projects/{pid}/world-model/bindings', { params: { path: { pid } }, body, signal }).then(responseData),
+  worldExperiment: (pid: string, body: components['schemas']['WorldExperimentRequest']) =>
+    creator.POST('/api/projects/{pid}/world-model/experiment', { params: { path: { pid } }, body }).then(responseData),
   worldSource: (pid: string, body: components['schemas']['WorldSourceRequest']) =>
     creator.POST('/api/projects/{pid}/world-model/source', { params: { path: { pid } }, body }).then(responseData),
   genes: (pid: string, signal?: AbortSignal) => request<components['schemas']['Gene'][]>('GET', `/api/projects/${enc(pid)}/mechanics`, undefined, signal),
@@ -297,6 +307,9 @@ export const api = {
   creativeDirector: (pid: string, signal?: AbortSignal) => request<components['schemas']['CreativeDeck']>('GET', `/api/projects/${enc(pid)}/creative-director`, undefined, signal),
   previewIdea: (pid: string, body: components['schemas']['CreativeChoice'], signal?: AbortSignal) => request<components['schemas']['CreativePreview']>('POST', `/api/projects/${enc(pid)}/creative-director/preview`, body, signal),
   keepIdea: (pid: string, body: components['schemas']['CreativeCreate']) => request<Project>('POST', `/api/projects/${enc(pid)}/creative-director/create`, body),
+  labHints: (pid: string) => request<components['schemas']['LabHints']>('GET', `/api/projects/${enc(pid)}/play-lab/hints`),
+  traceLabInputs: (pid: string, body: components['schemas']['LabTraceRequest']) =>
+    request<components['schemas']['LabRecording']>('POST', `/api/projects/${enc(pid)}/play-lab/trace`, body),
   explore: (pid: string, body: components['schemas']['LabRequest']) => request<components['schemas']['LabResult']>('POST', `/api/projects/${enc(pid)}/play-lab`, body),
   pinExploration: (pid: string, body: components['schemas']['LabPin']) => request<RecordedBaselineResponse>('POST', `/api/projects/${enc(pid)}/play-lab/pin`, body),
   latestCohort: (pid: string, signal?: AbortSignal) => request<components['schemas']['CohortResult'] | null>('GET', `/api/projects/${enc(pid)}/player-cohort`, undefined, signal),

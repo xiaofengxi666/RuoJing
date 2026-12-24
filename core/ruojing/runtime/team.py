@@ -1744,6 +1744,10 @@ class Team:
             brief += (f"\n\n这是第 {round_no} 版计划。上一版概述：{previous['summary']}\n"
                       f"上一版任务：{'；'.join(t['title'] for t in previous['tasks'])}\n"
                       f"{feedback}\n请据此修订后重新调用 submit_plan，未被提及的部分尽量保持不变。")
+        if project["engine"] in BROWSER_ENGINES and not run.get("computer_use"):
+            from .world_brief import world_task_brief
+            if observations := await asyncio.to_thread(world_task_brief, ctx, role, project, run["prompt"] + "\n" + feedback):
+                brief += "\n\n" + observations
         result = await agent.run(brief)
         self._add_usage(run, result.usage, ctx.session_id, result.model_calls)
         plan = ctx.state.get("plan")
@@ -2233,6 +2237,11 @@ class Team:
                 if int(item.get("seq", 0) or 0) <= initial_seen:
                     inbox.mark_note_received(int(item["seq"]), ctx.session_id)
         brief = self._brief(run, task)
+        if project["engine"] in BROWSER_ENGINES and not run.get("computer_use"):
+            from .world_brief import world_task_brief
+            query = "\n".join((task["title"], task["instructions"], run.get("prompt", "")))
+            if observations := await asyncio.to_thread(world_task_brief, ctx, role, project, query):
+                brief += "\n\n" + observations
         if role.id in {"playtester", "qa"}:
             from ..tools.playtest import verification_brief
             if evidence_brief := await verification_brief(ctx):

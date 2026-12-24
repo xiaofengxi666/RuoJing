@@ -26,6 +26,7 @@ parser.add_argument('--evolution', action='store_true')
 parser.add_argument('--coplay', action='store_true')
 parser.add_argument('--coplay-copies', type=Path)
 parser.add_argument('--studio', action='store_true')
+parser.add_argument('--world-engines', action='store_true')
 parser.add_argument('--mind-assets', action='store_true')
 parser.add_argument('--tuning-review', action='store_true')
 parser.add_argument('--discussion', action='store_true')
@@ -140,6 +141,41 @@ async def lifespan(application):
     svc.storage.history.capture(pid, kind='example', label='浏览器界面验证夹具')
     svc.refresh_preview(pid)
     manifest = dict(project_id=pid)
+    if args.world_engines:
+        from ruojing.web_artifact import record_web_build
+        dsl = svc.storage.create_project('拾币定位', 'dsl', '2d', creation_stage='prototype')
+        did = dsl['id']
+        svc.ensure_scaffold(did)
+        svc.storage.write_game_file(did, 'main.rj', """game Coins 2d
+state score: int = 0
+entity Player {
+  collider box { width 0.9 height 0.9 }
+  on update { move(input.axis2("move") * 4) }
+  on collide(pickup: Coin) { score += 1; destroy(pickup) }
+}
+entity Coin { collider sphere { radius 0.35 trigger } }
+spawn Player at (0, 0)
+spawn Coin at (1.5, 0)
+when score >= 1 { end(win, "done") }
+""")
+        build = await svc.engine_for(dsl).export(svc.storage.game_dir(did), target="web")
+        assert build.ok, build.log
+        record_web_build(svc.storage, did, svc.storage.source_revision(did), build.details['web_files'])
+        svc.refresh_preview(did)
+        manifest['dsl_id'] = did
+        if svc.engines["godot"].executable():
+            gid = svc.storage.create_project('原生得分', 'godot', '2d', creation_stage='prototype')['id']
+            svc.ensure_scaffold(gid)
+            svc.storage.write_game_file(gid, 'scripts/main.gd', """extends Node2D
+var score := 0
+func _unhandled_key_input(event: InputEvent) -> void:
+    if event is InputEventKey and event.pressed and event.keycode == KEY_ENTER:
+        score += 1
+""")
+            route = [dict(expect=dict(property="score", equals=0)),
+                     dict(key="Enter", hold_frames=2, wait_frames=1, expect=dict(property="score", equals=1))]
+            svc.storage.write_game_file(gid, 'ruojing-playtest.json', json.dumps(dict(steps=route)))
+            manifest['godot_id'] = gid
     if args.mind_assets:
         from ruojing import asset_delivery
         from scripts.mind_assets_fixture import install_flight

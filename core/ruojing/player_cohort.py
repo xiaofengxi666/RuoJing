@@ -13,6 +13,7 @@ from .library import LibraryConflict
 from .operations import OperationError
 from .play_lab import Receipt
 from .play_lab_search import LOSSES, WINS, Trace, phase, seed_route, signature
+from .round_outcome import ending as round_ending
 from .playtesting import PlayScenario, scenario_key
 from .runtime.rollout import RecoveryRequired, RunLease
 from .runtime.tools import ToolContext, ToolFailure
@@ -41,7 +42,7 @@ def _read_trace(report, route):
         size = len(report["steps"])
         if not 0 < size < len(route.steps):
             raise ValueError("提前结束的步数不符。")
-        ending = report["steps"][-1]["observation"]["state"]["phase"]
+        ending = round_ending(report["steps"][-1]["observation"]["state"])
         if ending not in {"lost", "won"} or early != dict(index=size - 1, planned_steps=len(route.steps), phase=ending):
             raise ValueError("提前结束的终态不符。")
         prefix = route.model_copy(update={"steps": route.steps[:size]})

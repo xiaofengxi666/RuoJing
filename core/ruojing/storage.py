@@ -671,8 +671,8 @@ class Storage:
             self._stat_hash_cache[os.path.normcase(str(target))] = (stat.st_mtime_ns, stat.st_size, digest)
             return data, digest
 
-    def game_file_digest(self, pid: str, relative: str) -> tuple[str, int]:
-        """Fast (mtime_ns, size)-cached SHA-256 lookup; reads file bytes only on cache miss or stat change."""
+    def game_file_digest(self, pid: str, relative: str, *, verify_content=False) -> tuple[str, int]:
+        """Use the stat cache for browsing, but rehash bytes at evidence boundaries."""
         with self._lock:
             target = safe_join(self.game_dir(pid), relative)
             path = filesystem_path(target)
@@ -681,10 +681,15 @@ class Storage:
             stat = path.stat()
             cache_key = os.path.normcase(str(target))
             cached = self._stat_hash_cache.get(cache_key)
-            if cached and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
+            if not verify_content and cached and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
                 return cached[2], stat.st_size
             with path.open("rb") as stream:
+                stat = os.fstat(stream.fileno())
                 digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                current = path.stat()
+                if (not os.path.samestat(stat, current) or stat.st_mtime_ns != current.st_mtime_ns
+                        or stat.st_size != current.st_size):
+                    raise FileConflictError(f"文件 {relative} 在核对内容期间改变，请重新读取")
             self._stat_hash_cache[cache_key] = (stat.st_mtime_ns, stat.st_size, digest)
             return digest, stat.st_size
 
@@ -864,16 +869,24 @@ class Storage:
         return [name for name in files if not name.lower().startswith("export/") or
                 (not authoring_only and name.lower().startswith("export/web/"))]
 
-    def _source_digest(self, pid: str, *, authoring_only: bool = False, replacements=None):
+    def _source_digest(self, pid: str, *, authoring_only: bool = False, replacements=None, verify_content=False):
         """Hash the portable file manifest; callers hold the storage lock."""
         digest = hashlib.sha256()
-        for relative in self.revision_files(pid, authoring_only=authoring_only):
+        files = self.revision_files(pid, authoring_only=authoring_only)
+        for relative in files:
             digest.update(relative.encode("utf-8") + b"\0")
             if replacements and relative in replacements:
                 file_hash = content_revision(replacements[relative])
             else:
-                file_hash, _ = self.game_file_digest(pid, relative)
+                try:
+                    file_hash, _ = self.game_file_digest(pid, relative, verify_content=verify_content)
+                except FileNotFoundError:
+                    if verify_content:
+                        raise FileConflictError(f"核对版本时文件 {relative} 已移除，请刷新。") from None
+                    raise
             digest.update(bytes.fromhex(file_hash))
+        if verify_content and files != self.revision_files(pid, authoring_only=authoring_only):
+            raise FileConflictError("核对版本期间工程文件列表已变化，请刷新。")
         return digest
 
     def source_revision(self, pid: str, *, replacements=None) -> str:
@@ -881,7 +894,7 @@ class Storage:
         with self._lock:
             return self._source_digest(pid, authoring_only=True, replacements=replacements).hexdigest()
 
-    def game_revision(self, pid: str) -> str:
+    def game_revision(self, pid: str, *, verify_content=False) -> str:
         """QA evidence identity: source bytes plus observed model-import provenance.
 
         Keep this algorithm stable: existing evidence and optimistic-lock tokens use it.
@@ -889,7 +902,7 @@ class Storage:
         """
         from .asset_lineage import revision_bytes
         with self._lock:
-            digest = self._source_digest(pid)
+            digest = self._source_digest(pid, verify_content=verify_content)
             lineage = revision_bytes(self, pid)
             if lineage:
                 digest.update(b"\0ruojing-model-imports-v1\0" + lineage)

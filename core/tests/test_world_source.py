@@ -1,5 +1,6 @@
 """One recorded state transition, a separate action window and a no-input control."""
 import asyncio
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -7,8 +8,9 @@ import pytest
 
 from ruojing.playtest_dependencies import DependencyTrace
 from ruojing.playtesting import ReplayScenario, ReplayStep
+from ruojing.web_artifact import record_web_build
 from ruojing.web_navigation import _runtime
-from ruojing.world_source import _check_replay, _routes
+from ruojing.world_source import _check_replay, _dsl_positions, _routes
 from test_canvas import creator
 
 
@@ -98,6 +100,53 @@ def test_cloud_post_distinguishes_the_animation_loop_from_a_conditional_fuel_wri
     assert advance["idle_calls"] > 0 and "fuel=send" in advance["write_site"]["text"]
     assert ("main.js", "draw") not in hits
     assert any(hit["input_event"] == "keydown" and hit["line"] == 105 for hit in data["candidates"])
+
+
+def test_dsl_uses_only_current_build_and_maps_coin_write_to_author(creator):
+    from test_dsl_headless_bots import HEALTHY
+
+    svc = creator.app.state.services
+    store = svc.storage
+    project = store.create_project("拾币定位", "dsl", "2d")
+    engine, pid = svc.engine_for(project), project["id"]
+    if not engine.compiler_cmd() or not engine.browser() or not _runtime(svc.settings):
+        pytest.skip("requires rjc, Chromium, Node and TypeScript")
+    svc.ensure_scaffold(pid)
+    store.write_game_file(pid, "main.rj", HEALTHY.replace("(3, 2)", "(1.5, 0)"))
+    build = asyncio.run(engine.export(store.game_dir(pid), target="web"))
+    assert build.ok, build.log
+    record_web_build(store, pid, store.source_revision(pid), build.details["web_files"])
+    api = f"/api/projects/{pid}"
+    response = creator.post(api + "/playtests", json=dict(name="向右拾币", seed=0,
+                            steps=[dict(action="key", key="ArrowRight", duration_ms=650, label="向右")]))
+    assert response.status_code == 200 and response.json()["ok"], response.text
+    report = json.loads((store.project_dir(pid) / response.json()["directory"] / "report.json").read_bytes())
+    original = creator.get(api + "/world-model").json()
+    body = dict(expected_revision=original["revision"], route_id=report["id"], step=1, field="states.score")
+    response = creator.post(api + "/world-model/source", json=body)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["dsl"] and (data["before"], data["after"], data["idle"]) == (0, 1, 0)
+    assert all(hit["path"].startswith("export/web/") for hit in data["candidates"])
+    assert any(site and site["author"] and site["author"]["path"] == "main.rj" and site["author"]["line"] == 6
+               for hit in data["candidates"] for site in [hit, hit["write_site"]]), data["candidates"]
+    assert creator.get(api + "/world-model").json() == original
+    (store.project_dir(pid) / "runtime/dsl-web-build.json").write_text("{}")
+    assert creator.post(api + "/world-model/source", json=body).status_code == 409
+
+
+def test_dsl_missing_or_unrelated_map_never_offers_an_editor_target(creator):
+    store = creator.app.state.services.storage
+    pid = store.create_project("未映射", "dsl", "2d")["id"]
+    store.write_game_file(pid, "main.rj", "game Test 2d\n")
+    script = store.game_dir(pid) / "export/web/src"
+    script.mkdir(parents=True, exist_ok=True)
+    for data in [None, "invalid", json.dumps(dict(sourceRoot="../../../", sources=["missing.rj"], mappings="AAAA"))]:
+        if data:
+            (script / "main.js.map").write_text(data, encoding="utf-8")
+        hit = dict(path="src/main.js", line=1, column=1)
+        _dsl_positions(store, pid, [hit])
+        assert hit == dict(path="export/web/src/main.js", line=1, column=1)
 
 
 def test_only_current_verified_web_routes_are_accepted(creator):

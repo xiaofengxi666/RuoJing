@@ -24,7 +24,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_valid
 from websockets.asyncio.client import connect
 from websockets.exceptions import WebSocketException
 
-from .preview import game_content_type
+from .preview import EDIT_ASSETS, game_content_type
+from .round_outcome import PHASE_FIELDS, WINS, ending as round_ending, phase as round_phase, resolve_round
 from .production_audio import confirmed_change, trial_issue
 from .playtest_source import key_sources
 from .process_env import child_environment
@@ -51,6 +52,7 @@ SHIFTED_DIGITS = dict(zip("0123456789", ")!@#$%^&*("))
 HOLD_LEAD_MS = 100
 # 每步松开按键后等待这么久再观测。离线排练（route_rehearsal）按同一时序换算逻辑 tick。
 POST_STEP_MS = 100
+LAB_CLOCK = "timeline-60hz"
 
 
 class PlayAssertion(BaseModel):
@@ -73,6 +75,34 @@ class PlayAssertion(BaseModel):
 class Expectation(PlayAssertion):
     criterion_id: str | None = Field(None, pattern=r"^[a-z][a-z0-9_]{0,39}$", description="对应固定验收清单的 playtest 项 id")
     check_id: str | None = Field(None, pattern=r"^[a-z][a-z0-9_]{0,39}$", description="设计契约硬性失败条件引用的断言 ID")
+    win_guard: dict[Literal["phase", "status"], str] | None = Field(
+        None, description="自动获胜锁在同一步复核胜负和所列结算阶段，空对象仍要求明确获胜")
+
+    @classmethod
+    def victory(cls, fields):
+        outcome = resolve_round(fields)
+        if outcome.label not in WINS:
+            raise ValueError("未能确认当前局获胜，无法锁定。")
+        guard = {key: fields[key] for key in ("phase", "status")
+                 if key != outcome.field and isinstance(fields.get(key), str) and fields[key].strip()}
+        return cls(area="ending", path=outcome.field, value=fields[outcome.field], win_guard=guard)
+
+    @model_validator(mode="after")
+    def validate_win_guard(self):
+        if self.win_guard is not None and (
+                self.source != "state" or self.area != "ending" or self.operator != "equals"
+                or self.path not in PHASE_FIELDS or not isinstance(self.value, str)
+                or self.value.strip().casefold() not in WINS
+                or self.path in self.win_guard or round_phase({**self.win_guard, self.path: self.value}) not in WINS):
+            raise ValueError("获胜锁需要明确的获胜字段和一致的结算阶段")
+        return self
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler):
+        data = handler(self)
+        if self.win_guard is None:
+            data.pop("win_guard", None)
+        return data
 
 
 MAX_INPUT_STEP_MS = 5000
@@ -307,8 +337,9 @@ def scenario_key(scenario: dict | None) -> str:
                          or key == "burst" and value is False or key in {"purpose", "at_ms"} and value is None)}
                 for step in normalized["steps"]]
             for step in normalized["steps"]:
-                if isinstance(step.get("expect"), dict) and step["expect"].get("check_id") is None:
-                    step["expect"] = {key: value for key, value in step["expect"].items() if key != "check_id"}
+                if isinstance(step.get("expect"), dict):
+                    step["expect"] = {key: value for key, value in step["expect"].items()
+                                      if key not in {"check_id", "win_guard"} or value is not None}
         for key, default in (("entry", "index.html"), ("standalone", False)):
             if normalized.get(key, default) == default:
                 normalized.pop(key, None)
@@ -345,6 +376,11 @@ def timed_feedback_frame(steps):
 
 def planned_captures(steps, *, reserved=()) -> set[int]:
     """Step indices screenshotted after observation, besides the first failed assertion."""
+    def dense(i):
+        step = steps[i]
+        return (step.at_ms is not None and i + 1 < len(steps) and steps[i + 1].at_ms is not None
+                and steps[i + 1].at_ms - step.at_ms < step.duration_ms + 1000)
+
     # Reserve explicit keyframes before allocating incidental
     # assertion screenshots; an early busy scene must not crowd them out.
     indices = {len(steps) - 1, *(i for i, step in enumerate(steps) if step.capture)}
@@ -373,13 +409,12 @@ def planned_captures(steps, *, reserved=()) -> set[int]:
         if (step.action in {"key", "click", "touch"} and not step.allow_blocked and step.expect
                 and step.expect.source == "state" and (step.expect.area == "feedback" or step.expect.operator == "unchanged")):
             for position in (index, index + 1):
-                if len(indices) < 7:
+                if len(indices) < 7 and not dense(position):
                     indices.add(position)
     for i, step in enumerate(steps):
         # Skip incidental screenshots on dense beats. Explicit captures,
         # core/peak/climax and endings above are still honored.
-        if (step.at_ms is not None and i + 1 < len(steps) and steps[i + 1].at_ms is not None
-                and steps[i + 1].at_ms - step.at_ms < step.duration_ms + 1000):
+        if dense(i):
             continue
         if step.expect and len(indices) < 7:
             indices.add(i)
@@ -433,6 +468,13 @@ def check_expectation(expect: Expectation, before: dict, after: dict) -> dict:
             previous = None
         actual = _state_value(after, expect.path)
     ok = expectation_holds(expect.operator, expect.value, actual, previous, **metadata)
+    if getattr(expect, "win_guard", None) is not None:
+        fields = after.get("state")
+        fields = fields if isinstance(fields, dict) else {}
+        metadata["observed_phase"] = round_phase(fields)
+        metadata["observed_guard"] = {key: fields.get(key) for key in expect.win_guard}
+        ok = (ok and metadata["observed_phase"] in WINS and metadata["observed_guard"] == expect.win_guard
+              and not after.get("stateError") and not after.get("nonfinite"))
     return {**expect.model_dump(), "actual": actual, "previous": previous, "passed": ok, **metadata}
 
 
@@ -961,14 +1003,24 @@ CONTROL_ANIMATING = """(() => {
 })()"""
 
 
-async def settle_controls(cdp):
-    """Let finite UI transitions settle without waiting for looping game effects."""
-    deadline = asyncio.get_running_loop().time() + CONTROL_SETTLE_SECONDS
+async def settle_controls(cdp, *, sample_by=None):
+    """Wait for finite UI transitions. A scheduled observation can interrupt the wait."""
+    deadline = time.perf_counter() + CONTROL_SETTLE_SECONDS
     while await cdp.evaluate(CONTROL_ANIMATING):
-        if asyncio.get_running_loop().time() >= deadline:
+        now = time.perf_counter()
+        if now >= deadline:
             return False
-        await asyncio.sleep(0.05)
+        if sample_by is not None and now >= sample_by:
+            return None
+        await asyncio.sleep(.05 if sample_by is None else min(.05, sample_by - now))
     return True
+
+
+# The optional timestamp must never prevent a state read or enter its signature.
+_LAB_OBSERVE = """[(() => {
+  try { const t = performance.now(); if (Number.isFinite(t)) return t; } catch {}
+  return null;
+})(), """ + OBSERVE + "]"
 
 
 def key_event(kind: str, name: str, shift: bool) -> dict:
@@ -991,6 +1043,15 @@ def key_event(kind: str, name: str, shift: bool) -> dict:
 class _InputTimeline:
     """One monotonic clock per browser page. Dispatch times are not game response times."""
     origin = None
+    observation_lead = .075
+
+    def sample_deadline(self, steps, index):
+        # Keep the usual observation and target checks before the next timed press.
+        # An in-progress button transition must not move that press to a later window.
+        if self.origin is not None and steps[index].at_ms is not None and index + 1 < len(steps):
+            target = steps[index + 1].at_ms
+            if target is not None:
+                return self.origin + target / 1000 - self.observation_lead
 
     async def wait(self, target_ms, lead=0):
         if target_ms:
@@ -1009,20 +1070,50 @@ class _InputTimeline:
         entry["dispatch"] = dict(target_ms=target, actual_ms=actual, late_ms=actual - target)
 
 
-async def perform(cdp: CDP, step: PlayStep, *, on_input=None, trace=None, before_dispatch=None, observer_trace=None):
+class _LabClock:
+    """Advance only game time. CDP, loading, control checks and watchdogs stay on wall time."""
+
+    def __init__(self, cdp):
+        self.cdp = cdp
+        self.now = 0
+
+    async def install(self):
+        source = (EDIT_ASSETS / "timeline.js").read_text("utf-8")
+        await self.cdp.send("Page.addScriptToEvaluateOnNewDocument", {"source": (
+            "if (self === top) {\n" + source + """
+            const advance = window.__ruojingTimeline({clockOnly: true});
+            delete window.__ruojingTimeline;
+            Object.defineProperty(window, '__rjAdvanceLabClock', {value: advance});
+        }""")})
+
+    async def sleep(self, seconds):
+        end = self.now + round(seconds * 1000)
+        # Keep individual CDP calls bounded even with software WebGL rendering.
+        while self.now < end:
+            target = min(end, self.now + 100)
+            tick = await self.cdp.evaluate(f"window.__rjAdvanceLabClock({target})", await_promise=True)
+            if tick != {"at": target, "frames": target * 60 // 1000}:
+                raise ValueError("虚拟时钟未能按 60 Hz 推进。")
+            self.now = target
+
+
+async def perform(cdp: CDP, step: PlayStep, *, on_input=None, trace=None, before_dispatch=None, observer_trace=None,
+                  clock=None):
+    sleep = clock.sleep if clock else asyncio.sleep
     held = []
     try:
         for index, name in enumerate(step.hold):
             held.append((name, SHIFT in step.hold[:index]))
             await cdp.send("Input.dispatchKeyEvent", key_event("keyDown", name, held[-1][1]))
         if held:
-            await asyncio.sleep(HOLD_LEAD_MS / 1000)
-        blocked = await _act(cdp, step, SHIFT in step.hold, on_input, trace, before_dispatch, observer_trace)
+            await sleep(HOLD_LEAD_MS / 1000)
+        blocked = await _act(cdp, step, SHIFT in step.hold, on_input, trace, before_dispatch, observer_trace,
+                             sleep=sleep)
     finally:
         # 无论本步成功与否都松开，不能把按住的键留给后面的步骤。
         for name, shift in reversed(held):
             await cdp.send("Input.dispatchKeyEvent", key_event("keyUp", name, shift))
-    await asyncio.sleep(POST_STEP_MS / 1000)
+    await sleep(POST_STEP_MS / 1000)
     return blocked
 
 
@@ -1045,18 +1136,20 @@ async def _burst_input(cdp, step, capture, **options):
 
 
 async def _act(cdp: CDP, step: PlayStep, shift: bool, on_input=None, trace=None, before_dispatch=None,
-               observer_trace=None):
-    async def input_delay():
+               observer_trace=None, *, key_delay=None, sleep=None):
+    sleep = sleep or asyncio.sleep
+
+    async def input_delay(delay=None):
         if on_input is not None:
             on_input()
-        await asyncio.sleep(step.duration_ms / 1000)
+        await (delay or sleep)(step.duration_ms / 1000)
 
     if step.action == "key":
         if before_dispatch:
             await before_dispatch()
         await cdp.send("Input.dispatchKeyEvent", key_event("keyDown", step.key, shift))
         try:
-            await input_delay()
+            await input_delay(key_delay)
         finally:
             await cdp.send("Input.dispatchKeyEvent", key_event("keyUp", step.key, shift))
     elif step.action in {"click", "touch"}:
@@ -1084,7 +1177,7 @@ async def _act(cdp: CDP, step: PlayStep, shift: bool, on_input=None, trace=None,
                 raise ValueError(json.dumps(position, ensure_ascii=False))
             if not position["interactable"]:
                 if step.allow_blocked:
-                    await asyncio.sleep(step.duration_ms / 1000)
+                    await sleep(step.duration_ms / 1000)
                     return position
                 raise ValueError("目标不可交互（检查可见性、透明度、禁用状态与点击命中）：" +
                                  json.dumps(position, ensure_ascii=False))
@@ -1127,7 +1220,7 @@ async def _act(cdp: CDP, step: PlayStep, shift: bool, on_input=None, trace=None,
                 await cdp.send("Input.dispatchMouseEvent", {"type": "mouseReleased", **mouse})
                 await input_delay()
     elif step.action == "wait":
-        await asyncio.sleep(step.duration_ms / 1000)
+        await sleep(step.duration_ms / 1000)
 
 
 # Chromium 在 Windows 上可能把真正的浏览器进程移交给一个脱离父进程的新进程：
@@ -1698,8 +1791,15 @@ async def _run_page(browser: str, game_dir: Path, output: Path, scenario: PlaySc
                        detect_mute_at=(), slide_choice=False, stop_at_ending=False, strategy_move=None,
                        teaching_window=None, probe_goals=None, narrow_layout=False, measure_text_wrap=False,
                        mind_loop=None, mind_motion=False, player_observer=False, trace_controls=False,
-                       measure_peak_only=False) -> dict:
+                       measure_peak_only=False, boundary_probe=None, lab_timing=False, lab_virtual_clock=False) -> dict:
     steps = scenario.steps
+    if lab_virtual_clock and (not lab_timing or production or scenario.seed is None or scenario.record
+                              or scenario.visual_setup or scenario.audio_check or scenario.standalone
+                              or recording is not None or reload_before is not None or first_screen_only
+                              or any(s.at_ms is not None or s.burst or s.expect or s.allow_blocked for s in steps)):
+        raise ValueError("虚拟时钟仅用于固定种子、非定时的自主探索预演。")
+    if boundary_probe is not None and (production or capture_frames or any(s.at_ms is not None for s in steps)):
+        raise ValueError("边界对照只用于独立的非定时诊断页面。")
     peak_step = next((i for i, s in enumerate(steps) if s.purpose == "peak"), None) if measure_peak_only else None
     slide_indices = slide_frames(steps) if slide_choice else set()
     if strategy_move is not None:
@@ -1731,6 +1831,9 @@ async def _run_page(browser: str, game_dir: Path, output: Path, scenario: PlaySc
                     cdp = CDP(socket, dependency_trace)
                     cdp.origin = origin
                     performance = PerformanceProbe(cdp)
+                    clock = _LabClock(cdp) if lab_virtual_clock else None
+                    performance.measure_inputs = (lab_timing and not clock and not production and scenario.device == "desktop"
+                                                  and not any(s.at_ms is not None or s.hold for s in steps))
                     temporal = None
                     motion_task = None
                     try:
@@ -1753,6 +1856,9 @@ async def _run_page(browser: str, game_dir: Path, output: Path, scenario: PlaySc
                             await cdp.send("Page.addScriptToEvaluateOnNewDocument", {"source":
                                 "(() => { let s=" + str(scenario.seed) + "; Object.defineProperty(window,'__ruojingSeed',{value:s});"
                                 "Math.random=()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;}; })();"})
+                        if clock:
+                            await clock.install()
+                            result["capture_environment"]["virtual_clock"] = LAB_CLOCK
                         if production:
                             await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
                                 "source": Path(__file__).with_name("game_probe.js").read_text("utf-8")})
@@ -1808,7 +1914,7 @@ async def _run_page(browser: str, game_dir: Path, output: Path, scenario: PlaySc
                             result["capture_environment"]["checkpoint_ack"] = {**checkpoint, "frozen": True}
                             await wait_ready()
                         started = time.monotonic()
-                        await asyncio.sleep(0.1)
+                        await (clock.sleep if clock else asyncio.sleep)(0.1)
                         if (any(step.expect and step.expect.source in {"state", "event"} for step in scenario.steps)
                                 and not await cdp.evaluate("typeof window.__ruojingInspect === 'function'")):
                             raise ValueError("场景包含 state 断言，但页面初始化后缺少可调用的 window.__ruojingInspect()。"
@@ -1959,7 +2065,7 @@ async def _run_page(browser: str, game_dir: Path, output: Path, scenario: PlaySc
                                         before_frame = dict(file="before-burst.png", elapsed_ms=elapsed)
                                 # Take a fresh observation after waiting so a missed beat cannot
                                 # be counted as a change caused by the following input.
-                                await timeline.wait(step.at_ms, lead=.075)
+                                await timeline.wait(step.at_ms, lead=timeline.observation_lead)
                                 if index in slide_indices and (step.label in {"wait-turn", "choice-result"} or index == strategy_move):
                                     before = await cdp.evaluate(OBSERVE)
                                     entry["before_slide_input"] = before.get("state")
@@ -1988,6 +2094,8 @@ async def _run_page(browser: str, game_dir: Path, output: Path, scenario: PlaySc
                                 slide_input = index in slide_indices and (step.label == "choice-result" or index == strategy_move)
                                 first_frame = None
                                 options = {"trace": trace} if trace is not None else {}
+                                if clock:
+                                    options["clock"] = clock
                                 if player_observer and step.action in {"click", "touch"} and step.at_ms is None:
                                     options["observer_trace"] = entry
                                 if step.at_ms is not None:
@@ -1998,6 +2106,8 @@ async def _run_page(browser: str, game_dir: Path, output: Path, scenario: PlaySc
                                 if sample_source:
                                     entry["before_sample"] = await cdp.evaluate(OBSERVE)
                                     await dependency_trace.sample(cdp)
+                                if boundary_probe is not None and index == len(steps) - 1:
+                                    await boundary_probe.arm(cdp)
                                 # In a timed replay the first sample must start with the press even
                                 # without the production probe. Otherwise we take a still *and*
                                 # four later frames, often overrunning the next scheduled input.
@@ -2012,6 +2122,8 @@ async def _run_page(browser: str, game_dir: Path, output: Path, scenario: PlaySc
                                         timing = await motion_task
                                         result["motion_sampling"] = dict(step_index=index - 1, **timing)
                                         motion_task = None
+                                if clock:
+                                    entry["virtual_ms"] = clock.now
                                 if "dispatch" in entry:
                                     result.setdefault("input_timing", []).append(dict(step=index, **entry["dispatch"]))
                                 # On ordinary GameMind actions, sample again after release,
@@ -2031,7 +2143,7 @@ async def _run_page(browser: str, game_dir: Path, output: Path, scenario: PlaySc
                                     else:
                                         settled, second_frame = await asyncio.gather(settle_controls(cdp), burst_frame(2))
                                 else:
-                                    settled = await settle_controls(cdp)
+                                    settled = await settle_controls(cdp, sample_by=timeline.sample_deadline(steps, index))
                                 # A click may reload the game. Wait for the replacement game's
                                 # async initialization and mark the break in the recorded trace.
                                 if cdp.main_loader != observed_loader:
@@ -2040,14 +2152,22 @@ async def _run_page(browser: str, game_dir: Path, output: Path, scenario: PlaySc
                                     await wait_ready()
                                     settled = await settle_controls(cdp)
                                     observed_loader = cdp.main_loader
-                                if not settled:
+                                if settled is None:
+                                    entry["control_animation_at_sample"] = True
+                                elif not settled:
                                     result["control_settle_timeouts"] = result.get("control_settle_timeouts", 0) + 1
                                     if player_observer:
                                         entry["observer_unsettled"] = True
                                 if sample_source:
                                     await dependency_trace.sample(cdp, keep_functions=True)
+                                if boundary_probe is not None and index == len(steps) - 1:
+                                    await boundary_probe.finish(cdp)
                                 if slide_input:
                                     after = await settle_slide(cdp, OBSERVE)
+                                elif performance.measure_inputs and performance.report["available"]:
+                                    stamp, after = await cdp.evaluate(_LAB_OBSERVE)
+                                    if type(stamp) in (float, int):
+                                        performance.input_samples[index] = stamp
                                 else:
                                     after = await cdp.evaluate(OBSERVE)
                                 if temporal is not None:
@@ -2118,8 +2238,8 @@ async def _run_page(browser: str, game_dir: Path, output: Path, scenario: PlaySc
                                     failed_assertion = failed_assertion or first_failure
                                 state = after.get("state")
                                 if (stop_at_ending and index + 1 < len(steps) and isinstance(state, dict)
-                                        and state.get("phase") in ("won", "lost")):
-                                    result["early_ending"] = dict(index=index, phase=state["phase"], planned_steps=len(steps))
+                                        and (ending := round_ending(state))):
+                                    result["early_ending"] = dict(index=index, phase=ending, planned_steps=len(steps))
                                     steps = steps[:index + 1]
                                     capture_indices.add(index)
                                 elif (probe_goals and index in probe_goals

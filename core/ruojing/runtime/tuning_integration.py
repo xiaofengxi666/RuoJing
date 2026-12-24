@@ -135,7 +135,7 @@ def _scope(services, run):
             verify_review_context(services, pid, run["tuning_review"])
         else:
             verify_review(services, pid, run["tuning_review"])
-    return run_staging.revision(store, pid, rid), store.game_revision(pid)
+    return run_staging.revision(store, pid, rid), store.game_revision(pid, verify_content=True)
 
 
 def _documents(store, pid, contract, run, issue):

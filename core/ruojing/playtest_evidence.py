@@ -41,9 +41,35 @@ def _late_at(row, step):
                                       and t["late_ms"] >= LATE_MS for t in row.get("input_timing", ()))
 
 
+def timing_confirmed(report):
+    """A timed play and its capture must both have dispatched the requested inputs on time."""
+    scenario = report.get("scenario") or {}
+    expected = {i: s["at_ms"] for i, s in enumerate(scenario.get("steps", ())) if s.get("at_ms") is not None}
+    if not any(expected.values()):
+        return True
+    capture = report.get("capture_trial") or {}
+    if capture.get("aligned") is not True or capture.get("blocked") or capture.get("errors"):
+        return False
+    for trial in (report, capture):
+        times = trial.get("input_timing") or ()
+        if len(times) != len(expected):
+            return False
+        for (step, target), sample in zip(expected.items(), times):
+            actual, late = sample.get("actual_ms"), sample.get("late_ms")
+            if (type(sample.get("step")) is not int or sample["step"] != step
+                    or type(sample.get("target_ms")) is not int or sample["target_ms"] != target
+                    or type(actual) not in (int, float) or type(late) not in (int, float)
+                    or actual - target != late or not 0 <= late < LATE_MS):
+                return False
+    return True
+
+
 def failure_kind(row):
     if row.get("ok"):
-        return None
+        # A matching score on two pages does not mean the inputs hit the intended window.
+        # A missing capture on a paired run must remain eligible for an exact retry.
+        paired = "capture_trial" in row or (row.get("browser_runs", 1) > 1 and not row.get("evidence_scope"))
+        return "late" if paired and not timing_confirmed(row) else None
     if any(row.get(key) for key in ("blocked_inputs", "blocked_requests", "nonfinite_state")):
         return "gameplay"
     failures = [c for c in row.get("checks", ()) if not c.get("passed")]
@@ -68,7 +94,7 @@ def failure_kind(row):
 
 
 def playtest_status(row):
-    if row.get("ok") is True:
+    if row.get("ok") is True and not failure_kind(row):
         return "passed"
     return "failed" if row.get("ok") is False and failure_kind(row) == "gameplay" else "unverified"
 
@@ -87,6 +113,8 @@ def _replaces(previous, current):
         return False
     if previous.get("capture_trial") and not (current.get("capture_trial") or {}).get("aligned"):
         return False
+    if any(expected.values()):
+        return timing_confirmed(current)
     for trial in (current, current.get("capture_trial")):
         if trial is None:
             continue
@@ -108,7 +136,7 @@ def effective_attempts(rows):
     kept = []
     for row in reversed(list(rows)):
         key = (row.get("run_id"), row.get("revision"), row.get("contract_hash"), gameplay_key(row))
-        if row.get("ok"):
+        if playtest_status(row) == "passed":
             passed.setdefault(key, row)
         elif key in passed and _replaces(row, passed[key]):
             continue
@@ -137,7 +165,7 @@ def verified_attempts(storage, pid, entries):
                 continue
             problems.append(f"{entry.get('device', '')} 试玩证据失效：{error}")
             continue
-        if report.get("ok") and report.get("screenshots"):
+        if playtest_status(report) == "passed" and report.get("screenshots"):
             replacements.add(key)
         reports.append((entry, report))
     originals = effective_attempts(report for _, report in reversed(reports))

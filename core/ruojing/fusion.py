@@ -160,8 +160,8 @@ def _trial(slot, trace, reference):
     comparable = not problem
     first = None
     if comparable and slot != "A":
-        first = next((index for index, (before, after) in enumerate(zip(reference.states, trace.states, strict=True))
-                      if signature(before) != signature(after)), None)
+        first = next((index for index, (before, after) in enumerate(zip(reference.state_keys, trace.state_keys, strict=True))
+                      if before != after), None)
         if first is None:
             problem = "本路线未见状态差异，请换一条操作路线。"
         elif phase(reference.final) in WINS and phase(trace.final) not in WINS:
@@ -225,7 +225,7 @@ def _rebuild(store, pid, run, payloads, guards):
             else:
                 repeat = _trace(report)
                 problem = repeat.problem or traces[slot].problem
-                if not problem and signature(repeat.states) != signature(traces[slot].states):
+                if not problem and repeat.state_keys != traces[slot].state_keys:
                     problem = "独立复跑的逐步状态与首次对照不一致。"
                 checks.append(_check(slot + " · 独立复跑", report, problem))
         review = FusionReview(slot=saved.slot, checks=checks, replay_id=saved.reports[1].id,

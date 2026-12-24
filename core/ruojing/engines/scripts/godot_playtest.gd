@@ -13,6 +13,25 @@ var _recorded: Array[Dictionary] = []
 var _step_times: Array[Dictionary] = []
 var _capped := false
 var _route_check := {"passed": 0, "total": 0}
+var _logic_steps: Array[Dictionary] = []
+
+func _logic_value(value: Variant) -> bool:
+	if value is String:
+		return value.length() <= 96
+	if value is float:
+		return is_finite(value)
+	return value is bool or (value is int and abs(value) <= 9007199254740991)
+
+func _logic_start(expect: Dictionary) -> Dictionary:
+	var node_path := NodePath(expect.get("node", "."))
+	var target := current_scene.get_node_or_null(node_path) if current_scene else null
+	if not target or not (expect.property in target):
+		return {}
+	var before: Variant = target.get(expect.property)
+	if not _logic_value(before):
+		return {}
+	return {"instance": target.get_instance_id(), "node": str(node_path), "property": expect.property,
+		"before": before, "start_frame": Engine.get_process_frames()}
 
 func _elapsed_ms() -> int:
 	return roundi((Engine.get_process_frames() - _origin_frame) * 1000.0 / 60.0)
@@ -184,6 +203,7 @@ func _run() -> void:
 		_fail("ruojing-playtest.json 需要 1 至 64 个 steps")
 		return
 	_route_check.total = plan.steps.size()
+	var logic_file := OS.get_environment("RUOJING_GODOT_LOGIC_FILE")
 	var main_scene: String = ProjectSettings.get_setting("application/run/main_scene", "")
 	if main_scene.is_empty() or change_scene_to_file(main_scene) != OK:
 		_fail("无法加载工程主场景 " + main_scene)
@@ -238,6 +258,9 @@ func _run() -> void:
 			label += " · " + str(slot.get("label", step.model_slot))
 			probe = ModelProbe.new(current_scene, step.model_slot, slot, index + 1, str(step.get("clip", "")),
 				step.get("expect_forward_motion", false), catalog_axes)
+		var logic: Dictionary = {}
+		if not logic_file.is_empty():
+			logic = _logic_start(expect)
 		if step.has("key"):
 			if not step.key is String:
 				_fail(label + " 的 key 需要键名")
@@ -299,6 +322,14 @@ func _run() -> void:
 			_fail("%s 预期 %s.%s = %s，实测 %s" % [label, expect.get("node", "."), expect.property, expect.equals, actual])
 			return
 		print("%s 通过：%s = %s" % [label, expect.property, expect.equals])
+		if not logic.is_empty() and _logic_value(actual):
+			var same_node := current_scene.get_node_or_null(NodePath(logic.node)) if current_scene else null
+			if same_node and same_node.get_instance_id() == logic.instance:
+				logic.erase("instance")
+				logic["step"] = index + 1
+				logic["after"] = actual
+				logic["end_frame"] = Engine.get_process_frames()
+				_logic_steps.append(logic)
 		_route_check.passed = index + 1
 		_route_check.erase("failed_step")
 		if not _capture_dir.is_empty():
@@ -310,6 +341,12 @@ func _run() -> void:
 	if not _captures.is_empty():
 		print("RUOJING_GODOT_CAPTURES=" + JSON.stringify(_captures))
 	_finish_recording()
+	if not logic_file.is_empty():
+		var output := FileAccess.open(logic_file, FileAccess.WRITE)
+		if output:
+			output.store_string(JSON.stringify({"engine_version": Engine.get_version_info().string,
+				"scene": main_scene, "steps": _logic_steps}, "", true, true))
+			output.close()
 	print("RUOJING_ROUTE_CHECK=" + JSON.stringify(_route_check))
 	print("RUOJING_PLAYTEST_PASSED")
 	quit(0)

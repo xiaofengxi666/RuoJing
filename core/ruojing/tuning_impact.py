@@ -1,6 +1,9 @@
 """Read-only Web tuning impact. A matching state path is a reason to replay, never a verdict."""
 import asyncio
+import hashlib
+import logging
 import re
+from time import perf_counter
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StrictFloat
@@ -104,8 +107,9 @@ class _InlineScripts(_WebDocument):
         super().handle_data(data)
 
 
-def _sources(root):
-    files = web_navigation._snapshot(root, lambda _: True, suffixes=(*web_navigation.SCRIPT_TYPES, ".html", ".htm"))
+def _sources(root, allowed=lambda _: True, *, source_hash=None):
+    files = web_navigation._snapshot(root, allowed, suffixes=(*web_navigation.SCRIPT_TYPES, ".html", ".htm"),
+                                     source_hash=source_hash)
     if files is None:
         raise ValueError("源码过大或格式不受支持，无法完整分析。")
     origins = {}
@@ -127,16 +131,23 @@ def _sources(root):
     return files, origins
 
 
-async def _analyse(settings, root, parameter, proposed):
+async def analyze_sources(runtime, root, scope, impact, *, allowed=lambda _: True):
+    started = perf_counter()
+    digest = hashlib.sha256()
+    files, origins = await asyncio.to_thread(_sources, root, allowed, source_hash=digest)
+    logging.getLogger(__name__).debug("static source read_ms=%.1f files=%d", (perf_counter() - started) * 1000, len(files))
+    if not files and "world" not in impact and "catalog" not in impact:
+        return dict(reads=[], warnings=["未找到可解析的 Web 脚本。"])
+    return await web_navigation.cached_analysis(runtime, root, scope, digest.digest(), files, dict(impact, origins=origins))
+
+
+async def _analyse(settings, root, parameter, proposed, pid):
     runtime = web_navigation._runtime(settings)
     if not runtime:
         return [], ["本机缺少 Node.js 或 TypeScript，未分析代码。"]
     try:
-        files, origins = await asyncio.to_thread(_sources, root)
-        if not files:
-            return [], ["未找到可解析的 Web 脚本。"]
-        query = dict(parameter=parameter.id, before=parameter.value, after=proposed, origins=origins)
-        result = await web_navigation._query(runtime, files, dict(impact=query))
+        query = dict(parameter=parameter.id, before=parameter.value, after=proposed)
+        result = await analyze_sources(runtime, root, (pid, "creator"), query)
         if "unavailable" in result:
             return [], ["本地语义分析未完成，需人工检查。"]
         return [TuningRead.model_validate(item) for item in result["reads"]], result["warnings"]
@@ -189,15 +200,18 @@ def _checks(baselines, reads, fields):
             expect = step.get("expect")
             if not expect or expect.get("source", "state") != "state":
                 continue
-            key = expect.get("path", "phase")
-            if key in fields:
+            targets = [(expect.get("path", "phase"), expect.get("operator", "equals"), expect.get("value"))]
+            targets.extend((key, "equals", value) for key, value in (expect.get("win_guard") or {}).items())
+            for key, operator, value in targets:
+                if key not in fields:
+                    continue
                 action = world_input(step)
                 control = action[1] if action else "等待" if step["action"] == "wait" else "观察"
                 checks.append(ImpactCheck(baseline_id=baseline["id"], revision=baseline["revision"],
                     name=scenario["name"], device=scenario["device"], seed=scenario.get("seed"),
                     step=i, label=step.get("label", ""), input_label=control,
                     duration_ms=None if step["action"] == "inspect" else step.get("duration_ms"),
-                    field=key, operator=expect.get("operator", "equals"), value=expect.get("value"),
+                    field=key, operator=operator, value=value,
                     threshold_changed=key in crossed))
     return sorted(checks, key=lambda check: not check.threshold_changed)
 
@@ -221,17 +235,20 @@ def _inputs(services, pid, request, *, check_game=True):
     from .tools.canvas import EXCLUDED_TYPES
 
     store = services.storage
+    started = perf_counter()
     if store.get_project(pid)["engine"] != "web":
         raise ValueError("参数影响预查仅支持 Web 项目。")
     canvas, revision = _read(store, pid)
     if not any(node["type"] not in EXCLUDED_TYPES for node in (canvas or {}).get("nodes", ())):
         canvas, revision = None, None
-    if revision != request.expected_canvas_revision or (check_game and store.game_revision(pid) != request.expected_revision):
+    if (revision != request.expected_canvas_revision
+            or check_game and store.game_revision(pid, verify_content=True) != request.expected_revision):
         raise FileConflictError("工程或画布已变化，请刷新概览后重新预查。")
     baselines = store.baselines.regression_items(pid)
     decisions = _decisions(services, pid, request.parameter)
     snapshot = contract_hash(dict(analyzer=1, project=pid, change=request.model_dump(exclude={"snapshot"}), baselines=baselines,
                                   decisions=[item.model_dump() for item in decisions]))
+    logging.getLogger(__name__).debug("impact inputs verify_ms=%.1f", (perf_counter() - started) * 1000)
     return snapshot, canvas, baselines, decisions
 
 
@@ -269,7 +286,7 @@ async def tuning_impact(services, pid, request: TuningImpactRequest) -> TuningIm
     parameter = next(row for row in tuning.parameters if row.id == request.parameter)
     if request.value == parameter.value:
         raise ValueError("拟改值与当前值相同，请选择不同的值。")
-    reads, warnings = await _analyse(services.settings, store.game_dir(pid), parameter, request.value)
+    reads, warnings = await _analyse(services.settings, store.game_dir(pid), parameter, request.value, pid)
     if not reads:
         warnings.append("没有定位到明确的参数读取位置，不能排除动态访问或自定义加载方式。")
     design, fields = _design(canvas, parameter, warnings)

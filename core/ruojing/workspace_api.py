@@ -36,13 +36,14 @@ async def rule_checks(request: Request, pid: str, body: RuleSuite):
 
 
 @router.post("/playtests")
-async def playtest(request: Request, pid: str, body: PlayScenario):
-    from .tools.playtest import model_observation, record_playtest
+async def playtest(request: Request, pid: str, body: PlayScenario, trace_dependencies: bool = False):
+    from .tools.playtest import model_observation, record_ordinary_playtest
 
     svc = request.app.state.services
     mutate(lambda: svc.storage.get_project(pid))
     try:
-        summary, observation = await record_playtest(ToolContext(svc, pid, role="playtester"), body)
+        summary, observation = await record_ordinary_playtest(ToolContext(svc, pid, role="playtester"), body,
+                                                              trace_dependencies=trace_dependencies)
     except (ToolFailure, ValueError) as error:
         raise HTTPException(422, str(error)) from None
     return {**summary, "last_observation": model_observation(observation)}

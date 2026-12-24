@@ -433,7 +433,7 @@ export default function PlayPanel({ project, initialAction, active = false, vers
       {supportsRegression && worldOpen && <WorldModelDialog key={project.id} pid={project.id} revision={previewRevision} initialTool={worldOpen}
         onIterationDraft={onIterationDraft}
         disabled={!canRecordBaseline} onClose={() => setWorldOpen(false)} onAskFix={onAskFix} onCanvas={onOpenCanvasNode}
-        onOpenSource={project.engine === 'web' ? onOpenSource : undefined}
+        onOpenSource={project.engine === 'web' || project.engine === 'dsl' ? onOpenSource : undefined}
         tuning={project.engine === 'web' ? gameTuning : null} allowTuning={project.engine === 'web'} onPrototype={onPrototype}
         onAdopted={(result, lock) => { setWorldOpen(false); setTuningOpen(true); tuningSaved(result, lock) }}
         onSaved={name => baselineSaved(`已独立复验并锁定：${name}`)}

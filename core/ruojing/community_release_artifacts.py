@@ -94,7 +94,7 @@ def create_release_snapshot(store, pid: str, expected_revision: str, scope: str,
                 raise HTTPException(400, "；".join(issues))
             if scope == "trial" and not trial:
                 raise HTTPException(400, "尚无独立试玩目录，请先制作试玩版")
-            if store.game_revision(pid) != expected_revision:
+            if store.game_revision(pid, verify_content=True) != expected_revision:
                 raise HTTPException(409, "工程版本已改变，请重新检查后发布")
 
             source_revision = store.source_revision(pid)
@@ -123,7 +123,7 @@ def create_release_snapshot(store, pid: str, expected_revision: str, scope: str,
             landing = landing_page(public_project, expected_revision, scope, cover=bool(cover_data))
             filesystem_path(staging_io / "index.html").write_text(landing, encoding="utf-8")
 
-            if store.game_revision(pid) != expected_revision:
+            if store.game_revision(pid, verify_content=True) != expected_revision:
                 raise HTTPException(409, "发布期间工程发生变化，请重新检查后发布")
             if destination_io.exists() or destination_io.is_symlink():
                 raise HTTPException(409, "该作品版本目录已存在，请重新发布")

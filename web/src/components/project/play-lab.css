@@ -9,6 +9,16 @@
 .lab-setup label { display: grid; gap: 4px; min-width: 0; }
 .lab-setup select { min-width: 0; width: 100%; height: 38px; font: inherit; font-size: 13px; background: var(--bg); color: var(--text); padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; }
 .lab-setup .lab-run { min-height: 38px; justify-content: center; }
+.lab-order-log { margin-top: 8px; }
+.lab-order-log summary { cursor: pointer; }
+.lab-hint label { display: inline-flex; gap: 4px; align-items: center; }
+@media (min-width: 801px) {
+  .lab-search-settings { grid-template-columns: minmax(0, 2fr) minmax(120px, 1fr) 118px 80px auto; }
+}
+@media (max-width: 800px) {
+  .lab-search-settings { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .lab-search-settings :is(label:first-child, button) { grid-column: 1 / -1; }
+}
 .lab-hint { margin: 8px 0 0; }
 .lab-empty, .lab-wait { padding: 36px 12px; text-align: center; color: var(--brand-ink); }
 .lab-empty h3 { margin: 8px 0; font-size: 16px; color: var(--text); }

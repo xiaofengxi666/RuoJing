@@ -40,7 +40,8 @@ def playtest_environment(profile: str, reviewed_axes: dict[str, str] | None) -> 
     axis_file = Path(profile) / "model-forward-axes.json"
     axis_file.write_text(json.dumps(axes), encoding="utf-8")
     return dict(APPDATA=profile, LOCALAPPDATA=profile, HOME=profile, XDG_DATA_HOME=profile,
-                XDG_CONFIG_HOME=profile, XDG_CACHE_HOME=profile, RUOJING_GODOT_FORWARD_AXES=str(axis_file))
+                XDG_CONFIG_HOME=profile, XDG_CACHE_HOME=profile, RUOJING_GODOT_FORWARD_AXES=str(axis_file),
+                RUOJING_GODOT_LOGIC_FILE="")
 
 
 PROJECT = """; Engine configuration file.
@@ -204,7 +205,8 @@ class GodotEngine(Engine):
     async def validate(self, game_dir: Path, **options) -> BuildResult:
         return await self.validate_playable(game_dir, **options)
 
-    async def validate_playable(self, game_dir: Path, *, reviewed_axes: dict[str, str] | None = None) -> BuildResult:
+    async def validate_playable(self, game_dir: Path, *, reviewed_axes: dict[str, str] | None = None,
+                                logic_file: Path | None = None) -> BuildResult:
         """Validate the staged project with a fresh player profile and its optional input scenario."""
         if not (game_dir / "project.godot").is_file():
             return BuildResult(False, "validate", "缺少 project.godot")
@@ -221,6 +223,8 @@ class GodotEngine(Engine):
                 return BuildResult(False, "validate", "Godot 导入失败。\n" + "\n".join(errors) + "\n" + import_log[-5000:])
             command = [exe, "--headless", "--path", str(game_dir)]
             if interactive:
+                if logic_file is not None:
+                    env["RUOJING_GODOT_LOGIC_FILE"] = str(logic_file)
                 runner = Path(__file__).with_name("scripts") / "godot_playtest.gd"
                 command.extend(["--fixed-fps", "60", "--script", str(runner), "--quit-after", "20000"])
             else:

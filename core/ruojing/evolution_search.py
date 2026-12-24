@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from .canvas_tuning import TuningChange, apply_parameter_changes
 from .example_tuning import TuningRevision
 from .game_tuning import FILE, TuningParameter
-from .play_lab_search import LOSSES, WINS, Trace, action_name, phase, phase_field, reward, signature
+from .play_lab_search import LOSSES, WINS, Trace, action_name, phase, phase_field, reward
 from .playtesting import PlayScenario
 from .template_tuning import solution
 
@@ -186,7 +186,7 @@ class Experiment:
         control = next(index for index, page in enumerate(self.pages) if page.role == "control_replay")
         for original, replay, name in [(0, control, "原版"), (self.best, control + 1, "候选")]:
             if original is not None and (self.traces[replay].problem or
-                    signature(self.traces[original].states) != signature(self.traces[replay].states)):
+                    self.traces[original].state_keys != self.traces[replay].state_keys):
                 return "unstable", f"{name}独立复跑时输入不完整或逐步状态不一致，不能推荐。"
         if self.best is None:
             if all(trace.problem for trace in self.traces[1:control]):

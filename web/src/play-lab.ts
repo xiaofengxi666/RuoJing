@@ -1,4 +1,20 @@
-import type { LabResult, LabTrial } from './types'
+import type { LabDecision, LabHint, LabResult, LabTrial } from './types'
+
+export const labOrdering = { off: '原顺序', shadow: '旁路观察', rank: '按预测排序' }
+
+export function hintTitle(hint: LabHint) {
+  const name = hint.kind === 'previous_inputs' ? `旧版 ${hint.source_revision.slice(0, 8)} · 输入复测`
+    : `${hint.source === 'regression' ? '回归' : '试玩'}断言 · 第 ${hint.steps} 步 ${hint.check_path ?? ''}`
+  return `${name} · ${hint.device === 'mobile' ? '手机' : '桌面'} · 种子 ${hint.seed} · ${hint.id.slice(-6)}`
+}
+
+export function decisionText(choice: LabDecision) {
+  const source = { observed: '精确拼接', one_step: '本版一步观测', quickjs: 'QuickJS', dsl: 'DSL 轨迹',
+    previous_inputs: '旧版输入', fallback: '原顺序' }[choice.strategy]
+  const action = choice.applied ? `改试第 ${choice.proposed} 项`
+    : choice.proposed > 1 ? `建议第 ${choice.proposed} 项，实际仍试第 1 项` : '保持顺序'
+  return `第 ${choice.page} 页 · ${source} · ${choice.candidates} 个候选 · ${action}。${choice.reason}`
+}
 
 export const labGoals = { auto: '自动选择', win: '寻找获胜路线', score: '提高得分', explore: '探索新状态' }
 export const labStatus = { confirmed: '已复现', unstable: '复跑不一致', not_found: '暂未找到', already_won: '起点已获胜' }

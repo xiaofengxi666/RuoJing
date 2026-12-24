@@ -14,8 +14,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .playtesting import (HOLD_LEAD_MS, KEYS, POST_STEP_MS, PlayScenario, expectation_holds,
-                          planned_captures)
+from .playtesting import (HOLD_LEAD_MS, KEYS, POST_STEP_MS, PlayScenario, check_expectation,
+                          expectation_holds, planned_captures)
+from .round_outcome import PHASE_FIELDS
 from .web_rules import Scalar, StatePath, read_rule_file, read_rules, run_rule_worker
 
 # Measured on the rooftop pilots (2026-11-30, 269 desktop steps): game time a step consumed beyond
@@ -93,6 +94,9 @@ def _held(names, inputs: InputMap) -> dict:
 def _step_segments(step, inputs: InputMap, phase: float, unmapped: set) -> list:
     """[ms, action, reset_phase, first_tick_action] windows in the order play_game dispatches them."""
     held = list(step.hold)
+    unmapped.update(f"键 {key}" for key in held if key not in inputs.keys)
+    if step.end_x is not None or step.button == "right" or step.allow_blocked:
+        unmapped.add(f"未模拟操作 {step.label}")
     segments = [[HOLD_LEAD_MS, _held(held, inputs), None, None]] if held else []
     base = _held(held, inputs)
     target = step.key if step.action == "key" else step.selector
@@ -150,6 +154,16 @@ def judge(steps, inputs: InputMap, rows: list) -> list:
             if row is None or cell is None or cell.get("missing"):
                 result = dict(status="unmodeled", path=path,
                               reason="本局尚未开始" if row is None else f"规则状态没有 {path}")
+            elif expect.win_guard is not None:
+                fields = {key: item["value"] for key in PHASE_FIELDS
+                          if (item := values.get(inputs.state_paths.get(key, key))) and "value" in item}
+                if not expect.win_guard.keys() <= fields.keys():
+                    result = dict(status="unmodeled", path=path, reason="规则状态缺少获胜锁要求的结算阶段")
+                else:
+                    passed = check_expectation(expect, {}, {"state": fields})["passed"]
+                    result = dict(status="passed" if passed else "failed", path=path, actual=cell["value"])
+            elif expect.operator in {"changed", "unchanged"} and "value" not in previous.get(path, {}):
+                result = dict(status="unmodeled", path=path, reason="缺少可比的上一步规则状态")
             else:
                 actual = cell["value"]
                 prior = previous.get(path) or {}
@@ -179,9 +193,27 @@ def load_config(game: Path, choice: str | None):
     return config, "src/rules.json" if config is not None else "none"
 
 
-def _status(rows_checks) -> tuple[bool, int | None]:
-    failed = next((i for i, check in enumerate(rows_checks) if check and check["status"] == "failed"), None)
-    return failed is None, failed
+def _status(checks, unmapped):
+    if unmapped:
+        return "unmapped"
+    states = {check["status"] for check in checks if check}
+    if not states:
+        return "no_goal"
+    if "unmodeled" in states:
+        return "unmodeled"
+    return "failed" if "failed" in states else "passed"
+
+
+def _summary(group, unmapped):
+    statuses = [_status(checks, unmapped) for checks in group]
+    counts = {key: statuses.count(key) for key in ("passed", "failed", "unmodeled", "no_goal", "unmapped")}
+    counts["evaluated"] = counts["passed"] + counts["failed"]
+    # Don't reward a route for only being observable under favourable timing.
+    rate = counts["passed"] / len(group) if counts["evaluated"] == len(group) else None
+    median = {"passed": True, "failed": False}.get(statuses[0])
+    failures = [next(i for i, check in enumerate(checks) if check and check["status"] == "failed")
+                for checks, status in zip(group, statuses) if status == "failed"]
+    return dict(sample_counts=counts, pass_rate=rate, median_passed=median), failures
 
 
 async def rehearse(game: Path, args: Rehearsal) -> dict:
@@ -190,8 +222,10 @@ async def rehearse(game: Path, args: Rehearsal) -> dict:
     config, used_config = load_config(game, None if args.config == "auto" else args.config)
     steps = args.scenario.steps
     unmapped: set[str] = set()
-    paths = list(dict.fromkeys([*args.watch, *(args.inputs.state_paths.get(s.expect.path, s.expect.path)
-                                             for s in steps if s.expect and s.expect.source == "state")]))
+    targets = [s.expect.path for s in steps if s.expect and s.expect.source == "state"]
+    if any(s.expect and s.expect.win_guard is not None for s in steps):
+        targets.extend(PHASE_FIELDS)
+    paths = list(dict.fromkeys([*args.watch, *(args.inputs.state_paths.get(key, key) for key in targets)]))
     combos = [dict(zip((a.step for a in args.sweep), values))
               for values in itertools.product(*(a.values for a in args.sweep))] if args.sweep else []
     cases = [{}] + combos
@@ -206,45 +240,52 @@ async def rehearse(game: Path, args: Rehearsal) -> dict:
     outcomes = []
     for offset in range(0, len(variants), args.samples):
         group = [judge(steps, args.inputs, rows) for rows in result["variants"][offset:offset + args.samples]]
-        statuses = [_status(checks) for checks in group]
-        outcomes.append((group, statuses, result["variants"][offset]))
-    group, statuses, median_rows = outcomes[0]
-    passes = sum(ok for ok, _ in statuses)
+        outcomes.append((group, *_summary(group, unmapped)))
+    group, summary, failures = outcomes[0]
+    median_rows = result["variants"][0]
+    rate = summary["pass_rate"]
     report = dict(
         runtime="quickjs", tick_seconds=dt, config=used_config, seed=args.seed, samples=args.samples,
-        verdict="stable" if passes == args.samples else "fragile" if statuses[0][0] else "fails",
-        pass_rate=passes / args.samples,
-        steps=[_step_view(i, step, row, check, group, args.watch, dt)
+        verdict="abstain" if rate is None else "stable" if rate == 1 else "fragile" if summary["median_passed"] else "fails",
+        **summary,
+        steps=[_step_view(i, step, row, check, group, args.watch, dt, unmapped)
                for i, (step, row, check) in enumerate(zip(steps, median_rows, group[0], strict=True))],
     )
-    failures = [i for _, i in statuses if i is not None]
     if failures:
         first = min(failures)
         report["first_failure"] = dict(step=first, label=steps[first].label,
                                        samples_failing=sum(1 for i in failures if i == first))
-    if unmodeled := [i for i, check in enumerate(group[0]) if check and check["status"] == "unmodeled"]:
+    if unmodeled := sorted({i for checks in group for i, check in enumerate(checks)
+                            if check and check["status"] == "unmodeled"}):
         report["unmodeled_checks"] = unmodeled
     if unmapped:
         report["unmapped_inputs"] = sorted(unmapped)
     if combos:
         ranked = []
-        for durations, (_, combo_statuses, _) in zip(combos, outcomes[1:], strict=True):
-            fails = [i for _, i in combo_statuses if i is not None]
-            ranked.append(dict(durations={str(k): v for k, v in durations.items()},
-                               pass_rate=sum(ok for ok, _ in combo_statuses) / args.samples,
-                               median_passed=combo_statuses[0][0],
+        for durations, (_, combo, fails) in zip(combos, outcomes[1:], strict=True):
+            if combo["pass_rate"] is None:
+                continue
+            ranked.append(dict(durations={str(k): v for k, v in durations.items()}, **combo,
                                **({"first_failure_step": min(fails)} if fails else {})))
         ranked.sort(key=lambda row: (-row["pass_rate"], -row["median_passed"]))
-        report["sweep"] = dict(combinations=len(combos), stable=sum(r["pass_rate"] == 1 for r in ranked), best=ranked[:8])
+        report["sweep"] = dict(combinations=len(combos), abstained=len(combos) - len(ranked),
+                               stable=sum(r["pass_rate"] == 1 for r in ranked), best=ranked[:8])
     report["elapsed_ms"] = round((time.monotonic() - started) * 1000)
     report["note"] = ("离线排练按 play_game 的计时模型在 QuickJS 中重放 src/rules.js，扰动样本模拟真实浏览器的帧时序误差。"
-                      "结果不是试玩证据，不计入试玩次数；路线稳定后用 play_game 跑一次留证。"
+                      "缺少断言、输入未映射或样本无法完整评估时弃权，可在 sample_counts 查看原因。"
+                      "通过率只描述本组扰动样本，实际试玩需用 play_game 留证。"
                       "只覆盖规则状态，渲染、DOM、输入绑定与 main.js 中的逻辑不在此检查。")
     return report
 
 
-def _step_view(index, step, row, check, group, watch, dt) -> dict:
+def _step_view(index, step, row, check, group, watch, dt, unmapped) -> dict:
     view = dict(step=index, label=step.label, action=step.action)
+    if check:
+        view["check"] = (dict(status="unmapped", reason="存在未映射的操作，无法核对本步断言")
+                         if unmapped else check)
+        stats, _ = _summary([[checks[index]] for checks in group], unmapped)
+        view["check_pass_rate"] = stats["pass_rate"]
+        view["check_counts"] = stats["sample_counts"]
     if row is None:
         view["state"] = "not_started"
         return view
@@ -253,8 +294,4 @@ def _step_view(index, step, row, check, group, watch, dt) -> dict:
         view["watch"] = values
     if row["events"]:
         view["events"] = row["events"]
-    if check:
-        view["check"] = check
-        if check["status"] != "unmodeled":
-            view["check_pass_rate"] = sum(1 for checks in group if checks[index] and checks[index]["status"] == "passed") / len(group)
     return view

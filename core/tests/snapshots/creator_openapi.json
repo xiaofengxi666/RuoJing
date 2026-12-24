@@ -569,6 +569,29 @@
         "title": "AudioCheck",
         "type": "object"
       },
+      "AuthorPosition": {
+        "properties": {
+          "column": {
+            "title": "Column",
+            "type": "integer"
+          },
+          "line": {
+            "title": "Line",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "line",
+          "column"
+        ],
+        "title": "AuthorPosition",
+        "type": "object"
+      },
       "AvatarMeta": {
         "additionalProperties": false,
         "properties": {
@@ -2751,6 +2774,35 @@
           "warnings"
         ],
         "title": "CohortResult",
+        "type": "object"
+      },
+      "CollectionSummary": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "nearest": {
+            "items": {
+              "$ref": "#/components/schemas/RelativeTarget"
+            },
+            "title": "Nearest",
+            "type": "array"
+          },
+          "states": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "States",
+            "type": "object"
+          }
+        },
+        "required": [
+          "count",
+          "states",
+          "nearest"
+        ],
+        "title": "CollectionSummary",
         "type": "object"
       },
       "CommentIn": {
@@ -6317,6 +6369,27 @@
               }
             ],
             "title": "Value"
+          },
+          "win_guard": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "enum": [
+                    "phase",
+                    "status"
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "自动获胜锁在同一步复核胜负和所列结算阶段，空对象仍要求明确获胜",
+            "title": "Win Guard"
           }
         },
         "required": [
@@ -7920,6 +7993,235 @@
         "title": "FitSlot",
         "type": "object"
       },
+      "ForecastRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_canvas_revision": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Canvas Revision"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "values": {
+            "maxProperties": 24,
+            "minProperties": 1,
+            "patternProperties": {
+              "^[a-z][a-z0-9_]{0,39}$": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "type": "array"
+                  }
+                ]
+              }
+            },
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "expected_canvas_revision",
+          "values"
+        ],
+        "title": "ForecastRequest",
+        "type": "object"
+      },
+      "ForecastRow": {
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "after_range": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Range"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "before_range": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Range"
+          },
+          "column": {
+            "title": "Column",
+            "type": "integer"
+          },
+          "comparison": {
+            "title": "Comparison",
+            "type": "boolean"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "hops": {
+            "items": {
+              "$ref": "#/components/schemas/ForecastSite"
+            },
+            "title": "Hops",
+            "type": "array"
+          },
+          "line": {
+            "title": "Line",
+            "type": "integer"
+          },
+          "parameters": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Parameters",
+            "type": "array"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "rules": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rules",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "changed",
+              "possible",
+              "unchanged",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "line",
+          "column",
+          "text",
+          "parameters",
+          "hops",
+          "fields",
+          "rules",
+          "comparison",
+          "status",
+          "before",
+          "after",
+          "before_range",
+          "after_range"
+        ],
+        "title": "ForecastRow",
+        "type": "object"
+      },
+      "ForecastSite": {
+        "properties": {
+          "column": {
+            "title": "Column",
+            "type": "integer"
+          },
+          "line": {
+            "title": "Line",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "line",
+          "column",
+          "text"
+        ],
+        "title": "ForecastSite",
+        "type": "object"
+      },
       "ForkIn": {
         "additionalProperties": false,
         "properties": {
@@ -9153,6 +9455,158 @@
         "title": "GoalSnapshot",
         "type": "object"
       },
+      "GodotObservation": {
+        "properties": {
+          "build_sha": {
+            "title": "Build Sha",
+            "type": "string"
+          },
+          "engine_version": {
+            "title": "Engine Version",
+            "type": "string"
+          },
+          "fps": {
+            "const": 60,
+            "default": 60,
+            "title": "Fps",
+            "type": "integer"
+          },
+          "report_sha": {
+            "title": "Report Sha",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "runner_sha": {
+            "title": "Runner Sha",
+            "type": "string"
+          },
+          "scenario_sha": {
+            "title": "Scenario Sha",
+            "type": "string"
+          },
+          "scene": {
+            "title": "Scene",
+            "type": "string"
+          },
+          "scope": {
+            "const": "native_logic",
+            "default": "native_logic",
+            "title": "Scope",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/GodotStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "engine_version",
+          "build_sha",
+          "scenario_sha",
+          "runner_sha",
+          "report_sha",
+          "scene",
+          "steps"
+        ],
+        "title": "GodotObservation",
+        "type": "object"
+      },
+      "GodotObservationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "GodotObservationRequest",
+        "type": "object"
+      },
+      "GodotStep": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Before"
+          },
+          "end_frame": {
+            "title": "End Frame",
+            "type": "integer"
+          },
+          "node": {
+            "title": "Node",
+            "type": "string"
+          },
+          "property": {
+            "title": "Property",
+            "type": "string"
+          },
+          "start_frame": {
+            "title": "Start Frame",
+            "type": "integer"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "step",
+          "action",
+          "node",
+          "property",
+          "before",
+          "after",
+          "start_frame",
+          "end_frame"
+        ],
+        "title": "GodotStep",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -9820,6 +10274,215 @@
         "title": "KnowledgeRestore",
         "type": "object"
       },
+      "LabDecision": {
+        "properties": {
+          "applied": {
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "candidate_key": {
+            "title": "Candidate Key",
+            "type": "string"
+          },
+          "candidates": {
+            "title": "Candidates",
+            "type": "integer"
+          },
+          "config_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config Sha"
+          },
+          "conflicts": {
+            "title": "Conflicts",
+            "type": "integer"
+          },
+          "hz": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hz"
+          },
+          "logic_seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logic Seed"
+          },
+          "mapping": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mapping"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "proposed": {
+            "title": "Proposed",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "rules_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rules Sha"
+          },
+          "samples": {
+            "title": "Samples",
+            "type": "integer"
+          },
+          "strategy": {
+            "enum": [
+              "observed",
+              "one_step",
+              "quickjs",
+              "dsl",
+              "previous_inputs",
+              "fallback"
+            ],
+            "title": "Strategy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page",
+          "strategy",
+          "candidates",
+          "proposed",
+          "applied",
+          "candidate_key",
+          "samples",
+          "conflicts",
+          "reason"
+        ],
+        "title": "LabDecision",
+        "type": "object"
+      },
+      "LabHint": {
+        "properties": {
+          "check_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Path"
+          },
+          "device": {
+            "title": "Device",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "failed_check",
+              "previous_inputs"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "ordinary",
+              "regression"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "source_revision": {
+            "title": "Source Revision",
+            "type": "string"
+          },
+          "steps": {
+            "title": "Steps",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "kind",
+          "source_revision",
+          "device",
+          "seed",
+          "steps",
+          "reason"
+        ],
+        "title": "LabHint",
+        "type": "object"
+      },
+      "LabHints": {
+        "properties": {
+          "can_trace": {
+            "title": "Can Trace",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LabHint"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "items",
+          "can_trace"
+        ],
+        "title": "LabHints",
+        "type": "object"
+      },
       "LabPin": {
         "additionalProperties": false,
         "properties": {
@@ -9839,6 +10502,29 @@
           "evidence_id"
         ],
         "title": "LabPin",
+        "type": "object"
+      },
+      "LabRecording": {
+        "properties": {
+          "dependencies_complete": {
+            "title": "Dependencies Complete",
+            "type": "boolean"
+          },
+          "report_url": {
+            "title": "Report Url",
+            "type": "string"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seed",
+          "dependencies_complete",
+          "report_url"
+        ],
+        "title": "LabRecording",
         "type": "object"
       },
       "LabRequest": {
@@ -9866,6 +10552,33 @@
             ],
             "title": "Goal",
             "type": "string"
+          },
+          "hint_id": {
+            "anyOf": [
+              {
+                "pattern": "^pt_[a-f0-9]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint Id"
+          },
+          "ordering": {
+            "default": "off",
+            "enum": [
+              "off",
+              "shadow",
+              "rank"
+            ],
+            "title": "Ordering",
+            "type": "string"
+          },
+          "prefer_previous": {
+            "default": false,
+            "title": "Prefer Previous",
+            "type": "boolean"
           },
           "route_id": {
             "anyOf": [
@@ -9903,6 +10616,13 @@
             "title": "Budget",
             "type": "integer"
           },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/LabDecision"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
           "detail": {
             "title": "Detail",
             "type": "string"
@@ -9930,6 +10650,16 @@
               }
             ],
             "title": "Metric"
+          },
+          "ordering": {
+            "default": "off",
+            "enum": [
+              "off",
+              "shadow",
+              "rank"
+            ],
+            "title": "Ordering",
+            "type": "string"
           },
           "revision": {
             "title": "Revision",
@@ -9980,6 +10710,27 @@
           "trials"
         ],
         "title": "LabResult",
+        "type": "object"
+      },
+      "LabTraceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "route_id": {
+            "pattern": "^pt_[a-f0-9]{32}$",
+            "title": "Route Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "route_id"
+        ],
+        "title": "LabTraceRequest",
         "type": "object"
       },
       "LabTrial": {
@@ -15242,6 +15993,34 @@
         "title": "RegressionIn",
         "type": "object"
       },
+      "RelativeTarget": {
+        "properties": {
+          "distance": {
+            "title": "Distance",
+            "type": "number"
+          },
+          "dx": {
+            "title": "Dx",
+            "type": "number"
+          },
+          "dy": {
+            "title": "Dy",
+            "type": "number"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index",
+          "distance",
+          "dx",
+          "dy"
+        ],
+        "title": "RelativeTarget",
+        "type": "object"
+      },
       "ReleaseIn": {
         "additionalProperties": false,
         "properties": {
@@ -15836,6 +16615,84 @@
         "title": "RuleChangeIn",
         "type": "object"
       },
+      "RuleComparison": {
+        "properties": {
+          "limit": {
+            "title": "Limit",
+            "type": "number"
+          },
+          "operator": {
+            "enum": [
+              "<",
+              "<=",
+              ">",
+              ">=",
+              "==",
+              "===",
+              "!=",
+              "!=="
+            ],
+            "title": "Operator",
+            "type": "string"
+          },
+          "reversed": {
+            "title": "Reversed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "operator",
+          "limit",
+          "reversed"
+        ],
+        "title": "RuleComparison",
+        "type": "object"
+      },
+      "RuleLocation": {
+        "properties": {
+          "column": {
+            "minimum": 1.0,
+            "title": "Column",
+            "type": "integer"
+          },
+          "comparison": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuleComparison"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "enum": [
+              "declaration",
+              "read"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "line": {
+            "minimum": 1.0,
+            "title": "Line",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "path",
+          "line",
+          "column",
+          "comparison"
+        ],
+        "title": "RuleLocation",
+        "type": "object"
+      },
       "RuleRoute": {
         "additionalProperties": false,
         "properties": {
@@ -15934,6 +16791,70 @@
           "expect"
         ],
         "title": "RuleRoute",
+        "type": "object"
+      },
+      "RuleSource": {
+        "properties": {
+          "factor": {
+            "enum": [
+              1,
+              1000
+            ],
+            "title": "Factor",
+            "type": "integer"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/RuleLocation"
+            },
+            "title": "Sites",
+            "type": "array"
+          },
+          "slot": {
+            "enum": [
+              "lift",
+              "gravity",
+              "vx",
+              "hp",
+              "power",
+              "armor",
+              "interval",
+              "delay",
+              "stock",
+              "cost",
+              "uses"
+            ],
+            "title": "Slot",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "tuning": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TuningParameter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "slot",
+          "symbol",
+          "value",
+          "factor",
+          "tuning",
+          "sites"
+        ],
+        "title": "RuleSource",
         "type": "object"
       },
       "RuleSuite": {
@@ -17266,6 +18187,16 @@
       },
       "SourceFunction": {
         "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuthorPosition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "calls": {
             "title": "Calls",
             "type": "integer"
@@ -17612,6 +18543,16 @@
       },
       "SourcePosition": {
         "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuthorPosition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "column": {
             "title": "Column",
             "type": "integer"
@@ -18864,6 +19805,47 @@
         "title": "TrailerIn",
         "type": "object"
       },
+      "TransitionResult": {
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "After"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "route": {
+            "title": "Route",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "after",
+          "count",
+          "route",
+          "step"
+        ],
+        "title": "TransitionResult",
+        "type": "object"
+      },
       "TrialFrame": {
         "properties": {
           "fields": {
@@ -19231,6 +20213,81 @@
           "seed"
         ],
         "title": "TuningDemo",
+        "type": "object"
+      },
+      "TuningForecast": {
+        "properties": {
+          "canvas_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canvas Revision"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/ImpactCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "design": {
+            "items": {
+              "$ref": "#/components/schemas/ImpactDesign"
+            },
+            "title": "Design",
+            "type": "array"
+          },
+          "proposed": {
+            "additionalProperties": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Proposed",
+            "type": "object"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ForecastRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "canvas_revision",
+          "proposed",
+          "rows",
+          "design",
+          "checks",
+          "warnings"
+        ],
+        "title": "TuningForecast",
         "type": "object"
       },
       "TuningImpact": {
@@ -20801,6 +21858,347 @@
         "title": "WorkspaceUpdate",
         "type": "object"
       },
+      "WorldActionStats": {
+        "properties": {
+          "attempt_count": {
+            "default": 0,
+            "title": "Attempt Count",
+            "type": "integer"
+          },
+          "no_op_count": {
+            "default": 0,
+            "title": "No Op Count",
+            "type": "integer"
+          },
+          "numeric_deltas": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "title": "Numeric Deltas",
+            "type": "object"
+          },
+          "outcome_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Outcome Counts",
+            "type": "object"
+          },
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/WorldAttempt"
+            },
+            "title": "Samples",
+            "type": "array"
+          }
+        },
+        "title": "WorldActionStats",
+        "type": "object"
+      },
+      "WorldAttempt": {
+        "properties": {
+          "context": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "title": "Context",
+            "type": "object"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "outcome_type": {
+            "enum": [
+              "win",
+              "loss",
+              "changed",
+              "boundary",
+              "no_op",
+              "unknown"
+            ],
+            "title": "Outcome Type",
+            "type": "string"
+          },
+          "route": {
+            "title": "Route",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "route",
+          "step",
+          "duration_ms",
+          "outcome_type",
+          "context"
+        ],
+        "title": "WorldAttempt",
+        "type": "object"
+      },
+      "WorldBindings": {
+        "properties": {
+          "canvas_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canvas Revision"
+          },
+          "comparable_count": {
+            "title": "Comparable Count",
+            "type": "integer"
+          },
+          "contrast": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldContrast"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "experiments": {
+            "items": {
+              "$ref": "#/components/schemas/WorldExperimentPlan"
+            },
+            "title": "Experiments",
+            "type": "array"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/WorldCodeSite"
+            },
+            "title": "Sites",
+            "type": "array"
+          },
+          "transitions": {
+            "items": {
+              "$ref": "#/components/schemas/WorldTransition"
+            },
+            "title": "Transitions",
+            "type": "array"
+          },
+          "unknown_count": {
+            "title": "Unknown Count",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "canvas_revision",
+          "node_id",
+          "sites",
+          "transitions",
+          "comparable_count",
+          "unknown_count",
+          "warnings"
+        ],
+        "title": "WorldBindings",
+        "type": "object"
+      },
+      "WorldBindingsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_canvas_revision": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Canvas Revision"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "node_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "expected_canvas_revision",
+          "node_id"
+        ],
+        "title": "WorldBindingsRequest",
+        "type": "object"
+      },
+      "WorldCodeSite": {
+        "properties": {
+          "column": {
+            "minimum": 1.0,
+            "title": "Column",
+            "type": "integer"
+          },
+          "event": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "expose",
+              "write",
+              "config",
+              "read",
+              "key",
+              "listener",
+              "selector"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "line": {
+            "minimum": 1.0,
+            "title": "Line",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "rules": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rules",
+            "type": "array"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "kind",
+          "path",
+          "line",
+          "column",
+          "symbol",
+          "event",
+          "fields",
+          "rules"
+        ],
+        "title": "WorldCodeSite",
+        "type": "object"
+      },
+      "WorldConditionCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "false_count": {
+            "minimum": 0.0,
+            "title": "False Count",
+            "type": "integer"
+          },
+          "true_count": {
+            "minimum": 0.0,
+            "title": "True Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "true_count",
+          "false_count"
+        ],
+        "title": "WorldConditionCounts",
+        "type": "object"
+      },
+      "WorldContrast": {
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "first": {
+            "title": "First",
+            "type": "integer"
+          },
+          "second": {
+            "title": "Second",
+            "type": "integer"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "field",
+          "seed",
+          "first",
+          "second"
+        ],
+        "title": "WorldContrast",
+        "type": "object"
+      },
       "WorldDecision": {
         "properties": {
           "alternate": {
@@ -20893,6 +22291,353 @@
         "title": "WorldDifference",
         "type": "object"
       },
+      "WorldExperimentPlan": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Before"
+          },
+          "column": {
+            "title": "Column",
+            "type": "integer"
+          },
+          "condition": {
+            "title": "Condition",
+            "type": "string"
+          },
+          "control_value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Control Value"
+          },
+          "device": {
+            "title": "Device",
+            "type": "string"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "limit_field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Field"
+          },
+          "limit_value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Value"
+          },
+          "line": {
+            "title": "Line",
+            "type": "integer"
+          },
+          "original": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Original"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldExperimentResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "route": {
+            "title": "Route",
+            "type": "string"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldRuleGuard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "test_value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Test Value"
+          }
+        },
+        "required": [
+          "id",
+          "route",
+          "step",
+          "action",
+          "device",
+          "duration_ms",
+          "seed",
+          "target",
+          "before",
+          "original",
+          "field",
+          "control_value",
+          "test_value",
+          "condition",
+          "path",
+          "line",
+          "column"
+        ],
+        "title": "WorldExperimentPlan",
+        "type": "object"
+      },
+      "WorldExperimentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "compare_idle": {
+            "default": false,
+            "title": "Compare Idle",
+            "type": "boolean"
+          },
+          "expected_canvas_revision": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Canvas Revision"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "node_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Node Id",
+            "type": "string"
+          },
+          "plan_id": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Plan Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "expected_canvas_revision",
+          "node_id",
+          "plan_id"
+        ],
+        "title": "WorldExperimentRequest",
+        "type": "object"
+      },
+      "WorldExperimentResult": {
+        "additionalProperties": false,
+        "properties": {
+          "control": {
+            "items": {
+              "$ref": "#/components/schemas/WorldTrial"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Control",
+            "type": "array"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "idle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldIdleComparison"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plan_id": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "changed",
+              "same",
+              "not_reached",
+              "not_crossed",
+              "unstable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "variant": {
+            "items": {
+              "$ref": "#/components/schemas/WorldTrial"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Variant",
+            "type": "array"
+          }
+        },
+        "required": [
+          "plan_id",
+          "created_at",
+          "status",
+          "control",
+          "variant"
+        ],
+        "title": "WorldExperimentResult",
+        "type": "object"
+      },
+      "WorldIdleComparison": {
+        "additionalProperties": false,
+        "description": "Repeat both values without the last input. A wait is never an acceptance run.",
+        "properties": {
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Before"
+          },
+          "control": {
+            "items": {
+              "$ref": "#/components/schemas/WorldTrial"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Control",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "supported",
+              "counterexample",
+              "also_idle",
+              "unstable",
+              "inconclusive"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "variant": {
+            "items": {
+              "$ref": "#/components/schemas/WorldTrial"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Variant",
+            "type": "array"
+          }
+        },
+        "required": [
+          "before",
+          "control",
+          "variant",
+          "status"
+        ],
+        "title": "WorldIdleComparison",
+        "type": "object"
+      },
       "WorldLink": {
         "properties": {
           "count": {
@@ -20942,6 +22687,13 @@
       },
       "WorldModel": {
         "properties": {
+          "action_stats": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/WorldActionStats"
+            },
+            "title": "Action Stats",
+            "type": "object"
+          },
           "canvas_revision": {
             "anyOf": [
               {
@@ -20980,6 +22732,21 @@
             "title": "Links",
             "type": "array"
           },
+          "native": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GodotObservation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "native_available": {
+            "default": false,
+            "title": "Native Available",
+            "type": "boolean"
+          },
           "nodes": {
             "items": {
               "$ref": "#/components/schemas/WorldNode"
@@ -20998,6 +22765,13 @@
             "title": "Routes",
             "type": "array"
           },
+          "rule_differences": {
+            "items": {
+              "$ref": "#/components/schemas/WorldRuleDifference"
+            },
+            "title": "Rule Differences",
+            "type": "array"
+          },
           "warnings": {
             "items": {
               "type": "string"
@@ -21011,6 +22785,7 @@
           "canvas_revision",
           "nodes",
           "links",
+          "action_stats",
           "routes",
           "decision",
           "warnings"
@@ -21067,6 +22842,52 @@
         "title": "WorldNode",
         "type": "object"
       },
+      "WorldObservation": {
+        "properties": {
+          "collections": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CollectionSummary"
+            },
+            "title": "Collections",
+            "type": "object"
+          },
+          "dropped_paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Dropped Paths",
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "step",
+          "truncated",
+          "dropped_paths",
+          "collections",
+          "error"
+        ],
+        "title": "WorldObservation",
+        "type": "object"
+      },
       "WorldRoute": {
         "properties": {
           "device": {
@@ -21080,6 +22901,13 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "observations": {
+            "items": {
+              "$ref": "#/components/schemas/WorldObservation"
+            },
+            "title": "Observations",
+            "type": "array"
           },
           "report_url": {
             "title": "Report Url",
@@ -21103,7 +22931,8 @@
               "regression",
               "delivery",
               "task",
-              "exploration"
+              "exploration",
+              "diagnostic"
             ],
             "title": "Source",
             "type": "string"
@@ -21118,6 +22947,179 @@
           "report_url"
         ],
         "title": "WorldRoute",
+        "type": "object"
+      },
+      "WorldRuleDifference": {
+        "properties": {
+          "actual": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ],
+            "title": "Actual"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ],
+            "title": "Before"
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ],
+            "title": "Expected"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "route": {
+            "title": "Route",
+            "type": "string"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rule",
+          "field",
+          "route",
+          "step",
+          "before",
+          "expected",
+          "actual"
+        ],
+        "title": "WorldRuleDifference",
+        "type": "object"
+      },
+      "WorldRuleGuard": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "column": {
+            "minimum": 1.0,
+            "title": "Column",
+            "type": "integer"
+          },
+          "line": {
+            "minimum": 1.0,
+            "title": "Line",
+            "type": "integer"
+          },
+          "path": {
+            "const": "src/rules.js",
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "line",
+          "column",
+          "action"
+        ],
+        "title": "WorldRuleGuard",
+        "type": "object"
+      },
+      "WorldRules": {
+        "properties": {
+          "canvas_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canvas Revision"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/RuleSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "canvas_revision",
+          "sources",
+          "warnings"
+        ],
+        "title": "WorldRules",
+        "type": "object"
+      },
+      "WorldRulesRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_canvas_revision": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Canvas Revision"
+          },
+          "expected_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "expected_canvas_revision"
+        ],
+        "title": "WorldRulesRequest",
         "type": "object"
       },
       "WorldSample": {
@@ -21180,6 +23182,18 @@
             "title": "Duration Ms",
             "type": "integer"
           },
+          "outcome_type": {
+            "enum": [
+              "win",
+              "loss",
+              "changed",
+              "boundary",
+              "no_op",
+              "unknown"
+            ],
+            "title": "Outcome Type",
+            "type": "string"
+          },
           "route": {
             "title": "Route",
             "type": "string"
@@ -21193,9 +23207,10 @@
           "route",
           "step",
           "duration_ms",
+          "outcome_type",
+          "context",
           "before",
-          "after",
-          "context"
+          "after"
         ],
         "title": "WorldSample",
         "type": "object"
@@ -21308,6 +23323,11 @@
             "title": "Device",
             "type": "string"
           },
+          "dsl": {
+            "default": false,
+            "title": "Dsl",
+            "type": "boolean"
+          },
           "duration_ms": {
             "title": "Duration Ms",
             "type": "integer"
@@ -21387,6 +23407,139 @@
           "candidates"
         ],
         "title": "WorldSourceResult",
+        "type": "object"
+      },
+      "WorldTransition": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Before"
+          },
+          "context": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "title": "Context",
+            "type": "object"
+          },
+          "device": {
+            "title": "Device",
+            "type": "string"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "outcomes": {
+            "items": {
+              "$ref": "#/components/schemas/TransitionResult"
+            },
+            "title": "Outcomes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "action",
+          "device",
+          "duration_ms",
+          "before",
+          "context",
+          "missing",
+          "outcomes"
+        ],
+        "title": "WorldTransition",
+        "type": "object"
+      },
+      "WorldTrial": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "After"
+          },
+          "false_count": {
+            "minimum": 0.0,
+            "title": "False Count",
+            "type": "integer"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldConditionCounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state_sha": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "State Sha",
+            "type": "string"
+          },
+          "true_count": {
+            "minimum": 0.0,
+            "title": "True Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "true_count",
+          "false_count",
+          "after",
+          "state_sha"
+        ],
+        "title": "WorldTrial",
         "type": "object"
       },
       "ruojing__canvas_api__ChangeIn": {
@@ -30788,6 +32941,51 @@
         }
       }
     },
+    "/api/projects/{pid}/game-mind/forecast": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForecastRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TuningForecast"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{pid}/game-mind/impact": {
       "post": {
         "parameters": [
@@ -32243,6 +34441,41 @@
         }
       }
     },
+    "/api/projects/{pid}/play-lab/hints": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabHints"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{pid}/play-lab/pin": {
       "post": {
         "parameters": [
@@ -32271,6 +34504,51 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/play-lab/trace": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabTraceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabRecording"
+                }
               }
             }
           },
@@ -32838,6 +35116,16 @@
             "schema": {
               "title": "Pid",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "trace_dependencies",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Trace Dependencies",
+              "type": "boolean"
             }
           }
         ],
@@ -35118,6 +37406,186 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WorldModel"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/world-model/bindings": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorldBindingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorldBindings"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/world-model/experiment": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorldExperimentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorldExperimentResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/world-model/godot": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GodotObservationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GodotObservation"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/world-model/rules": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorldRulesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorldRules"
                 }
               }
             }

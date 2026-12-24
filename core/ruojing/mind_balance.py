@@ -9,6 +9,7 @@ from .mind_endings import turn_label_warning, victory
 from .playtest_assets import source_manifest
 from .playtest_dependencies import DependencyTrace
 from .playtesting import Expectation, PlayScenario, check_expectation, scenario_key
+from .round_outcome import ending as round_ending
 from .storage import content_revision
 from .web_artifact import public_web_files, staged_web_files
 
@@ -123,7 +124,7 @@ def _valid(report, route, *, shortcut=False):
     if early := report.get("early_ending"):
         if not shortcut or not 1 < len(rows) < len(steps):
             return False
-        phase = measured_outcome(report, len(rows) - 1, "phase")
+        phase = round_ending((rows[-1].get("observation") or {}).get("state") or {})
         if phase not in {"won", "lost"} or early != dict(index=len(rows) - 1, planned_steps=len(steps), phase=phase):
             return False
         steps = steps[:len(rows)]

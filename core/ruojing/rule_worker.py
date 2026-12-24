@@ -2,6 +2,7 @@
 import hashlib
 import json
 import math
+import re
 import sys
 
 import quickjs
@@ -283,6 +284,75 @@ _REHEARSE = """
 """
 
 
+_LAB_REPLAY = """
+(rules, snapshot) => (data) => {
+  const {game, seed, config, commands} = JSON.parse(data);
+  const courier = game === 'courier';
+  let s = courier ? rules.newRound(config) : rules.createState(seed, config);
+  let unit = -1, cell = null, speed = 1, pending = [];
+  function read() {
+    if (courier) return rules.inspectRound(s);
+    const {phase, stage, kills, escaped, life, dp, stars, tick, spawned} = s;
+    return {phase, stage, kills, escapes:escaped, life, dp, stars, tick, spawned,
+            selected:unit, aim:!!cell, speed, count:s.crew.length};
+  }
+  const path = [read()];
+  for (const [op, ticks] of commands) {
+    if (courier) {
+      if (op === 'start' || op === 'restart') {
+        if (op === 'start' ? s.phase !== 'ready' : !['won','lost'].includes(s.phase)) return null;
+        s = rules.startRound(config);
+        pending = [];
+      } else if (op !== 'wait') {
+        if (s.phase !== 'playing' || pending.length >= 3) return null;
+        pending.push(op);
+      }
+      const held = ['up','down','left','right'].includes(op) ? op : undefined;
+      for (let n = 0; n < ticks && s.phase === 'playing'; n++) {
+        const input = pending.length ? pending.shift() : (!s.ride && !s.queued ? held : undefined);
+        s = rules.stepRound(s, input);
+      }
+    } else {
+      if (op === 'start' && unit < 0 && s.phase === 'prep') s = rules.step(s, 'start');
+      else if (op === 'speed') speed = speed % 3 + 1;
+      else if (op.type === 'unit' && unit < 0 && !s.crew.some(u=>u.id===op.id)
+               && !s.cool[op.id] && s.crew.length < rules.STAGES[s.stage].cap
+               && rules.CREW[op.id].cost <= s.dp) unit = op.id;
+      else if (op.type === 'cell' && unit >= 0 && rules.canDeploy(s, unit, op.x, op.y)) cell = op;
+      else if (op.type === 'dir' && cell) {
+        const next = rules.step(s, {type:'deploy', id:unit, x:cell.x, y:cell.y, dir:op.dir});
+        if (next === s) return null;
+        s = next; cell = null; unit = -1;
+      } else if (op !== 'wait') return null;
+      for (let n = 0; n < ticks * speed && s.phase === 'run' && unit < 0; n++) s = rules.step(s, 'tick');
+    }
+    path.push(read());
+  }
+  return snapshot(path);
+}
+"""
+
+
+def lab_replay(payload):
+    """No checks or evidence. Run the bounded, template-specific input mapping in isolation."""
+    ctx, snapshot = load_rule_module(payload["source"])
+    run = ctx.eval(_LAB_REPLAY)(ctx.eval("__bindRules"), snapshot)
+    paths = []
+    if len(payload["routes"]) > 19 or payload["game"] not in {"courier", "harbor"}:
+        raise ValueError("invalid prediction batch")
+    for commands in payload["routes"]:
+        if commands is None:
+            paths.append(None)
+            continue
+        if (not 1 <= len(commands) <= 40 or any(type(n) is not int or n < 0 for _, n in commands)
+                or sum(n for _, n in commands) > 700):
+            raise ValueError("invalid prediction route")
+        path = run(json.dumps(dict(game=payload["game"], seed=payload["seed"], config=payload["config"],
+                                   commands=commands), allow_nan=False))
+        paths.append(json.loads(path) if path else None)
+    return {"paths": paths}
+
+
 def load_rehearsal(source):
     ctx, _ = load_rule_module(source)
     if not ctx.eval("typeof __bindRules.createState === 'function' && typeof __bindRules.step === 'function'"):
@@ -385,6 +455,13 @@ def expectations(state, expected):
 
 def simulate(payload):
     suite = payload["suite"]
+    # Local diagnostics can inspect unasserted outcomes without making up
+    # expected values or changing the caller's pass/fail checks.
+    observe = payload.get("observe", [])
+    if (not isinstance(observe, list) or len(observe) > 24
+            or any(not isinstance(path, str) or len(path) > 120
+                   or not re.fullmatch(r"[\w-]+(?:\.[\w-]+)*", path) for path in observe)):
+        raise ValueError("Invalid observation paths")
     if suite.get("environment") == "rj-env":
         run = load_environment(payload["source"], suite["step_seconds"])
     else:
@@ -399,6 +476,9 @@ def simulate(payload):
             checks = expectations(state, route["expect"])
             row.update(trace_sha256=first, repeat_sha256=second, states=count, repeatable=first == second,
                        checks=checks, passed=first == second and all(c["passed"] for c in checks))
+            if observe and first == second:
+                readings = expectations(state, dict.fromkeys(observe))
+                row["observed"] = {r["path"]: r["actual"] for r in readings if "actual" in r}
         except (ValueError, TypeError, UnicodeError, quickjs.JSException) as error:
             row["error"] = str(error)[:400]
         results.append(row)
@@ -493,6 +573,7 @@ if __name__ == "__main__":
         mode = sys.argv[1:]
         result = ({"cases": batch(payload)} if mode == ["--batch"] else experience(payload) if mode == ["--experience"]
                   else describe_bots(payload["bots"]) if mode == ["--describe"]
+                  else lab_replay(payload) if mode == ["--lab"]
                   else rehearse(payload) if mode == ["--rehearse"]
                   else {"replay": score(payload)} if mode == ["--score"] else {"routes": simulate(payload)})
         print(json.dumps(result, allow_nan=False))

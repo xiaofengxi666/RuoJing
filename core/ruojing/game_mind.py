@@ -11,6 +11,7 @@ from .mind_media import MindAssetGraph, asset_graph
 from .operations import OperationError
 from .storage import FileConflictError
 from .tuning_impact import TuningImpact, TuningImpactRequest, tuning_impact
+from .tuning_forecast import ForecastRequest, TuningForecast, forecast_tuning
 from .web_artifact import web_build_files
 from .world_model import CANVAS_KINDS
 
@@ -258,6 +259,18 @@ def assets(request: Request, pid: str, expected_revision: str = Query(pattern=r"
         ensure_idle(store, pid)
         return result
     except (OSError, ValueError, OperationError) as error:
+        raise HTTPException(409, str(error)) from None
+
+
+@router.post("/forecast")
+async def preview_forecast(request: Request, pid: str, body: ForecastRequest) -> TuningForecast:
+    store = storage(request, pid)
+    try:
+        ensure_idle(store, pid)
+        report = await forecast_tuning(request.app.state.services, pid, body)
+        ensure_idle(store, pid)
+        return report
+    except (OSError, ValueError) as error:
         raise HTTPException(409, str(error)) from None
 
 

@@ -8,7 +8,9 @@ from starlette.concurrency import run_in_threadpool
 from .harness.memory import has_sample
 from .history import HistoryError
 from .memory_rules import pending_changes
-from .play_lab import LabPin, LabRequest, LabResult, explore, pin_exploration
+from .play_lab import (LabPin, LabRecording, LabRequest, LabResult, LabTraceRequest, explore,
+                       pin_exploration, trace_inputs)
+from .world_hints import LabHints, lab_hints
 from .playtest_branches import BranchComparisonIn, compare_branches
 from .project_baselines import MAX_BASELINES, RecordedBaselineIn, record_project_baseline, replay_project_baselines
 from .run_status import EXECUTING
@@ -154,6 +156,25 @@ async def preview_playtest_branches(request: Request, pid: str, body: BranchComp
     storage(request, pid)
     try:
         return await compare_branches(request.app.state.services, pid, body)
+    except (FileConflictError, LibraryConflict, RecoveryRequired, OSError) as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+
+
+@router.get("/play-lab/hints")
+def get_lab_hints(request: Request, pid: str) -> LabHints:
+    try:
+        return lab_hints(storage(request, pid), pid)
+    except (FileConflictError, OSError) as error:
+        raise HTTPException(409, str(error)) from None
+
+
+@router.post("/play-lab/trace")
+async def trace_lab_inputs(request: Request, pid: str, body: LabTraceRequest) -> LabRecording:
+    storage(request, pid)
+    try:
+        return await trace_inputs(request.app.state.services, pid, body)
     except (FileConflictError, LibraryConflict, RecoveryRequired, OSError) as error:
         raise HTTPException(409, str(error)) from None
     except ValueError as error:

@@ -7,12 +7,13 @@ from .capabilities import BROWSER_ENGINES
 from .iteration import ensure_idle
 from .operations import OperationError
 from .playtesting import DEVICE_INPUTS, PlayScenario
-from .project_baselines import RecordedEvent, RecordedTraceIn, observed_fields, recorded_steps
+from .project_baselines import RecordedEvent, RecordedTraceIn, recorded_steps
 from .runtime.rollout import RunLease
 from .runtime.tools import ToolContext, ToolFailure
-from .storage import _write_json, safe_join
+from .storage import _write_json, content_revision, safe_join
 from .verification import assert_revision
 from .web_artifact import DSL_ENTRY
+from .world_state import read_state
 
 
 class BranchComparisonIn(RecordedTraceIn):
@@ -63,9 +64,16 @@ def _state(observation, dsl):
 
 
 def _sample(observation, url, dsl):
-    fields = observed_fields(_state(observation, dsl), arrays=True)
-    text = (observation.get("text") or "").strip()[:600] if not fields else ""
-    return dict(fields=fields, text=text, frame_url=url)
+    state = _state(observation, dsl)
+    reading = read_state({**observation, "state": state}, ignored=())
+    text = (observation.get("text") or "").strip()[:600] if not reading.fields else ""
+    sample = dict(fields=reading.fields, text=text, frame_url=url,
+                  truncated=reading.truncated, dropped_paths=reading.dropped_paths)
+    # A null-only payload cannot establish an observation. Once there is a
+    # readable state, retain its nulls and empty containers in the comparison.
+    if (reading.fields or reading.truncated or reading.collections) and not reading.error:
+        sample["state_sha"] = content_revision(_signature(state).encode())
+    return sample
 
 
 def _trace(report, positions, fork):
@@ -101,9 +109,10 @@ def _compare(reports, traces, fork, fork_index):
     first = None
     for index in range(fork_index, len(original["steps"])):
         pair = [trace["steps"][index] for trace in (original, alternate)]
-        if any(not item["fields"] and not item["text"] for item in pair) or bool(pair[0]["fields"]) != bool(pair[1]["fields"]):
+        values = [item.get("state_sha") or item["fields"] for item in pair]
+        if any(not value and not item["text"] for value, item in zip(values, pair)) or bool(values[0]) != bool(values[1]):
             return "unverified", None, f"第 {index + 1} 步缺少可对照的状态或页面文字。"
-        if first is None and _signature(pair[0]["fields"] or pair[0]["text"]) != _signature(pair[1]["fields"] or pair[1]["text"]):
+        if first is None and _signature(values[0] or pair[0]["text"]) != _signature(values[1] or pair[1]["text"]):
             first = index
     if first is not None:
         return "changed", first, f"第 {first + 1} 步首次观察到差异。"

@@ -70,14 +70,14 @@ async def rehearse_route(ctx: ToolContext, args: Rehearsal):
     store = ctx.services.storage
     game = store.game_dir(ctx.project_id)
     async with ctx.lane("engine"):
-        revision = store.game_revision(ctx.project_id)
+        revision = store.game_revision(ctx.project_id, verify_content=True)
         try:
             result = await rehearse(game, args)
         except NoRuleExports as error:
             raise ToolFailure(f"{error}；没有规则模块的游戏只能用 play_game 校准") from error
         except ValueError as error:
             raise ToolFailure(str(error)) from error
-        if store.game_revision(ctx.project_id) != revision:
+        if store.game_revision(ctx.project_id, verify_content=True) != revision:
             raise ToolFailure("排练期间工程已修改，请重新排练当前版本")
     result["revision"] = revision
     return json.dumps(result, ensure_ascii=False)
@@ -86,7 +86,7 @@ async def rehearse_route(ctx: ToolContext, args: Rehearsal):
 @registry.register("play_game","在隔离浏览器实际试玩 Web 游戏：桌面键盘/鼠标或手机触屏，保存操作、状态断言、错误和截图。每次从全新页面开始，不能执行任意 JS。", PlayScenario,
                    replay_safe=True, contract=PLAY_GAME)
 async def play_game(ctx: ToolContext, args: PlayScenario):
-    summary, observation = await record_playtest(ctx, args)
+    summary, observation = await record_ordinary_playtest(ctx, args)
     images = []
     note = "受控预设截图仅供视觉比较，不能代替真实操作验收。" if args.visual_setup else ""
     if (summary.get("preview_source") == "game_mind" and summary["ok"]
@@ -179,7 +179,26 @@ def _empty_frames(directory, frames):
     return bool(frames)
 
 
-async def record_playtest(ctx: ToolContext, args: PlayScenario):
+async def record_ordinary_playtest(ctx: ToolContext, args: PlayScenario, *, trace_dependencies=False):
+    """Only the user-facing endpoint and play_game publish ordinary diagnostic receipts."""
+    from ..world_evidence import remember_playtest
+
+    from ..world_hints import remember_hint
+
+    ordinary = (ctx.project["engine"] in {"web", "dsl"} and not ctx.draft_preview
+                and not (ctx.active_call_key or "").startswith(CHOICE_PREVIEW_KEY))
+    summary, observation = await record_playtest(ctx, args, ordinary=ordinary, trace_dependencies=trace_dependencies)
+    if ordinary:
+        await asyncio.to_thread(remember_playtest, ctx.services.storage, ctx.project_id, summary)
+        await asyncio.to_thread(remember_hint, ctx.services.storage, ctx.project_id, summary)
+    return summary, observation
+
+
+async def record_playtest(ctx: ToolContext, args: PlayScenario, *, ordinary=False, trace_dependencies=False,
+                          lab_virtual_clock=False):
+    if lab_virtual_clock and (ctx.active_call_key != PLAY_LAB_PREVIEW_KEY or ordinary or ctx.run_id
+                              or trace_dependencies or ctx.verification_revision is None):
+        raise ToolFailure("虚拟时钟只允许用于固定版本的自主探索预演。")
     await ctx.services.scene_observer.refresh_imports(ctx.project_id)
     game_dir = ctx.services.storage.game_dir(ctx.project_id)
     options = {}
@@ -218,7 +237,7 @@ async def record_playtest(ctx: ToolContext, args: PlayScenario):
     if not browser:
         raise ToolFailure("未找到 Edge/Chrome，请在设置中配置浏览器路径；不能将未试玩标记为通过")
     storage = ctx.services.storage
-    revision = storage.game_revision(ctx.project_id)
+    revision = storage.game_revision(ctx.project_id, verify_content=True)
     if ctx.verification_revision is not None and ctx.verification_revision != revision:
         raise ToolFailure("试玩开始前工程版本已改变，请重新验证")
     policy = ctx.state.get("game_production") or {}
@@ -338,7 +357,24 @@ async def record_playtest(ctx: ToolContext, args: PlayScenario):
                 options["source_locations"] = False
             if ctx.active_call_key == COHORT_PREVIEW_KEY:
                 options.update(stop_at_ending=True, source_locations=False)
+            if ctx.active_call_key == PLAY_LAB_PREVIEW_KEY:
+                options["lab_timing"] = True
+                if lab_virtual_clock:
+                    options["lab_virtual_clock"] = True
+            if ordinary and trace_dependencies and not (policy or targeted or preview_only or ctx.run_id):
+                from ..world_hints import dependency_probe
+                probe = await asyncio.to_thread(dependency_probe, storage, ctx.project_id, args, revision)
+                if probe is not None:
+                    options["dependency_trace"] = probe
             result = await run_scenario(browser, playable, output, scenario, **options)
+            if ordinary and not preview_only:
+                result["hint_source"] = "ordinary"
+                if probe := options.get("dependency_trace"):
+                    from ..history import manifest_revision
+                    result["dependencies"] = probe.report(result["entry"])
+                    result["manifest_revision"] = manifest_revision(probe.files)
+            elif not preview_only and ctx.state.get("hint_baseline"):
+                result.update(hint_source="regression", hint_baseline=ctx.state["hint_baseline"])
             if balance:
                 result["mind_balance"] = dict(metadata, loaded=trace.verified_load("tuning.json"))
                 result["preview_source"] = "mind_balance"
@@ -362,7 +398,7 @@ async def record_playtest(ctx: ToolContext, args: PlayScenario):
     elif ctx.state.get("baseline_contract_hash"):
         result["contract_hash"] = ctx.state["baseline_contract_hash"]
     await ctx.services.scene_observer.refresh_imports(ctx.project_id, required=False)
-    if storage.game_revision(ctx.project_id) != revision:
+    if storage.game_revision(ctx.project_id, verify_content=True) != revision:
         result["ok"] = False
         result["errors"].append("试玩过程中工程发生变化，证据已失效，请重新试玩")
     from ..asset_delivery import record_runtime
@@ -418,6 +454,8 @@ async def record_playtest(ctx: ToolContext, args: PlayScenario):
                 result["canvas_scale"] = scaling
             if crop := scene_crop(result):
                 result["scene_crop"] = crop
+    if mind or (ctx.run_id and not preview_only and not args.visual_setup and not args.standalone
+                and ctx.project["engine"] in {"web", "dsl"} and args.entry in {"index.html", DSL_ENTRY}):
         from ..world_model import route_insight
         try:
             result["world_model"] = route_insight(result)
@@ -432,6 +470,8 @@ async def record_playtest(ctx: ToolContext, args: PlayScenario):
     summary["directory"] = relative
     summary.update(report_sha=digest(report_bytes), contract_hash=result.get("contract_hash"), run_id=ctx.run_id or None)
     summary["scenario"] = args.model_dump()
+    if ordinary and trace_dependencies:
+        summary["dependencies_complete"] = result.get("dependencies", {}).get("complete", False)
     if mind_preview:
         summary.update(evidence_scope="choice_preview", preview_source="game_mind")
     if balance:
@@ -1270,7 +1310,12 @@ async def review_playtest(ctx: ToolContext, args: VisualReviewArgs):
         return ToolOutput("视觉评审未能保存或已失效：" + str(error)[:300], usage=reply.usage)
     evidence["visual_review"] = review
     if evidence.get("report_sha"):
+        from ..world_evidence import remember_playtest
+        previous_sha = evidence["report_sha"]
         evidence["report_sha"] = digest(report_bytes)
+        await asyncio.to_thread(remember_playtest, ctx.services.storage, ctx.project_id, evidence, previous_sha=previous_sha)
+        from ..world_hints import remember_hint
+        await asyncio.to_thread(remember_hint, ctx.services.storage, ctx.project_id, evidence, previous_sha=previous_sha)
     evidence.setdefault("visual_review_history", []).append(review)
     view = review_model_view(args.evidence_id, review)
     images = []

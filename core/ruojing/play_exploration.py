@@ -253,7 +253,7 @@ class Plan:
                     repeat = trace_of(report)
                     first = reference if role == "control" else trace
                     problem = repeat.problem
-                    if not problem and signature(first.states) != signature(repeat.states):
+                    if not problem and first.state_keys != repeat.state_keys:
                         problem = "逐步状态与首次对照不一致。"
                 checks.append(ExploreCheck(name=name, problem=problem, report_url=report["report_url"]))
             if any(check.problem for check in checks):
@@ -298,7 +298,7 @@ def share_failures(store, pid, goal, plan, run, reference):
         def read(item):
             return trace_of(verified_playtest_report(store, pid, item.id, item.report_sha, allow_preview=True))
 
-        if signature(read(prior.original).states) != signature(reference.states):
+        if read(prior.original).state_keys != reference.state_keys:
             return
         failures = [item.value for item, row in zip(prior.trials, result.trials[1:], strict=True)
                     if row.problem and not read(item.receipt).problem]

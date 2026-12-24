@@ -1,6 +1,6 @@
-// Only installed in a frozen replay frame. The game, timers, random stream and
-// held keys remain alive at the cursor. Seeking backwards opens a fresh frame.
-window.__ruojingTimeline = ({ observe, clickTarget, recording }) => {
+// Frozen replay, from-start recording and the opt-in Play Lab clock share
+// this queue. Seeking backwards opens a fresh frame.
+window.__ruojingTimeline = ({ observe, clickTarget, recording, clockOnly }) => {
   const realRaf = requestAnimationFrame.bind(window);
   const realTimeout = setTimeout.bind(window);
   const wait = ms => new Promise(resolve => realTimeout(resolve, ms));
@@ -34,6 +34,17 @@ window.__ruojingTimeline = ({ observe, clickTarget, recording }) => {
   window.setTimeout = schedule(false);
   window.setInterval = schedule(true);
   window.clearTimeout = window.clearInterval = id => timers.delete(id);
+  // Play Lab dispatches trusted inputs through CDP. Do not install rule hooks,
+  // synthesize inputs or take extra observations while advancing the clock.
+  if (clockOnly) return async end => {
+    if (running) throw Error('虚拟时钟正在推进。');
+    running = true;
+    try {
+      await advance(end, true);
+      return { at: now, frames: frame - 1 };
+    } finally { running = false; }
+  };
+
   // Optional instrumentation records actual predicates (including false ones).
   window.__ruojingTraceRule = (label, passed, conditions = {}, source = '') => {
     if (typeof label !== 'string' || !label || typeof passed !== 'boolean') return passed;

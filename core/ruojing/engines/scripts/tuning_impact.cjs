@@ -1,7 +1,7 @@
 // Analyse the virtual TS program only. The game, its dependencies and config are never executed.
 const path = require('node:path').posix
 
-module.exports = function tuningImpact(ts, program, { parameter, before, after, origins = {}, interfacesOnly = false }) {
+module.exports = function tuningImpact(ts, program, { parameter, before, after, origins = {}, interfacesOnly = false, world, catalog, forecast }) {
   const checker = program.getTypeChecker()
   const sources = program.getSourceFiles()
   const warnings = new Set()
@@ -174,6 +174,7 @@ module.exports = function tuningImpact(ts, program, { parameter, before, after, 
     if (!ts.isNumericLiteral(literal)) return null
     const limit = Number(literal.text) * (negative ? -1 : 1)
     if (!Number.isFinite(limit)) return null
+    if (catalog) return { operator, limit, reversed: !left }
     const test = value => left ? comparisons[operator](value,limit) : comparisons[operator](limit,value)
     return {expression: left ? parameter+' '+operator+' '+limit : limit+' '+operator+' '+parameter,
       before: test(before), after: test(after)}
@@ -194,6 +195,10 @@ module.exports = function tuningImpact(ts, program, { parameter, before, after, 
     } else if (!phaseOnly && ts.isIdentifier(node)) inspect.set(node,'')
   }
   function exposedReturns(fn, phaseOnly = false) {
+    if (world && fn && ts.isIdentifier(fn)) {
+      const decl = symbol(fn)?.valueDeclaration
+      fn = decl && ts.isVariableDeclaration(decl) ? unwrap(decl.initializer) : decl
+    }
     if (!fn || !ts.isFunctionLike(fn) || !fn.body) return
     if (!ts.isBlock(fn.body)) return expose(fn.body, phaseOnly)
     const visit = node => {
@@ -221,6 +226,7 @@ module.exports = function tuningImpact(ts, program, { parameter, before, after, 
   }
   function index(node) {
     indexInspector(node)
+    if (world && !parameter) return
     if (ts.isIdentifier(node)) {
       const key = symbol(node)
       if (key) {
@@ -326,7 +332,66 @@ module.exports = function tuningImpact(ts, program, { parameter, before, after, 
     if (ts.isBinaryExpression(node) && ts.isAssignmentOperator(node.operatorToken.kind) && ts.isIdentifier(node.left))
       reassigned.add(symbol(node.left))
   })
+  if (catalog) {
+    // Resolve all numeric candidates in one program. A constant's uses must
+    // resolve to that declaration, including when a local variable shadows it.
+    const constants = new Map(), params = new Map()
+    const normalize = name => name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()
+    for (const id of catalog.parameters) params.set(id, { name: id, sites: [] })
+    for (const file of scripts) {
+      for (const stmt of file.statements) {
+        if (!ts.isVariableStatement(stmt) || !(stmt.declarationList.flags & ts.NodeFlags.Const)) continue
+        for (const decl of stmt.declarationList.declarations) {
+          if (!ts.isIdentifier(decl.name) || !catalog.names.includes(normalize(decl.name.text))) continue
+          const key = symbol(decl.name), init = unwrap(decl.initializer)
+          if (!key || !init || reassigned.has(key)) continue
+          const minus = ts.isPrefixUnaryExpression(init) && init.operator === ts.SyntaxKind.MinusToken
+          const value = minus ? init.operand : init
+          if (!ts.isNumericLiteral(value) || !Number.isFinite(Number(value.text))) continue
+          if (constants.size >= 64) { warning(decl, '常量过多，仅展示部分来源。'); continue }
+          constants.set(key, { name: decl.name.text, id: normalize(decl.name.text), value: Number(value.text) * (minus ? -1 : 1),
+            sites: [{ ...position(decl.name), kind: 'declaration', comparison: null }] })
+        }
+      }
+    }
+    for (const file of scripts) walk(file, node => {
+      let row, token = node
+      if (ts.isIdentifier(node)) {
+        row = constants.get(symbol(node))
+        if (node.parent.name === node && !ts.isShorthandPropertyAssignment(node.parent)) return
+      } else if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent) && !node.dotDotDotToken) {
+        token = node.propertyName ?? node.name
+        if (params.has(token.text) && declared(node.parent.parent) === 'values') row = params.get(token.text)
+      } else if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+        const name = member(node)
+        if (!params.has(name) || origin(node.expression) !== 'values') return
+        if (ts.isBinaryExpression(node.parent) && node.parent.left === node &&
+            ts.isAssignmentOperator(node.parent.operatorToken.kind)) return
+        row = params.get(name)
+        token = node.name ?? node.argumentExpression
+      }
+      if (!row) return
+      const comparison = threshold(node)
+      if (row.sites.length < 12) row.sites.push({ ...position(token), kind: 'read', comparison })
+      else warning(token, '读取位置较多，仅列前 12 处。')
+    })
+    return { parameters: [...params.values()], constants: [...constants.values()].filter(item => item.sites.length > 1),
+      warnings: [...warnings] }
+  }
   for (const file of scripts) walk(file,index)
+  if (forecast) {
+    const rows = require('./tuning_forecast.cjs')(ts, forecast, {
+      checker, scripts, walk, symbol, member, position, effects, declared, origin, warning, comparisons, builtin,
+    })
+    return { rows, warnings: [...warnings] }
+  }
+  if (world) {
+    const probes = []
+    const sites = require('./world_bindings.cjs')(ts, world, {
+      checker, scripts, position, warning, inspect, symbol, member, builtin, unwrap, walk, parameter, reads, effects, probes,
+    })
+    return {sites, probes, warnings:[...warnings]}
+  }
   return {reads:reads.map(node => ({...position(node.propertyName ?? node.name ?? node.argumentExpression), ...effects(node),
     comparison:threshold(node)})), warnings:[...warnings]}
 }

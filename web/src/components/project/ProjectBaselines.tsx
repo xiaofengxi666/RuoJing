@@ -24,7 +24,11 @@ export function BaselineEditor({ version, items, limit, busy, save }: {
       <label>已通过的试玩<select value={source} onChange={event => setSource(event.target.value)}>
         <option value="">选择试玩记录</option>{records.map(item => <option key={item.id} value={item.id}>{item.name} · {item.device === 'mobile' ? '手机' : '桌面'} · {item.checks.length} 项断言</option>)}
       </select></label>
-      {record && <ol>{record.scenario?.steps.map((step, index) => <li key={index}>{step.label}{step.expect && <small> · {step.expect.path} {step.expect.operator} {JSON.stringify(step.expect.value)}</small>}</li>)}</ol>}
+      {record && <ol>{record.scenario?.steps.map((step, index) => <li key={index}>{step.label}{step.expect && <small>
+        {' · '}{step.expect.path} {step.expect.operator} {JSON.stringify(step.expect.value)}
+        {step.expect.win_guard && <> · 同步确认获胜{Object.entries(step.expect.win_guard).map(([path, value]) =>
+          <span key={path}> · {path} equals {JSON.stringify(value)}</span>)}</>}
+      </small>}</li>)}</ol>}
       <label>保存方式<select value={target} onChange={event => setTarget(event.target.value)}><option value="">保留为新基线</option>
         {items.map(item => <option key={item.id} value={`${item.id}:${item.revision}`}>替换：{item.scenario.name} · {item.scenario.device === 'mobile' ? '手机' : '桌面'} · 修订 {item.revision}</option>)}
       </select></label>

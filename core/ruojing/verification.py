@@ -36,7 +36,7 @@ def stale_playtest_notice(reports):
 
 
 def assert_revision(store, pid, expected, *, run=None):
-    revision = store.game_revision(pid)
+    revision = store.game_revision(pid, verify_content=True)
     if revision != expected:
         message = "验证期间工程内容或模型来源已变化，请基于当前版本重新验证。"
         stale = outdated_playtests(run, revision) if run else []

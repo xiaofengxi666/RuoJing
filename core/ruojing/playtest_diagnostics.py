@@ -49,7 +49,17 @@ FRAMING_PROBE = """ids => {
 
 FRAME_START = """(() => {
   const samples=[], intervals=[];
+  const timings=globalThis.__measureLabInputs ? [] : null;
   let previous=null, running=true, current=null, frame=0, taskCount=0, taskMax=0, taskStep=null, taskStart=null;
+  if(timings){
+    const mark=e=>{
+      if(!e.isTrusted || !current || current.events.length>=4 || e.repeat) return;
+      current.events.push([e.type,performance.now(),current.frames.length]);
+    };
+    for(const type of ['keydown','keyup','click']){
+      window.addEventListener(type,mark,{capture:true,passive:true});
+    }
+  }
   const layouts=[];
   const supported=globalThis.PerformanceObserver?.supportedEntryTypes?.includes('longtask') === true;
   const collect=entries=>{for(const entry of entries){
@@ -74,12 +84,16 @@ FRAME_START = """(() => {
     ? new PerformanceObserver(list=>collectLayouts(list.getEntries())) : null;
   layoutObserver?.observe({type:'long-animation-frame'});
   const tick=t=>{if(!running)return;if(current){
+    if(timings && current.frames.length<1200) current.frames.push(performance.now());
     if(previous!==null){samples.push(t-previous);if(samples.length>300)samples.shift();}
     previous=t;
   }frame=requestAnimationFrame(tick);};
   frame=requestAnimationFrame(tick);
   globalThis.__ruojingFrameInterval=(active,step)=>{
-    if(active){current={from:performance.now(),step};previous=null;}
+    if(active){
+      current={from:performance.now(),step};previous=null;
+      if(timings){current.events=[];current.frames=[];timings.push(current);}
+    }
     else if(current){current.to=performance.now();intervals.push(current);current=null;}
   };
   globalThis.__ruojingFrameCount=()=>samples.length;
@@ -92,7 +106,7 @@ FRAME_START = """(() => {
     const forced=layouts.reduce((max,script)=>inTask(script.start,script.end) ? Math.max(max,script.ms) : max,0);
     const audio=performance.getEntriesByName('ruojing.synth.context','measure').slice(0,16).reduce((max,entry)=>
       inTask(entry.startTime,entry.startTime+entry.duration) ? Math.max(max,entry.duration) : max,0);
-    return {samples,long_task_count:supported ? taskCount : null,max_long_task_ms:supported ? taskMax : null,
+    return {samples,timings,long_task_count:supported ? taskCount : null,max_long_task_ms:supported ? taskMax : null,
             first_contentful_paint_ms:performance.getEntriesByName('first-contentful-paint','paint')[0]?.startTime,
             bootstrap_ready_ms:performance.getEntriesByName('ruojing.bootstrap.ready','mark')[0]?.startTime,
             max_long_task_step:taskStep,max_long_task_forced_layout_ms:forced,max_long_task_audio_context_ms:audio};
@@ -116,10 +130,44 @@ def frame_statistics(samples):
                 long_frames=sum(value > 50 for value in values), long_frame_definition_ms=50)
 
 
+def input_intervals(intervals, observed):
+    """Diagnostic browser-clock deltas. Never convert a rendered frame into a game tick."""
+    rows = []
+    if not isinstance(intervals, list):
+        return rows
+    for item in intervals:
+        if not isinstance(item, dict):
+            continue
+        step, events, frames = item.get("step"), item.get("events"), item.get("frames")
+        if (type(step) is not int or step not in observed or not isinstance(frames, list) or len(frames) >= 1200
+                or not isinstance(events, list) or len(events) not in (1, 2)
+                or not all(isinstance(e, list) and len(e) == 3 for e in events)):
+            continue
+        if [e[0] for e in events] not in (["keydown", "keyup"], ["click"]):
+            continue
+        sample = observed[step]
+        _, down, first = events[0]
+        _, up, last = events[-1]
+        times = (item.get("from"), down, up, sample, item.get("to"), *frames)
+        if (not all(type(t) in (float, int) and math.isfinite(t) for t in times)
+                or not item["from"] <= down <= up <= sample <= item["to"]
+                or type(first) is not int or type(last) is not int or not 0 <= first <= last <= len(frames)):
+            continue
+        row = dict(step=step, action="key" if len(events) == 2 else "click",
+                   dispatch_ms=round(down - item["from"], 2), sample_ms=round(sample - down, 2),
+                   frames=sum(t <= sample for t in frames[first:]))
+        if len(events) == 2:
+            row.update(hold_ms=round(up - down, 2), held_frames=last - first, release_to_sample_ms=round(sample - up, 2))
+        rows.append(row)
+    return rows
+
+
 class PerformanceProbe:
     def __init__(self, cdp):
         self.cdp = cdp
         self.context = None
+        self.input_samples = {}
+        self.measure_inputs = False
         self.before = {}
         self.report = dict(mode="diagnostic_only", available=False, gpu="unverified",
             note="帧与长任务只采样操作和等待区段。首屏绘制、游戏初始化单列；开始响应从输入算到断言值首次变化。请在同机、同浏览器、同场景及种子下比较。",
@@ -142,7 +190,8 @@ class PerformanceProbe:
                 world = await self.cdp.send("Page.createIsolatedWorld", {
                     "frameId": tree["frameTree"]["frame"]["id"], "worldName": "ruojing-performance"})
                 self.context = world["executionContextId"]
-                response = await self.cdp.send("Runtime.evaluate", {"expression": FRAME_START, "contextId": self.context})
+                source = "globalThis.__measureLabInputs=true;" + FRAME_START if self.measure_inputs else FRAME_START
+                response = await self.cdp.send("Runtime.evaluate", {"expression": source, "contextId": self.context})
                 if response.get("exceptionDetails"):
                     raise ValueError("帧采样初始化失败")
                 self.report["available"] = True
@@ -187,6 +236,8 @@ class PerformanceProbe:
                 if not isinstance(sample, dict) or not isinstance(sample.get("samples"), list):
                     raise ValueError("帧采样上下文不可用")
                 self.report["frames"] = frame_statistics(sample["samples"])
+                if self.measure_inputs and sample.get("timings"):
+                    self.report["input_intervals"] = input_intervals(sample["timings"], self.input_samples)
                 self.report["long_task_count"] = sample["long_task_count"]
                 self.report["max_long_task_ms"] = sample["max_long_task_ms"]
                 for key in ("first_contentful_paint_ms", "bootstrap_ready_ms"):

@@ -48,7 +48,7 @@ def _route(scenario):
 
 def _inputs(store, pid, request):
     revision = request.expected_revision
-    reports = world_reports(store, pid, revision, store.baselines.regression_items(pid), [])
+    reports = world_reports(store, pid, revision, store.baselines.regression_items(pid), [], include_diagnostics=True)
     lab, traces = load_lab(store, pid, revision, [])
     if lab and lab.status == "confirmed":
         reports.extend(("exploration", traces[index].report) for index in (0, lab.best_index))

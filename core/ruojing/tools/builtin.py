@@ -143,6 +143,15 @@ async def read_project(ctx: ToolContext, args: NoArgs):
                 frozen_canvas=ctx.state.get("canvas_graph"), use_frozen=bool(ctx.run_id),
                 task_entries=list(ctx.state.get("playtests", {}).values()))
             reference["world_model"] = world_focus(model, focus)
+            if project["engine"] == "web" and reference["world_model"]["focus"] == [focus]:
+                from ..runtime.permissions import evaluate
+                from ..world_bindings import PREFIXES, node_bindings
+
+                if focus.startswith(PREFIXES):
+                    details = await node_bindings(ctx.services, ctx.project_id, model, reports, focus,
+                        allowed=lambda path: evaluate(ctx, "read_file", {"path": path}).action == "allow",
+                        frozen=bool(ctx.run_id), role=ctx.role)
+                    reference["world_model"]["bindings"] = details.expert_view()
             if focus == "*":
                 from ..creative_director import creative_focus
                 from ..player_cohort import cohort_focus

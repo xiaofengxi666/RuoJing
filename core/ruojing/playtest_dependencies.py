@@ -1,4 +1,4 @@
-"""File dependencies observed by an opt-in standalone Chromium replay."""
+"""File dependencies observed by opt-in Chromium replays."""
 import asyncio
 import hashlib
 import json
@@ -169,12 +169,26 @@ def _runtime_path(path, entry, before, current):
 
 def dependency_impact(report, current):
     """A diagnostic for this scenario only. Every uncertain comparison requests a fresh run."""
-    fallback = dict(decision="rerun", scope="standalone", reason="缺少可核对的完整依赖记录")
-    if not isinstance(report, dict):
-        return fallback
+    if (not isinstance(report, dict) or report.get("kind") != "standalone_playtest"
+            or report.get("evidence_scope") != "standalone"):
+        return dict(decision="rerun", scope="standalone", reason="缺少可核对的完整依赖记录")
+    return dict(_compare_dependencies(report, current), scope="standalone")
+
+
+def can_retry_inputs(report, current):
+    """Only for a separately verified ordinary report. This never grants evidence reuse."""
+    if (report.get("hint_source") != "ordinary" or report.get("entry") != "index.html"
+            or report.get("evidence_scope") or report.get("preview_source") or report.get("standalone")
+            or report.get("capture_environment", {}).get("dependency_trace") is not True
+            or report.get("manifest_revision") != report.get("revision")):
+        return False
+    return _compare_dependencies(report, current)["decision"] == "unaffected"
+
+
+def _compare_dependencies(report, current):
+    fallback = dict(decision="rerun", reason="缺少可核对的完整依赖记录")
     trace = report.get("dependencies") or {}
-    if (report.get("kind") != "standalone_playtest" or report.get("evidence_scope") != "standalone"
-            or not isinstance(trace, dict) or trace.get("complete") is not True or trace.get("issues") != []
+    if (not isinstance(trace, dict) or trace.get("complete") is not True or trace.get("issues") != []
             or type(trace.get("version")) is not int or trace["version"] != 1):
         return fallback
     scenario = report.get("scenario")
@@ -194,7 +208,7 @@ def dependency_impact(report, current):
     except (AttributeError, KeyError, TypeError, ValueError):
         return fallback
     changed = sorted(path for path in before.keys() | current.keys() if before.get(path) != current.get(path))
-    result = dict(scope="standalone", changed_files=changed)
+    result = dict(changed_files=changed)
     dsl_receipt = (DSL_WEB / BUILD_RECEIPT).as_posix()
     if (dsl_receipt in before or dsl_receipt in current) and report["entry"] != DSL_ENTRY:
         return {**result, "decision": "rerun", "reason": "需要核对标准 DSL 网页入口"}

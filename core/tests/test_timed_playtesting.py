@@ -127,6 +127,40 @@ def test_timed_aim_waits_for_real_time_after_target_resolution_and_reports_late_
     assert seen == [("keyDown", 0), ("touchStart", 1100), ("mousePressed", 1264), ("keyDown", 2000)]
 
 
+def test_animation_wait_leaves_time_to_observe_before_the_next_scheduled_press(monkeypatch):
+    now = [42.0]
+
+    class Clock:
+        @staticmethod
+        def perf_counter():
+            return now[0]
+
+    class Browser:
+        async def evaluate(self, expression):
+            assert expression == playtesting.CONTROL_ANIMATING
+            return True
+
+    async def tick(seconds):
+        assert 0 < seconds <= .05
+        now[0] += seconds
+
+    monkeypatch.setattr(playtesting, "time", Clock)
+    monkeypatch.setattr(playtesting.asyncio, "sleep", tick)
+    timeline = _InputTimeline()
+    steps = song(0, 400, 933, 1167, None, 2200).steps
+    assert timeline.sample_deadline(steps, 0) is None
+    timeline.origin = now[0]
+    assert all(timeline.sample_deadline(steps, i) is None for i in (3, 4, 5))
+    cutoff = timeline.sample_deadline(steps, 2)
+    now[0] += 1.05
+    assert asyncio.run(playtesting.settle_controls(Browser(), sample_by=cutoff)) is None
+    assert now[0] == pytest.approx(42 + 1.167 - timeline.observation_lead)
+    assert asyncio.run(playtesting.settle_controls(Browser(), sample_by=cutoff)) is None
+    assert now[0] == cutoff
+    assert asyncio.run(playtesting.settle_controls(Browser())) is False
+    assert now[0] >= cutoff + playtesting.CONTROL_SETTLE_SECONDS
+
+
 @pytest.mark.parametrize("production", [True, False])
 def test_browser_timed_burst_archives_four_distinct_captures_with_one_shared_still(services, tmp_path, production):
     service = services(lambda *_: pytest.fail("offline test"))
@@ -253,7 +287,8 @@ def test_capture_disconnect_requires_identical_observed_prefix_and_a_full_retry(
     from ruojing.playtest_evidence import effective_attempts, failure_kind
 
     route = song(0, 980).model_dump()
-    times = [dict(step=i, target_ms=s["at_ms"], late_ms=3) for i, s in enumerate(route["steps"])]
+    times = [dict(step=i, target_ms=s["at_ms"], actual_ms=s["at_ms"] + 3, late_ms=3)
+             for i, s in enumerate(route["steps"])]
 
     def play():
         return dict(ok=True, errors=[], checks=[dict(step=0, actual=1, passed=True)],
@@ -269,6 +304,8 @@ def test_capture_disconnect_requires_identical_observed_prefix_and_a_full_retry(
     assert failure_kind(original) == "browser" and not original["screenshots"]
     retry = play()
     retry["screenshots"] = [{"file": "a.png"}]
+    assert effective_attempts([original, retry]) == [original, retry]
+    retry["capture_trial"] = dict(aligned=True, input_timing=[dict(t, actual_ms=None) for t in times])
     assert effective_attempts([original, retry]) == [original, retry]
     retry["capture_trial"] = dict(aligned=True, input_timing=times)
     assert effective_attempts([original, retry]) == [retry]

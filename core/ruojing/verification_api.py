@@ -12,7 +12,11 @@ from .operations import OperationError
 from .runtime.rollout import RecoveryRequired
 from .storage import FileConflictError
 from .verification import assert_revision
+from .world_bindings import WorldBindings, WorldBindingsRequest, WorldExperimentRequest, inspect_bindings
+from .world_experiments import WorldExperimentResult, run_experiment
+from .world_godot import GodotObservation, GodotObservationRequest, observe_native
 from .world_model import WorldModel, world_model
+from .world_rules import WorldRules, WorldRulesRequest, world_rules
 from .world_source import WorldSourceRequest, WorldSourceResult, trace_world_step
 
 router = APIRouter(prefix="/api/projects/{pid}", tags=["delivery"])
@@ -55,6 +59,54 @@ def inspect_world(request: Request, pid: str) -> WorldModel:
         raise HTTPException(404, "项目或所需记录不存在") from None
     except (ValueError, OSError) as error:
         raise HTTPException(409, str(error)) from None
+
+
+@router.post("/world-model/rules")
+async def inspect_world_rules(request: Request, pid: str, body: WorldRulesRequest) -> WorldRules:
+    try:
+        return await world_rules(request.app.state.services, pid, body)
+    except KeyError:
+        raise HTTPException(404, "项目不存在") from None
+    except (FileConflictError, OSError) as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+
+
+@router.post("/world-model/bindings")
+async def locate_world_bindings(request: Request, pid: str, body: WorldBindingsRequest) -> WorldBindings:
+    try:
+        return await inspect_bindings(request.app.state.services, pid, body)
+    except KeyError:
+        raise HTTPException(404, "项目或所需记录不存在") from None
+    except (FileConflictError, OSError) as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+
+
+@router.post("/world-model/experiment")
+async def experiment(request: Request, pid: str, body: WorldExperimentRequest) -> WorldExperimentResult:
+    try:
+        return await run_experiment(request.app.state.services, pid, body)
+    except KeyError:
+        raise HTTPException(404, "项目或所需记录不存在") from None
+    except (FileConflictError, LibraryConflict, RecoveryRequired, OperationError, OSError) as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+
+
+@router.post("/world-model/godot")
+async def observe_godot_scene(request: Request, pid: str, body: GodotObservationRequest) -> GodotObservation:
+    try:
+        return await observe_native(request.app.state.services, pid, body)
+    except KeyError:
+        raise HTTPException(404, "项目或所需场景记录不存在") from None
+    except (FileConflictError, LibraryConflict, RecoveryRequired, OperationError, OSError) as error:
+        raise HTTPException(409, str(error)) from None
+    except (ValueError, RuntimeError, OverflowError, TypeError) as error:
+        raise HTTPException(400, str(error)) from None
 
 
 @router.post("/world-model/source")

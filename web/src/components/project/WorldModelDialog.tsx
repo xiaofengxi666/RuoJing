@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, ArrowUpRight, Boxes, Braces, Clapperboard, ClipboardCheck, Columns3, Compass, FlaskConical, Gamepad2, History, MapPin, Orbit, RefreshCw, Search, SlidersHorizontal, UsersRound, Workflow } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUpRight, Boxes, Braces, ChartSpline, Clapperboard, ClipboardCheck, Columns3, Compass, FlaskConical, Gamepad2, History, MapPin, Network, Orbit, RefreshCw, Search, SlidersHorizontal, UsersRound, Workflow } from 'lucide-react'
 import { api, errMsg } from '../../api'
 import type { Adopted } from '../../parallel-play'
 import type { GameTuning, IterationDraft, Project, WorldLink, WorldModel, WorldNode } from '../../types'
@@ -9,6 +9,9 @@ import Modal from '../shared/Modal'
 import { ResourceLink } from '../shared/Resource'
 import type { SourceLocation } from '../canvas/RuntimeEntityTrace'
 import WorldSourceDialog, { type SourceView } from './WorldSourceDialog'
+import { WorldAttempts, WorldObservations } from './WorldObservations'
+import WorldBindings from './WorldBindings'
+import WorldRules from './WorldRules'
 import PlayLabDialog from './PlayLabDialog'
 import PlayerCohortDialog from './PlayerCohortDialog'
 import EvolutionDialog from './EvolutionDialog'
@@ -49,6 +52,9 @@ export default function WorldModelDialog({ pid, revision, disabled, onClose, onR
   const [intent, setIntent] = useState('')
   const [source, setSource] = useState<SourceView>()
   const [preview, setPreview] = useState<string>()
+  const [observing, setObserving] = useState(false)
+  const [showRules, setShowRules] = useState(false)
+  const [rules, setRules] = useState<{ parameter?: string }>()
   useEffect(() => {
     if (direct) return
     const request = new AbortController()
@@ -66,6 +72,7 @@ export default function WorldModelDialog({ pid, revision, disabled, onClose, onR
   const links = model?.links ?? []
   const names = new Map(nodes.map(node => [node.id, node.name]))
   const routes = new Map(model?.routes.map(route => [route.id, route]))
+  const diagnosticCount = model?.routes.filter(route => route.source === 'diagnostic').length ?? 0
   const visible = worldMatches(nodes, kind, search)
   const focus = visible.find(node => node.id === selected) ?? visible[0]
   const canCompare = browserReady && allowTuning && nodes.some(node => node.id.startsWith('tuning:'))
@@ -76,6 +83,23 @@ export default function WorldModelDialog({ pid, revision, disabled, onClose, onR
     .sort((left, right) => Number(right.contrast) - Number(left.contrast))
   const impact = model && focus ? worldImpact(model, focus.id) : []
   const previous = trail.at(-1)
+  const parameter = focus?.id.startsWith('tuning:') ? focus.id.slice('tuning:'.length) : undefined
+  function openRules() {
+    setRules({ parameter })
+    setShowRules(true)
+  }
+  async function observeGodot() {
+    if (!model?.native_available || observing || stale) return
+    setObserving(true); setError('')
+    try {
+      await api.observeGodot(pid, model.revision)
+      setRefresh(value => value + 1)
+    } catch (reason) {
+      setError(errMsg(reason))
+    } finally {
+      setObserving(false)
+    }
+  }
   async function trace(view: SourceView) {
     setSource(view)
     try {
@@ -109,14 +133,14 @@ export default function WorldModelDialog({ pid, revision, disabled, onClose, onR
     observer.observe(nav)
     reveal()
     return () => observer.disconnect()
-  }, [tool, focus?.id, search, kind, source, preview])
+  }, [tool, focus?.id, search, kind, source, preview, showRules, model])
   const label = (node: WorldNode) => {
     const Icon = icons[node.kind]
-    return <><Icon size={15}/><span>{node.name}</span><small>{worldKinds[node.kind]}</small></>
+    return <><Icon size={16} data-kind={node.kind}/><span>{node.name}</span><small>{worldKinds[node.kind]}</small></>
   }
   const column = (title: string, edges: WorldLink[], direction: 'source' | 'target') => <div className="world-side">
     <strong>{title} · {edges.length}</strong>
-    {!edges.length && <small>尚无关联</small>}
+    {!edges.length && <small>暂无{title}关系</small>}
     {edges.map(link => <button type="button" key={`${link[direction]}:${link.kind}:${link.label}`} data-kind={link.kind}
       onClick={() => choose(link[direction])}>
       <span>{names.get(link[direction])}</span><small>{worldRelations[link.kind]} · {link.label}{link.count ? ` × ${link.count}` : ''}</small>
@@ -145,31 +169,50 @@ export default function WorldModelDialog({ pid, revision, disabled, onClose, onR
   }
   if (tool === 'evolve' && model && (!needParameters || parameters !== undefined)) return <EvolutionDialog pid={pid} model={model} tuning={tuning ?? parameters ?? null} disabled={stale}
     onClose={onClose} onBack={back} onRecord={onRecord} onAdopted={onAdopted} onAskFix={onAskFix}/>
-  if (tool === 'explore' && model) return <PlayLabDialog pid={pid} model={model} disabled={stale} onClose={onClose}
+  if (tool === 'explore' && model) return <PlayLabDialog key={pid + model.revision} pid={pid} model={model} disabled={stale} onClose={onClose}
     onBack={() => { back(); setModel(null); setRefresh(value => value + 1) }} onAskFix={onAskFix}
     onSaved={onSaved} onRegression={onRegression} onRecord={onRecord}/>
 
-  return <Modal wide className="world-model" onClose={onClose} title={<><Orbit size={20}/> 游戏世界模型</>}
-    headerActions={<button type="button" className="text-button" disabled={!model && !error} onClick={() => setRefresh(value => value + 1)}>
-      <RefreshCw size={14}/> 刷新</button>}
+  return <Modal wide className="world-model" onClose={onClose} title={<><Orbit size={22}/> 游戏世界模型</>}
+    headerActions={<>
+      <nav className="world-views" aria-label="世界模型视图">
+        <button type="button" className="world-graph-open" aria-pressed={!showRules} onClick={() => setShowRules(false)}>
+          <Network size={16}/>关系图谱</button>
+        <button type="button" className="world-rules-open" aria-pressed={showRules} disabled={!model || stale} onClick={openRules}>
+          <ChartSpline size={16}/>规则推演</button>
+      </nav>
+      {model && <small className="world-revision" title={model.revision}>工程 {model.revision.slice(0, 10)}
+        {model.canvas_revision && <span title={model.canvas_revision}>画布 {model.canvas_revision.slice(0, 8)}</span>}</small>}
+      <button type="button" className="text-button" disabled={!model && !error} onClick={() => {
+        if (!showRules) setRules(undefined)
+        setRefresh(value => value + 1)
+      }}>
+        <RefreshCw size={14}/> 刷新</button>
+    </>}
     footer={<>
       <button type="button" className="secondary" onClick={onClose}>关闭</button>
       {onRecord && <button type="button" className="secondary" onClick={onRecord} disabled={stale}><History size={14}/> 去时光机</button>}
-      {onRegression && nodes.some(node => node.kind === 'baseline') && <button type="button" className="secondary" disabled={stale} onClick={onRegression}>查看回归</button>}
-      {onAskFix && <button type="button" className="primary" disabled={!model || !focus || stale}
+      {!showRules && onRegression && nodes.some(node => node.kind === 'baseline') && <button type="button" className="secondary" disabled={stale} onClick={onRegression}>查看回归</button>}
+      {showRules ? <button type="button" className="primary" onClick={() => setShowRules(false)}><ArrowLeft size={14}/>返回图谱</button>
+      : onAskFix && <button type="button" className="primary" disabled={!model || !focus || stale}
         onClick={() => { if (model && focus) onAskFix(worldDraft(model, focus, intent)) }}>生成分析草稿</button>}
     </>}>
     {error && <p role="alert">{error} {tool !== 'world' && <button type="button" className="text-button" onClick={back}>返回世界模型</button>}</p>}
     {!model && !error && <p role="status">正在核对工程、画布和试玩原件…</p>}
     {stale && <p role="alert">工程已更新或正在制作，请重新加载稳定版本后查看。</p>}
-    {model && <>
-      <div className="world-meta">
-        <strong>{nodes.length} 个节点 · {links.length} 条关系{(browserReady || routes.size > 0) && ` · ${routes.size} 份试玩报告`}</strong>
-        <span title={model.revision}>工程 {model.revision.slice(0, 10)}</span>
-        {model.canvas_revision && <span title={model.canvas_revision}>画布 {model.canvas_revision.slice(0, 8)}</span>}
-        <span>{browserReady ? '操作后的变化不能证明因果，预演不计入验收。' : '画布记录设计意图，实际效果需试玩验证。'}</span>
-      </div>
+    {model && rules && <div className="world-solver" hidden={!showRules}>
+      <WorldRules key={rules.parameter} pid={pid} model={model} web={allowTuning} disabled={stale} parameter={rules.parameter} goal={intent}
+        onClose={onClose} onOpenSource={onOpenSource} onDraft={onIterationDraft}/>
+    </div>}
+    {model && <div className="world-graph" hidden={showRules}>
+      <div className="world-toolbar">
+        <div className="world-meta">
+          <span><b>{nodes.length}</b> 个节点</span><span><b>{links.length}</b> 条关系</span>
+          {(browserReady || routes.size > 0) && <span><b>{routes.size}</b> 份试玩报告</span>}
+        </div>
       <nav className="world-tools" aria-label="玩法实验">
+        {model.native_available && <button type="button" className="secondary small world-godot-open" onClick={observeGodot} disabled={stale || observing}>
+          <Gamepad2 size={14}/> {observing ? '正在运行场景…' : '运行 Godot 观测'}</button>}
         {browserReady && <button type="button" className="secondary small world-lab-open" onClick={() => setTool('explore')} disabled={stale}>
           <Compass size={14}/> 自主探索{model.lab?.status === 'confirmed' && ' · 已复现'}</button>}
         {browserReady && <button type="button" className="secondary small world-cohort-open" onClick={() => setTool('cohort')} disabled={stale}>
@@ -181,7 +224,37 @@ export default function WorldModelDialog({ pid, revision, disabled, onClose, onR
         <button type="button" className="secondary small world-direct-open" onClick={() => setTool('direct')} disabled={stale}>
           <Clapperboard size={14}/> 创意导演</button>
       </nav>
+      </div>
+      {model.native_available && <section className="world-decision" aria-label="Godot 逻辑观测">
+        <div><strong>原生场景 · 仅逻辑</strong>
+          <small>在临时副本中运行 ruojing-playtest.json，不检查画面，不计入交付。</small></div>
+        {observing && <p role="status">正在用 Godot 无头运行并核对各步属性…</p>}
+        {model.native && <details>
+          <summary>最近一次 · {model.native.steps.length} 步 · {model.native.scene} · Godot {model.native.engine_version}</summary>
+          {model.native.steps.map(step => <div key={step.step}>
+            <button type="button" disabled={!names.has('godot:step:' + step.step)} onClick={() => choose('godot:step:' + step.step)}>
+              第 {step.step} 步 · {step.action}</button>
+            <span>{step.node === '.' ? '主场景' : step.node} · {step.property}　{JSON.stringify(step.before)} → {JSON.stringify(step.after)}</span>
+            <small>第 {step.start_frame} 至 {step.end_frame} 帧</small>
+          </div>)}
+          <small title={model.native.report_sha}>记录 {model.native.report_sha.slice(0, 12)} · 构建 {model.native.build_sha.slice(0, 12)} · {model.native.fps} 帧/秒</small>
+        </details>}
+      </section>}
+      {diagnosticCount > 0 && <p className="world-note">含 {diagnosticCount} 份本版普通试玩，仅供诊断。交付仍需独立验收。</p>}
       {model.warnings.map(warning => <p className="world-note" key={warning} role="status">{warning}</p>)}
+      {!!model.rule_differences?.length && <section className="world-decision world-mismatches" aria-label="画布与试玩差异">
+        <div><strong><ClipboardCheck size={15}/>画布与试玩差异</strong><small>请复验输入，并检查其他写入。</small></div>
+        {model.rule_differences.map(diff => {
+          const route = routes.get(diff.route)
+          const rule = 'canvas:' + diff.rule
+          return <div key={rule}>
+            <button type="button" onClick={() => choose(rule)} disabled={!names.has(rule)}>{names.get(rule) ?? diff.rule}</button>
+            <span>{diff.field} 从 {String(diff.before)} 预计变为 {String(diff.expected)}，实测 {String(diff.actual)}</span>
+            {route && <ResourceLink href={route.report_url} target="_blank">{worldSources[route.source]} · 第 {diff.step} 步 <ArrowUpRight size={12}/></ResourceLink>}
+          </div>
+        })}
+      </section>}
+      <WorldObservations routes={model.routes}/>
       {decision && <section className="world-decision" aria-label="最近一次时光机对照">
         <div><strong><History size={15}/> 时光机预演</strong><span>第 {decision.fork_step} 步</span>
           <button type="button" onClick={() => choose(decision.original)}>{names.get(decision.original)}</button>换成
@@ -195,37 +268,65 @@ export default function WorldModelDialog({ pid, revision, disabled, onClose, onR
         <p>在画布上定义角色、关卡和规则并连线，即可查看设计关系。{browserReady && '也可以用时光机记录操作对照。'}</p>
         <button type="button" className="secondary" onClick={() => onCanvas()}>打开画布</button></div>
         : <>
-          <div className="world-filters">
-            {previous && <button className="world-back" type="button" title={`返回 ${names.get(previous.id)}`}
-              onClick={undoChoice}><ArrowLeft size={14}/> 上一节点</button>}
-            <label><Search size={15}/><input value={search} type="search" aria-label="查找世界节点"
-            placeholder="查名称、字段或节点 ID" onChange={event => setSearch(event.target.value)}/></label>
-            <button type="button" aria-pressed={!kind} onClick={() => setKind('')}>全部 {nodes.length}</button>
-            {Object.entries(worldKinds).map(([key, title]) => {
-              const count = nodes.filter(node => node.kind === key).length
-              return count ? <button type="button" key={key} aria-pressed={kind === key} onClick={() => setKind(key)}>{title} {count}</button> : null
-            })}
-          </div>
-          {!focus ? <div className="world-empty" role="status">没有匹配的节点。<button type="button" className="text-button"
-            onClick={() => choose(selected)}>清除筛选</button></div> : <div className="world-body">
-            <nav aria-label="世界节点" ref={list} className="world-list">{visible.map(node => <button type="button" key={node.id}
-              title={node.id} aria-pressed={node.id === focus.id} onClick={() => choose(node.id, true)}>{label(node)}</button>)}</nav>
-            <div className="world-node-detail" key={focus.id}>
+          <div className="world-body">
+            <aside className="world-index">
+              <div className="world-filters">
+                <strong>节点目录</strong>
+                <select aria-label="节点类型" value={kind} onChange={event => setKind(event.target.value)}>
+                  <option value="">全部 {nodes.length}</option>
+                  {Object.entries(worldKinds).map(([key, title]) => {
+                    const count = nodes.filter(node => node.kind === key).length
+                    return count || kind === key ? <option key={key} value={key}>{title} {count}</option> : null
+                  })}
+                </select>
+                <label><Search size={15}/><input value={search} type="search" aria-label="查找世界节点"
+                  placeholder="查名称、字段或节点 ID" onChange={event => setSearch(event.target.value)}/></label>
+              </div>
+              <nav aria-label="世界节点" ref={list} className="world-list">{visible.map((node, index) => <button type="button" key={node.id}
+                title={node.id} aria-pressed={node.id === focus?.id} tabIndex={node.id === focus?.id ? 0 : -1}
+                onKeyDown={event => {
+                  const next = { ArrowUp: index - 1, ArrowLeft: index - 1, ArrowDown: index + 1, ArrowRight: index + 1,
+                    Home: 0, End: visible.length - 1 }[event.key]
+                  if (next === undefined) return
+                  event.preventDefault()
+                  if (!visible[next]) return
+                  list.current?.querySelectorAll('button')[next].focus({ preventScroll: true })
+                  choose(visible[next].id, true)
+                }} onClick={() => choose(node.id, true)}>{label(node)}</button>)}</nav>
+            </aside>
+            {!focus ? <div className="world-empty" role="status">没有匹配的节点。<button type="button" className="text-button"
+              onClick={() => choose(selected)}>清除筛选</button></div> : <div className="world-node-detail" key={focus.id}>
+              <div className="world-map-heading">
+                <h4>节点关系</h4>
+                <small>{model.native_available ? '场景属性按步骤记录，操作和变化的因果关系需要单独验证。'
+                  : browserReady ? '操作后的变化不能证明因果，预演不计入验收。' : '画布记录设计意图，实际效果需试玩验证。'}</small>
+                {previous && <button className="text-button world-back" type="button" title={`返回 ${names.get(previous.id)}`}
+                  onClick={undoChoice}><ArrowLeft size={14}/> 上一节点</button>}
+              </div>
               <div className="world-map">
                 {column('上游', related.filter(link => link.target === focus.id), 'source')}
                 <ArrowRight size={16}/>
                 <section className="world-focus" aria-label="当前节点"><strong aria-live="polite">{label(focus)}</strong><p>{focus.detail}</p>
                   {focus.canvas_id && <button type="button" className="text-button" disabled={stale} onClick={() => onCanvas(focus.canvas_id!)}>定位画布 <ArrowUpRight size={13}/></button>}
-                  {allowTuning && focus.id.startsWith('tuning:') && <button type="button" className="text-button world-preview-parameter" disabled={stale}
-                    onClick={() => setPreview(focus.id.slice('tuning:'.length))}><SlidersHorizontal size={14}/> 预查此参数</button>}
-                  {canCompare && focus.id.startsWith('tuning:') && <button type="button" className="text-button world-try-parameter" disabled={stale}
+                  {allowTuning && parameter && <>
+                    <button type="button" className="text-button world-calculate" disabled={stale}
+                      onClick={openRules}><ChartSpline size={14}/> 规则推演</button>
+                    <button type="button" className="text-button world-preview-parameter" disabled={stale}
+                      onClick={() => setPreview(parameter)}><SlidersHorizontal size={14}/> 预查此参数</button>
+                  </>}
+                  {canCompare && parameter && <button type="button" className="text-button world-try-parameter" disabled={stale}
                     onClick={() => setTool('parallel')}><Columns3 size={14}/> 平行试玩此参数</button>}
                 </section><ArrowRight size={16}/>
                 {column('下游', related.filter(link => link.source === focus.id), 'target')}
               </div>
-              {!!measured.length && <section className="world-samples"><h4>实际变化 <small>步号含等待，每条关系最多展示 4 个样本。</small></h4>
+              {allowTuning && onOpenSource && /^(state|tuning|key|hold|click|touch):/.test(focus.id) &&
+                <WorldBindings pid={pid} model={model} nodeId={focus.id} disabled={stale} onChoose={choose} onOpenSource={onOpenSource}/>}
+              {model.action_stats[focus.id] && <WorldAttempts stats={model.action_stats[focus.id]} routes={routes}/>}
+              {!!measured.length && <section className="world-samples"><h4>实际变化 <small>步号含等待，每条关系按结果各保留最多 4 个样本。</small></h4>
                 {measured.map(({ link, contrast }, index) => <details key={`${link.source}:${link.target}`} open={contrast || index === 0}>
-                  <summary>{names.get(link.source)} → {names.get(link.target)} · {link.count} 次{contrast && <strong>同一操作，不同结果</strong>}</summary>
+                  <summary>{names.get(link.source)} → {names.get(link.target)} · 变化 {link.count} 次
+                    {focus.kind !== 'input' && ` · 尝试 ${model.action_stats[link.source].attempt_count} 次`}
+                    {contrast && <strong>同一操作，不同结果</strong>}</summary>
                   {link.samples.map(sample => {
                     const route = routes.get(sample.route)!
                     const context = worldContext(sample)
@@ -248,11 +349,11 @@ export default function WorldModelDialog({ pid, revision, disabled, onClose, onR
                   <ClipboardCheck size={14}/><span>{[focus.name, ...path.map(link => names.get(link.target))].join(' → ')}</span></button>)
                   : <small>未追踪到对应的回归基线，不代表改动没有影响。</small>}
               </section>}
-            </div>
-          </div>}
+            </div>}
+          </div>
           {onAskFix && <label className="world-intent">改动设想<input value={intent} maxLength={500} placeholder="可选，例如：让第一次失误后仍有一次补救机会"
             onChange={event => setIntent(event.target.value)}/><small>草稿可编辑，不自动发送。</small></label>}
         </>}
-    </>}
+    </div>}
   </Modal>
 }

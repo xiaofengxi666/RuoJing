@@ -1076,6 +1076,27 @@
                             }
                           ],
                           "default": null
+                        },
+                        "win_guard": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": {
+                                "type": "string"
+                              },
+                              "propertyNames": {
+                                "enum": [
+                                  "phase",
+                                  "status"
+                                ]
+                              },
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "description": "自动获胜锁在同一步复核胜负和所列结算阶段，空对象仍要求明确获胜"
                         }
                       },
                       "required": [
@@ -3101,6 +3122,27 @@
                                     }
                                   ],
                                   "default": null
+                                },
+                                "win_guard": {
+                                  "anyOf": [
+                                    {
+                                      "additionalProperties": {
+                                        "type": "string"
+                                      },
+                                      "propertyNames": {
+                                        "enum": [
+                                          "phase",
+                                          "status"
+                                        ]
+                                      },
+                                      "type": "object"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "default": null,
+                                  "description": "自动获胜锁在同一步复核胜负和所列结算阶段，空对象仍要求明确获胜"
                                 }
                               },
                               "required": [
@@ -3466,6 +3508,27 @@
                             }
                           ],
                           "default": null
+                        },
+                        "win_guard": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": {
+                                "type": "string"
+                              },
+                              "propertyNames": {
+                                "enum": [
+                                  "phase",
+                                  "status"
+                                ]
+                              },
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "description": "自动获胜锁在同一步复核胜负和所列结算阶段，空对象仍要求明确获胜"
                         }
                       },
                       "required": [
@@ -4330,6 +4393,27 @@
                                         }
                                       ],
                                       "default": null
+                                    },
+                                    "win_guard": {
+                                      "anyOf": [
+                                        {
+                                          "additionalProperties": {
+                                            "type": "string"
+                                          },
+                                          "propertyNames": {
+                                            "enum": [
+                                              "phase",
+                                              "status"
+                                            ]
+                                          },
+                                          "type": "object"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null,
+                                      "description": "自动获胜锁在同一步复核胜负和所列结算阶段，空对象仍要求明确获胜"
                                     }
                                   },
                                   "required": [
@@ -4695,6 +4779,27 @@
                                 }
                               ],
                               "default": null
+                            },
+                            "win_guard": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  },
+                                  "propertyNames": {
+                                    "enum": [
+                                      "phase",
+                                      "status"
+                                    ]
+                                  },
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null,
+                              "description": "自动获胜锁在同一步复核胜负和所列结算阶段，空对象仍要求明确获胜"
                             }
                           },
                           "required": [

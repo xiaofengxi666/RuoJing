@@ -33,10 +33,15 @@ function Frames({ result }: { result: StepSource }) {
 }
 
 function Results({ result, disabled, onOpenSource }: Pick<Props, 'disabled' | 'onOpenSource'> & { result: StepSource }) {
-  const point = (item: StepSource['candidates'][number]['references'][number], symbol: string | null) =>
-    <button type="button" className="text-button" disabled={disabled} title="在工程编辑器中打开"
-      onClick={() => onOpenSource({ file: item.path, line: item.line, column: item.column, symbol: symbol ?? '' })}>
-      {item.path}:{item.line}:{item.column}<ArrowUpRight size={13}/></button>
+  const point = (item: StepSource['candidates'][number]['references'][number], symbol: string | null) => {
+    const source = result.dsl ? item.author : item
+    return <>
+      {result.dsl && <small>生成文件 {item.path}:{item.line}:{item.column}</small>}
+      {source && <button type="button" className="text-button" disabled={disabled} title="在工程编辑器中打开"
+        onClick={() => onOpenSource({ file: source.path, line: source.line, column: source.column, symbol: result.dsl ? '' : symbol ?? '' })}>
+        {source.path}:{source.line}:{source.column}<ArrowUpRight size={13}/></button>}
+    </>
+  }
   return <>
     <div className="source-outcome">
       <strong>{result.field}</strong>
@@ -45,6 +50,7 @@ function Results({ result, disabled, onOpenSource }: Pick<Props, 'disabled' | 'o
       <small>{result.action} · {result.device === 'mobile' ? '手机' : '桌面'} · 诊断种子 {result.seed} · 等待 {result.duration_ms} ms</small>
     </div>
     <Frames result={result}/>
+    {result.dsl && <p>仅可打开有源码映射的 DSL 位置。生成脚本用于核对本次运行。</p>}
     {result.status === 'also_idle' ? <p role="status">仅等待也得到了相同结果。可换一个步骤，或检查计时器和自动推进逻辑。</p>
       : result.status === 'no_match' ? <p role="status">已复现变化，未定位到能区分操作和等待的独立脚本函数。请检查内联脚本或持续运行的更新函数。</p>
         : <section className="source-candidates" aria-label="操作相关函数">

@@ -5,15 +5,16 @@ import { expectedState, nearbyValue, replayInput, tuningDraft } from '../../tuni
 import type { GameTuningParameter, IterationDraft, TuningImpact } from '../../types'
 import type { SourceLocation } from '../canvas/RuntimeEntityTrace'
 import Modal from '../shared/Modal'
+import TuningForecastDialog from './TuningForecastDialog'
 import './tuning-impact.css'
 
 type Props = {
   pid: string; revision: string; canvasRevision: string | null; disabled: boolean
-  initialParameter?: string; goal?: string; onClose: () => void; onBack?: () => void
+  initialParameter?: string; initialValue?: number; goal?: string; onClose: () => void; onBack?: () => void
   onOpenSource?: (source: SourceLocation) => void; onDraft?: (draft: IterationDraft) => void
 }
 
-export default function TuningImpactDialog({ pid, revision, canvasRevision, disabled, initialParameter,
+export default function TuningImpactDialog({ pid, revision, canvasRevision, disabled, initialParameter, initialValue,
   goal = '', onClose, onBack, onOpenSource, onDraft }: Props) {
   const [parameters, setParameters] = useState<GameTuningParameter[]>()
   const [selected, setSelected] = useState('')
@@ -21,11 +22,12 @@ export default function TuningImpactDialog({ pid, revision, canvasRevision, disa
   const [report, setReport] = useState<TuningImpact>()
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
+  const [joint, setJoint] = useState(false)
   const active = useRef<AbortController | null>(null)
   const parameter = parameters?.find(item => item.id === selected)
 
   useEffect(() => {
-    setReport(undefined); setParameters(undefined); setPending(false); setError('')
+    setReport(undefined); setParameters(undefined); setPending(false); setError(''); setJoint(false)
     if (disabled) return
     const request = new AbortController()
     void api.gameTuning(pid, request.signal).then(result => {
@@ -33,10 +35,10 @@ export default function TuningImpactDialog({ pid, revision, canvasRevision, disa
       if (!result) return setError('工程根目录缺少 tuning.json。请先在工程中配置玩法参数。')
       const target = initialParameter ? result.parameters.find(p => p.id === initialParameter) : result.parameters[0]
       if (!target || result.current_revision !== revision) return setError('参数或工程已变化，请刷新后重新预查。')
-      setParameters(result.parameters); setSelected(target.id); setValue(nearbyValue(target))
+      setParameters(result.parameters); setSelected(target.id); setValue(initialValue == null ? nearbyValue(target) : String(initialValue))
     }).catch(reason => { if (!request.signal.aborted) setError(errMsg(reason)) })
     return () => { request.abort(); active.current?.abort() }
-  }, [pid, revision, canvasRevision, initialParameter, disabled])
+  }, [pid, revision, canvasRevision, initialParameter, initialValue, disabled])
 
   function reset(next: string) {
     active.current?.abort()
@@ -62,6 +64,9 @@ export default function TuningImpactDialog({ pid, revision, canvasRevision, disa
   const affected = new Set(report?.checks.map(c => c.baseline_id)).size
   const conflict = report?.checks.find(c => c.threshold_changed)
   const crossed = report?.reads.find(r => r.comparison && r.comparison.before !== r.comparison.after)?.comparison
+  if (joint && parameter && parameters && !disabled) return <TuningForecastDialog pid={pid} revision={revision}
+    canvasRevision={canvasRevision} parameters={parameters} initial={parameter} value={value}
+    onClose={onClose} onBack={() => setJoint(false)} onOpenSource={onOpenSource}/>
   return <Modal portal wide className="tuning-impact" onClose={onClose} title={<><GitFork size={19}/> 调参影响预查</>}
     footer={<>
       <button type="button" className="secondary" onClick={onBack ?? onClose}>
@@ -70,7 +75,10 @@ export default function TuningImpactDialog({ pid, revision, canvasRevision, disa
         onClick={() => { if (report) { onClose(); onDraft(tuningDraft(report, goal)) } }}>
         <PenLine size={14}/>生成评审草稿</button>}
     </>}>
-    <div className="impact-caption"><span>只读分析 · 不改配表，不启动试玩</span><small>工程 {revision.slice(0, 10)}</small></div>
+    <div className="impact-caption"><span>只读分析 · 不改配表，不启动试玩</span><small>工程 {revision.slice(0, 10)}</small>
+      {parameter && <button type="button" className="secondary small forecast-open" disabled={pending || disabled}
+        onClick={() => setJoint(true)}>多参数联合推演</button>}
+    </div>
     {disabled ? <p role="alert">工程已变化或正在制作，请关闭后重新预查。</p> : <>
       {!parameter && !error && <p role="status">正在读取玩法参数…</p>}
       {parameter && <form onSubmit={event => { event.preventDefault(); void preview() }}>

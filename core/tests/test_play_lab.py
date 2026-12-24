@@ -39,6 +39,30 @@ def summary(goal, *traces):
     return summarize(run, list(traces))
 
 
+@pytest.mark.parametrize("ending", [
+    {"phase": "playing", "result": "win"}, {"status": "paused", "outcome": "won"},
+    {"phase": "won", "result": "lost"}, {"phase": "over", "result": "win", "outcome": "lose"},
+    {"phase": "playing", "status": "won"}, {"mode": "win", "screen": "lost"},
+])
+def test_stale_or_conflicting_results_cannot_confirm_a_win(ending):
+    start = dict(phase="playing")
+    first = trial(1, [key("ArrowLeft")], [start, dict(phase="lost")])
+    result = summary("win", first, *(trial(i, [key("ArrowRight")], [start, ending]) for i in (2, 3)))
+    assert result.status == "not_found" and result.best_index is None
+    assert result.trials[1].phase not in {"won", "win"}
+
+
+@pytest.mark.parametrize("change", [{"target": None}, {"target": []}, {"target": {}}])
+def test_confirmation_compares_raw_states_even_when_projection_is_not_clipped(change):
+    start, won = dict(phase="playing"), dict(phase="won")
+    first = trial(1, [key("ArrowLeft")], [start, dict(phase="lost")])
+    candidate = trial(2, [key("ArrowRight")], [start, won])
+    repeat = trial(3, [key("ArrowRight")], [start, dict(won, **change)])
+    assert summary("win", first, candidate, repeat).status == "unstable"
+    repeat = trial(4, [key("ArrowRight")], [start, dict(won, time=2, event_seq=3)])
+    assert summary("win", first, candidate, repeat).status == "confirmed"
+
+
 def test_search_learns_from_a_partial_route_and_deduplicates_inputs():
     route = [key("ArrowRight")]
     fields = [dict(score=score) for score in range(4)]
@@ -62,6 +86,26 @@ def test_search_learns_from_a_partial_route_and_deduplicates_inputs():
         summary("score", first, better, better)
 
 
+@pytest.mark.parametrize("ending", [
+    {"phase": "over", "result": "win"}, {"status": "ended", "outcome": " WIN "},
+    {"result": "win"}, {"phase": "won"},
+])
+def test_automatic_victory_locks_recheck_the_same_observation(ending):
+    from ruojing.playtesting import check_expectation, scenario_key
+
+    expected = Expectation.victory(ending)
+    restored = Expectation.model_validate(expected.model_dump())
+    assert check_expectation(restored, {}, dict(state=ending))["passed"]
+    assert not check_expectation(restored, {}, dict(state=dict(ending, phase="playing")))["passed"]
+    assert not check_expectation(restored, {}, dict(state=dict(ending, result="lost")))["passed"]
+    if len(ending) == 2:
+        assert not check_expectation(restored, {}, dict(state={expected.path: expected.value}))["passed"]
+    manual = Expectation(area="ending", path=expected.path, value=expected.value)
+    assert "win_guard" not in manual.model_dump()
+    assert scenario_key(manual.model_dump()) != scenario_key(restored.model_dump())
+    assert check_expectation(manual, {}, dict(state={manual.path: manual.value}))["passed"]
+
+
 def test_world_recommends_a_reward_input_only_in_a_matching_context():
     first = trial(1, [key("ArrowRight")], [dict(score=0, level=1), dict(score=1, level=2)])
     sample = SimpleNamespace(before=1, after=4, context={"level": 2})
@@ -83,6 +127,30 @@ def test_search_continues_after_surviving_the_last_failed_input():
     assert route.steps == [right, right, down]
     third = trial(3, route.steps, alive)
     assert next_route([first, second, third], "win", None, MODEL).steps == [right, right, down, down]
+
+
+def test_search_joins_verified_steps_at_matching_states_and_rejects_conflicts():
+    opening = dict(phase="playing", x=0)
+    middle = dict(phase="playing", x=1, inventory=list(range(60)))
+    ending = dict(phase="won", x=2)
+    start = trial(1, [key("ArrowLeft")], [opening, dict(phase="lost", x=-1)])
+    first = trial(2, [key("ArrowRight")], [opening, middle])
+    second = trial(3, [key("Space")], [middle, ending])
+    def plan(*sources):
+        return [s.key for s in next_route([start], "win", None, MODEL,
+                reports=[("diagnostic", item.report) for item in sources]).steps]
+
+    expected = ["ArrowRight", "Space"]
+    assert plan(first, second) == expected
+    conflict = trial(4, [key("Space")], [middle, dict(phase="lost", x=2)])
+    assert plan(first, second, conflict) != expected
+    different = trial(5, [key("Space")], [dict(middle, inventory=[*range(59), 100]), ending])
+    assert plan(first, different) != expected
+    second.report["scenario"]["seed"] = 111
+    assert plan(first, second) != expected
+    second.report["scenario"]["seed"] = 0
+    second.report["scenario"]["width"] = 992
+    assert plan(first, second) != expected
 
 
 def test_lab_filters_drift_incomplete_inputs_and_time_only_state():
@@ -181,6 +249,48 @@ def test_real_touch_search_increases_score_and_pins_the_verified_metric(tmp_path
         assert all(step["action"] == "touch" for step in scenario["steps"])
         assert scenario["steps"][-1]["expect"]["path"] == "score" and scenario["steps"][-1]["expect"]["value"] == 3
         assert client.post(base + "/play-lab/pin", json=pin).status_code == 409
+
+
+def test_split_victory_pins_a_single_observation_and_rejects_a_stale_result(tmp_path, monkeypatch):
+    monkeypatch.setenv("RUOJING_HOME", str(tmp_path))
+    with creator_client(monkeypatch) as client:
+        services = client.app.state.services
+        store = services.storage
+        project = store.create_project("结算与重开", "web", "2d")
+        if not services.engine_for(project).browser():
+            pytest.skip("需要 Chromium")
+        pid = project["id"]
+        base = f"/api/projects/{pid}"
+        html = """<!doctype html><output>start</output><script>
+let phase='playing', result='';
+window.__ruojingInspect=()=>({phase,result});
+addEventListener('keydown', e=>{
+  if(e.repeat) return;
+  phase='over'; result=e.code==='ArrowLeft'?'lose':'win';
+  document.querySelector('output').textContent=result;
+});
+</script>"""
+        store.write_game_file(pid, "index.html", html)
+        revision = store.game_revision(pid)
+        play = client.post(base + "/playtests", json=dict(name="向左", seed=0, steps=[key("ArrowLeft").model_dump()]))
+        assert play.json()["ok"], play.text
+        args = dict(expected_revision=revision, budget=3, goal="win", route_id=play.json()["id"])
+        result = client.post(base + "/play-lab", json=args).json()
+        assert result["status"] == "confirmed"
+        pin = dict(expected_revision=revision, evidence_id=result["trials"][result["best_index"]]["id"])
+        response = client.post(base + "/play-lab/pin", json=pin)
+        assert response.status_code == 201, response.text
+        locked = response.json()["item"]["scenario"]["steps"][-1]["expect"]
+        assert locked["path"] == "result" and locked["value"] == "win" and locked["win_guard"] == {"phase": "over"}
+        store.write_game_file(pid, "index.html", html.replace("phase='over'", "phase='playing'"))
+        replay = client.post(base + "/playtest-regression", json=dict(expected_revision=store.game_revision(pid)))
+        assert replay.status_code == 200, replay.text
+        row, = replay.json()["report"]["results"]
+        assert row["status"] == "failed" and row["evidence"]["checks"][0]["actual"] == "win"
+        assert row["evidence"]["checks"][0]["observed_guard"] == {"phase": "playing"}
+        assert "playing" in row["detail"] and "over" in row["detail"]
+        hint, = client.get(base + "/play-lab/hints").json()["items"]
+        assert (hint["source"], hint["check_path"], hint["id"]) == ("regression", "result", row["evidence"]["id"])
 
 
 def test_real_lab_discovers_win_from_only_a_loss_rechecks_and_pins_separately(tmp_path, monkeypatch):

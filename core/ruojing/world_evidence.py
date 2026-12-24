@@ -6,22 +6,20 @@ from hashlib import sha256
 from .acceptance import contract_hash
 from .delivery import delivery_snapshot
 from .playtest_branches import branch_receipt_path, recheck_branch_pair
-from .playtesting import is_controlled_visual, scenario_key
-from .project_baselines import observed_fields
+from .playtesting import PlayScenario, is_controlled_visual, scenario_key
 from .run_status import TERMINAL
+from .storage import _write_json, safe_join
 from .web_artifact import DSL_ENTRY
+from .world_state import read_state
 
 MAX_ROUTES = 12
+MAX_DIAGNOSTICS = 4
+MAX_DIAGNOSTIC_RECEIPTS = 24
 INVALID_RECORD = (KeyError, TypeError, ValueError, OSError, AttributeError)
 
 
-def state_fields(observation):
-    if observation.get("stateError") or observation.get("nonfinite"):
-        return {}
-    state = observation.get("state")
-    if not isinstance(state, dict):
-        return {}
-    return observed_fields({key: value for key, value in state.items() if key not in {"time", "events", "event_seq"}}, arrays=True)
+def state_fields(observation, required=()):
+    return read_state(observation, required).fields
 
 
 def world_input(action):
@@ -42,6 +40,25 @@ def world_input(action):
     verb = "触控" if kind == "touch" else "右键" if action.get("button") == "right" else "点击"
     title = "+".join([*held, f"{verb} {target}"])
     return kind + ":" + sha256(title.encode()).hexdigest()[:20], title
+
+
+def diagnostic_prefix(report):
+    """Only inspect the contiguous, actually executed part of a failed scenario."""
+    initial = report.get("initial") or {}
+    if (not initial or initial.get("stateError") or initial.get("nonfinite")
+            or report.get("blocked_requests") or report.get("blocked_inputs") or report.get("nonfinite_state")
+            or report.get("visual_setup") or report.get("standalone") or not report.get("input_actions")):
+        return []
+    rows = []
+    plan = (report.get("scenario") or {}).get("steps", [])
+    for index, (step, action) in enumerate(zip(report.get("steps", ()), plan)):
+        obs = step.get("observation") or {}
+        if (step.get("index", index) != index or step.get("action") != action or step.get("error")
+                or step.get("reloaded") or not obs or obs.get("stateError") or obs.get("nonfinite")
+                or action.get("allow_blocked")):
+            break
+        rows.append(step)
+    return rows
 
 
 def read_world_report(store, pid, revision, receipt, *, preview=False, summary=False):
@@ -94,7 +111,73 @@ def recorded_report(store, pid, baseline):
     return original
 
 
-def world_reports(store, pid, revision, baselines, warnings, task_entries=(), *, include_preview=True):
+def _diagnostic_path(store, pid):
+    return safe_join(store.project_dir(pid), "runtime/world-playtests.json")
+
+
+def _diagnostics(path):
+    try:
+        entries = json.loads(path.read_bytes())
+    except FileNotFoundError:
+        return []
+    if not isinstance(entries, list):
+        raise ValueError("普通试玩索引格式无效")
+    return [row for row in entries[:MAX_DIAGNOSTIC_RECEIPTS] if isinstance(row, dict)]
+
+
+def remember_playtest(store, pid, entry, *, previous_sha=None):
+    """Index receipts issued by ordinary play only. Never discover reports by scanning files."""
+    scenario = entry.get("scenario") or {}
+    if (entry.get("ok") is not True or not entry.get("input_actions") or not entry.get("screenshots")
+            or entry.get("errors") or entry.get("blocked_inputs") or entry.get("blocked_requests")
+            or entry.get("nonfinite_state") or entry.get("evidence_scope") or entry.get("preview_source")
+            or is_controlled_visual(entry) or scenario.get("standalone")
+            or scenario.get("entry", "index.html") not in ("index.html", DSL_ENTRY)):
+        return
+    try:
+        receipt = {key: entry[key] for key in ("id", "revision", "report_sha")}
+        path = _diagnostic_path(store, pid)
+        with store._lock:
+            try:
+                entries = _diagnostics(path)
+            except ValueError:
+                entries = []
+            # A visual review rewrites a report. Only refresh an already registered receipt.
+            if previous_sha is not None and not any(row.get("id") == entry["id"] and row.get("report_sha") == previous_sha
+                                                    for row in entries):
+                return
+            rows = [receipt, *(row for row in entries if row.get("id") != entry["id"])]
+            _write_json(path, rows[:MAX_DIAGNOSTIC_RECEIPTS])
+    except INVALID_RECORD:
+        # A failed optional index write must not invalidate a completed browser run.
+        return
+
+
+def _check_diagnostic(report):
+    scenario = PlayScenario.model_validate(report["scenario"])
+    if (report.get("errors") or report.get("nonfinite_state") or report.get("preview_source")
+            or report.get("standalone") or report.get("visual_setup") or report.get("control_settle_timeouts")
+            or report.get("entry") != scenario.entry and not (scenario.entry == DSL_ENTRY and report.get("entry") == "index.html")
+            or scenario.device != report["device"] or scenario.name != report["name"]
+            or any(check.get("passed") is not True for check in report["checks"])):
+        raise ValueError("普通试玩结果不完整")
+    actual = [row["action"] for row in report["steps"]]
+    if scenario_key({"steps": actual}) != scenario_key({"steps": scenario.model_dump()["steps"]}):
+        raise ValueError("普通试玩操作与计划不符")
+    inputs = []
+    for index, (step, row) in enumerate(zip(scenario.steps, report["steps"], strict=True)):
+        if row.get("index") != index or row.get("error") or row.get("blocked_input"):
+            raise ValueError("普通试玩操作与计划不符")
+        if step.action in {"click", "key", "touch"}:
+            inputs.append(step.action)
+        elif step.hold:
+            inputs.append("key")
+    if inputs != report["input_actions"]:
+        raise ValueError("普通试玩输入记录不一致")
+
+
+def world_reports(store, pid, revision, baselines, warnings, task_entries=(), *, include_preview=True,
+                  include_diagnostics=False):
     reports = {}
     if include_preview:
         _add_preview(store, pid, revision, reports, warnings)
@@ -107,7 +190,9 @@ def world_reports(store, pid, revision, baselines, warnings, task_entries=(), *,
                 if "已达到路线采样上限。" not in warnings:
                     warnings.append("已达到路线采样上限。")
                 return
-            report = read_world_report(store, pid, revision, entry, summary=source != "recorded")
+            report = read_world_report(store, pid, revision, entry, summary=source not in {"recorded", "diagnostic"})
+            if source == "diagnostic":
+                _check_diagnostic(report)
             if baseline and scenario_key(report["scenario"]) != scenario_key(baseline["scenario"]):
                 raise ValueError("路线已改变")
             reports[entry["id"]] = (source, report)
@@ -118,6 +203,18 @@ def world_reports(store, pid, revision, baselines, warnings, task_entries=(), *,
         if entry.get("revision") == revision and entry.get("ok") and not is_controlled_visual(entry):
             add("task", entry)
     _add_saved_reports(store, pid, revision, baselines, warnings, add)
+    if include_diagnostics and len(reports) < MAX_ROUTES:
+        try:
+            entries = _diagnostics(_diagnostic_path(store, pid))
+        except INVALID_RECORD:
+            warnings.append("普通试玩索引无法核对，已跳过。")
+        else:
+            limit = min(MAX_ROUTES, len(reports) + MAX_DIAGNOSTICS)
+            for entry in entries:
+                if entry.get("revision") == revision:
+                    add("diagnostic", entry)
+                if len(reports) >= limit:
+                    break
     return list(reports.values())
 
 

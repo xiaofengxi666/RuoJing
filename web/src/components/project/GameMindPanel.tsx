@@ -31,7 +31,7 @@ type Props = {
 }
 
 const mainTools = [
-  ['world', '世界模型', '追踪玩法关系'],
+  ['world', '世界模型', '关系图谱与规则推演'],
   ['machine', '试玩时光机', '录制与分支回放'],
   ['parallel', '平行宇宙', '多版本同步试玩'],
   ['regression', '体验锁与回归', '复验已锁定结果'],
@@ -274,7 +274,8 @@ export default function GameMindPanel({ project, active, versionSignal, onRefres
       disabled={stale || dialog.mind.revision !== mind?.revision || dialog.mind.canvas_revision !== mind?.canvas_revision}
       browserReady={dialog.mind.browser_ready} allowTuning={web} onClose={() => setDialog(undefined)}
       onIterationDraft={onIterationDraft}
-      onCanvas={onCanvas} onPrototype={onPrototype} onAskFix={onAskFix} onOpenSource={web ? onOpenSource : undefined}
+      onCanvas={onCanvas} onPrototype={onPrototype} onAskFix={onAskFix}
+      onOpenSource={web || project.engine === 'dsl' ? onOpenSource : undefined}
       onSaved={name => { notify(`已复验并锁定：${name}`); setRefresh(value => value + 1) }}
       onAdopted={(_, lock) => {
         setDialog(undefined); onRefresh(); setRefresh(value => value + 1)
