@@ -244,7 +244,9 @@ def test_scripted_team_uses_real_tools_and_approved_contract(services, monkeypat
             return reply("", call("engine_validate"), call("engine_run"))
         return reply("已调整")
 
-    monkeypatch.setattr(svc.model, "script", script)
+    # Each service owns its fake model. ObservedModel forwards assignment to it,
+    # but pytest would try to delete the attribute on the wrapper at teardown.
+    svc.model.script = script
     monkeypatch.setattr(svc, "build", passing_build)
 
     async def execute():
