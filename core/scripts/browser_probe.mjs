@@ -117,7 +117,21 @@ export async function openBrowser({ executable, profile, width = 1440, height = 
         return message
       },
       async click(selector, touch = false) {
-        const point = await evaluate(`(() => { const el=document.querySelector(${JSON.stringify(selector)}); if (!el) throw Error('Missing control'); el.scrollIntoView({block:'center'}); const r=el.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`)
+        // Centering an already visible toolbar can scroll its containing canvas.
+        // The editor translates that scroll into a pan, invalidating the click point.
+        const point = await evaluate(`(async () => {
+          const el = document.querySelector(${JSON.stringify(selector)})
+          if (!el) throw Error('Missing control')
+          const center = () => {
+            const r = el.getBoundingClientRect()
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+          }
+          const p = center()
+          if (el.contains(document.elementFromPoint(p.x, p.y))) return p
+          el.scrollIntoView({ block: 'center' })
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          return center()
+        })()`)
         if (touch) {
           await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...point, id: 1 }] })
           await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })

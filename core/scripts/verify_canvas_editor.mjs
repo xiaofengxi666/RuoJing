@@ -72,7 +72,10 @@ try {
   const mouse = (type, p) => send('Input.dispatchMouseEvent', { type, ...p, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 })
   async function dragStart(selector, target) { const from = await point(selector); await mouse('mousePressed', from); await mouse('mouseMoved', { x: from.x + 30, y: from.y + 20 }); await mouse('mouseMoved', target); await sleep(80) }
 
-  assert.equal(await evaluate(`document.querySelectorAll('.cv-node textarea,.cv-node input').length`), 0)
+  // Compact mode keeps the game brief editable while other cards show summaries.
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.cv-node textarea,.cv-node input')]
+    .map(field => [field.closest('[data-node]').dataset.node, field.getAttribute('aria-label')])`),
+    [['game', '游戏玩法'], ['game', '胜负条件']])
   await browser.click('[data-node=a] .cv-node-head')
   await waitFor(`!!document.querySelector('.cv-inspector [aria-label="规则结果"]')`)
   await field('.cv-inspector [aria-label="规则结果"]', '分数增加 20')
@@ -92,7 +95,7 @@ try {
   await dragStart('[data-node=a] [data-port-out]', blank); await mouse('mouseReleased', blank)
   await waitFor(`!!document.querySelector('.cv-add-menu')`)
   const types = await evaluate(`[...document.querySelectorAll('.cv-add-menu [role=menuitem] strong')].map(e=>e.textContent)`)
-  assert.deepEqual(types, ['数值表', '角色 / 道具', '关卡', '规则'])
+  assert.deepEqual(types, ['特效', '输入映射', '动画', '数值表', '角色 / 道具', '关卡', '规则', '白膜场景', '游戏组件', '页面拼装'])
   await text('数值表', '.cv-add-menu [role=menuitem]'); await settle()
   const afterAdd = (await saved()).doc, added = afterAdd.nodes.find(n => !doc.nodes.some(old => old.id === n.id))
   assert.ok(afterAdd.edges.some(e => e.from === 'a' && e.to === added.id && e.kind === 'dependency'))
