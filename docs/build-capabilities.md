@@ -38,6 +38,8 @@
 | `build_passed` | 引擎构建通过 |
 | `open_requested` | 已请求打开开发工具 |
 | `runtime_observed` | 启动与运行时检查通过 |
+| `device_review_passed` | 创作者真机验收通过 |
+| `device_review_failed` | 创作者真机验收未通过 |
 | `trace_matched` | 与 Web 逻辑轨迹一致 |
 | `generated_unverified` | 已生成，未验证 |
 | `unverified` | 运行尚未验证 |

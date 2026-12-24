@@ -34,5 +34,5 @@ if __name__ == "__main__":
         if not destination.is_file() or destination.read_text("utf-8") != content:
             raise SystemExit("Build capability documentation is stale; run core/scripts/generate_build_capabilities.py")
     else:
-        destination.write_text(content, encoding="utf-8")
+        destination.write_text(content, encoding="utf-8", newline="\n")
     print("Build capability reference is current")
