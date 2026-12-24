@@ -25,7 +25,8 @@
     {
       "action": "wait",
       "label": "射击加码门并穿过两道左门",
-      "duration_ms": 19000,
+      "wait_for_state": true,
+      "duration_ms": 40000,
       "capture": true,
       "expect": {
         "area": "progress",
@@ -44,9 +45,10 @@
       }
     },
     {
-      "action": "click",
-      "label": "选第一张强化卡",
-      "selector": "#pick-0",
+      "action": "key",
+      "label": "选第一张强化卡并向右换道",
+      "hold": ["Digit1"],
+      "key": "ArrowRight",
       "expect": {
         "area": "controls",
         "path": "picks",
@@ -54,9 +56,8 @@
       }
     },
     {
-      "action": "key",
-      "label": "换到右侧倍率门",
-      "key": "ArrowRight",
+      "action": "inspect",
+      "label": "确认对准右侧倍率门",
       "expect": {
         "area": "controls",
         "path": "tx",
@@ -66,7 +67,8 @@
     {
       "action": "wait",
       "label": "连过两道 ×2 门，绕开左侧尸群",
-      "duration_ms": 25000,
+      "wait_for_state": true,
+      "duration_ms": 50000,
       "expect": {
         "area": "progress",
         "path": "phase",
@@ -84,9 +86,10 @@
       }
     },
     {
-      "action": "click",
-      "label": "选第二张强化卡",
-      "selector": "#pick-0",
+      "action": "key",
+      "label": "第二次选强化卡并向左换道",
+      "hold": ["Digit1"],
+      "key": "ArrowLeft",
       "expect": {
         "area": "controls",
         "path": "picks",
@@ -94,9 +97,8 @@
       }
     },
     {
-      "action": "key",
-      "label": "回到左侧 ×3 门",
-      "key": "ArrowLeft",
+      "action": "inspect",
+      "label": "确认对准左侧 ×3 门",
       "expect": {
         "area": "controls",
         "path": "tx",
@@ -106,7 +108,8 @@
     {
       "action": "wait",
       "label": "冲过全宽尸群，进入首领擂台",
-      "duration_ms": 30000,
+      "wait_for_state": true,
+      "duration_ms": 55000,
       "capture": true,
       "expect": {
         "area": "progress",
@@ -117,7 +120,8 @@
     {
       "action": "wait",
       "label": "火力压倒首领",
-      "duration_ms": 22000,
+      "wait_for_state": true,
+      "duration_ms": 45000,
       "expect": {
         "area": "ending",
         "path": "phase",

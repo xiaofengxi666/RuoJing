@@ -134,7 +134,9 @@ python -m ruojing.template_catalog run --device desktop --output "$env:TEMP/rj-c
 python -m ruojing.template_catalog run --device mobile --output "$env:TEMP/rj-catalog-mobile-$(Get-Date -Format yyyyMMdd-HHmmss)"
 ```
 
-桌面视口为 1440×900，手机视口为 390×844，手机操作由 Chromium 的触屏输入接口派发。每个 Web 工程须覆盖开始、操控、进展、结算和重开。草甸的基线使用低画质，在真实施法后等待 150 秒试炼自然结算。Godot 模板的 `playtests/native.json` 指向工程内的 `ruojing-playtest.json`，原生输入需由 Godot 执行。CI 在 Linux、Windows 上校验清单，并按桌面、手机分开执行 Windows Web 回放。
+桌面视口为 1440×900，手机视口为 390×844，手机操作由 Chromium 的触屏输入接口派发。每个 Web 工程须覆盖开始、操控、进展、结算和重开。Godot 模板的 `playtests/native.json` 指向工程内的 `ruojing-playtest.json`，原生输入需由 Godot 执行。CI 在 Linux、Windows 上校验清单。Windows 的桌面回放、手机回放与双端高档验收分三个作业运行，各自保留报告。
+
+独立回放的 `wait` 默认按 `duration_ms` 等待固定时长。无按键输入且带状态等值断言时，可以设置 `"wait_for_state": true`，将 `duration_ms` 作为等待上限。回放会读取实际状态，到达目标后继续，超时则报告期望值和最后观察值。雾潮突围的桌面路线等到选卡界面出现才选卡换道。风吟草甸切换到低画质并实际施法后，等待 150 秒试炼自然结算，操作和截图耗费的时间已计入试炼。
 
 2026-11-30 在本机 Windows 上校验了 23 份随包清单，22 个 Web 工程的桌面和手机回放各通过 22 份。手机使用 Edge 的触屏模拟。Godot 模板本轮通过清单校验，已有的 Godot 4.7.2 原生输入记录覆盖标题、开始、暂停和恢复。
 

@@ -22,9 +22,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # setup-python has no Python 3.12.8 build for Ubuntu 26.04.
+        os: [ubuntu-24.04, windows-latest]
+        shard: [1, 2, 3, 4, 5, 6]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: core
@@ -43,30 +45,39 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24.14.1'
+          cache: npm
+          cache-dependency-path: |
+            dsl/package-lock.json
+            web/package-lock.json
       - run: >-
           python -m pip install --require-hashes --only-binary=:all: -r requirements.lock -r requirements-test.lock
       - name: Set up the dependency resolver
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.shard == 1
         uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           version: '0.11.15'
           enable-cache: false
       - name: Check runtime and test dependency locks
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.shard == 1
         run: python scripts/lock_requirements.py --check
       - name: Harness configuration and prompt budgets (offline)
+        if: matrix.shard == 1
         run: python -m ruojing.harness_check validate
       - name: Shared build capability documentation
+        if: matrix.shard == 1
         run: python -B scripts/generate_build_capabilities.py --check
-      - name: Install the DSL compiler dependencies for canvas regression
-        run: npm --prefix ../dsl ci
+      - run: npm --prefix ../dsl ci
+      - run: npm --prefix ../web ci
       - name: Shipped template manifests and file hashes
+        if: matrix.shard == 1
         run: python -m ruojing.template_catalog check
       - name: Recompute bundled tuning guides and presets
+        if: matrix.shard == 1
         run: node scripts/build_template_tuning.mjs --check
       - name: Fast backend regression and four standalone rule suites (offline)
         run: >-
-          python -m pytest tests -q "@tests/fast-ci.args" -p no:cacheprovider --durations=30
+          python -m pytest tests -v "@tests/fast-ci.args" -p no:cacheprovider --durations=30
+          -p scripts.ci_shard --ci-shard=${{ matrix.shard }}/6
           "--basetemp=${{ runner.temp }}/rjpt"
   dsl:
     strategy:
@@ -92,7 +103,7 @@ jobs:
       - run: npm run build
       - run: node dist/rjc.mjs version
   web:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
       run:
@@ -117,11 +128,11 @@ jobs:
       - run: npm run build
   template-playtests:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        device: [desktop, mobile]
+        suite: [desktop, mobile, high]
     defaults:
       run:
         working-directory: core
@@ -137,13 +148,14 @@ jobs:
       - run: >-
           python -m pip install --require-hashes --only-binary=:all: -r requirements.lock
       - name: Play the bundled Web templates
+        if: matrix.suite != 'high'
         shell: pwsh
         run: >-
           python -m ruojing.template_catalog run
-          --device ${{ matrix.device }}
+          --device ${{ matrix.suite }}
           --output "$env:RUNNER_TEMP/template-playtests"
       - name: Verify machine-checkable high-quality gates on both devices
-        if: matrix.device == 'desktop'
+        if: matrix.suite == 'high'
         shell: pwsh
         run: >-
           python -m ruojing.template_catalog high
@@ -152,7 +164,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: template-playtests-${{ matrix.device }}
+          name: template-playtests-${{ matrix.suite }}
           path: |
             ${{ runner.temp }}/template-playtests/**/*.json
             ${{ runner.temp }}/template-playtests/**/*.png
@@ -249,9 +261,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-24.04, windows-latest]
+        shard: [1, 2, 3, 4, 5, 6]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: core
@@ -270,20 +283,25 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24.14.1'
+          cache: npm
+          cache-dependency-path: |
+            dsl/package-lock.json
+            web/package-lock.json
       - run: >-
           python -m pip install --require-hashes --only-binary=:all: -r requirements.lock -r requirements-test.lock
-      - name: Install the DSL compiler dependencies for integration tests
-        run: npm --prefix ../dsl ci
+      - run: npm --prefix ../dsl ci
+      - run: npm --prefix ../web ci
       - name: Full backend regression (offline)
         run: >-
           python -m pytest tests -q -rs -p no:cacheprovider --durations=30 -o faulthandler_timeout=45
-          "--basetemp=${{ runner.temp }}/ruojing-pytest"
+          -p scripts.ci_shard --ci-shard=${{ matrix.shard }}/6
+          "--basetemp=${{ runner.temp }}/rjpt"
           "--junitxml=${{ runner.temp }}/ruojing-full.xml"
       - name: Upload full regression results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: full-core-${{ matrix.os }}
+          name: full-core-${{ matrix.os }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/ruojing-full.xml
           if-no-files-found: warn
           retention-days: 14

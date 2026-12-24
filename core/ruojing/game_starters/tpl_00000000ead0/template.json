@@ -201,12 +201,12 @@
   },
   "playtests": {
     "desktop": {
-      "hash": "41c6b27a4df2895e9be7e135bef51af07cc34fda20624e4facffe957026ba255",
-      "size": 3117
+      "hash": "51cc1564c097beb86358cae5675567e435f5c156b4eb2ac44a976d987bb0ed07",
+      "size": 3071
     },
     "mobile": {
-      "hash": "9166c294b26c2e77ee0ab5e40c834798916d4bf9b2cd332d1e707da079f11a29",
-      "size": 4156
+      "hash": "34a77644028ab95c2df767ba073ec34b0985410bb706dc685a2e049492b99a14",
+      "size": 4110
     }
   }
 }

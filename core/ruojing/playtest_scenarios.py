@@ -124,6 +124,8 @@ class PlayStep(BaseModel):
             data.pop("framing", None)
         if self.at_ms is None:
             data.pop("at_ms", None)
+        if data.get("wait_for_state") is False:
+            data.pop("wait_for_state")
         return data
 
     @model_validator(mode="after")
@@ -153,11 +155,17 @@ class PlayStep(BaseModel):
 
 class ReplayStep(PlayStep):
     duration_ms: int = Field(150, ge=0, le=180000)
+    wait_for_state: bool = Field(False, strict=True,
+                                 description="只用于无输入等待，状态达到期望值后继续，duration_ms 为等待上限")
 
     @model_validator(mode="after")
     def long_wait_is_idle(self):
         if self.duration_ms > MAX_INPUT_STEP_MS and (self.action != "wait" or self.hold):
             raise ValueError("只有无输入的等待步骤可以超过 5 秒")
+        if self.wait_for_state and (self.action != "wait" or self.hold or not self.duration_ms
+                                    or not self.expect or self.expect.source != "state"
+                                    or self.expect.operator != "equals"):
+            raise ValueError("wait_for_state 需要有时限、无输入的等待步骤和状态等值断言")
         return self
 
 

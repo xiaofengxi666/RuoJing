@@ -142,12 +142,9 @@
     },
     {
       "action": "wait",
-      "label": "等待自然结算",
-      "duration_ms": 152000
-    },
-    {
-      "action": "inspect",
       "label": "试炼时间到并显示结算",
+      "wait_for_state": true,
+      "duration_ms": 152000,
       "capture": true,
       "expect": {
         "area": "ending",

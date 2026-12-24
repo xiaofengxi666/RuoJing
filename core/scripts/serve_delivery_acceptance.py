@@ -88,6 +88,8 @@ class ControlledModel:
             if len(done) == 1:
                 return response('edit_file', path='src/main.js', edits=[
                     dict(old='x = 0; y = 0; render();', new='x = 0; y = 0; moves = 0; render();')])
+            if len(done) == 2:
+                return response('engine_validate')
             return ChatResult(content='已修复重开计数', usage={'prompt_tokens': 10, 'completion_tokens': 5})
         if '# 你的角色：游戏体验 /' in system:
             if len(done) < 2:

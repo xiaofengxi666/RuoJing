@@ -196,6 +196,46 @@ def test_starter_buttons_and_game_area_share_the_keyboard(creator, identity, sho
     asyncio.run(play())
 
 
+@pytest.mark.parametrize("requires_gesture", [False, True])
+def test_starter_prepares_silently_and_can_retry_on_start(creator, requires_gesture):
+    browser = creator.app.state.services.engines["web"].browser()
+    if not browser:
+        pytest.skip("Chromium unavailable")
+    response = creator.get("/api/templates/tpl_000000001008/preview")
+    assert response.status_code == 200, response.text
+
+    async def observe(cdp):
+        await cdp.send("Page.addScriptToEvaluateOnNewDocument", {"source": """
+            window.attempts = 0;
+            window.AudioContext = class extends AudioContext {
+                constructor(...args) {
+                    window.attempts++;
+                    if (REQUIRES_GESTURE && !navigator.userActivation.hasBeenActive) throw Error('gesture required');
+                    super(...args);
+                    window.contextState = () => this.state;
+                }
+            };
+        """.replace("REQUIRES_GESTURE", json.dumps(requires_gesture))})
+
+    async def play():
+        async with probe_page(browser, response.json()["url"], local_only=True, prepare=observe) as cdp:
+            async with asyncio.timeout(10):
+                while not await cdp.evaluate("window.__ruojingReady === true"):
+                    await asyncio.sleep(.05)
+            assert await cdp.evaluate("window.attempts") == 1
+            assert await cdp.evaluate("window.contextState?.() ?? null") == (None if requires_gesture else "suspended")
+            for kind in ("keyDown", "keyUp"):
+                await cdp.send("Input.dispatchKeyEvent", dict(type=kind, code="Enter", key="Enter",
+                                                              windowsVirtualKeyCode=13, text="\r" if kind == "keyDown" else ""))
+            async with asyncio.timeout(5):
+                while not await cdp.evaluate("window.contextState?.() === 'running'"):
+                    await asyncio.sleep(.05)
+            assert await cdp.evaluate("window.attempts") == (2 if requires_gesture else 1)
+            assert not cdp.errors
+
+    asyncio.run(play())
+
+
 def test_starter_feedback_tracks_real_actions_without_throttling_play(creator):
     browser = creator.app.state.services.engines["web"].browser()
     if not browser:

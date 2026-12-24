@@ -147,6 +147,72 @@ def test_browser_start_failure_reports_exit_code_and_bounded_log(tmp_path, monke
     assert ("GPU subprocess permission denied" in message) if stderr else ("未输出诊断日志" in message)
 
 
+def test_replay_can_wait_for_observed_state_without_changing_fixed_waits():
+    from ruojing.playtesting import ReplayStep, _act
+
+    class Page:
+        def __init__(self):
+            self.phases = iter(["run", "pick"])
+
+        async def evaluate(self, expression):
+            return {"state": {"phase": next(self.phases)}}
+
+    async def run():
+        page, delays = Page(), []
+
+        async def sleep(seconds):
+            delays.append(seconds)
+
+        wait = ReplayStep(action="wait", label="选卡", duration_ms=5000,
+                          expect=dict(area="progress", path="phase", value="pick"))
+        assert "wait_for_state" not in wait.model_dump()
+        await _act(page, wait, False, sleep=sleep)
+        until = ReplayStep(**wait.model_dump(), wait_for_state=True)
+        await _act(page, until, False, sleep=sleep)
+        assert delays == [5, 0.25]
+        with pytest.raises(ValueError, match="等待状态超时.*pick.*run"):
+            await _act(Page(), until.model_copy(update={"duration_ms": 5}), False)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("invalid", [
+    {"action": "click", "selector": "#start"}, {"hold": ["KeyA"]}, {"duration_ms": 0},
+    {"expect": None}, {"expect": {"area": "progress", "path": "phase", "operator": "changed"}},
+])
+def test_replay_state_wait_requires_bounded_idle_equality(invalid):
+    from ruojing.playtesting import ReplayStep
+
+    step = dict(action="wait", label="选卡", wait_for_state=True,
+                expect=dict(area="progress", path="phase", value="pick"))
+    with pytest.raises(ValueError, match="wait_for_state"):
+        ReplayStep(**{**step, **invalid})
+
+
+def test_protocol_timeout_reports_method_and_deadline(monkeypatch):
+    from ruojing.playtesting import BrowserProtocolError, CDP
+
+    class Socket:
+        async def send(self, message):
+            pass
+
+        async def __aiter__(self):
+            await asyncio.Event().wait()
+            yield ""
+
+    async def run():
+        cdp = CDP(Socket())
+        try:
+            monkeypatch.setitem(cdp.PAGE_TIMEOUTS, "Page.captureScreenshot", 0.01)
+            with pytest.raises(BrowserProtocolError, match=r"Page.captureScreenshot.*超时.*0\.01"):
+                await cdp.send("Page.captureScreenshot")
+            assert not cdp.pending
+        finally:
+            await cdp.close()
+
+    asyncio.run(run())
+
+
 def test_browser_start_and_page_navigation_have_separate_timeouts(tmp_path, monkeypatch):
     from contextlib import asynccontextmanager
     from types import SimpleNamespace

@@ -102,7 +102,7 @@ CLI 使用 `rjc explain RJDnnnn`，Agent 使用 `dsl_explain(code="RJDnnnn")` �
   `内部编译问题：未知调用 ${fn}`
   ```
 
-- error · `dsl/src/gen/web.ts:40`
+- error · `dsl/src/gen/web.ts:55`
 
   ```typescript
   `内部编译问题：${m}`
@@ -1307,7 +1307,7 @@ CLI 使用 `rjc explain RJDnnnn`，Agent 使用 `dsl_explain(code="RJDnnnn")` �
   `extern fn ${fn} 缺少 unreal 实现`
   ```
 
-- error · `dsl/src/gen/web.ts:25`
+- error · `dsl/src/gen/web.ts:40`
 
   ```typescript
   `extern fn ${fn} 缺少 web 实现`
@@ -1426,10 +1426,10 @@ CLI 使用 `rjc explain RJDnnnn`，Agent 使用 `dsl_explain(code="RJDnnnn")` �
 
 **源码触发位置与消息表达式：**
 
-- error · `dsl/src/bots.ts:521`
+- error · `dsl/src/bots.ts:665`
 
   ```typescript
-  `${when}出错：${e?.name ?? "Error"}: ${e?.message ?? String(error)}`
+  `${when}出错：${crashMessage(error)}`
   ```
 
 
@@ -1445,13 +1445,13 @@ CLI 使用 `rjc explain RJDnnnn`，Agent 使用 `dsl_explain(code="RJDnnnn")` �
 
 **源码触发位置与消息表达式：**
 
-- error · `dsl/src/bots.ts:249`
+- error · `dsl/src/bots.ts:398`
 
   ```typescript
   `全局状态 ${name} 变为 ${show(value)}（${where}）`
   ```
 
-- error · `dsl/src/bots.ts:258`
+- error · `dsl/src/bots.ts:411`
 
   ```typescript
   `实体 ${e.type} 的 ${field} 变为 ${show(value)}（${where}）`
@@ -1470,7 +1470,7 @@ CLI 使用 `rjc explain RJDnnnn`，Agent 使用 `dsl_explain(code="RJDnnnn")` �
 
 **源码触发位置与消息表达式：**
 
-- warning · `dsl/src/bots.ts:156`
+- warning · `dsl/src/bots.ts:301`
 
   ```typescript
   `不做任何操作，第 ${frame} 帧（${snap.t.toFixed(2)} 秒）就以「${snap.result === "win" ? "胜利" : "失败"}」结束：${snap.msg || "（无结算文字）"}`
@@ -1489,7 +1489,7 @@ CLI 使用 `rjc explain RJDnnnn`，Agent 使用 `dsl_explain(code="RJDnnnn")` �
 
 **源码触发位置与消息表达式：**
 
-- warning · `dsl/src/bots.ts:182`
+- warning · `dsl/src/bots.ts:328`
 
   ```typescript
   "方向、跳跃、动作、点按和界面按钮都没有改变任何实体或状态：每一局都与不操作时逐帧相同"
@@ -1508,7 +1508,7 @@ CLI 使用 `rjc explain RJDnnnn`，Agent 使用 `dsl_explain(code="RJDnnnn")` �
 
 **源码触发位置与消息表达式：**
 
-- warning · `dsl/src/bots.ts:265`
+- warning · `dsl/src/bots.ts:418`
 
   ```typescript
   `同时存活的实体从开局的 ${limit.opening} 个增加到 ${snap.E.length} 个，其中 ${type} 有 ${count} 个（${where}），该局提前结束`
@@ -1527,13 +1527,13 @@ CLI 使用 `rjc explain RJDnnnn`，Agent 使用 `dsl_explain(code="RJDnnnn")` �
 
 **源码触发位置与消息表达式：**
 
-- warning · `dsl/src/bots.ts:112`
+- warning · `dsl/src/bots.ts:249`
 
   ```typescript
   `${type} 在 ${strategy} 策略、种子 ${gameSeed} 跌至 y=${round(y)}，触发 3D 场地的 -80 米清理线`
   ```
 
-- warning · `dsl/src/bots.ts:253`
+- warning · `dsl/src/bots.ts:406`
 
   ```typescript
   `实体 ${e.type} 的 ${"xyz"[axis]}=${round(e.p[axis]!)} 超出开场布局的试玩警戒范围 [${round(bounds.min[axis]!)}, ${round(bounds.max[axis]!)}]（${where}）`
@@ -1552,7 +1552,7 @@ CLI 使用 `rjc explain RJDnnnn`，Agent 使用 `dsl_explain(code="RJDnnnn")` �
 
 **源码触发位置与消息表达式：**
 
-- warning · `dsl/src/bots.ts:184`
+- warning · `dsl/src/bots.ts:330`
 
   ```typescript
   `寻找目标策略在所有种子中均中途停滞，种子 ${firstStall.seed} 的状态与实体已连续 ${round(firstStall.seconds)} 秒没有变化`
@@ -1571,7 +1571,7 @@ CLI 使用 `rjc explain RJDnnnn`，Agent 使用 `dsl_explain(code="RJDnnnn")` �
 
 **源码触发位置与消息表达式：**
 
-- error · `dsl/src/bots.ts:196`
+- error · `dsl/src/bots.ts:342`
 
   ```typescript
   `结算后数值状态 ${key} 从 ${frozen[key]} 变为 ${snap.S[key]}（${strategy} 策略、种子 ${seed}）`
@@ -1590,7 +1590,7 @@ CLI 使用 `rjc explain RJDnnnn`，Agent 使用 `dsl_explain(code="RJDnnnn")` �
 
 **源码触发位置与消息表达式：**
 
-- error · `dsl/src/bots.ts:216`
+- error · `dsl/src/bots.ts:362`
 
   ```typescript
   `同一种子重开后，${field} 与第 0 帧不一致（${strategy} 策略、种子 ${seed}）`

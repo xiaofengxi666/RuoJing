@@ -8,6 +8,7 @@ export async function loadStarter({art, notes, effect}) {
   const [tuning] = await Promise.all([
     loadTuning(undefined, (...change) => production.onTuning?.(...change)),
     image?.decode(),
+    production.audio.prepare(),
   ]);
   return {tuning, production, image};
 }

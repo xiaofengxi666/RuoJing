@@ -120,6 +120,10 @@ class BrowserProtocolError(ValueError):
 
 
 class CDP:
+    # Software WebGL can stall the first frame while compiling shaders.
+    # The enclosing scenario deadline still bounds the entire replay.
+    PAGE_TIMEOUTS = {"Page.navigate": 30, "Page.captureScreenshot": 60}
+
     def __init__(self, socket, dependency_trace=None):
         self.socket = socket
         self.dependency_trace = dependency_trace
@@ -143,11 +147,14 @@ class CDP:
         message = {"id": number, "method": method, "params": params or {}}
         if session and self.session:
             message["sessionId"] = self.session
+        timeout = self.PAGE_TIMEOUTS.get(method, 10)
         try:
             await self.socket.send(json.dumps(message))
-            return await asyncio.wait_for(future, 10)
-        except (ValueError, TimeoutError, WebSocketException, OSError) as error:
-            raise BrowserProtocolError(f"{method}：{error or '浏览器操作超时'}") from error
+            return await asyncio.wait_for(future, timeout)
+        except TimeoutError as error:
+            raise BrowserProtocolError(f"{method}：浏览器操作超时（{timeout} 秒）") from error
+        except (ValueError, WebSocketException, OSError) as error:
+            raise BrowserProtocolError(f"{method}：{str(error) or type(error).__name__}") from error
         finally:
             self.pending.pop(number, None)
 
@@ -470,6 +477,20 @@ async def _act(cdp: CDP, step: PlayStep, shift: bool, on_input=None, trace=None,
                 await cdp.send("Input.dispatchMouseEvent", {"type": "mousePressed", **mouse})
                 await cdp.send("Input.dispatchMouseEvent", {"type": "mouseReleased", **mouse})
                 await input_delay()
+    elif isinstance(step, ReplayStep) and step.wait_for_state:
+        # A software renderer may advance the simulation more slowly than wall
+        # time. Observe the real state, then let the normal post-step check verify it.
+        actual = None
+        try:
+            async with asyncio.timeout(step.duration_ms / 1000):
+                while True:
+                    check = check_expectation(step.expect, {}, await cdp.evaluate(OBSERVE))
+                    if check["passed"]:
+                        break
+                    actual = check["actual"]
+                    await sleep(0.25)
+        except TimeoutError as error:
+            raise ValueError(f"等待状态超时：{step.expect.path} 期望 {step.expect.value!r}，实际 {actual!r}") from error
     elif step.action == "wait":
         await sleep(step.duration_ms / 1000)
 

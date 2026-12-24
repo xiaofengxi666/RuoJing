@@ -116,18 +116,24 @@ try {
   await browser.click('.access-gate .primary')
   await browser.waitFor('!!document.querySelector(".rail")')
   await browser.send('Page.navigate', { url: `${base}/#/projects/${pid}/team` })
-  await browser.waitFor('!!document.querySelector(".verification-panel .secondary:not(:disabled)")')
+  // The chat inspector stays mounted while closed. Open it before targeting its controls.
+  await browser.waitFor('!!document.querySelector(".chat-details-toggle")')
+  if (await browser.evaluate('document.querySelector("#chat-details").hidden')) {
+    await browser.click('.chat-details-toggle')
+  }
+  const verifyButton = '#chat-details:not([hidden]) .verification-panel .secondary:enabled'
+  await browser.waitFor(`document.querySelector('${verifyButton}')?.innerText.includes('验证当前版本')`)
   assert.ok(await browser.evaluate(`document.querySelector('.verification-panel').innerText.includes('尚未验证')`))
   mark('Real pairing enters an unverified project without a fabricated pass')
   const before = await request('GET', route + '/versions')
   const projectBefore = await request('GET', route)
-  await browser.click('.verification-panel .secondary')
+  await browser.click(verifyButton)
   await browser.waitFor('!!document.querySelector(".verification-form")')
   assert.ok(await browser.evaluate(`document.querySelector('.verification-form').innerText.includes('事后验证清单')`))
   await browser.click('.modal-backdrop .primary')
   await browser.waitFor(`!document.querySelector('.verification-form')`)
   const first = (await request('GET', route + '/runs/page?limit=1')).items[0]
-  const passed = await waitRun(first.id)
+  const passed = await finishVerification(first.id)
   assert.equal(passed.status, 'completed', JSON.stringify({ error: passed.error, tasks: passed.tasks.map(t => ({ id: t.id, error: t.error, status: t.status })) }))
   assert.equal(passed.tasks.length, 2)
   const delivery = await request('GET', route + '/delivery')

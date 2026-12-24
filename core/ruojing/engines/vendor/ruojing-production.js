@@ -61,14 +61,16 @@ export function createGameAudio({notes = [220, 329.63, 261.63, 392, 220, 293.66,
     window.__rjProductionProbe?.audio(id, analyser);
     return [gain, analyser];
   }
+  function connect() {
+    if (context && context.state !== "closed") return;
+    context = new Context();
+    [music, musicMeter] = channel("music");
+    [sfx, sfxMeter] = channel("sfx");
+  }
   async function unlock() {
     if (!Context) return false;
     try {
-      if (!context) {
-        context = new Context();
-        [music, musicMeter] = channel("music");
-        [sfx, sfxMeter] = channel("sfx");
-      }
+      connect();
       if (context.state !== "running") await context.resume();
       return context.state === "running";
     } catch { return false; }
@@ -79,6 +81,16 @@ export function createGameAudio({notes = [220, 329.63, 261.63, 392, 220, 293.66,
     return context.decodeAudioData(await response.arrayBuffer());
   };
   return {
+    // Allocate during loading, but keep playback and resume tied to a user gesture.
+    async prepare() {
+      if (!Context || context) return;
+      try {
+        connect();
+        if (context.state === "running") await context.suspend();
+      } catch {
+        // Browsers that require a gesture can retry construction in unlock().
+      }
+    },
     async startMusic(url) {
       trackRequested = true;
       if (!await unlock() || !trackRequested || timer || track) return;

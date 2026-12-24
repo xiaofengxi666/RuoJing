@@ -25,7 +25,7 @@ try {
 
 去掉 `"@tests/fast-ci.args"` 可运行全量测试。每次使用新的短临时目录，避免 Windows 路径过长或并发测试共用目录。pytest 会清空指定的 `--basetemp`，请勿指向存放个人文件的目录。
 
-浏览器用例需要可启动的 Edge 或 Chrome，涉及 DSL 和 TypeScript 的用例还需安装对应的 Node.js 依赖。引擎未被自动发现时，可在当前 PowerShell 会话用 `$env:GODOT` 指定 Godot 4 的可执行文件。Web 的原生粒子渲染用例还需设置 `$env:RUOJING_RENDER_TESTS = '1'`。
+后端回归使用 DSL 编译器以及 Web 的 esbuild 和 Babel 解析器。首次运行前，在仓库根目录执行 `npm --prefix dsl ci` 和 `npm --prefix web ci`。浏览器用例需要可启动的 Edge 或 Chrome。引擎未被自动发现时，可在当前 PowerShell 会话用 `$env:GODOT` 指定 Godot 4 的可执行文件。Web 的原生粒子渲染用例还需设置 `$env:RUOJING_RENDER_TESTS = '1'`。
 
 ## 快速与全量回归
 
@@ -33,7 +33,9 @@ try {
 
 快速回归由 pytest 从 `core/tests/` 发现用例。新测试默认参加每次 push 和 pull request。若某个文件只需全量运行，在 `core/tests/fast-ci.args` 加一行 `--ignore=tests/test_文件名.py`。Windows 开发机可在 `core/` 执行 `python -m pytest tests -q "@tests/fast-ci.args" -p no:cacheprovider --basetemp=E:/rjpt` 复现 CI 的选择，加 `--collect-only` 可查看用例清单。`E:/rjpt` 应指向本机专供 pytest 使用的短临时目录。
 
-快速和全量回归都用 `--durations=30` 输出耗时最长的 30 个阶段。比较耗时时，先核对测试范围、平台、跳过项和实际运行的浏览器。日志中的 `setup`、`call` 和 `teardown` 分别表示准备、测试调用和清理，同一用例可能出现多次。
+快速和全量回归在每个平台各分 6 组。pytest 先按原有规则收集用例，再按文件相对路径排序，轮流分配给各组。同一文件的参数化用例和模块级夹具保留在同一组。要复现某次运行的第 2 组，在上面的 pytest 命令加 `-p scripts.ci_shard --ci-shard=2/6`。省略这两个参数即可运行所选套件的全部用例。新增文件可能改变分组，复现时请使用相同提交。
+
+每组都用 `--durations=30` 输出耗时最长的 30 个阶段。比较耗时时，先核对测试范围、平台、跳过项和实际运行的浏览器。日志中的 `setup`、`call` 和 `teardown` 分别表示准备、测试调用和清理，同一用例可能出现多次。
 
 协议测试记录创作端和独立商店的 OpenAPI 声明及运行时工具定义，还通过 HTTP 检查项目创建、列表、详情和商店状态的实际响应。协议有意变更时，在 `core/` 选择对应的测试更新基线。例如，以下 PowerShell 命令仅更新创作端 OpenAPI 快照。检查快照差异后，在常规模式重跑该测试。
 
@@ -52,14 +54,14 @@ try {
 
 创作鉴权（`test_creator_auth.py`）、预览隔离（`test_preview_security.py`）、支付（`test_payments.py`）和对话框权限模式（`test_composer_permissions.py`）也在每次 push 和 pull request 运行。
 
-后端与桌面共用带 SHA-256 的 `core/requirements.lock`，CI 额外安装 `core/requirements-test.lock`。工作流指定 Python 3.12.8 和 Node.js 24.14.1，桌面壳测试与安装包构建指定 Rust 1.98.1。Ubuntu 作业运行 `python scripts/lock_requirements.py --check` 检查声明与锁文件一致。
+后端与桌面共用带 SHA-256 的 `core/requirements.lock`，CI 额外安装 `core/requirements-test.lock`。工作流指定 Python 3.12.8 和 Node.js 24.14.1，桌面壳测试与安装包构建指定 Rust 1.98.1。需要 Python 的 Linux 作业固定在 Ubuntu 24.04，GitHub 没有为 Ubuntu 26.04 提供 Python 3.12.8 安装包。Ubuntu 快速回归的第 1 组运行 `python scripts/lock_requirements.py --check` 检查声明与锁文件一致。
 
 `desktop` 作业在 Windows runner 上运行更新清单脚本测试（`desktop/scripts/tests/updates.test.mjs`）和桌面壳的 `cargo test --locked`（来源策略、更新、后端识别）。`tauri-build` 在编译期检查随包资源目录，作业先创建空的占位目录；它不构建安装包，也不启动窗口。
 
 - **定时**：每天 UTC 20:00，即北京时间次日 04:00，在 Windows 和 Ubuntu 上运行 `core/tests` 全部用例。GitHub 定时任务只使用默认分支，可能因平台排队延迟。
 - **手动**：在 Actions 中选择 Offline regression → Run workflow，选择分支并勾选 `full_suite`。不勾选时沿用快速回归。工作流需先进入默认分支，才会显示手动触发入口。
 
-全量任务采用 Python 3.12、Node.js 24，使用 runner 临时目录并禁用 pytest 缓存写入；不刷新协议快照。测试过程中的失败由 pytest 保留，JUnit 结果上传为 `full-core-ubuntu-latest` 和 `full-core-windows-latest`，保留 14 天。作业被强制终止时可能没有完整 XML，应查看 Actions 日志。
+全量任务使用 runner 临时目录，禁用 pytest 缓存写入和协议快照刷新。每组的 JUnit 结果分别上传为 `full-core-ubuntu-24.04-<组号>` 或 `full-core-windows-latest-<组号>`，保留 14 天。作业被强制终止时可能没有完整 XML，应查看 Actions 日志。
 
 “全量”表示没有显式选择测试文件；需要特定引擎、源码、设备或可选组件的测试仍按现有条件跳过，跳过原因通过 `-rs` 输出。浏览器集成用例在 runner 检测到浏览器后执行，模型调用使用既有受控夹具，不提供真实付费服务凭据。
 

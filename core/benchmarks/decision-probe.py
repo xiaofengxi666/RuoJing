@@ -156,11 +156,12 @@ def wind_plan(plan, capacity):
 
 
 async def wind_trials(args, template, files):
-    # The second release changed the shared starter JS/CSS. Its wave logic
-    # and tuning are byte-identical. Still validate every observed wave below.
+    # The shared starter UI and audio initialization changed across these releases.
+    # Wave logic and tuning are byte-identical. Still validate every observed wave below.
     if template.source.revision not in {
         "a9b9ce0a1711cb4b9ec27d7f788f2a862d59612bde7cc9e47b64ab998d0b2a22",
         "6c967cabfadd3cc0e39935395000dc9b0264e87ca4884d0cd6b598fe8bb615c3",
+        "035da83b07c87e7181dff27f50c29297c8a298cd2e72db92fd6a7f86daa75190",
     }:
         raise ValueError("Recheck the wave and coverage model against the updated template")
     plans = list(product(("12", "13", "23"), repeat=3))
