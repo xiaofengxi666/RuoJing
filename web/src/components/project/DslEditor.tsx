@@ -152,7 +152,7 @@ const DslEditor = forwardRef<DslEditorHandle, Props>(function DslEditor(props, r
       if (disposed || !host.current) return
       monacoRef.current = monaco
       if (props.language === 'typescript') {
-        await import('monaco-editor/basic-languages/monaco.contribution')
+        await import('monaco-editor/languages/definitions/typescript/register')
         if (disposed) return
       }
       const model = monaco.editor.createModel(latest.current.value, latest.current.language)

@@ -21,5 +21,15 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     chunkSizeWarningLimit: 1500,
+    rollupOptions: {
+      output: {
+        // Keep Monaco behind DslEditor's dynamic import. Cache the model and platform
+        // separately from the browser UI and the on-demand TypeScript tokenizer.
+        manualChunks(id) {
+          if (/\/monaco-editor\/esm\/vs\/(base|platform)\//.test(id)) return 'monaco-platform'
+          if (id.includes('/monaco-editor/esm/vs/editor/common/')) return 'monaco-model'
+        },
+      },
+    },
   },
 })
