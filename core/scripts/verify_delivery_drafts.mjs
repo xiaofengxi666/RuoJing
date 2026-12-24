@@ -88,7 +88,8 @@ try {
     await send('Page.navigate', { url: base })
     await waitFor('document.readyState === "complete"')
     await evaluate(`sessionStorage.setItem(${JSON.stringify('ruojing.session:' + base)},${JSON.stringify(token)});localStorage.setItem('ruojing.lastProject',${JSON.stringify(manifest.project_id)});localStorage.setItem('ruojing.view','project');localStorage.setItem('ruojing.tab','team');localStorage.setItem('ruojing.composerPermission','full')`)
-    await send('Page.reload'); await readyChat()
+    // Wait for a new document so the outgoing form cannot satisfy the readiness checks.
+    await browser.reload(); await readyChat()
     assert.match(await evaluate('document.querySelector(".revise-composer button[title=执行权限]").getAttribute("aria-label")'), /自动审批/)
     await fill(composer, marker)
     await evaluate(`(()=>{const transfer=new DataTransfer();transfer.items.add(new File([${JSON.stringify(fileBody)}],${JSON.stringify(fileName)},{type:'text/plain',lastModified:123456}));const input=document.querySelector('.revise-composer input[type=file]');if(!input)throw Error('Missing file picker');input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));})()`)
@@ -100,7 +101,7 @@ try {
     assert.ok(await evaluate(`document.querySelector('.composer-attachments')?.textContent.includes(${JSON.stringify(fileName)})`))
     mark('chat text and selected File survive switching to play and back', device.name)
 
-    await send('Page.reload'); await readyChat()
+    await browser.reload(); await readyChat()
     assert.equal(await evaluate(`document.querySelector(${JSON.stringify(composer)}).value`), marker)
     assert.ok(await evaluate(`document.querySelector('.composer-attachments')?.textContent.includes(${JSON.stringify(fileName)})`))
     const restoredFile = await evaluate(`${readDraftExpression(chatKey)}.then(async value=>{const file=value.attachments[0].file;return {isFile:file instanceof File,name:file.name,body:await file.text(),lastModified:file.lastModified}})`)
@@ -125,7 +126,7 @@ try {
     mark('collapsing playtest notes retains the observation and requires confirmation again', device.name)
 
     await click('.iteration-panel [name=confirmed]')
-    await send('Page.reload'); await readyPlaytest()
+    await browser.reload(); await readyPlaytest()
     for (const [name, value] of Object.entries(fields)) assert.equal(await evaluate(`document.querySelector('.iteration-panel [name=${name}]').value`), value)
     assert.equal(await evaluate('document.querySelector(".iteration-panel [name=confirmed]").checked'), false)
     assert.equal((await api(projectPath + '/iterations')).items.length, 0, 'Restoring a draft must not submit feedback')
