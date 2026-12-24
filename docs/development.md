@@ -145,6 +145,11 @@ npm start      # 同上，但界面使用已构建的 web/dist
 │   │   ├── runtime/        # Agent 运行时
 │   │   │   ├── agent.py    # 采样循环
 │   │   │   ├── team.py     # 运行生命周期与专家团队编排
+│   │   │   ├── team_admission.py # 能力校验、附件和启动上下文
+│   │   │   ├── team_production.py # 制作策略、试玩与验收项
+│   │   │   ├── team_execution.py # 计划执行、候选验证与交接
+│   │   │   ├── team_tasks.py # 任务调度、执行与结果记账
+│   │   │   ├── team_repairs.py # 中断恢复与限次修复
 │   │   │   ├── team_planning.py # 制作计划与审批
 │   │   │   ├── team_steering.py # 运行中的补充要求
 │   │   │   ├── team_context.py # 工具上下文与会话选项
@@ -182,7 +187,11 @@ npm start      # 同上，但界面使用已构建的 web/dist
 │   │   └── components/
 │   │       └── canvas/
 │   │           ├── CanvasPage.tsx # 项目选择与文档加载
-│   │           ├── CanvasEditor.tsx # 节点编辑与工作流交互
+│   │           ├── CanvasEditor.tsx # 组合编辑器状态、工具和视图
+│   │           ├── useCanvasScope.ts / useCanvasViewport.ts # 可见节点与视口几何
+│   │           ├── useCanvasHistory.ts / useCanvasCommands.ts # 历史、选择与编辑指令
+│   │           ├── useCanvasInput.ts # 指针、键盘和拖拽
+│   │           ├── useCanvasAssistant.ts / useCanvasDelivery.ts # 辅助创作与工作流交付
 │   │           ├── CanvasChanges.tsx # 变更对照和冲突选择
 │   │           ├── useCanvasEdits.ts # 字段修改来源与待同步统计
 │   │           ├── useCanvasPanels.ts # 两侧面板布局
@@ -195,6 +204,17 @@ npm start      # 同上，但界面使用已构建的 web/dist
 ```
 
 世界模型的 Python 模块已移到 [ruojing/world](../core/ruojing/world/)。直接引用内部实现的脚本需将 `from ruojing.world_model import world_snapshot` 改为 `from ruojing.world.model import world_snapshot`。其他模块同样把文件名前的 `world_` 改为包路径 `world.`。HTTP 路由和已有项目的存储格式保持不变。
+
+### 迁移仓库外的 Python 脚本
+
+在仓库根目录用 [迁移工具](../core/scripts/migrate_world_imports.py) 指定一个或多个文件。先看差异，备份或提交脚本原件后再写入，最后在原脚本的运行环境里复测。
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 core/scripts/migrate_world_imports.py ..\analysis.py
+.\.venv\Scripts\python.exe -X utf8 core/scripts/migrate_world_imports.py --write ..\analysis.py
+```
+
+工具只处理已迁移的 15 个模块。支持 `import ruojing.world_rules as rules`、`from ruojing.world_rules import …`、`from ruojing import world_rules` 和形如 `ruojing.world_rules` 的直接属性访问。它保留原来的局部名称、注释、换行和编码。混合导入如 `from ruojing import world_rules, storage` 需先分行。动态导入、字符串配置、包别名（如 `r.world_rules`）和同名局部变量需要人工核对。
 
 ## 测试
 
